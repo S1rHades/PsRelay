@@ -1,11 +1,15 @@
 # Changelog
 
-## Unreleased
+## v1.2
 
-- Release zips include a "HOW TO INSTALL.txt", and release notes start with install steps, because running PSRelay.exe from inside the zip fails with "Failed to load Python DLL"
+**Fixes PSRelay not starting** after extracting the downloaded zip. v1.0 and v1.1 crashed with "Failed to resolve Python.Runtime.Loader.Initialize": Windows marks every file extracted from a downloaded zip as "from the internet", and .NET then refuses to load the files PSRelay's window depends on. PSRelay now clears that mark from its own folder before starting, the same as Windows' **Unblock** option.
 
-PSRelay uses sequential versions: v1.0, v1.1, v1.2, …
-Each `## v1.X` section below becomes the notes of that GitHub Release.
+- If the window still can't start, PSRelay shows a plain message with what to try, not a Python traceback
+- New `PSRelay.exe --self-test`: checks .NET, the window backend and controller support, writes `%APPDATA%\PSRelay\self-test.txt`, then exits
+- Every build is now started in CI with its files marked as downloaded, the way your PC sees them. A release can't be published if it fails
+- Release zips include a "HOW TO INSTALL.txt", and release notes start with the install steps (running from inside the zip fails with "Failed to load Python DLL")
+
+**Updating from v1.0 or v1.1:** those versions can't start, so their updater can't run either. Download v1.2 directly this once; later updates install from inside the app.
 
 ## v1.1
 
