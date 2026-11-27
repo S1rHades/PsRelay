@@ -3,7 +3,9 @@
 PSRelay uses sequential versions: v1.0, v1.1, v1.2, …
 Each `## v1.X` section below becomes the notes of that GitHub Release.
 
-## v1.0 (unreleased: waiting for the first test on real hardware)
+## v1.0
+
+First public build. Built and tested on Windows in CI, but not yet tested with a real PS5. Please report anything that misbehaves.
 
 ### Streaming core
 - Wraps chiaki-ng: finds it automatically (Program Files, a portable copy next to PSRelay, or PATH) and launches `chiaki stream <nickname> <host> --fullscreen --exit-app-on-stream-exit`
@@ -22,6 +24,10 @@ Each `## v1.X` section below becomes the notes of that GitHub Release.
 - Add-console flow accepts messy input, checks the PIN and copies it to the clipboard for chiaki-ng's Register dialog
 - Five-step connection progress with clear errors and Try Again
 - Ambient background capped at 30 fps; all animation stops and the menu window hides while streaming
+
+### Updates
+- Built-in updater: checks GitHub Releases at startup, downloads the new version, verifies its SHA-256 checksum, swaps it in with automatic rollback, and restarts. Settings are kept
+- Works with a private repository using a read-only GitHub token, stored encrypted with Windows DPAPI (Advanced → Update access)
 
 ### Project
 - Tests for the watchdog (fake clock and a real stand-in process), settings writer, input parsing, discovery and controller gestures

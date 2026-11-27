@@ -1,0 +1,279 @@
+"""In-app updater driven by GitHub Releases.
+
+Flow:
+  1. check()    GET /repos/S1rHades/PsRelay/releases/latest and compare its
+                tag (v1.X) with our __version__.
+  2. download() fetch PSRelay-v1.X-win64.zip and check it against the
+                .sha256 file the release workflow publishes beside it.
+  3. stage()    unzip into %LOCALAPPDATA%\\PSRelay\\updates\\staging and make
+                sure PSRelay.exe is inside.
+  4. apply()    PSRelay can't overwrite its own running .exe, so it writes a
+                small PowerShell script, starts it hidden, and quits. The
+                script waits for PSRelay to exit, renames the install folder
+                to PSRelay.old, moves the new build into place, carries over a
+                bundled chiaki-ng folder, relaunches PSRelay, and rolls back to
+                the old folder if anything fails.
+
+Your settings live in %APPDATA%\\PSRelay, outside the install folder, so
+updates never touch them.
+
+Private repository: GitHub only shows a private repo's releases to
+authenticated requests, so a read-only token (see secrets.py) is sent when
+one is saved. It is dropped on the redirect to GitHub's download host.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+import zipfile
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable
+
+from .. import __version__
+
+REPO = "S1rHades/PsRelay"
+API = f"https://api.github.com/repos/{REPO}/releases/latest"
+USER_AGENT = f"PSRelay-Updater/{__version__}"
+ASSET_RE = re.compile(r"^PSRelay-v\d+\.\d+-win64\.zip$", re.IGNORECASE)
+
+
+class UpdateError(Exception):
+    """A failure with a message that can be shown to the user as-is."""
+
+
+def parse_version(text: str) -> tuple[int, ...] | None:
+    m = re.fullmatch(r"v?(\d+(?:\.\d+)*)", (text or "").strip())
+    return tuple(int(p) for p in m.group(1).split(".")) if m else None
+
+
+def is_newer(latest: str, current: str = __version__) -> bool:
+    a, b = parse_version(latest), parse_version(current)
+    return bool(a and b and a > b)
+
+
+@dataclass
+class Release:
+    version: str  # "1.1"
+    tag: str  # "v1.1"
+    notes: str
+    asset_name: str
+    asset_api_url: str  # API URL; needs Accept: application/octet-stream
+    asset_size: int
+    sha256_api_url: str | None
+    page_url: str
+
+    def as_dict(self) -> dict:
+        return {"version": self.version, "tag": self.tag, "notes": self.notes, "size": self.asset_size, "page": self.page_url}
+
+
+def parse_release(data: dict) -> Release | None:
+    tag = str(data.get("tag_name", ""))
+    if data.get("draft") or data.get("prerelease") or not parse_version(tag):
+        return None
+    assets = data.get("assets") or []
+    zips = [a for a in assets if ASSET_RE.match(str(a.get("name", "")))]
+    if not zips:
+        return None
+    z = zips[0]
+    sha = next((a for a in assets if a.get("name") == z["name"] + ".sha256"), None)
+    return Release(
+        version=tag.lstrip("vV"),
+        tag=tag,
+        notes=str(data.get("body") or "").strip(),
+        asset_name=z["name"],
+        asset_api_url=z["url"],
+        asset_size=int(z.get("size") or 0),
+        sha256_api_url=sha["url"] if sha else None,
+        page_url=str(data.get("html_url", "")),
+    )
+
+
+# ---------------------------------------------------------------------------
+# HTTP
+# ---------------------------------------------------------------------------
+class _DropAuthOnRedirect(urllib.request.HTTPRedirectHandler):
+    """Asset downloads redirect to a signed URL on another host. Sending the
+    GitHub token there would leak it, and the host also rejects the request."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new is not None and urllib.parse.urlparse(newurl).hostname != urllib.parse.urlparse(req.full_url).hostname:
+            new.remove_header("Authorization")
+        return new
+
+
+_opener = urllib.request.build_opener(_DropAuthOnRedirect)
+
+
+def _request(url: str, token: str, accept: str) -> urllib.request.Request:
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": accept, "X-GitHub-Api-Version": "2022-11-28"})
+    if token:
+        req.add_header("Authorization", f"Bearer {token}")
+    return req
+
+
+def _open(url: str, token: str, accept: str, timeout: float = 15):
+    try:
+        return _opener.open(_request(url, token, accept), timeout=timeout)
+    except urllib.error.HTTPError as e:
+        if e.code == 404 and not token:
+            raise UpdateError(
+                "Can't see PSRelay's releases. The GitHub repository is private, so add a read-only "
+                "GitHub token in Advanced → Update access."
+            ) from e
+        if e.code in (401, 403, 404) and token:
+            raise UpdateError("GitHub refused the saved token. It may have expired or lack 'Contents: read' access.") from e
+        raise UpdateError(f"GitHub answered {e.code} {e.reason}.") from e
+    except (urllib.error.URLError, TimeoutError, OSError) as e:
+        raise UpdateError("Couldn't reach GitHub. Check your internet connection.") from e
+
+
+def check(token: str = "") -> tuple[Release | None, bool]:
+    """Returns (latest release, is it newer than this build)."""
+    with _open(API, token, "application/vnd.github+json") as r:
+        data = json.loads(r.read().decode("utf-8"))
+    rel = parse_release(data)
+    if rel is None:
+        return None, False
+    return rel, is_newer(rel.version)
+
+
+def download(rel: Release, dest_dir: Path, token: str = "", progress: Callable[[float], None] | None = None) -> Path:
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    target = dest_dir / rel.asset_name
+    part = target.with_suffix(".part")
+    digest = hashlib.sha256()
+    done = 0
+    with _open(rel.asset_api_url, token, "application/octet-stream", timeout=60) as r, open(part, "wb") as f:
+        total = int(r.headers.get("Content-Length") or rel.asset_size or 0)
+        while True:
+            chunk = r.read(256 * 1024)
+            if not chunk:
+                break
+            f.write(chunk)
+            digest.update(chunk)
+            done += len(chunk)
+            if progress and total:
+                progress(min(1.0, done / total))
+    if rel.asset_size and done != rel.asset_size:
+        part.unlink(missing_ok=True)
+        raise UpdateError("The download was incomplete. Try again.")
+    if rel.sha256_api_url:
+        with _open(rel.sha256_api_url, token, "application/octet-stream") as r:
+            expected = r.read().decode("ascii", "replace").split()[0].strip().lower()
+        if digest.hexdigest() != expected:
+            part.unlink(missing_ok=True)
+            raise UpdateError("The download didn't match its checksum, so it wasn't installed.")
+    os.replace(part, target)
+    return target
+
+
+def stage(zip_path: Path, staging_root: Path) -> Path:
+    """Unzip safely and return the folder that contains PSRelay.exe."""
+    if staging_root.exists():
+        shutil.rmtree(staging_root, ignore_errors=True)
+    staging_root.mkdir(parents=True)
+    root = staging_root.resolve()
+    with zipfile.ZipFile(zip_path) as z:
+        for member in z.namelist():
+            dest = (staging_root / member).resolve()
+            if root not in dest.parents and dest != root:
+                raise UpdateError("The update archive contains unsafe paths, so it wasn't installed.")
+        z.extractall(staging_root)
+    for exe in staging_root.rglob("PSRelay.exe"):
+        return exe.parent
+    raise UpdateError("The update archive doesn't contain PSRelay.exe.")
+
+
+# ---------------------------------------------------------------------------
+# Applying
+# ---------------------------------------------------------------------------
+def install_dir() -> Path | None:
+    """The folder holding PSRelay.exe, or None when running from source."""
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
+    return None
+
+
+def can_write(folder: Path) -> bool:
+    probe = folder.parent / f".psrelay-write-test-{os.getpid()}"
+    try:
+        probe.write_text("x")
+        probe.unlink()
+        return True
+    except OSError:
+        return False
+
+
+def _ps_quote(p: Path | str) -> str:
+    return "'" + str(p).replace("'", "''") + "'"
+
+
+def build_swap_script(pid: int, install: Path, new_build: Path, log: Path) -> str:
+    """PowerShell that swaps folders once PSRelay has exited, with rollback."""
+    old = install.with_name(install.name + ".old")
+    return f"""$ErrorActionPreference = 'Stop'
+$install = {_ps_quote(install)}
+$new = {_ps_quote(new_build)}
+$old = {_ps_quote(old)}
+$log = {_ps_quote(log)}
+function Log($m) {{ Add-Content -Path $log -Value ("{{0:u}} {{1}}" -f (Get-Date), $m) }}
+try {{
+  Log "waiting for PSRelay (pid {pid}) to exit"
+  $p = Get-Process -Id {pid} -ErrorAction SilentlyContinue
+  if ($p) {{ $p.WaitForExit(30000) | Out-Null }}
+  Start-Sleep -Milliseconds 500
+  if (Test-Path $old) {{ Remove-Item -Recurse -Force $old }}
+  Rename-Item -Path $install -NewName (Split-Path $old -Leaf)
+  try {{
+    Move-Item -Path $new -Destination $install
+    $chiaki = Join-Path $old 'chiaki-ng'
+    if ((Test-Path $chiaki) -and -not (Test-Path (Join-Path $install 'chiaki-ng'))) {{
+      Copy-Item -Recurse -Path $chiaki -Destination (Join-Path $install 'chiaki-ng')
+    }}
+    if (-not (Test-Path (Join-Path $install 'PSRelay.exe'))) {{ throw 'PSRelay.exe missing after update' }}
+    Log "update installed"
+  }} catch {{
+    Log "install failed, rolling back: $_"
+    if (Test-Path $install) {{ Remove-Item -Recurse -Force $install }}
+    Rename-Item -Path $old -NewName (Split-Path $install -Leaf)
+    throw
+  }}
+}} catch {{
+  Log "update failed: $_"
+}}
+Start-Process -FilePath (Join-Path $install 'PSRelay.exe') -WorkingDirectory $install
+"""
+
+
+def apply(new_build: Path, updates_dir: Path) -> None:
+    """Start the swap script and return; the caller must quit right after."""
+    install = install_dir()
+    if install is None:
+        raise UpdateError("You're running PSRelay from source. Update it with 'git pull' instead.")
+    if sys.platform != "win32":
+        raise UpdateError("Self-update is only supported on Windows.")
+    if not can_write(install):
+        raise UpdateError(f"PSRelay can't write to {install.parent}. Move the PSRelay folder somewhere you own (e.g. Documents) and try again.")
+    script = updates_dir / "apply-update.ps1"
+    script.write_text(build_swap_script(os.getpid(), install, new_build, updates_dir / "update.log"), encoding="utf-8-sig")
+    subprocess.Popen(
+        ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", str(script)],
+        creationflags=0x08000000 | 0x00000200,  # CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP
+        close_fds=True,
+    )
+
+
+def updates_dir() -> Path:
+    base = Path(os.environ.get("LOCALAPPDATA", Path.home() / ".cache")) if sys.platform == "win32" else Path.home() / ".cache"
+    return base / "PSRelay" / "updates"

@@ -28,11 +28,18 @@ jobs:
         run: ./scripts/build.ps1
       - name: Package
         shell: pwsh
-        run: Compress-Archive -Path dist/PSRelay -DestinationPath "PSRelay-${{ github.ref_name }}-win64.zip"
+        run: |
+          $zip = "PSRelay-${{ github.ref_name }}-win64.zip"
+          Compress-Archive -Path dist/PSRelay -DestinationPath $zip
+          # The in-app updater refuses a download that doesn't match this checksum.
+          $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLower()
+          Set-Content -NoNewline -Encoding ascii -Path "$zip.sha256" -Value "$hash  $zip"
       - name: Release notes from CHANGELOG.md
         run: python scripts/changelog_section.py "${{ github.ref_name }}" > release-notes.md
       - uses: softprops/action-gh-release@v2
         with:
           name: PSRelay ${{ github.ref_name }}
           body_path: release-notes.md
-          files: PSRelay-${{ github.ref_name }}-win64.zip
+          files: |
+            PSRelay-${{ github.ref_name }}-win64.zip
+            PSRelay-${{ github.ref_name }}-win64.zip.sha256

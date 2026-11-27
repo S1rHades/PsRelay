@@ -3,7 +3,7 @@
   const $ = (s, r = document) => r.querySelector(s);
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   let api = null;
-  const S = { cfg: null, registered: [], chiakiFound: "", tab: "consoles", found: {}, focusIndex: 0, connecting: false };
+  const S = { cfg: null, registered: [], chiakiFound: "", tab: "consoles", found: {}, focusIndex: 0, connecting: false, update: { status: "idle" }, updateToasted: false };
 
   // ------------------------------------------------------------------ chrome
   $("#hint-l1").innerHTML = GLYPH.l1;
@@ -125,6 +125,8 @@
     { group: "watchdog", key: "handshake_timeout_s", label: "Connection timeout", help: "How long to wait for the console to start streaming (waking from rest takes longer).", kind: "range", min: 10, max: 60, step: 5, fmt: (v) => `${v} s` },
     { group: "watchdog", key: "max_recoveries", label: "Auto-reconnect attempts", help: "Within two minutes, before PSRelay stops trying.", kind: "range", min: 0, max: 5, step: 1, fmt: (v) => (v ? String(v) : "Off") },
     { group: "root", key: "chiaki_path", label: "chiaki-ng location", help: "", kind: "text" },
+    { group: "update", key: "software_update", label: "Software update", help: "", kind: "update" },
+    { group: "update", key: "update_access", label: "Update access", help: "", kind: "token" },
     { group: "action", key: "reset", label: "Restore defaults", help: "Stream quality and recovery settings go back to PSRelay's defaults.", kind: "action" },
   ];
 
@@ -151,10 +153,17 @@
       value = `<span class="chev">‹</span><span class="seg">${row.options.map(([ov, ol]) => `<span class="${ov === v ? "on" : ""}">${ol}</span>`).join("")}</span><span class="chev">›</span>`;
     } else if (row.kind === "text") {
       value = `<span style="max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(v || (S.chiakiFound ? "Auto: " + S.chiakiFound : "Not found. Select to set"))}</span>`;
+    } else if (row.kind === "update") {
+      value = `<span>${esc(updateLabel())}</span><span class="chev" style="opacity:.8">›</span>`;
+    } else if (row.kind === "token") {
+      value = `<span>${S.update.has_token ? "Token saved" : "Not set"}</span><span class="chev" style="opacity:.8">›</span>`;
     } else if (row.kind === "link") {
       value = `<span class="chev" style="opacity:.8">›</span>`;
     }
-    const help = row.key === "chiaki_path" ? (S.chiakiFound ? "Found and ready." : "PSRelay couldn't find chiaki-ng. Point it at the folder that contains chiaki.exe.") : row.help;
+    let help = row.help;
+    if (row.key === "chiaki_path") help = S.chiakiFound ? "Found and ready." : "PSRelay couldn't find chiaki-ng. Point it at the folder that contains chiaki.exe.";
+    if (row.key === "software_update") help = `You have v${S.update.current || "?"}. PSRelay checks for new versions each time it starts.`;
+    if (row.key === "update_access") help = "Only needed while PSRelay's GitHub repository is private: a read-only token lets the updater see new releases.";
     return `<div class="row" data-focus ${row.kind === "range" || row.kind === "seg" ? "data-stepper" : ""} id="${prefix}-${i}">
       <div><div class="label">${row.label}</div>${help ? `<div class="help">${esc(help)}</div>` : ""}</div>
       <div class="value">${value}</div></div>`;
@@ -189,6 +198,10 @@
           if (v !== null) { setVal(row, v.trim()); rerender(prefix); }
         } else if (row.kind === "action") {
           resetDefaults();
+        } else if (row.kind === "update") {
+          openUpdate();
+        } else if (row.kind === "token") {
+          openToken();
         } else if (row.key === "mtu") {
           const v = await OSK.open({ layout: "pin", value: getVal(row) || "", placeholder: "Auto (leave empty)", max: 4 });
           if (v !== null) { const n = v === "" ? null : Math.max(576, Math.min(1500, +v)); setVal(row, n); rerender(prefix); }
@@ -344,6 +357,76 @@
     openModal(m, { prompts: [["cross", "Select"], ["circle", "Cancel"]], onBack: () => closeModal(m) });
   }
 
+  // ------------------------------------------------------------ updates
+  function updateLabel() {
+    const u = S.update;
+    switch (u.status) {
+      case "checking": return "Checking…";
+      case "available": return `v${u.release.version} available`;
+      case "current": return "Up to date";
+      case "downloading": return `Downloading ${Math.round((u.progress || 0) * 100)}%`;
+      case "installing": return "Installing…";
+      case "restarting": return "Restarting…";
+      case "error": return "Couldn't check";
+      default: return "Check now";
+    }
+  }
+
+  function openUpdate() {
+    const m = $("#modal-update");
+    const isOpen = m.classList.contains("show");
+    const u = S.update;
+    const busy = ["checking", "downloading", "installing", "restarting"].includes(u.status);
+    const notes = u.release && u.release.notes ? u.release.notes.split("\n").filter((l) => l.trim()).slice(0, 8) : [];
+    let body = "", actions = "";
+    if (u.status === "available") {
+      body = `<p>PSRelay <b>v${esc(u.release.version)}</b> is ready to install. You have v${esc(u.current)}.</p>
+        <div style="max-height:190px;overflow:hidden;color:var(--text-2);font-size:14px;line-height:1.6;margin-bottom:8px">${notes.map((l) => esc(l.replace(/^#+\s*/, ""))).join("<br>")}</div>
+        ${u.from_source ? `<p class="ferror">You're running from source, so update with <b>git pull</b> instead.</p>` : `<p style="font-size:14px;color:var(--text-3)">PSRelay will close, install the update and reopen. Your consoles and settings are kept.</p>`}`;
+      actions = u.from_source ? `<span class="btn primary" data-focus id="up-close">OK</span>` : `<span class="btn primary" data-focus id="up-install">Install and Restart</span><span class="btn" data-focus id="up-close">Later</span>`;
+    } else if (u.status === "downloading" || u.status === "installing" || u.status === "restarting") {
+      body = `<p>${u.status === "downloading" ? `Downloading v${esc(u.release.version)}…` : u.status === "installing" ? "Checking and unpacking the update…" : "Restarting PSRelay…"}</p>
+        <div class="progress"><i style="transform:scaleX(${u.progress || 0})"></i></div>`;
+    } else if (u.status === "error") {
+      body = `<p class="ferror" style="font-size:16px">${esc(u.error)}</p>`;
+      actions = `<span class="btn primary" data-focus id="up-check">Try Again</span><span class="btn" data-focus id="up-close">Close</span>`;
+    } else if (u.status === "checking") {
+      body = `<p>Checking GitHub for a newer version…</p><div class="progress"><i style="transform:scaleX(.35)"></i></div>`;
+    } else {
+      body = `<p>${u.status === "current" ? `You're on the latest version, v${esc(u.current)}.` : `You have v${esc(u.current || "")}.`}</p>`;
+      actions = `<span class="btn primary" data-focus id="up-check">Check Now</span><span class="btn" data-focus id="up-close">Close</span>`;
+    }
+    m.innerHTML = `<h2>Software update</h2>${body}<div class="actions">${actions}</div>`;
+    const on = (id, f) => { const el = $(id, m); if (el) el.addEventListener("confirm", f); };
+    on("#up-close", () => closeModal(m));
+    on("#up-check", () => { api.check_update(); });
+    on("#up-install", async () => { const r = await api.install_update(); if (!r.ok) toast(r.error, "warn"); });
+    if (!isOpen) openModal(m, { prompts: [["cross", "Select"], ["circle", "Close"]], onBack: () => { if (!busy) closeModal(m); } });
+    else {
+      const first = m.querySelector("[data-focus]");
+      if (first && NAV.top().root === m) NAV.setFocus(first, { instant: true, silent: true });
+    }
+  }
+
+  function openToken() {
+    const m = $("#modal-options");
+    const has = S.update.has_token;
+    m.innerHTML = `<h2>Update access</h2>
+      <p>PSRelay's GitHub repository is private, so the updater needs a read-only token to see new releases. Making the repository public removes this step.</p>
+      <p style="font-size:14px;color:var(--text-2)">On github.com: <b>Settings → Developer settings → Fine-grained tokens → Generate new token</b>. Pick only the PsRelay repository and give it <b>Contents: Read-only</b>. Copy the token, then choose <b>Paste token</b> here. It's stored encrypted for your Windows account.</p>
+      <div class="ferror" id="tok-msg"></div>
+      <div class="actions"><span class="btn primary" data-focus id="tok-paste">Paste Token</span>${has ? `<span class="btn danger" data-focus id="tok-clear">Remove Token</span>` : ""}<span class="btn" data-focus id="tok-close">Close</span></div>`;
+    $("#tok-paste", m).addEventListener("confirm", async () => {
+      const r = await api.set_token_from_clipboard();
+      if (!r.ok) { $("#tok-msg", m).textContent = r.error; return; }
+      S.update = { ...S.update, ...r }; closeModal(m); toast("Token saved. Checking for updates…"); api.check_update(); rerender("adv");
+    });
+    const clear = $("#tok-clear", m);
+    if (clear) clear.addEventListener("confirm", async () => { S.update = { ...S.update, ...(await api.clear_token()) }; closeModal(m); toast("Token removed"); rerender("adv"); });
+    $("#tok-close", m).addEventListener("confirm", () => closeModal(m));
+    openModal(m, { prompts: [["cross", "Select"], ["circle", "Close"]], onBack: () => closeModal(m) });
+  }
+
   // ------------------------------------------------- connect + progress
   const conn = { el: $("#modal-connect"), steps: [], step: -1 };
   function connect(index) {
@@ -412,6 +495,17 @@
         break;
       case "stream_mode": setStreaming(e.on); if (!e.on) S.connecting = false; break;
       case "notice": toast(e.text, e.level); break;
+      case "update": {
+        const { type, ...u } = e;
+        S.update = u;
+        if (u.status === "available" && !S.updateToasted) {
+          S.updateToasted = true;
+          toast(`PSRelay v${u.release.version} is available. Open Advanced → Software update.`);
+        }
+        if ($("#modal-update").classList.contains("show")) openUpdate();
+        if ($("#drawer").classList.contains("show")) rerender("adv");
+        break;
+      }
     }
   };
 
@@ -456,6 +550,7 @@
     api = a;
     const st = await api.get_state();
     S.cfg = st.config; S.registered = st.registered; S.chiakiFound = st.chiaki_found;
+    if (api.get_update_state) { try { S.update = await api.get_update_state(); } catch {} }
     S.focusIndex = Math.min(S.cfg.last_console || 0, Math.max(0, S.cfg.consoles.length - 1));
     renderConsoles();
     renderList($("#stream-list"), STREAM_ROWS, "st");

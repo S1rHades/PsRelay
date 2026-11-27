@@ -108,6 +108,19 @@ pip install -r requirements.txt
 python -m psrelay
 ```
 
+### Updating
+
+PSRelay checks GitHub for a newer release each time it starts. When there is one, you'll see a notice. Open **Advanced → Software update → Install and Restart** and PSRelay will:
+
+1. download the new zip and check it against its SHA-256 checksum,
+2. close, swap in the new version (keeping the old one as `PSRelay.old` until the next update),
+3. reopen. If anything fails, it rolls back to the old version automatically.
+
+Your consoles and settings live in `%APPDATA%\PSRelay`, outside the app folder, so updates never touch them. Updating is disabled during a stream. Keep the PSRelay folder somewhere your account can write to (e.g. `Documents\PSRelay`, not `Program Files`).
+
+> [!NOTE]
+> **While this repository is private**, GitHub only shows its releases to signed-in requests, so the updater needs a token once. On github.com go to *Settings → Developer settings → Fine-grained tokens → Generate new token*, select only the **PsRelay** repository, and grant **Contents: Read-only**. Copy it, then in PSRelay choose **Advanced → Update access → Paste Token**. It's stored encrypted with Windows DPAPI for your user account only. If the repository is made public, no token is needed.
+
 ### Build the .exe yourself
 
 ```powershell
@@ -172,6 +185,7 @@ Start from the defaults (1080p · 60 fps · HEVC · 30 Mbps · D3D11VA) and chan
 | `chiaki stream <nickname> <host> --fullscreen --exit-app-on-stream-exit` | – | Confirm the flags on your build |
 | UI, navigation, on-screen keyboard, overlay | ✅ headless browser with a mock backend | DualSense through SDL, WebView2 rendering |
 | MTU change, ICMP ping | – | Windows + admin |
+| Updater | ✅ version check against the real GitHub API (private-repo path), checksum, safe unzip, rollback script, UI flow | First real v1.0 → v1.1 update on your PC |
 
 To confirm the settings keys on your PC:
 
@@ -219,7 +233,7 @@ The **Release** workflow builds on Windows, checks that the tag matches `__versi
 - Input isolation, so a held PS button reaches PSRelay without also reaching the PS5 (HidHide integration or an upstream chiaki-ng hook)
 - Read chiaki-ng's own stream statistics (decode time, dropped frames) instead of only process-level signals
 - Optional UI sounds
-- In-app chiaki-ng updater
+- Update chiaki-ng from inside PSRelay too
 
 ## Design references
 

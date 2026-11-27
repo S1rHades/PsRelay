@@ -169,7 +169,8 @@ body.streaming #ambient { display: none; }
   position: fixed; top: 0; right: 0; bottom: 0; width: min(640px, 92vw); z-index: 21;
   background: rgba(12, 18, 34, 0.86); backdrop-filter: blur(28px); -webkit-backdrop-filter: blur(28px);
   border-left: 1px solid var(--glass-border); padding: 36px 34px 90px;
-  transform: translateX(105%); transition: transform var(--t-slow) var(--ease-out); overflow: hidden;
+  transform: translateX(105%); transition: transform var(--t-slow) var(--ease-out);
+  overflow-y: auto; scrollbar-width: none;
 }
 .drawer.show { transform: none; }
 .drawer h2 { margin: 0 0 6px; font-size: 28px; font-weight: 600; }

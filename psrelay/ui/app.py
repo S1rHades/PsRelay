@@ -127,6 +127,33 @@ class Api:
         cfg.save()
         return {"ok": True, "config": _config_for_ui(cfg)}
 
+    # ---- updates -----------------------------------------------------------
+    def check_update(self):
+        return self._shell.check_update()
+
+    def install_update(self):
+        return self._shell.install_update()
+
+    def set_token_from_clipboard(self):
+        from ..core import secrets
+
+        text = secrets.read_clipboard_text().strip()
+        if not text:
+            return {"ok": False, "error": "The clipboard is empty. Copy your GitHub token first."}
+        if not (text.startswith("github_pat_") or text.startswith("ghp_")) or " " in text:
+            return {"ok": False, "error": "That doesn't look like a GitHub token (they start with github_pat_ or ghp_)."}
+        secrets.save_token(text)
+        return {"ok": True, **self._shell.update_state()}
+
+    def clear_token(self):
+        from ..core import secrets
+
+        secrets.clear_token()
+        return self._shell.update_state()
+
+    def get_update_state(self):
+        return self._shell.update_state()
+
     # ---- streaming ---------------------------------------------------------
     def connect(self, index):
         return self._shell.connect(index)
@@ -164,6 +191,8 @@ class Shell:
         self.registered: list[str] = []
         self.api = Api(self)
         self.overlay_open = False
+        self.update: dict = {"status": "idle", "release": None, "error": ""}
+        self._update_lock = threading.Lock()
 
         self.main = webview.create_window(
             "PSRelay",
@@ -197,6 +226,8 @@ class Shell:
         self.gamepad = Gamepad(self._on_action, self.cfg.ps_long_press_ms)
         self.gamepad.start()
         self.refresh_chiaki_async()
+        # Check quietly a few seconds after launch; never during a stream.
+        threading.Timer(4.0, lambda: self.check_update(silent=True)).start()
 
     def refresh_chiaki(self):
         self.chiaki_exe = chiaki.find_chiaki(self.cfg.chiaki_path)
@@ -205,6 +236,75 @@ class Shell:
 
     def refresh_chiaki_async(self):
         threading.Thread(target=self.refresh_chiaki, daemon=True).start()
+
+    # ---- updates -----------------------------------------------------------
+    def update_state(self) -> dict:
+        from ..core import secrets, updater
+
+        return {
+            "current": __version__,
+            "from_source": updater.install_dir() is None,
+            "has_token": bool(secrets.load_token()),
+            **{k: v for k, v in self.update.items() if k != "_rel"},
+        }
+
+    def _set_update(self, silent: bool = False, **kw):
+        # `silent` (startup check) is accepted for clarity; the UI only shows
+        # errors when the user opened the update dialog themselves.
+        self.update.update(kw)
+        self._push(self.main, {"type": "update", **self.update_state()})
+
+    def check_update(self, silent: bool = False) -> dict:
+        from ..core import secrets, updater
+
+        if not self._update_lock.acquire(blocking=False):
+            return self.update_state()
+        try:
+            self._set_update(status="checking", error="", silent=silent)
+            try:
+                rel, newer = updater.check(secrets.load_token())
+            except updater.UpdateError as e:
+                self._set_update(status="error", error=str(e), silent=silent)
+                return self.update_state()
+            if rel and newer:
+                self.update["_rel"] = rel
+                self._set_update(status="available", release=rel.as_dict(), silent=silent)
+            else:
+                self._set_update(status="current", release=rel.as_dict() if rel else None, silent=silent)
+            return self.update_state()
+        finally:
+            self._update_lock.release()
+
+    def install_update(self) -> dict:
+        from ..core import secrets, updater
+
+        if self.session and self.session.active:
+            return {"ok": False, "error": "Finish your stream first, then update."}
+        rel = self.update.get("_rel")
+        if rel is None:
+            return {"ok": False, "error": "No update to install. Check for updates first."}
+        if updater.install_dir() is None:
+            return {"ok": False, "error": "You're running PSRelay from source. Update it with 'git pull' instead."}
+
+        def work():
+            try:
+                d = updater.updates_dir()
+                self._set_update(status="downloading", progress=0.0, error="")
+                zip_path = updater.download(rel, d, secrets.load_token(), lambda f: self._set_update(progress=round(f, 3)))
+                self._set_update(status="installing", progress=1.0)
+                new_build = updater.stage(zip_path, d / "staging")
+                updater.apply(new_build, d)
+            except updater.UpdateError as e:
+                self._set_update(status="error", error=str(e))
+                return
+            except Exception as e:  # unexpected: still tell the user, never crash
+                self._set_update(status="error", error=f"Update failed: {e}")
+                return
+            self._set_update(status="restarting")
+            self.quit()
+
+        threading.Thread(target=work, name="psrelay-update", daemon=True).start()
+        return {"ok": True}
 
     def quit(self):
         self.disconnect()

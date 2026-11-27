@@ -1,0 +1,125 @@
+import hashlib
+import io
+import zipfile
+
+import pytest
+
+from psrelay.core import secrets, updater
+
+
+def release_json(tag="v1.1", with_sha=True, prerelease=False):
+    assets = [{"name": f"PSRelay-{tag}-win64.zip", "url": "https://api.github.com/repos/x/y/releases/assets/1", "size": 123}]
+    if with_sha:
+        assets.append({"name": f"PSRelay-{tag}-win64.zip.sha256", "url": "https://api.github.com/repos/x/y/releases/assets/2", "size": 80})
+    assets.append({"name": "source.tar.gz", "url": "u", "size": 1})
+    return {"tag_name": tag, "body": "## notes", "html_url": "https://github.com/x/y/releases/tag/" + tag, "prerelease": prerelease, "assets": assets}
+
+
+def test_version_compare():
+    assert updater.is_newer("v1.1", "1.0")
+    assert updater.is_newer("v1.10", "1.9")  # numeric, not string, comparison
+    assert not updater.is_newer("v1.0", "1.0")
+    assert not updater.is_newer("v0.9", "1.0")
+    assert not updater.is_newer("nightly", "1.0")
+
+
+def test_parse_release_picks_zip_and_checksum():
+    rel = updater.parse_release(release_json())
+    assert rel.version == "1.1" and rel.asset_name == "PSRelay-v1.1-win64.zip"
+    assert rel.sha256_api_url.endswith("/2") and rel.asset_size == 123
+    assert updater.parse_release(release_json(prerelease=True)) is None
+    assert updater.parse_release({"tag_name": "v1.1", "assets": []}) is None
+
+
+def make_zip(files: dict) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        for name, data in files.items():
+            z.writestr(name, data)
+    return buf.getvalue()
+
+
+def test_stage_finds_exe_and_rejects_bad_archives(tmp_path):
+    good = tmp_path / "good.zip"
+    good.write_bytes(make_zip({"PSRelay/PSRelay.exe": "x", "PSRelay/_internal/a.dll": "y"}))
+    assert updater.stage(good, tmp_path / "s1").name == "PSRelay"
+
+    evil = tmp_path / "evil.zip"
+    evil.write_bytes(make_zip({"../../escape.txt": "x", "PSRelay/PSRelay.exe": "x"}))
+    with pytest.raises(updater.UpdateError, match="unsafe"):
+        updater.stage(evil, tmp_path / "s2")
+
+    empty = tmp_path / "empty.zip"
+    empty.write_bytes(make_zip({"readme.txt": "x"}))
+    with pytest.raises(updater.UpdateError, match="PSRelay.exe"):
+        updater.stage(empty, tmp_path / "s3")
+
+
+class FakeResp(io.BytesIO):
+    def __init__(self, data):
+        super().__init__(data)
+        self.headers = {"Content-Length": str(len(data))}
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        self.close()
+
+
+def test_download_verifies_checksum(tmp_path, monkeypatch):
+    payload = make_zip({"PSRelay/PSRelay.exe": "x"})
+    good_sha = hashlib.sha256(payload).hexdigest()
+    rel = updater.parse_release(release_json())
+    rel.asset_size = len(payload)
+
+    def fake_open(sha):
+        def _open(url, token, accept, timeout=15):
+            return FakeResp(payload if url.endswith("/1") else f"{sha}  file.zip".encode())
+        return _open
+
+    monkeypatch.setattr(updater, "_open", fake_open(good_sha))
+    seen = []
+    path = updater.download(rel, tmp_path, progress=seen.append)
+    assert path.read_bytes() == payload and seen[-1] == 1.0
+
+    monkeypatch.setattr(updater, "_open", fake_open("0" * 64))
+    with pytest.raises(updater.UpdateError, match="checksum"):
+        updater.download(rel, tmp_path / "bad")
+    assert not (tmp_path / "bad" / rel.asset_name).exists()
+
+
+def test_redirect_drops_token_on_other_host():
+    import urllib.request
+
+    h = updater._DropAuthOnRedirect()
+    req = updater._request("https://api.github.com/repos/x/y/releases/assets/1", "secret", "application/octet-stream")
+    same = h.redirect_request(req, None, 302, "Found", {}, "https://api.github.com/other")
+    other = h.redirect_request(req, None, 302, "Found", {}, "https://objects.githubusercontent.com/blob?sig=1")
+    assert same.get_header("Authorization") == "Bearer secret"
+    assert other.get_header("Authorization") is None
+    assert isinstance(other, urllib.request.Request)
+
+
+def test_swap_script_has_rollback_and_quotes_paths(tmp_path):
+    install = tmp_path / "Bob's Apps" / "PSRelay"
+    s = updater.build_swap_script(4242, install, tmp_path / "staging" / "PSRelay", tmp_path / "update.log")
+    assert "Bob''s Apps" in s  # PowerShell single-quote escaping
+    assert "WaitForExit" in s and "4242" in s
+    assert "rolling back" in s and "chiaki-ng" in s
+    assert s.rstrip().endswith("-WorkingDirectory $install")
+
+
+def test_apply_refuses_from_source(tmp_path):
+    with pytest.raises(updater.UpdateError, match="source"):
+        updater.apply(tmp_path, tmp_path)
+
+
+def test_token_roundtrip(tmp_path):
+    p = tmp_path / "tok.bin"
+    assert secrets.load_token(p) == ""
+    secrets.save_token("  github_pat_abc  ", p)
+    assert secrets.load_token(p) == "github_pat_abc"
+    assert b"github_pat_abc" not in p.read_bytes()
+    secrets.clear_token(p)
+    assert secrets.load_token(p) == ""

@@ -15,6 +15,7 @@
     const emit = (e) => setTimeout(() => PSR.onEvent(e), 0);
     const ipOk = (s) => /^\s*(\d{1,3}\.){3}\d{1,3}\s*$/.test(s) && s.trim().split(".").every((n) => +n <= 255);
     let timers = [];
+    let upd = { current: "1.0", from_source: false, has_token: false, status: "idle", release: null, error: "" };
     return {
       get_state: async () => ({ version: "dev", config: cfg, chiaki_found: "C:\\Program Files\\chiaki-ng\\chiaki.exe", registered: ["PS5-123", "PS5-456"], streaming: false }),
       get_telemetry: async () => ({ battery: { connected: true, pct: 55, wired: false }, ping_ms: 3.1, jitter_ms: 1.2, loss_pct: 0, watchdog: { state: "streaming", inbound_kbps: 29800, recoveries: 0, reason: "Streaming" } }),
@@ -34,6 +35,11 @@
       },
       disconnect: async () => { timers.forEach(clearTimeout); emit({ type: "stream_mode", on: false }); emit({ type: "watchdog", state: "stopped", reason: "Stream ended" }); return true; },
       reconnect: async () => true, close_overlay: async () => true, quit: async () => {},
+      get_update_state: async () => upd,
+      check_update: async () => { upd = { ...upd, status: "available", release: { version: "1.1", tag: "v1.1", notes: "### Streaming core\n- Example change one\n- Example change two", size: 31000000 } }; emit({ type: "update", ...upd }); return upd; },
+      install_update: async () => { let f = 0; const t = setInterval(() => { f += 0.2; upd = { ...upd, status: f >= 1 ? "installing" : "downloading", progress: Math.min(1, f) }; emit({ type: "update", ...upd }); if (f >= 1) clearInterval(t); }, 300); return { ok: true }; },
+      set_token_from_clipboard: async () => ({ ok: false, error: "The clipboard is empty. Copy your GitHub token first." }),
+      clear_token: async () => ({ ...upd, has_token: false }),
     };
   }
 
