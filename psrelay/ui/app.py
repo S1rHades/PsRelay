@@ -226,8 +226,22 @@ class Shell:
         self.gamepad = Gamepad(self._on_action, self.cfg.ps_long_press_ms)
         self.gamepad.start()
         self.refresh_chiaki_async()
+        self._report_last_update()
         # Check quietly a few seconds after launch; never during a stream.
         threading.Timer(4.0, lambda: self.check_update(silent=True)).start()
+
+    def _report_last_update(self):
+        from ..core import updater
+
+        res = updater.read_result(updater.updates_dir())
+        if res is None:
+            return
+        if res["ok"]:
+            text, level = f"Updated to PSRelay v{res['to']}.", "info"
+        else:
+            text, level = f"The last update didn't install, so PSRelay kept v{__version__}. Details: {res['log']}", "warn"
+        # Give the page a moment to finish its first render before the toast.
+        threading.Timer(1.0, lambda: self._push(self.main, {"type": "notice", "level": level, "text": text, "long": True})).start()
 
     def refresh_chiaki(self):
         self.chiaki_exe = chiaki.find_chiaki(self.cfg.chiaki_path)
@@ -293,6 +307,7 @@ class Shell:
                 zip_path = updater.download(rel, d, secrets.load_token(), lambda f: self._set_update(progress=round(f, 3)))
                 self._set_update(status="installing", progress=1.0)
                 new_build = updater.stage(zip_path, d / "staging")
+                updater.write_marker(d, rel.version)
                 updater.apply(new_build, d)
             except updater.UpdateError as e:
                 self._set_update(status="error", error=str(e))

@@ -20,10 +20,10 @@
   tickClock();
 
   let toastTimer = 0;
-  function toast(text, level = "info") {
+  function toast(text, level = "info", ms = 2200) {
     const t = $("#toast");
     t.textContent = text; t.className = `toast show ${level}`;
-    clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.className = "toast"), 2200);
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.className = "toast"), ms);
   }
 
   // ---------------------------------------------------------------- tabs
@@ -494,7 +494,7 @@
         updateHero($(`#card-${S.focusIndex}`) || $("#card-add"));
         break;
       case "stream_mode": setStreaming(e.on); if (!e.on) S.connecting = false; break;
-      case "notice": toast(e.text, e.level); break;
+      case "notice": toast(e.text, e.level, e.long ? 7000 : 2200); break;
       case "update": {
         const { type, ...u } = e;
         S.update = u;
@@ -550,6 +550,7 @@
     api = a;
     const st = await api.get_state();
     S.cfg = st.config; S.registered = st.registered; S.chiakiFound = st.chiaki_found;
+    $("#app-version").textContent = `v${st.version}`;
     if (api.get_update_state) { try { S.update = await api.get_update_state(); } catch {} }
     S.focusIndex = Math.min(S.cfg.last_console || 0, Math.max(0, S.cfg.consoles.length - 1));
     renderConsoles();

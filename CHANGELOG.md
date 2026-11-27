@@ -3,6 +3,15 @@
 PSRelay uses sequential versions: v1.0, v1.1, v1.2, …
 Each `## v1.X` section below becomes the notes of that GitHub Release.
 
+## v1.1
+
+A small update, mainly so the built-in updater can be tested from v1.0.
+
+- After an update, PSRelay tells you when it reopens whether it worked ("Updated to PSRelay v1.1"). If the update was rolled back, it says so and shows where the log is
+- The Advanced drawer shows the installed version next to its title
+- Long notices stay on screen longer
+- Releases are now published by bumping the version on `main`, not only by pushing a tag
+
 ## v1.0
 
 First public build. Built and tested on Windows in CI, but not yet tested with a real PS5. Please report anything that misbehaves.

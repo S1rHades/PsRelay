@@ -256,6 +256,51 @@ Start-Process -FilePath (Join-Path $install 'PSRelay.exe') -WorkingDirectory $in
 """
 
 
+MARKER = "pending-update.json"
+
+
+def write_marker(updates_dir: Path, to_version: str) -> None:
+    """Remember what we're updating to, so the next launch can report the result."""
+    (updates_dir / MARKER).write_text(json.dumps({"from": __version__, "to": to_version}), encoding="utf-8")
+
+
+def read_result(updates_dir: Path, current: str = __version__) -> dict | None:
+    """After a restart: {'ok': bool, 'from':, 'to':, 'log':} for the last update, once."""
+    marker = updates_dir / MARKER
+    try:
+        data = json.loads(marker.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return _result_from_log(updates_dir, current)
+    try:
+        marker.unlink()
+    except OSError:
+        pass
+    if not isinstance(data, dict) or "to" not in data:
+        return None
+    return {"ok": current == data["to"], "from": data.get("from", "?"), "to": data["to"], "log": str(updates_dir / "update.log")}
+
+
+def _result_from_log(updates_dir: Path, current: str) -> dict | None:
+    """Fallback for updates started by v1.0, which wrote update.log but no marker.
+
+    Reports the newest log outcome once, tracked by the log's modification time.
+    """
+    log = updates_dir / "update.log"
+    seen = updates_dir / "update.log.reported"
+    try:
+        mtime = str(log.stat().st_mtime_ns)
+        if seen.exists() and seen.read_text(encoding="utf-8").strip() == mtime:
+            return None
+        lines = [line for line in log.read_text(encoding="utf-8-sig", errors="replace").splitlines() if line.strip()]
+        seen.write_text(mtime, encoding="utf-8")
+    except OSError:
+        return None
+    last = next((line for line in reversed(lines) if "update installed" in line or "update failed" in line), "")
+    if not last:
+        return None
+    return {"ok": "update installed" in last, "from": "?", "to": current, "log": str(log)}
+
+
 def apply(new_build: Path, updates_dir: Path) -> None:
     """Start the swap script and return; the caller must quit right after."""
     install = install_dir()

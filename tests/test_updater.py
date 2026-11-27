@@ -123,3 +123,24 @@ def test_token_roundtrip(tmp_path):
     assert b"github_pat_abc" not in p.read_bytes()
     secrets.clear_token(p)
     assert secrets.load_token(p) == ""
+
+
+def test_update_result_marker(tmp_path):
+    assert updater.read_result(tmp_path) is None
+    updater.write_marker(tmp_path, "1.1")
+    ok = updater.read_result(tmp_path, current="1.1")
+    assert ok["ok"] and ok["to"] == "1.1"
+    assert updater.read_result(tmp_path) is None  # reported once
+    updater.write_marker(tmp_path, "1.1")
+    assert updater.read_result(tmp_path, current="1.0")["ok"] is False
+
+
+def test_result_from_v1_0_log_is_reported_once(tmp_path):
+    (tmp_path / "update.log").write_text("2026-11-27 10:00:00Z waiting\n2026-11-27 10:00:01Z update installed\n")
+    res = updater.read_result(tmp_path, current="1.1")
+    assert res["ok"] and res["to"] == "1.1"
+    assert updater.read_result(tmp_path, current="1.1") is None
+    (tmp_path / "update.log").write_text("x update failed: boom\n")
+    import os
+    os.utime(tmp_path / "update.log", ns=(1, 10**18))
+    assert updater.read_result(tmp_path, current="1.1")["ok"] is False
