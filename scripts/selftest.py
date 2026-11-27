@@ -24,6 +24,10 @@ REPORT = Path(os.environ.get("APPDATA", "")) / "PSRelay" / "self-test.txt"
 TIMEOUT = 60
 
 
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
+
 def log(msg):
     print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
 

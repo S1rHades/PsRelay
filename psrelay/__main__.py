@@ -82,7 +82,13 @@ def main(argv=None) -> int:
     args = p.parse_args(argv)
 
     if args.self_test:
-        return self_test()
+        code = self_test()
+        # Exit hard: after a failed .NET load the interpreter can hang on
+        # shutdown, and a self-test must always finish.
+        import os
+
+        sys.stdout and sys.stdout.flush()
+        os._exit(code)
 
     if args.dump_chiaki_settings or args.dry_run:
         from .core.config import app_dir
