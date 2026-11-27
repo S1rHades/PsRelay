@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.3
 
 ### Settings behind the gear
 - All settings now live under the **gear** at the top right: **Streaming** first, then **Advanced** as its own section below. The separate Stream tab is gone
