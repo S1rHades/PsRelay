@@ -94,8 +94,12 @@ flowchart LR
 
 ### Option A: download a release
 
-1. Download `PSRelay-v1.X-win64.zip` from [Releases](../../releases) and unzip it anywhere.
-2. Run `PSRelay.exe`.
+1. Download `PSRelay-v1.X-win64.zip` from [Releases](../../releases).
+2. Right-click it and choose **Extract All…**. Extract to a folder you own, e.g. `Documents\PSRelay-app` (not `Program Files`, which the updater can't write to).
+3. Open the extracted `PSRelay` folder and run `PSRelay.exe`.
+
+> [!WARNING]
+> Don't run `PSRelay.exe` straight from inside the zip. Windows copies out only the `.exe`, not the `_internal` folder beside it, and you get **"Failed to load Python DLL … python312.dll"**. Extract first.
 
 ### Option B: run from source
 

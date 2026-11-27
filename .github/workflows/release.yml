@@ -57,13 +57,30 @@ jobs:
         shell: pwsh
         run: |
           $zip = "PSRelay-${{ steps.ver.outputs.tag }}-win64.zip"
-          Compress-Archive -Path dist/PSRelay -DestinationPath $zip
+          # Running PSRelay.exe from inside the zip fails ("Failed to load Python
+          # DLL") because Windows copies out only the .exe, so say so up front.
+          $howto = @(
+            "HOW TO INSTALL PSRELAY",
+            "",
+            "1. Don't run PSRelay.exe from inside this zip. It won't start.",
+            "2. Right-click the zip and choose 'Extract All...' (or use 'Extract all' at the top of this window).",
+            "3. Extract to a folder you own, e.g. Documents\PSRelay-app (not Program Files).",
+            "4. Open the extracted PSRelay folder and run PSRelay.exe. Keep the _internal folder next to it.",
+            "",
+            "Updates install themselves from inside the app: Advanced -> Software update."
+          ) -join "`r`n"
+          Set-Content -Path "dist/HOW TO INSTALL.txt" -Value $howto -Encoding utf8
+          Compress-Archive -Path dist/PSRelay, "dist/HOW TO INSTALL.txt" -DestinationPath $zip
           # The in-app updater refuses a download that doesn't match this checksum.
           $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLower()
           Set-Content -NoNewline -Encoding ascii -Path "$zip.sha256" -Value "$hash  $zip"
       - name: Release notes from CHANGELOG.md
         if: steps.ver.outputs.exists == 'false'
-        run: python scripts/changelog_section.py "${{ steps.ver.outputs.tag }}" release-notes.md
+        shell: pwsh
+        run: |
+          python scripts/changelog_section.py "${{ steps.ver.outputs.tag }}" body.md
+          $intro = "> **Install:** download ``PSRelay-${{ steps.ver.outputs.tag }}-win64.zip``, right-click it, choose **Extract All**, then run ``PSRelay.exe`` from the extracted folder. Running it from inside the zip fails with *Failed to load Python DLL*.`n`n"
+          Set-Content -Path release-notes.md -Value ($intro + (Get-Content -Raw body.md)) -Encoding utf8
       - uses: softprops/action-gh-release@v2
         if: steps.ver.outputs.exists == 'false'
         with:

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Release zips include a "HOW TO INSTALL.txt", and release notes start with install steps, because running PSRelay.exe from inside the zip fails with "Failed to load Python DLL"
+
 PSRelay uses sequential versions: v1.0, v1.1, v1.2, …
 Each `## v1.X` section below becomes the notes of that GitHub Release.
 
