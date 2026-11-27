@@ -63,7 +63,7 @@ jobs:
           Set-Content -NoNewline -Encoding ascii -Path "$zip.sha256" -Value "$hash  $zip"
       - name: Release notes from CHANGELOG.md
         if: steps.ver.outputs.exists == 'false'
-        run: python scripts/changelog_section.py "${{ steps.ver.outputs.tag }}" > release-notes.md
+        run: python scripts/changelog_section.py "${{ steps.ver.outputs.tag }}" release-notes.md
       - uses: softprops/action-gh-release@v2
         if: steps.ver.outputs.exists == 'false'
         with:
