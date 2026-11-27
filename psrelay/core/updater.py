@@ -227,14 +227,30 @@ $install = {_ps_quote(install)}
 $new = {_ps_quote(new_build)}
 $old = {_ps_quote(old)}
 $log = {_ps_quote(log)}
+# Never stand inside the folder being renamed: a process's current folder
+# can't be renamed on Windows (the v1.2 -> v1.3 "in use" failure).
+Set-Location -LiteralPath (Split-Path -Parent $log)
 function Log($m) {{ Add-Content -Path $log -Value ("{{0:u}} {{1}}" -f (Get-Date), $m) }}
 try {{
   Log "waiting for PSRelay (pid {pid}) to exit"
   $p = Get-Process -Id {pid} -ErrorAction SilentlyContinue
   if ($p) {{ $p.WaitForExit(30000) | Out-Null }}
-  Start-Sleep -Milliseconds 500
+  # Then for anything else still running from the install folder (a second
+  # PSRelay, a bundled chiaki-ng), up to 15 s.
+  $deadline = (Get-Date).AddSeconds(15)
+  while ((Get-Date) -lt $deadline) {{
+    $busy = @(Get-Process -ErrorAction SilentlyContinue | Where-Object {{ $_.Path -and $_.Path.StartsWith($install + '\', [StringComparison]::OrdinalIgnoreCase) }})
+    if ($busy.Count -eq 0) {{ break }}
+    Start-Sleep -Milliseconds 500
+  }}
   if (Test-Path $old) {{ Remove-Item -Recurse -Force $old }}
-  Rename-Item -Path $install -NewName (Split-Path $old -Leaf)
+  # WebView2 helper processes can hold the folder for a moment after exit.
+  $renamed = $false
+  for ($i = 1; $i -le 30 -and -not $renamed; $i++) {{
+    try {{ Rename-Item -Path $install -NewName (Split-Path $old -Leaf); $renamed = $true }}
+    catch {{ if ($i -eq 30) {{ throw }}; Start-Sleep -Milliseconds 500 }}
+  }}
+  if ($i -gt 2) {{ Log "install folder was busy; renamed after $($i - 1) tries" }}
   try {{
     Move-Item -Path $new -Destination $install
     $chiaki = Join-Path $old 'chiaki-ng'
@@ -252,7 +268,7 @@ try {{
 }} catch {{
   Log "update failed: $_"
 }}
-Start-Process -FilePath (Join-Path $install 'PSRelay.exe') -WorkingDirectory $install
+Start-Process -FilePath (Join-Path $install 'PSRelay.exe') -WorkingDirectory (Split-Path -Parent $log)
 """
 
 
@@ -316,6 +332,7 @@ def apply(new_build: Path, updates_dir: Path) -> None:
         ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", str(script)],
         creationflags=0x08000000 | 0x00000200,  # CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP
         close_fds=True,
+        cwd=str(updates_dir),  # not the install folder, which the helper must rename
     )
 
 

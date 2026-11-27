@@ -107,7 +107,7 @@ def test_swap_script_has_rollback_and_quotes_paths(tmp_path):
     assert "Bob''s Apps" in s  # PowerShell single-quote escaping
     assert "WaitForExit" in s and "4242" in s
     assert "rolling back" in s and "chiaki-ng" in s
-    assert s.rstrip().endswith("-WorkingDirectory $install")
+    assert s.rstrip().endswith("-WorkingDirectory (Split-Path -Parent $log)")
 
 
 def test_apply_refuses_from_source(tmp_path):
@@ -144,3 +144,28 @@ def test_result_from_v1_0_log_is_reported_once(tmp_path):
     import os
     os.utime(tmp_path / "update.log", ns=(1, 10**18))
     assert updater.read_result(tmp_path, current="1.1")["ok"] is False
+
+
+def test_swap_script_never_stands_in_install_folder(tmp_path):
+    install = tmp_path / "PSRelay"
+    upd = tmp_path / "updates"
+    s = updater.build_swap_script(1, install, upd / "staging" / "PSRelay", upd / "update.log")
+    first_cmd = s.index("Set-Location")
+    assert first_cmd < s.index("Rename-Item")  # leaves before renaming
+    assert "Set-Location -LiteralPath (Split-Path -Parent $log)" in s
+    assert "-le 30" in s  # rename is retried while helpers exit
+    assert "-WorkingDirectory $install" not in s  # relaunched PSRelay doesn't lock it either
+
+
+def test_apply_starts_helper_outside_install_folder(tmp_path, monkeypatch):
+    install = tmp_path / "PSRelay"
+    install.mkdir()
+    upd = tmp_path / "updates"
+    upd.mkdir()
+    calls = {}
+    monkeypatch.setattr(updater, "install_dir", lambda: install)
+    monkeypatch.setattr(updater.sys, "platform", "win32")
+    monkeypatch.setattr(updater.subprocess, "Popen", lambda *a, **k: calls.update(k) or None)
+    updater.apply(tmp_path / "staging", upd)
+    assert calls["cwd"] == str(upd)
+    assert not calls["cwd"].startswith(str(install))

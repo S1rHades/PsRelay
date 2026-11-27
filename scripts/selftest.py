@@ -65,6 +65,35 @@ def run(skip_unblock: bool) -> int:
     return code
 
 
+def update_swap_test() -> bool:
+    """End-to-end: install a copy, start it FROM its own folder (as a double-
+    click does), let it apply a staged update to itself, and check the swap."""
+    import shutil
+    import tempfile
+
+    tmp = Path(tempfile.mkdtemp(prefix="psrelay-update-"))
+    install = tmp / "apps" / "PSRelay"
+    updates = tmp / "updates"
+    staged = updates / "staging" / "PSRelay"
+    shutil.copytree(DIST, install)
+    shutil.copytree(DIST, staged)
+    (staged / "NEW-BUILD.txt").write_text("staged")
+    log(f"update test: starting {install / 'PSRelay.exe'} with its own folder as the current directory")
+    subprocess.run([str(install / "PSRelay.exe"), "--apply-staged", str(staged), "--updates-dir", str(updates)],
+                   cwd=str(install), timeout=TIMEOUT)
+    ok = False
+    for _ in range(80):  # up to 40 s for the helper to finish
+        text = (updates / "update.log").read_text(errors="replace") if (updates / "update.log").exists() else ""
+        if "update installed" in text or "update failed" in text:
+            break
+        time.sleep(0.5)
+    subprocess.run(["taskkill", "/F", "/T", "/IM", "PSRelay.exe"], capture_output=True)  # the relaunched app
+    print(text, flush=True)
+    ok = "update installed" in text and (install / "NEW-BUILD.txt").exists() and (install.parent / "PSRelay.old").exists()
+    log("update test: " + ("PASS (folder swapped, old copy kept)" if ok else "FAIL"))
+    return ok
+
+
 def main() -> int:
     if not EXE.exists():
         log(f"missing {EXE}")
@@ -78,6 +107,9 @@ def main() -> int:
     log(f"files still marked afterwards: {count_marked()}")
     if code != 0:
         log("FAIL: PSRelay doesn't start from a downloaded-style build")
+        return 1
+    log("startup: PASS")
+    if not update_swap_test():
         return 1
     log("PASS")
     return 0

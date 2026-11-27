@@ -33,8 +33,26 @@ def unblock_own_files() -> int:
     return removed
 
 
+def leave_install_folder() -> None:
+    """Run from the settings folder, not the install folder.
+
+    Double-clicking PSRelay.exe makes its folder the current directory, and
+    child processes (WebView2, the updater) inherit it. Windows can't rename
+    a folder that is any process's current directory, which broke updates.
+    """
+    if sys.platform != "win32" or not getattr(sys, "frozen", False):
+        return
+    target = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "PSRelay")
+    try:
+        os.makedirs(target, exist_ok=True)
+        os.chdir(target)
+    except OSError:
+        pass
+
+
 if __name__ == "__main__":
     unblock_own_files()
+    leave_install_folder()
     from psrelay.__main__ import main
 
     sys.exit(main())

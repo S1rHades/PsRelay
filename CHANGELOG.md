@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Fixed: in-app updates failed with "in use".** The update helper started inside PSRelay's own folder, and Windows won't rename a folder a program is standing in. PSRelay now runs from its settings folder, the helper starts from the updates folder, and the helper retries for a few seconds while leftover processes close
+- CI now runs a real update end to end: it starts PSRelay from inside its install folder (like a double-click) and checks that the swap completes
+- **If you're on v1.3:** its built-in updater still has this bug, so install the next version by hand once (extract the zip over your PSRelay folder). Updates after that work from inside the app
+
 ## v1.3
 
 ### Settings behind the gear

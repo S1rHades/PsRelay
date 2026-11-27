@@ -79,7 +79,18 @@ def main(argv=None) -> int:
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--debug", action="store_true")
     p.add_argument("--self-test", action="store_true", help="load the window backend (.NET/WebView2) and exit")
+    # CI only: run the real folder swap with an already-staged build.
+    p.add_argument("--apply-staged", metavar="FOLDER", help=argparse.SUPPRESS)
+    p.add_argument("--updates-dir", metavar="FOLDER", help=argparse.SUPPRESS)
     args = p.parse_args(argv)
+
+    if args.apply_staged:
+        from pathlib import Path
+
+        from .core import updater
+
+        updater.apply(Path(args.apply_staged), Path(args.updates_dir or updater.updates_dir()))
+        return 0
 
     if args.self_test:
         code = self_test()
