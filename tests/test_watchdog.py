@@ -1,0 +1,157 @@
+"""Watchdog behaviour, driven with a fake clock and a scripted fake process."""
+
+from psrelay.core.config import WatchdogSettings
+from psrelay.core.watchdog import State, Watchdog
+
+KB = 1000 // 8  # bytes per kilobit
+
+
+class Clock:
+    def __init__(self):
+        self.t = 0.0
+
+    def __call__(self):
+        return self.t
+
+
+class FakeChiaki:
+    """rate_kbps(t) scripts the inbound data rate; exit_at / hang_from script faults."""
+
+    def __init__(self, clock, rate_kbps, exit_at=None, exit_code=1, hang_from=None):
+        self.clock, self.rate, self.exit_at, self.code, self.hang_from = clock, rate_kbps, exit_at, exit_code, hang_from
+        self.start = clock()
+        self.bytes = 0.0
+        self.last = clock()
+        self.killed = False
+
+    def poll(self):
+        if self.killed:
+            return -9
+        if self.exit_at is not None and self.clock() - self.start >= self.exit_at:
+            return self.code
+        return None
+
+    def inbound_bytes(self):
+        now = self.clock()
+        self.bytes += self.rate(now - self.start) * KB * (now - self.last)
+        self.last = now
+        return int(self.bytes)
+
+    def is_hung(self):
+        return self.hang_from is not None and self.clock() - self.start >= self.hang_from
+
+
+def run(wd, clock, seconds, step=0.5):
+    end = clock.t + seconds
+    while clock.t < end:
+        clock.t += step
+        wd.tick()
+
+
+def make(scripts, **cfg):
+    clock = Clock()
+    launched, states = [], []
+    queue = list(scripts)
+
+    def launch():
+        p = FakeChiaki(clock, **queue.pop(0)) if queue else FakeChiaki(clock, rate_kbps=lambda t: 30000)
+        launched.append(p)
+        return p
+
+    def kill(p):
+        p.killed = True
+
+    wd = Watchdog(WatchdogSettings(**cfg), launch, kill, on_change=lambda s: states.append(s.state), clock=clock)
+    return wd, clock, launched, states
+
+
+def test_healthy_stream_reaches_streaming_and_stays():
+    wd, clock, launched, states = make([dict(rate_kbps=lambda t: 30000)])
+    wd.start()
+    run(wd, clock, 60)
+    assert wd.status.state == State.STREAMING
+    assert len(launched) == 1
+    assert 25000 < wd.status.inbound_kbps < 35000
+
+
+def test_udp_stall_triggers_clean_reconnect():
+    # Streams for 10s, then data stops (Wi-Fi drop). Second launch is healthy.
+    wd, clock, launched, states = make([dict(rate_kbps=lambda t: 30000 if t < 10 else 0)], stall_timeout_s=4)
+    wd.start()
+    run(wd, clock, 30)
+    assert launched[0].killed
+    assert len(launched) == 2
+    assert State.RECOVERING in states
+    assert wd.status.state == State.STREAMING
+    assert wd.status.recoveries == 1
+
+
+def test_brief_dip_shorter_than_timeout_is_ignored():
+    wd, clock, launched, _ = make([dict(rate_kbps=lambda t: 0 if 10 <= t < 12 else 30000)], stall_timeout_s=4)
+    wd.start()
+    run(wd, clock, 30)
+    assert len(launched) == 1 and wd.status.state == State.STREAMING
+
+
+def test_crash_restarts_but_clean_exit_does_not():
+    wd, clock, launched, _ = make([dict(rate_kbps=lambda t: 30000, exit_at=8, exit_code=3)])
+    wd.start()
+    run(wd, clock, 20)
+    assert len(launched) == 2 and wd.status.state == State.STREAMING
+
+    wd, clock, launched, _ = make([dict(rate_kbps=lambda t: 30000, exit_at=8, exit_code=0)])
+    wd.start()
+    run(wd, clock, 20)
+    assert len(launched) == 1 and wd.status.state == State.STOPPED
+
+
+def test_hung_window_is_killed_and_restarted():
+    wd, clock, launched, _ = make([dict(rate_kbps=lambda t: 30000, hang_from=10)], hang_timeout_s=5)
+    wd.start()
+    run(wd, clock, 30)
+    assert launched[0].killed and len(launched) == 2
+
+
+def test_handshake_timeout_when_console_never_answers():
+    dead = dict(rate_kbps=lambda t: 0)
+    wd, clock, launched, _ = make([dead] * 10, handshake_timeout_s=10, max_recoveries=2)
+    wd.start()
+    run(wd, clock, 120)
+    assert wd.status.state == State.FAILED
+    assert len(launched) == 3  # first try + 2 recoveries, then give up
+    assert "Gave up" in wd.status.reason
+
+
+def test_backoff_grows():
+    dead = dict(rate_kbps=lambda t: 0, exit_at=1, exit_code=1)
+    wd, clock, launched, _ = make([dead] * 10, max_recoveries=3)
+    wd.start()
+    times = []
+    orig = wd._launch
+
+    def timed():
+        times.append(clock.t)
+        return orig()
+
+    wd._launch = timed
+    run(wd, clock, 60, step=0.25)
+    gaps = [b - a for a, b in zip(times, times[1:])]
+    assert all(later > earlier for earlier, later in zip(gaps, gaps[1:]))
+
+
+def test_user_stop_kills_and_never_restarts():
+    wd, clock, launched, _ = make([dict(rate_kbps=lambda t: 30000)])
+    wd.start()
+    run(wd, clock, 10)
+    wd.stop_by_user()
+    run(wd, clock, 30)
+    assert launched[0].killed and len(launched) == 1 and wd.status.state == State.STOPPED
+
+
+def test_launch_failure_reports_failed():
+    def boom():
+        raise FileNotFoundError("chiaki.exe")
+
+    wd = Watchdog(WatchdogSettings(), boom, lambda p: None)
+    wd.start()
+    assert wd.status.state == State.FAILED and "chiaki.exe" in wd.status.reason

@@ -1,0 +1,46 @@
+// Waits for pywebview's JS bridge. When the page is opened in a plain browser
+// (UI development, screenshots, tests) it falls back to an in-page mock so the
+// whole interface can be driven without Windows, chiaki-ng or a console.
+(function () {
+  window.PSR = window.PSR || { onEvent() {} };
+
+  function mock() {
+    const cfg = {
+      chiaki_path: "", chiaki_extra_args: ["--fullscreen"], exit_on_stream_end: true, ps_long_press_ms: 600,
+      stream: { bitrate_mbps: 30, resolution: 1080, fps: 60, codec: "h265", hw_decoder: "d3d11va", mtu: null },
+      watchdog: { handshake_timeout_s: 25, stall_timeout_s: 4, stall_min_kbps: 300, hang_timeout_s: 5, max_recoveries: 3, recovery_window_s: 120 },
+      consoles: [{ name: "Living Room PS5", host: "192.168.1.20", nickname: "PS5-123" }, { name: "Bedroom PS5", host: "192.168.1.31", nickname: "PS5-456" }],
+      last_console: 0, limits: { bitrate: [15, 50], resolutions: [720, 1080], fps: [30, 60] },
+    };
+    const emit = (e) => setTimeout(() => PSR.onEvent(e), 0);
+    const ipOk = (s) => /^\s*(\d{1,3}\.){3}\d{1,3}\s*$/.test(s) && s.trim().split(".").every((n) => +n <= 255);
+    let timers = [];
+    return {
+      get_state: async () => ({ version: "dev", config: cfg, chiaki_found: "C:\\Program Files\\chiaki-ng\\chiaki.exe", registered: ["PS5-123", "PS5-456"], streaming: false }),
+      get_telemetry: async () => ({ battery: { connected: true, pct: 55, wired: false }, ping_ms: 3.1, jitter_ms: 1.2, loss_pct: 0, watchdog: { state: "streaming", inbound_kbps: 29800, recoveries: 0, reason: "Streaming" } }),
+      validate_host: async (s) => (ipOk(s) ? { value: s.trim(), error: null } : { value: null, error: "An IP address has four numbers, like 192.168.1.20." }),
+      validate_pin: async (s) => { const d = s.replace(/\D/g, ""); return d.length === 8 ? { value: d, error: null } : { value: null, error: `The PIN has 8 digits; you entered ${d.length}.` }; },
+      add_console: async (name, host, nick) => { cfg.consoles.push({ name: name || nick, host, nickname: nick }); return { ok: true, config: cfg }; },
+      remove_console: async (i) => { cfg.consoles.splice(i, 1); return cfg; },
+      discover: async () => [{ host: "192.168.1.20", name: "PS5-123", awake: true, type: "PS5" }, { host: "192.168.1.31", name: "PS5-456", awake: false, type: "PS5" }],
+      refresh_registered: async () => ({ registered: ["PS5-123", "PS5-456"], chiaki_found: "C:\\chiaki-ng\\chiaki.exe" }),
+      open_chiaki_for_registration: async () => ({ ok: true }),
+      save_settings: async (d) => { Object.assign(cfg.stream, d.stream || {}); Object.assign(cfg.watchdog, d.watchdog || {}); return { ok: true, config: cfg }; },
+      connect: async () => {
+        timers.forEach(clearTimeout); timers = [];
+        const steps = ["Locating chiaki-ng", "Applying stream settings", "Tuning network", "Connecting to console", "Streaming"];
+        steps.forEach((_, i) => timers.push(setTimeout(() => emit({ type: "progress", step: i, steps }), 250 + i * 450)));
+        return { ok: true };
+      },
+      disconnect: async () => { timers.forEach(clearTimeout); emit({ type: "stream_mode", on: false }); emit({ type: "watchdog", state: "stopped", reason: "Stream ended" }); return true; },
+      reconnect: async () => true, close_overlay: async () => true, quit: async () => {},
+    };
+  }
+
+  // The mock is opt-in (index.html#mock) so the real app can never show fake consoles.
+  window.API = new Promise((resolve) => {
+    if (location.hash === "#mock") return resolve(mock());
+    if (window.pywebview && window.pywebview.api && window.pywebview.api.get_state) return resolve(window.pywebview.api);
+    window.addEventListener("pywebviewready", () => resolve(window.pywebview.api));
+  });
+})();

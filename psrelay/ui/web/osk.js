@@ -1,0 +1,79 @@
+// On-screen keyboard, so text entry never needs a mouse or physical keyboard.
+// Square = backspace, Triangle = space, Options = done, Circle = cancel.
+(function () {
+  const LAYOUTS = {
+    ip: [["1", "2", "3"], ["4", "5", "6"], ["7", "8", "9"], [".", "0", ":"]],
+    pin: [["1", "2", "3"], ["4", "5", "6"], ["7", "8", "9"], ["0"]],
+    text: [
+      ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"],
+      ["q", "w", "e", "r", "t", "y", "u", "i", "o", "p"],
+      ["a", "s", "d", "f", "g", "h", "j", "k", "l", "-"],
+      ["z", "x", "c", "v", "b", "n", "m", ".", "_", "\\"],
+    ],
+  };
+  const el = document.getElementById("osk");
+  const scrim = document.getElementById("osk-scrim");
+  let state = null;
+
+  function render() {
+    const rows = LAYOUTS[state.layout].map((r) => `<div class="krow">${r.map((k) => `<span class="key" data-focus data-k="${k}">${k}</span>`).join("")}</div>`).join("");
+    const extra = state.layout === "text"
+      ? `<span class="key wide" data-focus data-k="SHIFT">⇧ Shift</span><span class="key wide" data-focus data-k=" " style="min-width:240px">Space</span>`
+      : "";
+    el.innerHTML = `<div class="preview" id="osk-preview"></div>${rows}<div class="krow">${extra}<span class="key wide" data-focus data-k="BS">⌫ Delete</span><span class="key wide done" data-focus data-k="DONE">Done</span></div>`;
+    paint();
+  }
+  function paint() {
+    const p = el.querySelector("#osk-preview");
+    const shown = state.mask ? state.value.replace(/./g, "•") : state.value;
+    p.innerHTML = `${escapeHtml(shown) || `<span style="color:rgba(255,255,255,.4)">${escapeHtml(state.placeholder || "")}</span>`}<span class="caret"></span>`;
+    if (state.onInput) state.onInput(state.value);
+  }
+  function escapeHtml(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]); }
+
+  function press(k) {
+    if (k === "BS") state.value = state.value.slice(0, -1);
+    else if (k === "DONE") return finish(true);
+    else if (k === "SHIFT") { state.shift = !state.shift; el.querySelectorAll(".key[data-k]").forEach((n) => { if (n.dataset.k.length === 1) n.textContent = state.shift ? n.dataset.k.toUpperCase() : n.dataset.k; }); return; }
+    else if (state.value.length < (state.max || 64)) state.value += state.shift ? k.toUpperCase() : k;
+    paint();
+  }
+  function finish(ok) {
+    const s = state; state = null;
+    el.classList.remove("show"); scrim.classList.remove("show");
+    NAV.keyHook = null;
+    NAV.pop();
+    s.resolve(ok ? s.value : null);
+  }
+
+  el.addEventListener("confirm", (ev) => { const k = ev.target.closest(".key"); if (k) press(k.dataset.k); });
+
+  window.OSK = {
+    open({ layout = "text", value = "", placeholder = "", max = 64, mask = false, onInput } = {}) {
+      return new Promise((resolve) => {
+        state = { layout, value: String(value || ""), placeholder, max, mask, onInput, resolve, shift: false };
+        render();
+        el.classList.add("show"); scrim.classList.add("show");
+        // Physical keyboard typing goes straight into the field.
+        NAV.keyHook = (ev) => {
+          if (ev.key.length === 1 && !ev.ctrlKey && !ev.metaKey) { if (state.value.length < max) { state.value += ev.key; paint(); } return true; }
+          if (ev.key === "Backspace") { press("BS"); return true; }
+          if (ev.key === "Enter" && ev.ctrlKey) { finish(true); return true; }
+          return false;
+        };
+        NAV.push({
+          root: el,
+          initial: '.key[data-k="1"]',
+          prompts: [["cross", "Enter"], ["square", "Delete"], ["triangle", "Space"], ["options", "Done"], ["circle", "Cancel"]],
+          onBack: () => finish(false),
+          onAction: (a) => {
+            if (a === "square") { press("BS"); return true; }
+            if (a === "triangle" && layout === "text") { press(" "); return true; }
+            if (a === "options") { finish(true); return true; }
+            return false;
+          },
+        });
+      });
+    },
+  };
+})();

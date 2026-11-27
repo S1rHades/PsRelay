@@ -1,0 +1,328 @@
+"""The pywebview shell: one menu window plus one Control Center overlay.
+
+Startup path is kept short so the first frame appears fast: only pywebview
+and the config are touched before the window opens. Controller input,
+chiaki-ng lookup and discovery all start after the page has loaded.
+
+While a stream is running:
+  * the menu window is hidden, so WebView2 throttles it to near-zero cost,
+  * the page gets `body.streaming`, which stops every CSS animation and the
+    ambient canvas,
+  * PSRelay drops itself to below-normal CPU priority (see runner.py).
+"""
+
+from __future__ import annotations
+
+import json
+import threading
+from dataclasses import asdict
+from pathlib import Path
+
+import webview
+
+from .. import __version__
+from ..core import chiaki
+from ..core.config import AppConfig, Console, StreamSettings, WatchdogSettings
+from ..core.network import LatencyMonitor, discover
+from ..core.runner import StreamSession
+from ..core.validation import parse_host, parse_mtu, parse_pin
+
+WEB = Path(__file__).parent / "web"
+
+
+class Api:
+    """Methods callable from JavaScript as `pywebview.api.<name>(...)`."""
+
+    def __init__(self, shell: "Shell"):
+        self._shell = shell
+
+    # ---- state -------------------------------------------------------------
+    def get_state(self):
+        s = self._shell
+        return {
+            "version": __version__,
+            "config": _config_for_ui(s.cfg),
+            "chiaki_found": str(s.chiaki_exe) if s.chiaki_exe else "",
+            "registered": s.registered,
+            "streaming": bool(s.session and s.session.active),
+        }
+
+    def get_telemetry(self):
+        s = self._shell
+        out = {"battery": s.gamepad.battery if s.gamepad else {"connected": False}}
+        if s.latency:
+            out.update(s.latency.snapshot())
+        if s.session and s.session.watchdog:
+            out["watchdog"] = s.session.watchdog.status.as_dict()
+        return out
+
+    # ---- consoles ----------------------------------------------------------
+    def validate_host(self, raw):
+        value, err = parse_host(raw)
+        return {"value": value, "error": err}
+
+    def validate_pin(self, raw):
+        value, err = parse_pin(raw)
+        return {"value": value, "error": err}
+
+    def add_console(self, name, host, nickname):
+        host_v, err = parse_host(host)
+        if err:
+            return {"ok": False, "error": err}
+        nickname = (nickname or "").strip()
+        if not nickname:
+            return {"ok": False, "error": "Pick the console's chiaki-ng registration."}
+        c = Console(name=(name or nickname).strip()[:40], host=host_v, nickname=nickname)
+        self._shell.cfg.consoles.append(c)
+        self._shell.cfg.save()
+        return {"ok": True, "config": _config_for_ui(self._shell.cfg)}
+
+    def remove_console(self, index):
+        cfg = self._shell.cfg
+        if 0 <= index < len(cfg.consoles):
+            cfg.consoles.pop(index)
+            cfg.last_console = 0
+            cfg.save()
+        return _config_for_ui(cfg)
+
+    def discover(self):
+        hosts = [c.host for c in self._shell.cfg.consoles]
+        return [d.as_dict() for d in discover(hosts)]
+
+    def refresh_registered(self):
+        self._shell.refresh_chiaki()
+        return {"registered": self._shell.registered, "chiaki_found": str(self._shell.chiaki_exe or "")}
+
+    def open_chiaki_for_registration(self):
+        """chiaki-ng does the PIN registration itself; open its main window."""
+        exe = self._shell.chiaki_exe
+        if not exe:
+            return {"ok": False, "error": "chiaki-ng wasn't found. Set its folder in Settings → Advanced."}
+        import subprocess
+
+        subprocess.Popen([str(exe)])
+        return {"ok": True}
+
+    # ---- settings ----------------------------------------------------------
+    def save_settings(self, data):
+        cfg = self._shell.cfg
+        st = data.get("stream", {})
+        mtu, err = parse_mtu(st.get("mtu"))
+        if err:
+            return {"ok": False, "error": err}
+        cfg.stream = StreamSettings(
+            bitrate_mbps=st.get("bitrate_mbps", cfg.stream.bitrate_mbps),
+            resolution=int(st.get("resolution", cfg.stream.resolution)),
+            fps=int(st.get("fps", cfg.stream.fps)),
+            codec=st.get("codec", cfg.stream.codec),
+            hw_decoder=st.get("hw_decoder", cfg.stream.hw_decoder),
+            mtu=mtu,
+        ).normalised()
+        wd = data.get("watchdog")
+        if isinstance(wd, dict):
+            cfg.watchdog = WatchdogSettings(**{**asdict(cfg.watchdog), **wd}).normalised()
+        if "chiaki_path" in data:
+            cfg.chiaki_path = str(data["chiaki_path"]).strip()
+            self._shell.refresh_chiaki_async()
+        cfg.save()
+        return {"ok": True, "config": _config_for_ui(cfg)}
+
+    # ---- streaming ---------------------------------------------------------
+    def connect(self, index):
+        return self._shell.connect(index)
+
+    def disconnect(self):
+        self._shell.disconnect()
+        return True
+
+    def reconnect(self):
+        if self._shell.session:
+            threading.Thread(target=self._shell.session.reconnect, daemon=True).start()
+        return True
+
+    def close_overlay(self):
+        self._shell.hide_overlay()
+        return True
+
+    def quit(self):
+        self._shell.quit()
+
+
+def _config_for_ui(cfg: AppConfig) -> dict:
+    d = asdict(cfg)
+    d["limits"] = {"bitrate": [15, 50], "resolutions": [720, 1080], "fps": [30, 60]}
+    return d
+
+
+class Shell:
+    def __init__(self):
+        self.cfg = AppConfig.load()
+        self.session: StreamSession | None = None
+        self.latency: LatencyMonitor | None = None
+        self.gamepad = None
+        self.chiaki_exe = None
+        self.registered: list[str] = []
+        self.api = Api(self)
+        self.overlay_open = False
+
+        self.main = webview.create_window(
+            "PSRelay",
+            url=str(WEB / "index.html"),
+            js_api=self.api,
+            width=1280,
+            height=720,
+            min_size=(960, 600),
+            background_color="#05070d",
+            fullscreen=False,
+        )
+        self.overlay = webview.create_window(
+            "PSRelay Control Center",
+            url=str(WEB / "overlay.html"),
+            js_api=self.api,
+            width=1100,
+            height=340,
+            frameless=True,
+            on_top=True,
+            hidden=True,
+            focus=False,
+            background_color="#05070d",
+        )
+        self.main.events.loaded += self._after_load
+        self.main.events.closed += self.quit
+
+    # ---- lifecycle ---------------------------------------------------------
+    def _after_load(self):
+        from ..input.gamepad import Gamepad
+
+        self.gamepad = Gamepad(self._on_action, self.cfg.ps_long_press_ms)
+        self.gamepad.start()
+        self.refresh_chiaki_async()
+
+    def refresh_chiaki(self):
+        self.chiaki_exe = chiaki.find_chiaki(self.cfg.chiaki_path)
+        self.registered = chiaki.list_registered(self.chiaki_exe) if self.chiaki_exe else []
+        self._push(self.main, {"type": "chiaki", "found": str(self.chiaki_exe or ""), "registered": self.registered})
+
+    def refresh_chiaki_async(self):
+        threading.Thread(target=self.refresh_chiaki, daemon=True).start()
+
+    def quit(self):
+        self.disconnect()
+        if self.gamepad:
+            self.gamepad.stop()
+        for w in (self.overlay, self.main):
+            try:
+                w.destroy()
+            except Exception:
+                pass
+
+    # ---- input routing -----------------------------------------------------
+    def _on_action(self, action: str):
+        streaming = bool(self.session and self.session.active)
+        if action == "ps_long" and streaming:
+            self.toggle_overlay()
+            return
+        if self.overlay_open:
+            self._push(self.overlay, {"type": "nav", "action": action})
+        elif not streaming:
+            self._push(self.main, {"type": "nav", "action": action})
+
+    def _push(self, window, payload: dict):
+        try:
+            window.evaluate_js(f"window.PSR && PSR.onEvent({json.dumps(payload)})")
+        except Exception:
+            pass
+
+    # ---- streaming ---------------------------------------------------------
+    def connect(self, index: int):
+        if self.session and self.session.active:
+            return {"ok": False, "error": "A stream is already running."}
+        if not 0 <= index < len(self.cfg.consoles):
+            return {"ok": False, "error": "Pick a console first."}
+        console = self.cfg.consoles[index]
+        self.cfg.last_console = index
+        self.cfg.save()
+        self.session = StreamSession(self.cfg, console, self._on_stream_event)
+        self.latency = LatencyMonitor(console.host)
+        self.latency.start()
+        self.session.start()
+        return {"ok": True}
+
+    def _on_stream_event(self, evt: dict):
+        self._push(self.main, evt)
+        self._push(self.overlay, evt)
+        if evt.get("type") == "progress" and evt.get("step") == 4:
+            self._enter_stream_mode()
+        elif evt.get("type") == "watchdog" and evt.get("state") in ("stopped", "failed"):
+            self._leave_stream_mode()
+
+    def _enter_stream_mode(self):
+        if self.gamepad:
+            self.gamepad.streaming = True
+        self._push(self.main, {"type": "stream_mode", "on": True})
+        try:
+            self.main.hide()
+        except Exception:
+            pass
+
+    def _leave_stream_mode(self):
+        if self.gamepad:
+            self.gamepad.streaming = False
+        self.hide_overlay()
+        if self.latency:
+            self.latency.stop()
+            self.latency = None
+        self._push(self.main, {"type": "stream_mode", "on": False})
+        try:
+            self.main.show()
+        except Exception:
+            pass
+
+    def disconnect(self):
+        if self.session:
+            self.session.stop()
+        self._leave_stream_mode()
+
+    # ---- overlay -----------------------------------------------------------
+    def toggle_overlay(self):
+        if self.overlay_open:
+            self.hide_overlay()
+        else:
+            self.show_overlay()
+
+    def show_overlay(self):
+        self.overlay_open = True
+        if self.gamepad:
+            self.gamepad.streaming = False  # overlay needs full navigation
+        try:
+            screens = webview.screens() if callable(webview.screens) else webview.screens
+            if screens:
+                sc = screens[0]
+                self.overlay.move(sc.x + (sc.width - self.overlay.width) // 2, sc.y + sc.height - self.overlay.height - 40)
+            self.overlay.show()
+        except Exception:
+            pass
+        self._push(self.overlay, {"type": "overlay", "open": True})
+
+    def hide_overlay(self):
+        if not self.overlay_open:
+            return
+        self.overlay_open = False
+        if self.gamepad and self.session and self.session.active:
+            self.gamepad.streaming = True
+        try:
+            self.overlay.hide()
+        except Exception:
+            pass
+
+
+def run(debug: bool = False):
+    Shell()
+    # EdgeChromium = WebView2 on Windows: GPU-composited, no bundled Chromium.
+    webview.start(gui="edgechromium" if _is_windows() else None, debug=debug, private_mode=True)
+
+
+def _is_windows():
+    import sys
+
+    return sys.platform == "win32"

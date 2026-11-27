@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PSRelay</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="ambient"></canvas>
+
+<div class="app">
+  <header class="topbar">
+    <nav class="tabs" id="tabs">
+      <span class="hint" id="hint-l1"></span>
+      <span class="tab active" data-tab="consoles">Consoles</span>
+      <span class="tab" data-tab="stream">Stream</span>
+      <span class="hint" id="hint-r1"></span>
+    </nav>
+    <div class="status">
+      <span class="badge" id="net-badge" title="Network to console"><span class="dot"></span><span id="net-text">—</span></span>
+      <span class="battery" id="battery" title="Controller battery"></span>
+      <span class="clock" id="clock">--:--</span>
+      <span class="icon-btn" id="gear-icon" title="Settings"></span>
+    </div>
+  </header>
+
+  <main class="screens">
+    <!-- Consoles: the launch screen. Hick's Law: consoles + one primary action, nothing else. -->
+    <section class="screen active" id="screen-consoles">
+      <div class="section-title">Your consoles</div>
+      <div class="carousel" id="carousel" data-scroll-row></div>
+      <div class="hero" id="hero">
+        <h1 id="hero-name">&nbsp;</h1>
+        <div class="meta" id="hero-meta"></div>
+        <div class="actions" id="hero-actions"></div>
+      </div>
+    </section>
+
+    <!-- Stream: quick tuning. Advanced options live in a drawer (progressive disclosure). -->
+    <section class="screen" id="screen-stream">
+      <div class="section-title">Stream quality</div>
+      <div class="list" id="stream-list" data-scroll-col></div>
+    </section>
+  </main>
+
+  <footer class="prompts" id="prompts"></footer>
+</div>
+
+<!-- Advanced drawer -->
+<div class="scrim" id="drawer-scrim"></div>
+<aside class="drawer" id="drawer" aria-label="Advanced settings">
+  <h2>Advanced</h2>
+  <p class="lead">Network and recovery settings. The defaults suit most home networks; change these only if you see stutter or drop-outs.</p>
+  <div class="list" id="adv-list" data-scroll-col></div>
+</aside>
+
+<!-- Modals -->
+<div class="scrim modal-scrim" id="modal-scrim"></div>
+<div class="modal" id="modal-connect" role="dialog" aria-label="Connecting">
+  <h2 id="conn-title">Connecting</h2>
+  <ol class="steps" id="conn-steps"></ol>
+  <div class="progress"><i id="conn-bar"></i></div>
+  <div class="conn-detail" id="conn-detail"></div>
+  <div class="actions" id="conn-actions"></div>
+</div>
+<div class="modal" id="modal-add" role="dialog" aria-label="Add a console"></div>
+<div class="modal" id="modal-options" role="dialog" aria-label="Console options"></div>
+
+<!-- On-screen keyboard -->
+<div class="scrim osk-scrim" id="osk-scrim"></div>
+<div class="osk" id="osk"></div>
+
+<div class="toast" id="toast"></div>
+
+<script src="glyphs.js"></script>
+<script src="nav.js"></script>
+<script src="ambient.js"></script>
+<script src="osk.js"></script>
+<script src="bridge.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

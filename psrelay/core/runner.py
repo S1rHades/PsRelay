@@ -1,0 +1,200 @@
+"""Starts and supervises one streaming session.
+
+Order of a connect:
+  1. find chiaki-ng                         (step "Locating chiaki-ng")
+  2. write stream settings into its store   (step "Applying stream settings")
+  3. optionally set the adapter MTU         (step "Tuning network")
+  4. launch `chiaki stream ...`             (step "Connecting to console")
+  5. first video data arrives               (step "Streaming")
+The watchdog owns the process from step 4 onwards.
+"""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+import threading
+import time
+from datetime import datetime
+from pathlib import Path
+from typing import Callable
+
+from . import chiaki
+from .config import AppConfig, Console, app_dir
+from .probes import ProcessProbe, psutil
+from .watchdog import State, Status, Watchdog
+
+ABOVE_NORMAL_PRIORITY_CLASS = 0x00008000
+BELOW_NORMAL_PRIORITY_CLASS = 0x00004000
+NORMAL_PRIORITY_CLASS = 0x00000020
+
+
+class ChiakiProcess:
+    """A launched chiaki-ng, adapted to the watchdog's Handle protocol."""
+
+    def __init__(self, cmd: list[str], log_path: Path, raise_priority: bool):
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        self._log = open(log_path, "a", encoding="utf-8", errors="replace", buffering=1)
+        self._log.write(f"\n--- {datetime.now():%Y-%m-%d %H:%M:%S} {' '.join(cmd)}\n")
+        flags = 0
+        if sys.platform == "win32" and raise_priority:
+            flags |= ABOVE_NORMAL_PRIORITY_CLASS
+        self.proc = subprocess.Popen(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            stdin=subprocess.DEVNULL,
+            creationflags=flags,
+            text=True,
+            errors="replace",
+        )
+        self.probe = ProcessProbe(self.proc.pid)
+        self.last_lines: list[str] = []
+        threading.Thread(target=self._pump, name="chiaki-log", daemon=True).start()
+
+    def _pump(self):
+        # Draining the pipe matters: a full pipe would block chiaki-ng's logger
+        # and freeze the stream. Lines go to a log file and a small ring buffer.
+        assert self.proc.stdout is not None
+        for line in self.proc.stdout:
+            self._log.write(line)
+            self.last_lines.append(line.rstrip())
+            del self.last_lines[:-40]
+        self._log.close()
+
+    def poll(self):
+        return self.proc.poll()
+
+    def inbound_bytes(self):
+        return self.probe.inbound_bytes()
+
+    def is_hung(self):
+        return self.probe.is_hung()
+
+
+def kill_tree(handle) -> None:
+    proc = getattr(handle, "proc", None)
+    if proc is None or proc.poll() is not None:
+        return
+    if psutil is not None:
+        try:
+            parent = psutil.Process(proc.pid)
+            kids = parent.children(recursive=True)
+            for p in kids + [parent]:
+                p.terminate()
+            _, alive = psutil.wait_procs(kids + [parent], timeout=2.0)
+            for p in alive:
+                p.kill()
+            return
+        except psutil.Error:
+            pass
+    proc.kill()
+
+
+def set_own_priority(background: bool) -> None:
+    """While a stream runs, PSRelay steps aside so chiaki-ng gets the CPU."""
+    if sys.platform != "win32" or psutil is None:
+        return
+    try:
+        psutil.Process().nice(BELOW_NORMAL_PRIORITY_CLASS if background else NORMAL_PRIORITY_CLASS)
+    except psutil.Error:
+        pass
+
+
+class StreamSession:
+    STEPS = ("Locating chiaki-ng", "Applying stream settings", "Tuning network", "Connecting to console", "Streaming")
+
+    def __init__(self, cfg: AppConfig, console: Console, on_event: Callable[[dict], None]):
+        self.cfg = cfg
+        self.console = console
+        self.on_event = on_event
+        self.watchdog: Watchdog | None = None
+        self.exe: Path | None = None
+
+    def _step(self, index: int, detail: str = "") -> None:
+        self.on_event({"type": "progress", "step": index, "steps": list(self.STEPS), "detail": detail})
+
+    def start(self) -> None:
+        threading.Thread(target=self._start, name="psrelay-connect", daemon=True).start()
+
+    def _start(self) -> None:
+        self._step(0)
+        self.exe = chiaki.find_chiaki(self.cfg.chiaki_path)
+        if self.exe is None:
+            self._fail("chiaki-ng isn't installed, or PSRelay can't find it. Set its location in Settings → Advanced.")
+            return
+
+        self._step(1)
+        try:
+            store = chiaki.detect_store(self.exe)
+            chiaki.apply_stream_settings(store, self.cfg.stream, chiaki.backup_path())
+        except Exception as e:
+            self._fail(f"Couldn't write chiaki-ng's settings: {e}")
+            return
+
+        self._step(2)
+        if self.cfg.stream.mtu:
+            from . import network
+
+            ok, msg = network.apply_mtu(self.console.host, self.cfg.stream.mtu)
+            self.on_event({"type": "notice", "level": "info" if ok else "warn", "text": msg})
+
+        self._step(3)
+        cmd = chiaki.build_stream_command(self.exe, self.console, self.cfg)
+        log_path = app_dir() / "logs" / f"chiaki-{datetime.now():%Y%m%d}.log"
+        self.watchdog = Watchdog(
+            self.cfg.watchdog,
+            launch=lambda: ChiakiProcess(cmd, log_path, self.cfg.raise_stream_priority),
+            kill=kill_tree,
+            on_change=self._on_watchdog,
+        )
+        self.watchdog.start()
+        self.watchdog.run_in_background()
+
+    def _on_watchdog(self, st: Status) -> None:
+        if st.state == State.STREAMING:
+            self._step(4)
+            set_own_priority(background=True)
+        elif st.state in (State.STOPPED, State.FAILED):
+            set_own_priority(background=False)
+        self.on_event({"type": "watchdog", **st.as_dict()})
+
+    def _fail(self, text: str) -> None:
+        self.on_event({"type": "watchdog", "state": State.FAILED.value, "reason": text, "recoveries": 0, "inbound_kbps": 0})
+
+    def reconnect(self) -> None:
+        """Manual reconnect from the Control Center (also applies new settings)."""
+        if self.watchdog is None:
+            return
+        wd = self.watchdog
+        if wd.handle is not None:
+            kill_tree(wd.handle)
+            wd.handle = None
+        if self.exe is not None:
+            chiaki.apply_stream_settings(chiaki.detect_store(self.exe), self.cfg.stream)
+        wd.start()
+        if wd._thread is None or not wd._thread.is_alive():
+            wd.run_in_background()
+
+    def stop(self) -> None:
+        if self.watchdog is not None:
+            self.watchdog.stop_by_user()
+            self.watchdog.shutdown()
+        set_own_priority(background=False)
+
+    @property
+    def active(self) -> bool:
+        return self.watchdog is not None and self.watchdog.status.state in (
+            State.STARTING,
+            State.STREAMING,
+            State.RECOVERING,
+        )
+
+
+def wait_for(predicate, timeout: float, interval: float = 0.05) -> bool:
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if predicate():
+            return True
+        time.sleep(interval)
+    return predicate()

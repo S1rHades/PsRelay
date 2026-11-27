@@ -1,0 +1,38 @@
+name: Release
+
+# Push a tag like v1.0, v1.1, v1.2 ... and this builds the Windows app and
+# publishes a GitHub Release whose notes are that version's CHANGELOG section.
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check version matches tag
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}".TrimStart("v")
+          $ver = python -c "import psrelay; print(psrelay.__version__)"
+          if ($ver -ne $tag) { throw "psrelay.__version__ is $ver but the tag is v$tag" }
+      - name: Build
+        shell: pwsh
+        run: ./scripts/build.ps1
+      - name: Package
+        shell: pwsh
+        run: Compress-Archive -Path dist/PSRelay -DestinationPath "PSRelay-${{ github.ref_name }}-win64.zip"
+      - name: Release notes from CHANGELOG.md
+        run: python scripts/changelog_section.py "${{ github.ref_name }}" > release-notes.md
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: PSRelay ${{ github.ref_name }}
+          body_path: release-notes.md
+          files: PSRelay-${{ github.ref_name }}-win64.zip

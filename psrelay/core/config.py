@@ -1,0 +1,143 @@
+"""PSRelay's own settings, stored as JSON in %APPDATA%\\PSRelay\\config.json.
+
+Loading is tolerant: unknown keys are ignored and out-of-range values are
+clamped, so a hand-edited or older config never stops the app from starting.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import tempfile
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+from .validation import clamp, parse_host, parse_mtu
+
+BITRATE_MIN, BITRATE_MAX = 15, 50
+RESOLUTIONS = (720, 1080)
+FPS_OPTIONS = (30, 60)
+CODECS = ("h264", "h265", "h265_hdr")
+DECODERS = ("d3d11va", "auto", "none")
+
+
+def app_dir() -> Path:
+    if sys.platform == "win32":
+        base = Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming"))
+    else:
+        base = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+    return base / "PSRelay"
+
+
+@dataclass
+class StreamSettings:
+    bitrate_mbps: int = 30
+    resolution: int = 1080
+    fps: int = 60
+    codec: str = "h265"
+    hw_decoder: str = "d3d11va"
+    mtu: int | None = None  # None = don't touch the network adapter
+
+    def normalised(self) -> "StreamSettings":
+        s = StreamSettings()
+        s.bitrate_mbps = clamp(self.bitrate_mbps, BITRATE_MIN, BITRATE_MAX, 30)
+        s.resolution = self.resolution if self.resolution in RESOLUTIONS else 1080
+        s.fps = self.fps if self.fps in FPS_OPTIONS else 60
+        s.codec = self.codec if self.codec in CODECS else "h265"
+        s.hw_decoder = self.hw_decoder if self.hw_decoder in DECODERS else "d3d11va"
+        s.mtu, _ = parse_mtu(self.mtu)
+        return s
+
+
+@dataclass
+class WatchdogSettings:
+    handshake_timeout_s: float = 25.0  # time allowed before the first video arrives
+    stall_timeout_s: float = 4.0  # no inbound data for this long = stall
+    stall_min_kbps: int = 300  # below this inbound rate counts as "no data"
+    hang_timeout_s: float = 5.0  # window "Not responding" for this long = hang
+    max_recoveries: int = 3  # within recovery_window_s, then give up
+    recovery_window_s: float = 120.0
+
+    def normalised(self) -> "WatchdogSettings":
+        d = WatchdogSettings()
+        return WatchdogSettings(
+            handshake_timeout_s=clamp(self.handshake_timeout_s, 5.0, 120.0, d.handshake_timeout_s),
+            stall_timeout_s=clamp(self.stall_timeout_s, 1.5, 30.0, d.stall_timeout_s),
+            stall_min_kbps=clamp(self.stall_min_kbps, 0, 5000, d.stall_min_kbps),
+            hang_timeout_s=clamp(self.hang_timeout_s, 2.0, 60.0, d.hang_timeout_s),
+            max_recoveries=clamp(self.max_recoveries, 0, 10, d.max_recoveries),
+            recovery_window_s=clamp(self.recovery_window_s, 10.0, 3600.0, d.recovery_window_s),
+        )
+
+
+@dataclass
+class Console:
+    name: str
+    host: str
+    nickname: str  # the console's name as registered in chiaki-ng ("chiaki list")
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "Console | None":
+        host, err = parse_host(str(d.get("host", "")))
+        nickname = str(d.get("nickname", "")).strip()
+        if err or not nickname:
+            return None
+        name = str(d.get("name", "")).strip() or nickname
+        return cls(name=name[:40], host=host, nickname=nickname)
+
+
+@dataclass
+class AppConfig:
+    chiaki_path: str = ""  # empty = auto-detect
+    chiaki_extra_args: list[str] = field(default_factory=lambda: ["--fullscreen"])
+    exit_on_stream_end: bool = True  # pass --exit-app-on-stream-exit
+    ps_long_press_ms: int = 600
+    raise_stream_priority: bool = True
+    stream: StreamSettings = field(default_factory=StreamSettings)
+    watchdog: WatchdogSettings = field(default_factory=WatchdogSettings)
+    consoles: list[Console] = field(default_factory=list)
+    last_console: int = 0
+
+    # ---- persistence -------------------------------------------------------
+    @classmethod
+    def load(cls, path: Path | None = None) -> "AppConfig":
+        path = path or app_dir() / "config.json"
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return cls()
+        if not isinstance(raw, dict):
+            return cls()
+        cfg = cls()
+        cfg.chiaki_path = str(raw.get("chiaki_path", ""))
+        extra = raw.get("chiaki_extra_args", cfg.chiaki_extra_args)
+        if isinstance(extra, list):
+            cfg.chiaki_extra_args = [str(a) for a in extra]
+        cfg.exit_on_stream_end = bool(raw.get("exit_on_stream_end", True))
+        cfg.ps_long_press_ms = clamp(raw.get("ps_long_press_ms", 600), 300, 2000, 600)
+        cfg.raise_stream_priority = bool(raw.get("raise_stream_priority", True))
+        cfg.stream = _load_dc(StreamSettings, raw.get("stream")).normalised()
+        cfg.watchdog = _load_dc(WatchdogSettings, raw.get("watchdog")).normalised()
+        cfg.consoles = [c for c in (Console.from_dict(d) for d in raw.get("consoles", []) if isinstance(d, dict)) if c]
+        cfg.last_console = clamp(raw.get("last_console", 0), 0, max(0, len(cfg.consoles) - 1), 0)
+        return cfg
+
+    def save(self, path: Path | None = None) -> None:
+        path = path or app_dir() / "config.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        data = json.dumps(asdict(self), indent=2)
+        # Atomic write: a crash mid-save must never leave a half-written config.
+        fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".config-", suffix=".json")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(data)
+        os.replace(tmp, path)
+
+
+def _load_dc(cls, raw):
+    obj = cls()
+    if isinstance(raw, dict):
+        for key in obj.__dataclass_fields__:
+            if key in raw:
+                setattr(obj, key, raw[key])
+    return obj

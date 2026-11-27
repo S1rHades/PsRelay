@@ -1,0 +1,226 @@
+"""Stream watchdog: notices when a stream has died or frozen and restarts it.
+
+It watches three things, all from outside the chiaki-ng process:
+
+  crash  the process exited with a non-zero code
+  stall  inbound data dropped below `stall_min_kbps` for `stall_timeout_s`
+         (UDP packets stopped arriving, typically Wi-Fi drop-outs)
+  hang   the stream window has been "Not responding" for `hang_timeout_s`
+         (decoder or renderer deadlock)
+
+On any of those it kills the process tree and relaunches with the same
+arguments, backing off 1s, 2s, 4s... It gives up after `max_recoveries` inside
+`recovery_window_s`, so a console that has been switched off does not cause an
+endless restart loop. A clean exit (code 0) means the user quit: no restart.
+
+The logic lives in `Watchdog.tick()`, which is pure apart from the injected
+`launch` / `kill` / probe callables and clock, so tests drive it with a fake
+clock and fake process in milliseconds.
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+from dataclasses import dataclass, field
+from enum import Enum
+from typing import Callable, Protocol
+
+from .config import WatchdogSettings
+
+
+class State(str, Enum):
+    IDLE = "idle"
+    STARTING = "starting"  # launched, waiting for the first video data
+    STREAMING = "streaming"
+    RECOVERING = "recovering"  # killed after a fault, waiting to relaunch
+    STOPPED = "stopped"  # user quit
+    FAILED = "failed"  # gave up
+
+
+class Handle(Protocol):
+    """What the watchdog needs from a running chiaki-ng process."""
+
+    def poll(self) -> int | None: ...  # exit code, or None while running
+    def inbound_bytes(self) -> int | None: ...
+    def is_hung(self) -> bool: ...
+
+
+@dataclass
+class Status:
+    state: State = State.IDLE
+    reason: str = ""
+    recoveries: int = 0
+    inbound_kbps: float = 0.0
+    since: float = 0.0
+    history: list[str] = field(default_factory=list)
+
+    def as_dict(self) -> dict:
+        return {
+            "state": self.state.value,
+            "reason": self.reason,
+            "recoveries": self.recoveries,
+            "inbound_kbps": round(self.inbound_kbps, 1),
+        }
+
+
+class Watchdog:
+    POLL_INTERVAL_S = 0.5
+
+    def __init__(
+        self,
+        settings: WatchdogSettings,
+        launch: Callable[[], Handle],
+        kill: Callable[[Handle], None],
+        on_change: Callable[[Status], None] | None = None,
+        clock: Callable[[], float] = time.monotonic,
+    ):
+        self.cfg = settings.normalised()
+        self._launch = launch
+        self._kill = kill
+        self._on_change = on_change or (lambda s: None)
+        self._clock = clock
+        self.status = Status()
+        self.handle: Handle | None = None
+        self._fault_times: list[float] = []
+        self._relaunch_at = 0.0
+        self._last_bytes: int | None = None
+        self._last_sample_t = 0.0
+        self._low_since: float | None = None
+        self._hung_since: float | None = None
+        self._started_at = 0.0
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    # ---- public API --------------------------------------------------------
+    def start(self) -> None:
+        self._fault_times.clear()
+        self.status.recoveries = 0
+        self._spawn()
+
+    def stop_by_user(self) -> None:
+        if self.handle is not None:
+            self._kill(self.handle)
+            self.handle = None
+        self._set(State.STOPPED, "Stream ended")
+
+    def run_in_background(self) -> None:
+        self._stop.clear()
+
+        def loop():
+            while not self._stop.is_set() and self.status.state not in (State.STOPPED, State.FAILED):
+                self.tick()
+                self._stop.wait(self.POLL_INTERVAL_S)
+
+        self._thread = threading.Thread(target=loop, name="psrelay-watchdog", daemon=True)
+        self._thread.start()
+
+    def shutdown(self) -> None:
+        self._stop.set()
+
+    # ---- core logic --------------------------------------------------------
+    def tick(self) -> None:
+        now = self._clock()
+        st = self.status.state
+
+        if st == State.RECOVERING:
+            if now >= self._relaunch_at:
+                self._spawn()
+            return
+        if st not in (State.STARTING, State.STREAMING) or self.handle is None:
+            return
+
+        code = self.handle.poll()
+        if code is not None:
+            self.handle = None
+            if code == 0:
+                self._set(State.STOPPED, "Stream ended")
+            else:
+                self._fault(f"chiaki-ng exited unexpectedly (code {code})")
+            return
+
+        kbps = self._sample_rate(now)
+
+        if self.handle.is_hung():
+            self._hung_since = self._hung_since or now
+            if now - self._hung_since >= self.cfg.hang_timeout_s:
+                self._fault("Video window stopped responding")
+                return
+        else:
+            self._hung_since = None
+
+        if st == State.STARTING:
+            if kbps is not None and kbps >= self.cfg.stall_min_kbps:
+                self._low_since = None
+                self._set(State.STREAMING, "Streaming")
+            elif now - self._started_at >= self.cfg.handshake_timeout_s:
+                self._fault("No video arrived from the console")
+            return
+
+        # STREAMING
+        if kbps is None:
+            return
+        if kbps < self.cfg.stall_min_kbps:
+            self._low_since = self._low_since or now
+            if now - self._low_since >= self.cfg.stall_timeout_s:
+                self._fault(f"Stream stalled (no data for {self.cfg.stall_timeout_s:g}s)")
+        else:
+            self._low_since = None
+
+    # ---- internals ---------------------------------------------------------
+    def _sample_rate(self, now: float) -> float | None:
+        b = self.handle.inbound_bytes() if self.handle else None
+        if b is None:
+            return None
+        if self._last_bytes is None:
+            self._last_bytes, self._last_sample_t = b, now
+            return None
+        dt = now - self._last_sample_t
+        if dt <= 0:
+            return None
+        kbps = max(0, b - self._last_bytes) * 8 / 1000 / dt
+        self._last_bytes, self._last_sample_t = b, now
+        # Light smoothing so the badge doesn't flicker; stall logic uses raw kbps.
+        self.status.inbound_kbps = kbps if self.status.inbound_kbps == 0 else 0.6 * kbps + 0.4 * self.status.inbound_kbps
+        return kbps
+
+    def _spawn(self) -> None:
+        self._last_bytes = None
+        self._low_since = None
+        self._hung_since = None
+        self.status.inbound_kbps = 0.0
+        try:
+            self.handle = self._launch()
+        except Exception as e:  # missing exe, permissions...
+            self.handle = None
+            self._set(State.FAILED, f"Couldn't start chiaki-ng: {e}")
+            return
+        self._started_at = self._clock()
+        label = "Reconnecting" if self.status.recoveries else "Connecting"
+        self._set(State.STARTING, label)
+
+    def _fault(self, reason: str) -> None:
+        now = self._clock()
+        if self.handle is not None:
+            self._kill(self.handle)
+            self.handle = None
+        self._fault_times = [t for t in self._fault_times if now - t < self.cfg.recovery_window_s]
+        if len(self._fault_times) >= self.cfg.max_recoveries:
+            self._set(State.FAILED, f"{reason}. Gave up after {len(self._fault_times)} reconnects.")
+            return
+        self._fault_times.append(now)
+        self.status.recoveries += 1
+        delay = min(8.0, 2 ** (len(self._fault_times) - 1))
+        self._relaunch_at = now + delay
+        self._set(State.RECOVERING, f"{reason}. Reconnecting in {delay:g}s")
+
+    def _set(self, state: State, reason: str) -> None:
+        self.status.state = state
+        self.status.reason = reason
+        self.status.since = self._clock()
+        self.status.history.append(f"{state.value}: {reason}")
+        del self.status.history[:-50]
+        try:
+            self._on_change(self.status)
+        except Exception:
+            pass  # a UI callback must never take the watchdog down

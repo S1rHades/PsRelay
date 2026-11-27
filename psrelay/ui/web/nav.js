@@ -1,0 +1,159 @@
+// Spatial navigation for controller-only use.
+//
+// The UI is a stack of layers (screen → drawer → modal → keyboard). Only the
+// top layer receives input, so focus can never escape a modal. Each layer
+// declares its own button prompts and its own Back behaviour, which keeps
+// Circle = back and Cross = confirm on every screen.
+//
+// Movement is geometric: from the focused element, pick the nearest focusable
+// whose centre lies in the pressed direction, weighting off-axis distance
+// more heavily so rows and columns feel "sticky" the way PS5 menus do.
+// An element can override that with data-up / data-down / data-left / data-right="#id".
+// Elements with data-stepper consume Left/Right to change their value.
+(function () {
+  const layers = [];
+  const listeners = { change: [] };
+
+  function top() { return layers[layers.length - 1]; }
+
+  function focusables(layer) {
+    return Array.from(layer.root.querySelectorAll("[data-focus]")).filter((el) => {
+      if (el.hasAttribute("disabled") || el.closest("[hidden],[data-inactive]")) return false;
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    });
+  }
+
+  function setFocus(el, opts = {}) {
+    const layer = top();
+    if (!layer || !el) return;
+    if (layer.focused && layer.focused !== el) layer.focused.classList.remove("focused");
+    layer.focused = el;
+    el.classList.add("focused");
+    const row = el.closest("[data-scroll-row]");
+    if (row) {
+      // Keep the focused card in view without a layout-thrashing scrollIntoView.
+      const left = el.offsetLeft - row.clientWidth / 2 + el.clientWidth / 2;
+      row.scrollTo({ left: Math.max(0, left), behavior: opts.instant ? "auto" : "smooth" });
+    } else if (el.closest("[data-scroll-col]")) {
+      el.scrollIntoView({ block: "nearest", behavior: opts.instant ? "auto" : "smooth" });
+    }
+    if (!opts.silent) listeners.change.forEach((f) => f(el, layer));
+    if (layer.onFocus) layer.onFocus(el);
+    if (typeof layer.prompts === "function") NAV.renderPrompts();
+  }
+
+  function centre(r) { return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }
+
+  function move(dir) {
+    const layer = top();
+    if (!layer) return;
+    const cur = layer.focused && layer.root.contains(layer.focused) ? layer.focused : null;
+    const all = focusables(layer);
+    if (!cur) { if (all[0]) setFocus(all[0]); return; }
+
+    if ((dir === "left" || dir === "right") && cur.dataset.stepper !== undefined) {
+      cur.dispatchEvent(new CustomEvent("step", { detail: dir === "left" ? -1 : 1 }));
+      return;
+    }
+    const override = cur.dataset[dir];
+    if (override) {
+      const target = layer.root.querySelector(override);
+      if (target) { setFocus(target); return; }
+    }
+    const ra = cur.getBoundingClientRect();
+    const a = centre(ra);
+    let best = null, bestScore = Infinity;
+    for (const el of all) {
+      if (el === cur) continue;
+      const rb = el.getBoundingClientRect();
+      // Left/Right stay on the same row: the target must overlap vertically.
+      if ((dir === "left" || dir === "right") && (rb.bottom <= ra.top + 4 || rb.top >= ra.bottom - 4)) continue;
+      const b = centre(rb);
+      const dx = b.x - a.x, dy = b.y - a.y;
+      let primary, ortho;
+      if (dir === "left") { primary = -dx; ortho = Math.abs(dy); }
+      if (dir === "right") { primary = dx; ortho = Math.abs(dy); }
+      if (dir === "up") { primary = -dy; ortho = Math.abs(dx); }
+      if (dir === "down") { primary = dy; ortho = Math.abs(dx); }
+      if (primary <= 4) continue;
+      const score = primary + ortho * 2.4;
+      if (score < bestScore) { bestScore = score; best = el; }
+    }
+    if (best) setFocus(best);
+    else if (layer.onEdge) layer.onEdge(dir);
+  }
+
+  function push(layer) {
+    // layer: { root, prompts: [[glyph, label]...], onBack, onAction(action) → bool, initial }
+    if (top() && top().focused) top().focused.classList.remove("focused");
+    layers.push(layer);
+    const first = (layer.initial && layer.root.querySelector(layer.initial)) || focusables(layer)[0];
+    if (first) setFocus(first, { instant: true });
+    NAV.renderPrompts();
+  }
+
+  function pop() {
+    const layer = layers.pop();
+    if (layer && layer.focused) layer.focused.classList.remove("focused");
+    const t = top();
+    if (t && t.focused && t.root.contains(t.focused)) setFocus(t.focused, { instant: true, silent: true });
+    else if (t) { const f = focusables(t)[0]; if (f) setFocus(f, { instant: true }); }
+    NAV.renderPrompts();
+    return layer;
+  }
+
+  function action(name) {
+    const layer = top();
+    if (!layer) return;
+    document.body.classList.add("hide-cursor");
+    if (layer.onAction && layer.onAction(name, layer.focused) === true) return;
+    switch (name) {
+      case "up": case "down": case "left": case "right": move(name); break;
+      case "cross":
+        if (layer.focused) layer.focused.dispatchEvent(new CustomEvent("confirm", { bubbles: true }));
+        break;
+      case "circle": if (layer.onBack) layer.onBack(); break;
+    }
+  }
+
+  // Keyboard fallback, mirroring the controller.
+  const KEYS = {
+    ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right",
+    Enter: "cross", " ": "cross", Escape: "circle", Backspace: "circle",
+    q: "l1", e: "r1", t: "triangle", s: "square", Tab: "options",
+  };
+  document.addEventListener("keydown", (ev) => {
+    if (NAV.keyHook && NAV.keyHook(ev) === true) { ev.preventDefault(); return; }
+    const a = KEYS[ev.key];
+    if (a) { ev.preventDefault(); action(a); }
+  });
+  document.addEventListener("mousemove", () => document.body.classList.remove("hide-cursor"));
+  document.addEventListener("mouseover", (ev) => {
+    const el = ev.target.closest && ev.target.closest("[data-focus]");
+    const layer = top();
+    if (el && layer && layer.root.contains(el) && el !== layer.focused) setFocus(el, { silent: false });
+  });
+  document.addEventListener("click", (ev) => {
+    const el = ev.target.closest && ev.target.closest("[data-focus]");
+    const layer = top();
+    if (el && layer && layer.root.contains(el)) {
+      setFocus(el);
+      el.dispatchEvent(new CustomEvent("confirm", { bubbles: true }));
+    }
+  });
+
+  window.NAV = {
+    push, pop, top, action, setFocus, move, focusables,
+    onChange(f) { listeners.change.push(f); },
+    keyHook: null,
+    promptsEl: null,
+    renderPrompts() {
+      const el = NAV.promptsEl;
+      const layer = top();
+      if (!el || !layer) return;
+      const p = typeof layer.prompts === "function" ? layer.prompts(layer.focused) : layer.prompts || [];
+      el.innerHTML = p.map(([g, label]) => `<span class="prompt">${GLYPH[g] || ""}<span>${label}</span></span>`).join("");
+    },
+  };
+})();

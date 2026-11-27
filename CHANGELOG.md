@@ -1,0 +1,29 @@
+# Changelog
+
+PSRelay uses sequential versions: v1.0, v1.1, v1.2, …
+Each `## v1.X` section below becomes the notes of that GitHub Release.
+
+## v1.0 (unreleased: waiting for the first test on real hardware)
+
+### Streaming core
+- Wraps chiaki-ng: finds it automatically (Program Files, a portable copy next to PSRelay, or PATH) and launches `chiaki stream <nickname> <host> --fullscreen --exit-app-on-stream-exit`
+- Writes bitrate (15–50 Mbps), resolution (720p/1080p), FPS (30/60), codec (H.264/HEVC/HEVC HDR) and hardware decoder (D3D11VA by default) into chiaki-ng's settings before each launch, and backs up your original values the first time
+- Watchdog restarts the stream after a UDP stall, a frozen stream window or a crash, backing off 1 s, 2 s, 4 s; it never restarts after you quit, and gives up after 3 attempts in 2 minutes
+- Runs chiaki-ng at above-normal priority and PSRelay at below-normal while a stream runs
+- Optional adapter MTU (e.g. 1450) for the current session, reverted on reboot
+- Finds PS5s on your network (UDP 9302) and shows whether each is on or in rest mode
+- Measures ping, jitter and packet loss to the console every second (ICMP)
+
+### Interface
+- PS5-style screens: console card carousel, Stream tab, Advanced drawer, status bar (ping, controller battery, clock, settings)
+- Full controller navigation (D-pad and stick with auto-repeat), Circle = Back and Cross = Confirm everywhere, L1/R1 switch tabs, button prompts on every screen
+- On-screen keyboard for IP addresses, PINs, names and paths
+- Hold PS for 0.6 s during a stream to open the Control Center: Resume, Reconnect, Bitrate, Quality and Disconnect, plus live telemetry
+- Add-console flow accepts messy input, checks the PIN and copies it to the clipboard for chiaki-ng's Register dialog
+- Five-step connection progress with clear errors and Try Again
+- Ambient background capped at 30 fps; all animation stops and the menu window hides while streaming
+
+### Project
+- Tests for the watchdog (fake clock and a real stand-in process), settings writer, input parsing, discovery and controller gestures
+- CI on Windows and Linux; tag-driven Windows release builds
+- `--dump-chiaki-settings` and `--dry-run` diagnostics

@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PSRelay Control Center</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  /* The overlay sits over live video: no ambient canvas, no backdrop-filter
+     (blurring a video surface costs GPU time every frame), a solid glass tint. */
+  body { background: rgba(8, 12, 24, 0.94); }
+  .cc { height: 100%; display: grid; grid-template-rows: auto 1fr 52px; padding: 20px 30px 0; border-top: 1px solid rgba(255,255,255,0.14); }
+  .cc-top { display: flex; justify-content: space-between; align-items: center; }
+  .cc-title { font-size: 15px; color: var(--text-3); letter-spacing: 1.2px; text-transform: uppercase; font-weight: 600; }
+  .telemetry { display: flex; gap: 10px; flex-wrap: wrap; }
+  .tm { padding: 7px 14px; border-radius: 999px; background: rgba(255,255,255,0.07); font-size: 14px; color: var(--text-2); display: inline-flex; gap: 8px; align-items: center; font-variant-numeric: tabular-nums; }
+  .tm b { color: var(--text); font-weight: 600; }
+  .tiles { display: flex; gap: 16px; align-items: center; margin-top: 18px; }
+  .tile { width: 188px; height: 150px; border-radius: var(--radius); background: rgba(255,255,255,0.07); border: 1px solid var(--glass-border); padding: 16px; display: flex; flex-direction: column; justify-content: space-between; }
+  .tile.focused { transform: translateY(-6px) scale(1.04); background: rgba(255,255,255,0.12); }
+  .tile .t-icon { font-size: 30px; line-height: 1; }
+  .tile .t-label { font-size: 17px; font-weight: 600; }
+  .tile .t-sub { font-size: 13px; color: var(--text-3); margin-top: 3px; }
+  .tile.primary { background: #fff; color: #0b1020; }
+  .tile.primary .t-sub { color: rgba(11,16,32,0.6); }
+  .tile.danger .t-label { color: var(--bad); }
+  .prompts { padding: 0; }
+</style>
+</head>
+<body>
+<div class="cc" id="cc">
+  <div class="cc-top">
+    <div class="cc-title">Control Center</div>
+    <div class="telemetry" id="telemetry"></div>
+  </div>
+  <!-- Miller's Law: five tiles. Serial position: Resume first, Disconnect last. -->
+  <div class="tiles" id="tiles">
+    <div class="tile primary" data-focus id="t-resume"><div class="t-icon">▶</div><div><div class="t-label">Resume</div><div class="t-sub">Back to the game</div></div></div>
+    <div class="tile" data-focus id="t-reconnect"><div class="t-icon">↻</div><div><div class="t-label">Reconnect</div><div class="t-sub">Fresh stream, new settings</div></div></div>
+    <div class="tile" data-focus data-adjust id="t-bitrate"><div class="t-icon">≋</div><div><div class="t-label" id="bitrate-label">30 Mbps</div><div class="t-sub">▲▼ adjust · on reconnect</div></div></div>
+    <div class="tile" data-focus data-adjust id="t-quality"><div class="t-icon">▣</div><div><div class="t-label" id="quality-label">1080p 60</div><div class="t-sub">▲▼ adjust · on reconnect</div></div></div>
+    <div class="tile danger" data-focus id="t-disconnect"><div class="t-icon">⏻</div><div><div class="t-label">Disconnect</div><div class="t-sub">End the stream</div></div></div>
+  </div>
+  <footer class="prompts" id="prompts"></footer>
+</div>
+<script src="glyphs.js"></script>
+<script src="nav.js"></script>
+<script src="bridge.js"></script>
+<script>
+(function () {
+  const $ = (s) => document.querySelector(s);
+  const QUALITY = [[1080, 60], [720, 60], [1080, 30], [720, 30]];
+  let api, cfg, polling = 0;
+  NAV.promptsEl = $("#prompts");
+
+  function labels() {
+    $("#bitrate-label").textContent = `${cfg.stream.bitrate_mbps} Mbps`;
+    $("#quality-label").textContent = `${cfg.stream.resolution}p ${cfg.stream.fps}`;
+  }
+  async function save() {
+    const r = await api.save_settings({ stream: cfg.stream });
+    if (r.ok) cfg = r.config;
+    labels();
+  }
+  function badge(label, value, cls) {
+    return `<span class="tm">${cls ? `<span class="dot ${cls}"></span>` : ""}${label} <b>${value}</b></span>`;
+  }
+  async function poll() {
+    clearTimeout(polling);
+    try {
+      const t = await api.get_telemetry();
+      const wd = t.watchdog || {};
+      const mbps = wd.inbound_kbps != null ? (wd.inbound_kbps / 1000).toFixed(1) : "–";
+      const ping = t.ping_ms != null ? `${t.ping_ms} ms` : "–";
+      const loss = t.loss_pct != null ? `${t.loss_pct}%` : "–";
+      const pingCls = t.ping_ms == null ? "" : t.ping_ms > 20 ? "warn" : "good";
+      const lossCls = t.loss_pct == null ? "" : t.loss_pct > 2 ? "bad" : t.loss_pct > 0 ? "warn" : "good";
+      const stateCls = { streaming: "good", recovering: "warn", starting: "warn", failed: "bad" }[wd.state] || "";
+      const b = t.battery || {};
+      $("#telemetry").innerHTML =
+        badge("Bitrate", `${mbps} Mbps`) + badge("Ping", ping, pingCls) +
+        (t.jitter_ms != null ? badge("Jitter", `${t.jitter_ms} ms`) : "") + badge("Loss", loss, lossCls) +
+        badge("Link", (wd.state || "idle").replace(/^./, (c) => c.toUpperCase()) + (wd.recoveries ? ` · ${wd.recoveries} recovered` : ""), stateCls) +
+        (b.connected ? `<span class="tm">${GLYPH.battery(b.pct, b.wired).replace("<svg", '<svg style="width:22px;height:12px"')} <b>${b.wired ? "Wired" : b.pct != null ? b.pct + "%" : ""}</b></span>` : "");
+    } catch {}
+    polling = setTimeout(poll, 1000);
+  }
+  function close() { clearTimeout(polling); api.close_overlay(); }
+
+  $("#t-resume").addEventListener("confirm", close);
+  $("#t-reconnect").addEventListener("confirm", () => { api.reconnect(); close(); });
+  $("#t-disconnect").addEventListener("confirm", () => { api.disconnect(); close(); });
+  function stepBitrate(d) { cfg.stream.bitrate_mbps = Math.max(15, Math.min(50, cfg.stream.bitrate_mbps + 5 * d)); save(); }
+  $("#t-bitrate").addEventListener("confirm", () => { cfg.stream.bitrate_mbps = cfg.stream.bitrate_mbps >= 50 ? 15 : cfg.stream.bitrate_mbps + 5; save(); });
+  function stepQuality(d) {
+    let i = QUALITY.findIndex(([r, f]) => r === cfg.stream.resolution && f === cfg.stream.fps);
+    i = (Math.max(0, i) + d + QUALITY.length) % QUALITY.length;
+    [cfg.stream.resolution, cfg.stream.fps] = QUALITY[i]; save();
+  }
+  $("#t-quality").addEventListener("confirm", () => stepQuality(1));
+
+  PSR.onEvent = (e) => {
+    if (e.type === "nav") NAV.action(e.action);
+    if (e.type === "overlay" && e.open) { NAV.setFocus($("#t-resume"), { instant: true }); poll(); }
+  };
+
+  NAV.push({
+    root: $("#cc"),
+    initial: "#t-resume",
+    prompts: (el) => [["cross", "Select"], ...(el && el.dataset.adjust !== undefined ? [["dpad", "Up/Down adjust"]] : []), ["circle", "Back to game"], ["ps", "Hold to close"]],
+    onBack: close,
+    onAction: (a, el) => {
+      if ((a === "up" || a === "down") && el && el.dataset.adjust !== undefined) {
+        const d = a === "up" ? 1 : -1;
+        el.id === "t-bitrate" ? stepBitrate(d) : stepQuality(d);
+        return true;
+      }
+      return false;
+    },
+  });
+  API.then(async (a) => { api = a; cfg = (await api.get_state()).config; labels(); poll(); });
+})();
+</script>
+</body>
+</html>
