@@ -38,7 +38,11 @@ jobs:
           ./dist/PSRelay/PSRelay.exe --dry-run
           Start-Sleep -Seconds 3
           Get-Content "$env:APPDATA/PSRelay/diagnostics.txt"
+      # Convenience download for testing between releases. Non-fatal: if the
+      # account's Actions storage quota is full, the build still counts as passing.
       - uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: PSRelay-win64-${{ github.sha }}
           path: dist/PSRelay
+          retention-days: 7
