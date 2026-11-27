@@ -222,11 +222,11 @@ UI development without Windows: open `psrelay/ui/web/index.html#mock` in a brows
 
 Versions go `v1.0`, `v1.1`, `v1.2`, … and are never reused.
 
-1. Bump `__version__` in `psrelay/__init__.py`.
-2. Add a `## v1.X` section to `CHANGELOG.md`.
-3. Tag and push: `git tag v1.X && git push origin v1.X`.
+1. Add a `## v1.X` section to `CHANGELOG.md`.
+2. Bump `__version__` in `psrelay/__init__.py` to `"1.X"`.
+3. Push to `main`.
 
-The **Release** workflow builds on Windows, checks that the tag matches `__version__`, zips the app, and publishes a GitHub Release using that CHANGELOG section as the notes.
+Changing the version triggers the **Release** workflow. It builds on Windows (tests first), zips the app with a SHA-256 checksum, creates the `v1.X` tag, and publishes the GitHub Release with that CHANGELOG section as the notes. Installed copies pick it up through the built-in updater. Pushing a `v1.X` tag, or running the workflow by hand from the Actions tab, works too. A version that's already released is skipped.
 
 ## Roadmap
 
