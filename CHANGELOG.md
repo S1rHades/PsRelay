@@ -8,7 +8,7 @@ Each `## v1.X` section below becomes the notes of that GitHub Release.
 ### Streaming core
 - Wraps chiaki-ng: finds it automatically (Program Files, a portable copy next to PSRelay, or PATH) and launches `chiaki stream <nickname> <host> --fullscreen --exit-app-on-stream-exit`
 - Writes bitrate (15–50 Mbps), resolution (720p/1080p), FPS (30/60), codec (H.264/HEVC/HEVC HDR) and hardware decoder (D3D11VA by default) into chiaki-ng's settings before each launch, and backs up your original values the first time
-- Watchdog restarts the stream after a UDP stall, a frozen stream window or a crash, backing off 1 s, 2 s, 4 s; it never restarts after you quit, and gives up after 3 attempts in 2 minutes
+- Watchdog restarts the stream after a UDP stall (detected from the receive rate of the network adapter that reaches the console), a frozen stream window or a crash, backing off 1 s, 2 s, 4 s; it never restarts after you quit, and gives up after 3 attempts in 2 minutes
 - Runs chiaki-ng at above-normal priority and PSRelay at below-normal while a stream runs
 - Optional adapter MTU (e.g. 1450) for the current session, reverted on reboot
 - Finds PS5s on your network (UDP 9302) and shows whether each is on or in rest mode

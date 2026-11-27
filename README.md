@@ -43,7 +43,7 @@ flowchart LR
   GP -- "nav, long-press PS" --> UI
   SS -- "writes bitrate, res, fps, codec" --> REG
   SS -- "launch: chiaki stream nickname host" --> CH
-  WD -- "I/O counters, IsHungAppWindow, exit code" --> CH
+  WD -- "adapter rx bytes, IsHungAppWindow, exit code" --> CH
   WD -- "kill + relaunch" --> CH
   CH <== "UDP video / input" ==> PS5
   NET -. "ping / loss" .-> PS5
@@ -54,7 +54,7 @@ flowchart LR
 | Hardware decoding | Writes `hw_decoder=d3d11va` and the HEVC codec into chiaki-ng's settings before every launch |
 | Buffering | No extra queueing anywhere in PSRelay's path: chiaki-ng renders frames as they decode, and PSRelay never touches the video |
 | CPU contention | chiaki-ng runs at *Above normal* priority; PSRelay drops itself to *Below normal* while streaming |
-| UDP stall | Inbound I/O rate below 300 kbps for 4 s means a stall: kill, back off (1 s, 2 s, 4 s…), relaunch |
+| UDP stall | Receive rate on the adapter that reaches the console below 300 kbps for 4 s means a stall: kill, back off (1 s, 2 s, 4 s…), relaunch |
 | Decoder hang | Stream window "Not responding" for 5 s: kill and relaunch |
 | Crash | Non-zero exit: relaunch. A clean exit (you quit) is never restarted |
 | Endless loops | Gives up after 3 recoveries in 2 minutes and tells you why |
@@ -158,7 +158,7 @@ Start from the defaults (1080p · 60 fps · HEVC · 30 Mbps · D3D11VA) and chan
 
 **What the telemetry means**
 
-- **Bitrate:** data PSRelay sees chiaki-ng receive (process I/O rate), so roughly the real received rate.
+- **Bitrate:** receive rate on the network adapter that reaches the console. During a stream that is almost all video, but a big download on the same PC adds to it.
 - **Ping / Jitter / Loss:** ICMP echo to the console every second; median, spread and loss over the last 30 samples.
 - **Link:** watchdog state: Starting → Streaming, or Recovering → Failed.
 
@@ -167,7 +167,7 @@ Start from the defaults (1080p · 60 fps · HEVC · 30 Mbps · D3D11VA) and chan
 | Area | Checked here | Needs your hardware |
 |---|---|---|
 | Watchdog: stall, crash, hang, backoff, give-up, user quit | ✅ unit tests (fake clock) and real-process tests (`tests/fake_chiaki.py`) | Thresholds on a real stream |
-| Stall probe sees socket traffic | ✅ Linux; Windows checked by CI (`test_integration_process.py`) | – |
+| Stall signal | ✅ Detection and recovery logic, with real processes on Windows and Linux CI. The first CI run showed per-process I/O counters miss Winsock traffic, so PSRelay reads the adapter receive counter instead | That a real stream shows up on the adapter counter as expected |
 | Settings writer (registry / ini, backup) | ✅ tests | **Key names for your chiaki-ng version** (see below) |
 | `chiaki stream <nickname> <host> --fullscreen --exit-app-on-stream-exit` | – | Confirm the flags on your build |
 | UI, navigation, on-screen keyboard, overlay | ✅ headless browser with a mock backend | DualSense through SDL, WebView2 rendering |

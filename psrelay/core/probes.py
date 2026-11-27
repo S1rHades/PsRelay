@@ -1,13 +1,22 @@
-"""Cheap, read-only signals about the chiaki-ng process, polled by the watchdog.
+"""Cheap, read-only signals about a running stream, polled by the watchdog.
 
-* inbound_bytes: on Windows, a process's I/O counters include socket traffic,
-  so read_bytes + other_bytes rises steadily while video packets arrive. When
-  it flat-lines, the UDP stream has stalled, even though the process is alive.
+* AdapterTraffic: bytes received by the network adapter that routes to the
+  console (psutil.net_io_counters). While a stream runs, PS5 video is by far
+  the largest inbound flow, so when this flat-lines the UDP stream has
+  stalled. It needs no admin rights and costs microseconds per poll.
+
+  Why not the chiaki-ng process's own I/O counters? CI on Windows showed they
+  do not include Winsock receive traffic, and on Linux read_chars skips recv()
+  as well, so they never see the video. Per-process UDP byte counts would
+  need ETW (admin) or packet capture.
+
+  Known limit: a large unrelated download on the same adapter can keep the
+  counter above the stall threshold, so a stall during it is noticed late.
+  That errs toward *not* restarting a healthy stream.
+
 * is_hung: Windows marks a window "Not responding" when its thread stops
   pumping messages for ~5s (IsHungAppWindow). That catches a frozen decoder or
   renderer without touching the stream itself.
-
-Each call costs microseconds, so polling at 2 Hz never competes with decoding.
 """
 
 from __future__ import annotations
@@ -18,6 +27,28 @@ try:
     import psutil
 except ImportError:  # pragma: no cover - psutil is a hard dependency in practice
     psutil = None
+
+
+class AdapterTraffic:
+    """Callable returning cumulative bytes received on the adapter toward `host`."""
+
+    def __init__(self, host: str):
+        from .network import interface_for
+
+        self.host = host
+        self.iface = interface_for(host)
+
+    def __call__(self) -> int | None:
+        if psutil is None:
+            return None
+        try:
+            counters = psutil.net_io_counters(pernic=True)
+        except Exception:
+            return None
+        if self.iface and self.iface in counters:
+            return counters[self.iface].bytes_recv
+        # Adapter unknown or renamed (e.g. Wi-Fi reconnect): fall back to all adapters.
+        return sum(c.bytes_recv for c in counters.values())
 
 
 class ProcessProbe:
@@ -32,21 +63,6 @@ class ProcessProbe:
             return [self._proc] + self._proc.children(recursive=True)
         except psutil.Error:
             return [self._proc]
-
-    def inbound_bytes(self) -> int | None:
-        if self._proc is None:
-            return None
-        total = 0
-        for p in self._tree():
-            try:
-                io = p.io_counters()
-            except (psutil.Error, AttributeError):
-                continue
-            total += getattr(io, "read_bytes", 0) + getattr(io, "other_bytes", 0)
-            if sys.platform != "win32":
-                # On Linux read_bytes is disk-only; read_chars includes sockets.
-                total += getattr(io, "read_chars", 0)
-        return total
 
     def is_hung(self) -> bool:
         if sys.platform != "win32":

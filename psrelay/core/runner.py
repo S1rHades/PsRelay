@@ -21,7 +21,7 @@ from typing import Callable
 
 from . import chiaki
 from .config import AppConfig, Console, app_dir
-from .probes import ProcessProbe, psutil
+from .probes import AdapterTraffic, ProcessProbe, psutil
 from .watchdog import State, Status, Watchdog
 
 ABOVE_NORMAL_PRIORITY_CLASS = 0x00008000
@@ -32,7 +32,7 @@ NORMAL_PRIORITY_CLASS = 0x00000020
 class ChiakiProcess:
     """A launched chiaki-ng, adapted to the watchdog's Handle protocol."""
 
-    def __init__(self, cmd: list[str], log_path: Path, raise_priority: bool):
+    def __init__(self, cmd: list[str], log_path: Path, raise_priority: bool, traffic: Callable[[], int | None]):
         log_path.parent.mkdir(parents=True, exist_ok=True)
         self._log = open(log_path, "a", encoding="utf-8", errors="replace", buffering=1)
         self._log.write(f"\n--- {datetime.now():%Y-%m-%d %H:%M:%S} {' '.join(cmd)}\n")
@@ -49,6 +49,7 @@ class ChiakiProcess:
             errors="replace",
         )
         self.probe = ProcessProbe(self.proc.pid)
+        self.traffic = traffic
         self.last_lines: list[str] = []
         threading.Thread(target=self._pump, name="chiaki-log", daemon=True).start()
 
@@ -66,7 +67,7 @@ class ChiakiProcess:
         return self.proc.poll()
 
     def inbound_bytes(self):
-        return self.probe.inbound_bytes()
+        return self.traffic()
 
     def is_hung(self):
         return self.probe.is_hung()
@@ -142,9 +143,10 @@ class StreamSession:
         self._step(3)
         cmd = chiaki.build_stream_command(self.exe, self.console, self.cfg)
         log_path = app_dir() / "logs" / f"chiaki-{datetime.now():%Y%m%d}.log"
+        traffic = AdapterTraffic(self.console.host)
         self.watchdog = Watchdog(
             self.cfg.watchdog,
-            launch=lambda: ChiakiProcess(cmd, log_path, self.cfg.raise_stream_priority),
+            launch=lambda: ChiakiProcess(cmd, log_path, self.cfg.raise_stream_priority, traffic),
             kill=kill_tree,
             on_change=self._on_watchdog,
         )
