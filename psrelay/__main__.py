@@ -34,12 +34,55 @@ def diagnostics(dump: bool, dry_run: bool) -> list[str]:
     return lines
 
 
+def self_test() -> int:
+    """Load everything the window needs, without opening one. Exit code 0 = OK.
+
+    CI runs this on a build whose files carry the "downloaded from the
+    internet" mark, which is what a real user's extracted zip looks like.
+    """
+    from .core.config import app_dir
+
+    lines = []
+    try:
+        import webview  # noqa: F401
+
+        lines.append("pywebview: ok")
+        if sys.platform == "win32":
+            import clr  # noqa: F401  (pythonnet → .NET)
+
+            lines.append("pythonnet/.NET: ok")
+            from webview.platforms import winforms  # noqa: F401
+
+            lines.append("WinForms backend: ok")
+        from .input import gamepad  # noqa: F401
+        import pygame  # noqa: F401
+
+        lines.append("pygame/SDL2: ok")
+        code = 0
+    except Exception as e:  # report, don't crash
+        import traceback
+
+        lines.append("FAILED: " + "".join(traceback.format_exception_only(type(e), e)).strip())
+        lines.append(traceback.format_exc())
+        code = 1
+    report = app_dir() / "self-test.txt"
+    report.parent.mkdir(parents=True, exist_ok=True)
+    report.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    if sys.stdout:
+        sys.stdout.write("\n".join(lines) + "\n")
+    return code
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="psrelay")
     p.add_argument("--dump-chiaki-settings", action="store_true")
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--debug", action="store_true")
+    p.add_argument("--self-test", action="store_true", help="load the window backend (.NET/WebView2) and exit")
     args = p.parse_args(argv)
+
+    if args.self_test:
+        return self_test()
 
     if args.dump_chiaki_settings or args.dry_run:
         from .core.config import app_dir

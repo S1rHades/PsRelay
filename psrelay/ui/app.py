@@ -18,7 +18,11 @@ import threading
 from dataclasses import asdict
 from pathlib import Path
 
-import webview
+try:
+    import webview
+except Exception as _e:  # pragma: no cover - surfaced to the user in run()
+    webview = None
+    _WEBVIEW_ERROR = _e
 
 from .. import __version__
 from ..core import chiaki
@@ -432,9 +436,30 @@ class Shell:
 
 
 def run(debug: bool = False):
+    if webview is None:
+        _fatal(
+            "PSRelay couldn't start its window.\n\n"
+            f"{_WEBVIEW_ERROR}\n\n"
+            "Things to try:\n"
+            "• Right-click the PSRelay zip → Properties → tick Unblock → OK, then extract it again.\n"
+            "• Install the Microsoft Edge WebView2 Runtime and .NET Framework 4.8.\n"
+            "• Make sure you extracted the zip and kept the _internal folder next to PSRelay.exe."
+        )
+        return
     Shell()
     # EdgeChromium = WebView2 on Windows: GPU-composited, no bundled Chromium.
     webview.start(gui="edgechromium" if _is_windows() else None, debug=debug, private_mode=True)
+
+
+def _fatal(text: str) -> None:
+    import sys
+
+    if sys.platform == "win32":
+        import ctypes
+
+        ctypes.windll.user32.MessageBoxW(None, text, "PSRelay", 0x10)
+    else:
+        print(text, file=sys.stderr)
 
 
 def _is_windows():

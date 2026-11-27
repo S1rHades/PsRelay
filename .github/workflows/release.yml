@@ -52,6 +52,10 @@ jobs:
         if: steps.ver.outputs.exists == 'false'
         shell: pwsh
         run: ./scripts/build.ps1
+      - name: Startup self-test on a downloaded-style build
+        if: steps.ver.outputs.exists == 'false'
+        shell: pwsh
+        run: ./scripts/selftest.ps1
       - name: Package
         if: steps.ver.outputs.exists == 'false'
         shell: pwsh

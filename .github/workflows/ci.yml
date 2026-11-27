@@ -32,6 +32,9 @@ jobs:
       - name: Build PSRelay.exe
         shell: pwsh
         run: ./scripts/build.ps1
+      - name: Startup self-test on a downloaded-style build
+        shell: pwsh
+        run: ./scripts/selftest.ps1
       - name: Smoke test (diagnostics run, no window)
         shell: pwsh
         run: |
