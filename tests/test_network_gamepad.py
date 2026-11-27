@@ -30,3 +30,14 @@ def test_stick_and_repeat():
     assert fired[0] == "down"
     assert sum(1 for f in fired if f) == 1 + 4  # first press, then repeats at 0.4,0.5,0.6,0.7
     assert r.update(None, 1.0) is None
+
+
+def test_controller_family():
+    from psrelay.input.gamepad import controller_family
+
+    assert controller_family("DualSense Wireless Controller") == "ps5"
+    assert controller_family("PS4 Controller") == "ps4"
+    assert controller_family("Wireless Controller") == "ps4"
+    assert controller_family("Xbox Series X Controller") == "xbox"
+    assert controller_family("Nintendo Switch Pro Controller") == "switch"
+    assert controller_family("8BitDo SN30") == "generic"

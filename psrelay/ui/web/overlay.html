@@ -117,7 +117,11 @@
       return false;
     },
   });
-  API.then(async (a) => { api = a; cfg = (await api.get_state()).config; labels(); poll(); });
+  API.then(async (a) => {
+    api = a; const st = await api.get_state(); cfg = st.config;
+    if (st.controller && st.controller.connected) GLYPH.setFamily(st.controller.family);
+    labels(); poll(); NAV.renderPrompts();
+  });
 })();
 </script>
 </body>

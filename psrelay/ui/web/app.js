@@ -6,8 +6,6 @@
   const S = { cfg: null, registered: [], chiakiFound: "", tab: "consoles", found: {}, focusIndex: 0, connecting: false, update: { status: "idle" }, updateToasted: false };
 
   // ------------------------------------------------------------------ chrome
-  $("#hint-l1").innerHTML = GLYPH.l1;
-  $("#hint-r1").innerHTML = GLYPH.r1;
   $("#gear-icon").innerHTML = GLYPH.gear;
   $("#gear-icon").setAttribute("data-focus", "");
   NAV.promptsEl = $("#prompts");
@@ -26,22 +24,25 @@
     clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.className = "toast"), ms);
   }
 
-  // ---------------------------------------------------------------- tabs
-  const TABS = ["consoles", "stream"];
-  function showTab(name) {
-    const prev = S.tab; S.tab = name;
-    const iPrev = TABS.indexOf(prev), iNew = TABS.indexOf(name);
-    document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.dataset.tab === name));
-    document.querySelectorAll(".screen").forEach((sc) => {
-      const on = sc.id === `screen-${name}`;
-      sc.classList.toggle("active", on);
-      sc.classList.toggle("left", !on && TABS.indexOf(sc.id.replace("screen-", "")) < iNew);
-      on ? sc.removeAttribute("data-inactive") : sc.setAttribute("data-inactive", "");
-    });
-    if (iPrev !== iNew || !NAV.top().focused) {
-      const first = name === "consoles" ? $(`#card-${S.focusIndex}`) || $(".card") : $("#stream-list [data-focus]");
-      if (first) NAV.setFocus(first, { instant: true });
-    }
+  // ------------------------------------------------------- controller type
+  const FAMILY_LABEL = { ps5: "DualSense", ps4: "DualShock 4", xbox: "Xbox controller", switch: "Switch controller", generic: "Controller" };
+  let lastPad = null;
+  function setController(info) {
+    if (!info) return;
+    const fam = info.family || "generic";
+    if (info.connected) GLYPH.setFamily(fam);
+    $("#battery").title = info.connected ? `${info.name || FAMILY_LABEL[fam]} connected` : "No controller";
+    const key = info.connected ? info.name : null;
+    if (lastPad !== null && key !== lastPad) toast(info.connected ? `${FAMILY_LABEL[fam]} connected. Button prompts updated.` : "Controller disconnected");
+    lastPad = key;
+    NAV.renderPrompts();
+    const m = $("#modal-check"); if (m.classList.contains("show")) NAV.renderPrompts();
+  }
+
+  // There is one screen (Consoles); everything else lives under the gear.
+  function showTab() {
+    const first = $(`#card-${S.focusIndex}`) || $(".card");
+    if (first && !NAV.top().focused) NAV.setFocus(first, { instant: true });
   }
 
   // ------------------------------------------------------------ consoles
@@ -89,22 +90,17 @@
 
   const base = {
     root: $(".app"),
+    // PS5 conventions: Triangle opens Settings from anywhere on the home
+    // screen; Options opens the focused item's own menu.
     prompts: (el) => {
-      if (S.tab === "consoles") {
-        const onConsole = el && el.classList.contains("card") && el.dataset.index !== "add";
-        return [["cross", el && el.dataset.index === "add" ? "Add" : "Connect"], ...(onConsole ? [["triangle", "Options"]] : []), ["l1", ""], ["r1", "Switch tab"], ["options", "Advanced"]];
-      }
-      return [["dpad", "Change"], ["cross", "Select"], ["circle", "Back"], ["r1", "Switch tab"], ["options", "Advanced"]];
+      const onConsole = el && el.classList.contains("card") && el.dataset.index !== "add";
+      return [["cross", el && el.dataset.index === "add" ? "Add" : "Connect"], ...(onConsole ? [["options", "Options"]] : []), ["triangle", "Settings"]];
     },
     onFocus: (el) => { if (el.classList.contains("card")) updateHero(el); },
-    onBack: () => { if (S.tab !== "consoles") showTab("consoles"); },
+    onBack: () => {},
     onAction: (a, el) => {
-      if (a === "l1" || a === "r1") {
-        const i = TABS.indexOf(S.tab) + (a === "r1" ? 1 : -1);
-        showTab(TABS[(i + TABS.length) % TABS.length]); NAV.renderPrompts(); return true;
-      }
-      if (a === "options") { openDrawer(); return true; }
-      if (a === "triangle" && el && el.classList.contains("card") && el.dataset.index !== "add") { openOptions(+el.dataset.index); return true; }
+      if (a === "triangle") { openDrawer(); return true; }
+      if (a === "options" && el && el.classList.contains("card") && el.dataset.index !== "add") { openOptions(+el.dataset.index); return true; }
       return false;
     },
   };
@@ -188,7 +184,7 @@
   function renderList(container, rows, prefix) {
     const focusedId = NAV.top() && NAV.top().focused && NAV.top().focused.id;
     container.innerHTML = rows.map((r, i) => rowHtml(r, i, prefix)).join("") +
-      (prefix === "st" ? `<div class="row" data-focus id="st-adv"><div><div class="label">Advanced</div><div class="help">Decoder, MTU, auto-reconnect and chiaki-ng location.</div></div><div class="value"><span class="chev" style="opacity:.8">›</span></div></div>` : "");
+      (prefix === "st" ? `<div class="row" data-focus id="st-check"><div><div class="label">Check hardware & Wi-Fi</div><div class="help">Tests your GPU and your connection to the console, then recommends settings. You choose whether to apply them.</div></div><div class="value"><span class="chev" style="opacity:.8">›</span></div></div>` : "");
     rows.forEach((row, i) => {
       const el = container.querySelector(`#${prefix}-${i}`);
       el.addEventListener("step", (e) => { if (step(row, e.detail)) rerender(prefix); });
@@ -208,8 +204,8 @@
         } else if (step(row, 1)) rerender(prefix);
       });
     });
-    const adv = container.querySelector("#st-adv");
-    if (adv) adv.addEventListener("confirm", openDrawer);
+    const chk = container.querySelector("#st-check");
+    if (chk) chk.addEventListener("confirm", openCheck);
     if (focusedId) { const el = container.querySelector(`#${focusedId}`); if (el) NAV.setFocus(el, { instant: true, silent: true }); }
   }
   function rerender(prefix) {
@@ -237,18 +233,22 @@
   // ------------------------------------------------------------ drawer
   function openDrawer() {
     if (NAV.top().root === $("#drawer")) return;
+    renderList($("#stream-list"), STREAM_ROWS, "st");
     renderList($("#adv-list"), ADV_ROWS, "adv");
     $("#drawer").classList.add("show"); $("#drawer-scrim").classList.add("show");
     NAV.push({
       root: $("#drawer"),
       prompts: [["dpad", "Change"], ["cross", "Select"], ["circle", "Close"]],
       onBack: closeDrawer,
-      onAction: (a) => (a === "options" ? (closeDrawer(), true) : false),
+      onAction: (a) => (a === "triangle" ? (closeDrawer(), true) : false),
+      initial: "#st-0",
     });
+    $("#drawer").scrollTop = 0;
   }
   function closeDrawer() {
     $("#drawer").classList.remove("show"); $("#drawer-scrim").classList.remove("show");
-    NAV.pop(); rerender("st");
+    NAV.pop();
+    updateHero($(`#card-${S.focusIndex}`) || $("#card-add"));
   }
 
   // ------------------------------------------------------------ modals
@@ -282,6 +282,24 @@
     function render() {
       const focusedId = NAV.top().root === m && NAV.top().focused ? NAV.top().focused.id : null;
       const reg = S.registered;
+      if (!S.chiakiFound) {
+        m.innerHTML = `<h2>Install chiaki-ng first</h2>
+          <p>PSRelay streams through <b>chiaki-ng</b>, a free, open-source Remote Play app. It isn't installed on this PC yet.</p>
+          <p style="font-size:15px;color:var(--text-2)">1. Choose <b>Get chiaki-ng</b>. Your browser opens its official download page.<br>
+          2. Download the Windows installer (<b>chiaki-ng-Win…setup.exe</b>) and install it. Or unzip the portable version into a <b>chiaki-ng</b> folder next to PSRelay.exe.<br>
+          3. Come back and choose <b>Check again</b>.</p>
+          <div class="actions"><span class="btn primary" data-focus id="ci-get">Get chiaki-ng</span><span class="btn" data-focus id="ci-again">Check Again</span><span class="btn" data-focus id="f-cancel">Cancel</span></div>`;
+        $("#ci-get", m).addEventListener("confirm", async () => { await api.open_chiaki_download(); toast("Download page opened in your browser.", "info", 4000); });
+        $("#ci-again", m).addEventListener("confirm", async () => {
+          const r = await api.refresh_registered(); S.chiakiFound = r.chiaki_found; S.registered = r.registered;
+          if (!S.chiakiFound) return toast("Still can't find chiaki-ng. If you put it somewhere unusual, set its folder in Settings → Advanced.", "warn", 6000);
+          toast("chiaki-ng found."); A.nickname = S.registered[0] || ""; render(); NAV.setFocus($("[data-focus]", m));
+        });
+        $("#f-cancel", m).addEventListener("confirm", () => closeModal(m));
+        const back = focusedId && $(`#${focusedId}`, m);
+        if (back) NAV.setFocus(back, { instant: true, silent: true });
+        return;
+      }
       m.innerHTML = `<h2>Add a console</h2>
         <p>Turn your PS5 on, connected to the same network as this PC.</p>
         <div class="field" data-focus id="f-host"><div class="flabel">IP address</div><div class="fvalue ${A.host ? "" : "placeholder"}">${esc(A.host || "e.g. 192.168.1.20")}</div></div>
@@ -290,16 +308,34 @@
           <span class="chip" data-focus id="f-find">Find on my network</span></div>
         <div class="flabel" style="margin-top:16px;color:var(--text-3);font-size:13px">chiaki-ng registration</div>
         ${reg.length
-          ? `<div class="chips">${reg.map((n, i) => `<span class="chip ${n === A.nickname ? "on" : ""}" data-focus id="rg-${i}">${esc(n)}</span>`).join("")}<span class="chip" data-focus id="f-refresh">Refresh</span></div>`
-          : `<p style="margin:8px 0 6px;font-size:15px">This console isn't registered with chiaki-ng yet. Get the 8-digit PIN on your PS5 from <b>Settings → System → Remote Play → Link Device</b>, then register it in chiaki-ng. PSRelay will copy the PIN for you.</p>
+          ? `<div class="chips">${reg.map((n, i) => `<span class="chip ${n === A.nickname ? "on" : ""}" data-focus id="rg-${i}">${esc(n)}</span>`).join("")}<span class="chip" data-focus id="f-refresh">Refresh</span><span class="chip" data-focus id="f-psn">Register another (PSN)</span></div>`
+          : `<p style="margin:8px 0 6px;font-size:15px">This console isn't registered with chiaki-ng yet. The easiest way is <b>Sign in with PSN</b>: chiaki-ng opens, you sign in to your PlayStation account in its <b>Register</b> dialog, and it fills in your account for you. On the PS5, get the 8-digit PIN from <b>Settings → System → Remote Play → Link Device</b>. PSRelay notices the new console when you come back.</p>
+             <div class="chips"><span class="chip on" data-focus id="f-psn">Sign in with PSN</span></div>
              <div class="field" data-focus id="f-pin"><div class="flabel">PIN (optional helper)</div><div class="fvalue ${A.pin ? "" : "placeholder"}">${esc(A.pin ? A.pin.replace(/(\d{4})(\d{4})/, "$1 $2") : "8 digits")}</div></div>
              <div class="ferror ${A.pinMsg.startsWith("Copied") ? "fok" : ""}">${esc(A.pinMsg)}</div>
-             <div class="chips"><span class="chip" data-focus id="f-register">Open chiaki-ng to register</span><span class="chip" data-focus id="f-refresh">I've registered: refresh</span></div>`}
+             <div class="chips"><span class="chip" data-focus id="f-register">Register with PIN only</span><span class="chip" data-focus id="f-refresh">I've registered: refresh</span></div>`}
         <div class="field" data-focus id="f-name" style="margin-top:14px"><div class="flabel">Name (optional)</div><div class="fvalue ${A.name ? "" : "placeholder"}">${esc(A.name || A.nickname || "Living Room PS5")}</div></div>
         <div class="actions"><span class="btn primary" data-focus id="f-save">Save Console</span><span class="btn" data-focus id="f-cancel">Cancel</span></div>`;
       wire();
       const back = focusedId && $(`#${focusedId}`, m);
       if (back) NAV.setFocus(back, { instant: true, silent: true });
+    }
+    // After handing off to chiaki-ng, poll for the new registration so the
+    // user doesn't have to press Refresh.
+    let watching = 0;
+    function watchForRegistration() {
+      clearInterval(watching);
+      const before = S.registered.length;
+      let tries = 0;
+      watching = setInterval(async () => {
+        if (!m.classList.contains("show") || ++tries > 90) return clearInterval(watching);
+        const r = await api.refresh_registered();
+        if (r.registered.length > before) {
+          clearInterval(watching);
+          S.registered = r.registered; A.nickname = r.registered[r.registered.length - 1];
+          render(); toast(`Registered ${A.nickname}. Check the IP address, then Save Console.`);
+        }
+      }, 4000);
     }
     function wire() {
       $("#f-host", m).addEventListener("confirm", async () => {
@@ -336,8 +372,15 @@
         }
         render();
       });
+      const psn = $("#f-psn", m);
+      if (psn) psn.addEventListener("confirm", async () => {
+        const r = await api.open_chiaki_for_registration();
+        if (!r.ok) return toast(r.error, "warn");
+        toast("chiaki-ng is open. Choose Register, sign in to PSN, enter the PIN, then come back here.", "info", 7000);
+        watchForRegistration();
+      });
       const reg = $("#f-register", m);
-      if (reg) reg.addEventListener("confirm", async () => { const r = await api.open_chiaki_for_registration(); if (!r.ok) toast(r.error, "warn"); });
+      if (reg) reg.addEventListener("confirm", async () => { const r = await api.open_chiaki_for_registration(); if (!r.ok) return toast(r.error, "warn"); watchForRegistration(); });
       $("#f-name", m).addEventListener("confirm", async () => {
         const v = await OSK.open({ layout: "text", value: A.name, placeholder: A.nickname || "Living Room PS5", max: 40 });
         if (v !== null) { A.name = v; render(); }
@@ -427,6 +470,59 @@
     openModal(m, { prompts: [["cross", "Select"], ["circle", "Close"]], onBack: () => closeModal(m) });
   }
 
+  // ------------------------------------------- check hardware & Wi-Fi
+  const FIELD_LABEL = { resolution: "Resolution", fps: "Frame rate", bitrate_mbps: "Bitrate", codec: "Video codec", mtu: "Network MTU" };
+  const fmtField = (k, v) => k === "resolution" ? `${v}p` : k === "fps" ? `${v} fps` : k === "bitrate_mbps" ? `${v} Mbps` : k === "codec" ? codecLabel(v) : k === "mtu" ? (v == null ? "Auto" : String(v)) : String(v);
+  const REASON_KEY = { bitrate_mbps: "bitrate" };
+
+  async function openCheck() {
+    const m = $("#modal-check");
+    m.innerHTML = `<h2>Check hardware & Wi-Fi</h2>
+      <p>Looking at your graphics card, your connection to ${esc((S.cfg.consoles[S.cfg.last_console] || {}).name || "your console")} and how steady it is. This takes a few seconds.</p>
+      <div class="progress"><i style="transform:scaleX(.6);transition:transform 3s linear"></i></div>`;
+    openModal(m, { prompts: [["circle", "Cancel"]], onBack: () => closeModal(m) });
+    let r;
+    try { r = await api.run_hw_check(); } catch (e) { r = null; }
+    if (!m.classList.contains("show")) return;  // cancelled while running
+    if (!r) { m.innerHTML = `<h2>Check hardware & Wi-Fi</h2><p class="ferror">The check couldn't run.</p><div class="actions"><span class="btn" data-focus id="ck-close">Close</span></div>`; $("#ck-close", m).addEventListener("confirm", () => closeModal(m)); NAV.setFocus($("#ck-close", m)); return; }
+    const rep = r.report, L = rep.link, lat = rep.latency;
+    const gpu = rep.gpus.length ? rep.gpus.map((g) => `${esc(g.name)}${g.hevc === true ? " · HEVC ✓" : g.hevc === false ? " · no HEVC" : ""}`).join("<br>") : "Couldn't read";
+    const link = L.kind === "wifi" ? `Wi-Fi${L.band ? " " + esc(L.band) : ""}${L.signal_pct != null ? ` · ${L.signal_pct}% signal` : ""}${L.rx_mbps ? ` · ${L.rx_mbps} Mbps` : ""}`
+      : L.kind === "ethernet" ? `Ethernet${L.speed_mbps ? ` · ${L.speed_mbps >= 1000 ? L.speed_mbps / 1000 + " Gbps" : L.speed_mbps + " Mbps"}` : ""}`
+      : L.kind === "vpn" ? `VPN (${esc(L.name)})` : "Unknown";
+    const latTxt = lat.ping_ms != null ? `${lat.ping_ms} ms · ±${lat.jitter_ms} ms · ${lat.loss_pct}% loss` : lat.loss_pct === 100 ? "No reply from the console" : "Not measured (no console added)";
+    const rows = Object.keys(FIELD_LABEL).map((k) => {
+      const cur = r.current[k], rec = r.recommended[k], same = cur === rec;
+      return `<tr><td>${FIELD_LABEL[k]}</td><td style="color:var(--text-2)">${fmtField(k, cur)}</td><td style="font-weight:600;${same ? "" : "color:#9ccaff"}">${fmtField(k, rec)}${same ? " ✓" : ""}</td></tr>
+        <tr><td></td><td colspan="2" style="font-size:12.5px;color:var(--text-3);padding-bottom:8px">${esc(r.reasons[REASON_KEY[k] || k] || "")}</td></tr>`;
+    }).join("");
+    const changes = Object.keys(FIELD_LABEL).filter((k) => r.current[k] !== r.recommended[k]).length;
+    m.innerHTML = `<h2>Recommended settings</h2>
+      <div style="display:grid;grid-template-columns:110px 1fr;gap:6px 14px;font-size:14px;margin:6px 0 14px">
+        <span style="color:var(--text-3)">Graphics</span><span>${gpu}</span>
+        <span style="color:var(--text-3)">Processor</span><span>${rep.cpu_cores || "?"} cores${rep.cpu_ghz ? ` · ${rep.cpu_ghz} GHz` : ""}</span>
+        <span style="color:var(--text-3)">Connection</span><span>${link}</span>
+        <span style="color:var(--text-3)">Latency</span><span>${latTxt}</span>
+      </div>
+      ${r.warnings.map((w) => `<p class="ferror" style="color:var(--warn);margin:0 0 8px">${esc(w)}</p>`).join("")}
+      <div style="max-height:250px;overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:15px">
+        <tr style="color:var(--text-3);font-size:12px;text-transform:uppercase;letter-spacing:1px"><td></td><td>Current</td><td>Recommended</td></tr>${rows}
+      </table></div>
+      <div class="actions">${changes ? `<span class="btn primary" data-focus id="ck-apply">Apply Recommended</span><span class="btn" data-focus id="ck-keep">Keep Current</span>` : `<span class="btn primary" data-focus id="ck-keep">Done: already optimal</span>`}</div>`;
+    const apply = $("#ck-apply", m);
+    if (apply) apply.addEventListener("confirm", async () => {
+      const res = await api.apply_settings(r.recommended);
+      if (!res.ok) return toast(res.error, "warn");
+      S.cfg = res.config; closeModal(m); rerender("st"); rerender("adv");
+      updateHero($(`#card-${S.focusIndex}`) || $("#card-add"));
+      toast("Recommended settings applied. They take effect on your next stream.");
+    });
+    $("#ck-keep", m).addEventListener("confirm", () => { closeModal(m); if (apply) toast("Kept your current settings."); });
+    NAV.setFocus(apply || $("#ck-keep", m), { instant: true });
+    NAV.top().prompts = [["cross", "Select"], ["circle", "Keep current"]];
+    NAV.renderPrompts();
+  }
+
   // ------------------------------------------------- connect + progress
   const conn = { el: $("#modal-connect"), steps: [], step: -1 };
   function connect(index) {
@@ -495,6 +591,7 @@
         break;
       case "stream_mode": setStreaming(e.on); if (!e.on) S.connecting = false; break;
       case "notice": toast(e.text, e.level, e.long ? 7000 : 2200); break;
+      case "controller": setController(e); break;
       case "update": {
         const { type, ...u } = e;
         S.update = u;
@@ -545,7 +642,7 @@
 
   // ------------------------------------------------------------ boot
   NAV.push(base);
-  showTab("consoles");
+  showTab();
   API.then(async (a) => {
     api = a;
     const st = await api.get_state();
@@ -554,7 +651,7 @@
     if (api.get_update_state) { try { S.update = await api.get_update_state(); } catch {} }
     S.focusIndex = Math.min(S.cfg.last_console || 0, Math.max(0, S.cfg.consoles.length - 1));
     renderConsoles();
-    renderList($("#stream-list"), STREAM_ROWS, "st");
+    if (st.controller) setController(st.controller);
     NAV.renderPrompts();
     pollTelemetry();
     setTimeout(pollDiscovery, 300);

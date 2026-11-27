@@ -135,34 +135,42 @@ It's a one-folder build on purpose: `--onefile` unpacks itself to a temp folder 
 
 ## First run
 
-1. **Register your PS5 with chiaki-ng once.** On the PS5, go to *Settings → System → Remote Play → Link Device* to get the 8-digit PIN. In PSRelay choose **Add Console → Open chiaki-ng to register**. PSRelay checks the PIN and copies it to the clipboard so you can paste it into chiaki-ng's Register dialog.
-2. Back in PSRelay, select **I've registered: refresh**, pick the registration, enter the IP address (or use **Find on my network**) and select **Save Console**.
-3. Select the console card and press **✕** to connect.
+1. **Install chiaki-ng** if you haven't. PSRelay's **Add Console** screen detects that it's missing and opens its official download page for you.
+2. **Register your PS5 once, with PSN.** Choose **Add Console → Sign in with PSN**. chiaki-ng opens: choose *Register*, sign in to your PlayStation account there (that fills in your account ID), and enter the 8-digit PIN from the PS5 (*Settings → System → Remote Play → Link Device*). PSRelay notices the new registration by itself. **Register with PIN only** is still there if you'd rather enter the account ID yourself.
+3. Back in PSRelay, check the IP address (or use **Find on my network**) and select **Save Console**.
+4. Select the console card and press **✕** to connect.
+
+> **Why sign in through chiaki-ng?** Signing in to PSN needs Sony's private login credentials for its own Remote Play app. PSRelay doesn't copy those, so it hands off to chiaki-ng, which does the sign-in itself.
 
 > chiaki-ng handles the PIN registration itself; PSRelay doesn't reimplement Sony's pairing handshake.
 
 ## Controller mapping
+
+PSRelay detects your controller (DualSense, DualShock 4, Xbox, Switch Pro or a generic pad) and shows matching button prompts. Buttons work by position, so "Cross" below means the bottom face button on any pad (A on Xbox, B on Switch).
 
 | Button | Menus | During a stream |
 |---|---|---|
 | D-pad / left stick | Move focus (hold to repeat) | Goes to the PS5 |
 | ✕ Cross | Confirm / select | Goes to the PS5 |
 | ○ Circle | Back / cancel / close | Goes to the PS5 |
-| △ Triangle | Console options (on a card); space (keyboard) | Goes to the PS5 |
-| □ Square | Delete (keyboard) | Goes to the PS5 |
-| L1 / R1 | Switch top tab | Goes to the PS5 |
-| Options (≡) | Advanced drawer; done (keyboard) | Goes to the PS5 |
+| △ Triangle | **Open / close Settings** (like the PS5 home screen) | Goes to the PS5 |
+| □ Square | Delete (on-screen keyboard) | Goes to the PS5 |
+| Options (≡) | Options for the focused console (connect, remove) | Goes to the PS5 |
 | **PS (tap)** | – | **PS5 home / menu**, as normal |
 | **PS (hold 0.6 s)** | – | **Open / close the PSRelay Control Center** |
 
-Keyboard equivalents: arrows move, Enter confirms, Esc/Backspace goes back, Q/E switch tabs, T is Triangle, S is Square, Tab is Options.
+Keyboard equivalents: arrows move, Enter confirms, Esc/Backspace goes back, T is Triangle (Settings), S is Square, Tab is Options.
 
 > [!NOTE]
 > chiaki-ng forwards every controller input to the console, and PSRelay has no way to block one. When you hold PS to open the Control Center, the PS5 also sees that press. Hiding inputs from chiaki-ng would need a driver-level tool such as HidHide, or a change to chiaki-ng itself. That's on the [roadmap](#roadmap).
 
 ## Stream tuning guide
 
-Start from the defaults (1080p · 60 fps · HEVC · 30 Mbps · D3D11VA) and change one thing at a time.
+Everything lives under the **gear** (top right, or press △): **Streaming** first, then **Advanced** below it.
+
+The quickest start is **Settings → Check hardware & Wi-Fi**. It looks at your graphics card (can it decode HEVC in hardware?), your processor, and your link to the console (Ethernet or Wi-Fi, which band, signal, link speed, plus ping, jitter and loss over 10 test pings). It then shows **Current vs Recommended** for each setting with the reason, and you choose **Apply Recommended** or **Keep Current**. Nothing changes unless you apply it.
+
+To tune by hand, start from the defaults (1080p · 60 fps · HEVC · 30 Mbps · D3D11VA) and change one thing at a time.
 
 | Symptom | Try |
 |---|---|

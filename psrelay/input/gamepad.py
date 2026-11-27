@@ -24,10 +24,26 @@ os.environ.setdefault("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", "1")
 os.environ.setdefault("SDL_JOYSTICK_HIDAPI_PS5_RUMBLE", "0")
 os.environ.setdefault("SDL_JOYSTICK_HIDAPI_PS5_PLAYER_LED", "0")
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
+# Map Nintendo pads by position, not label, so "confirm" is always the bottom button.
+os.environ.setdefault("SDL_GAMECONTROLLER_USE_BUTTON_LABELS", "0")
 
 STICK_DEADZONE = 0.55
 REPEAT_DELAY_S = 0.38
 REPEAT_RATE_S = 0.11
+
+def controller_family(name: str) -> str:
+    """Which button artwork to show: 'ps5', 'ps4', 'xbox', 'switch' or 'generic'."""
+    n = (name or "").lower()
+    if "dualsense" in n or "ps5" in n:
+        return "ps5"
+    if "dualshock" in n or "ps4" in n or "ps3" in n or n.strip() == "wireless controller":
+        return "ps4"
+    if "xbox" in n or "xinput" in n or "x-box" in n:
+        return "xbox"
+    if "nintendo" in n or "switch" in n or "joy-con" in n:
+        return "switch"
+    return "generic"
+
 
 POWER_TO_PCT = {"empty": 5, "low": 20, "medium": 55, "full": 100, "max": 100, "wired": None}
 
@@ -89,7 +105,8 @@ class Gamepad:
     def __init__(self, on_action: Callable[[str], None], long_press_ms: int = 600):
         self.on_action = on_action
         self.ps = PSButtonGesture(long_press_ms)
-        self.battery: dict = {"connected": False, "pct": None, "wired": False, "name": ""}
+        self.battery: dict = {"connected": False, "pct": None, "wired": False, "name": "", "family": "ps5"}
+        self.on_controller: Callable[[dict], None] | None = None  # called when the pad changes
         self.streaming = False  # while True: only the PS gesture is reported
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -145,8 +162,10 @@ class Gamepad:
                         pads[c.as_joystick().get_instance_id()] = c
                     except Exception:
                         pass
+                    self._read_battery(pads, announce=True)
                 elif ev.type == pygame.CONTROLLERDEVICEREMOVED:
                     pads.pop(ev.instance_id, None)
+                    self._read_battery(pads, announce=True)
                 elif ev.type == pygame.CONTROLLERBUTTONDOWN:
                     if ev.button == pygame.CONTROLLER_BUTTON_GUIDE:
                         self.ps.press(now)
@@ -181,19 +200,27 @@ class Gamepad:
             # (only the PS gesture matters then, and it costs ~nothing).
             self._stop.wait(1 / 30 if self.streaming else 1 / 120)
 
-    def _read_battery(self, pads):
+    def _read_battery(self, pads, announce: bool = False):
+        before = (self.battery.get("connected"), self.battery.get("name"))
         if not pads:
-            self.battery = {"connected": False, "pct": None, "wired": False, "name": ""}
-            return
-        c = next(iter(pads.values()))
-        try:
-            js = c.as_joystick()
-            level = js.get_power_level()
-            self.battery = {
-                "connected": True,
-                "pct": POWER_TO_PCT.get(level),
-                "wired": level == "wired",
-                "name": js.get_name(),
-            }
-        except Exception:
-            self.battery = {"connected": True, "pct": None, "wired": False, "name": ""}
+            self.battery = {"connected": False, "pct": None, "wired": False, "name": "", "family": self.battery.get("family", "ps5")}
+        else:
+            c = next(iter(pads.values()))
+            try:
+                js = c.as_joystick()
+                level = js.get_power_level()
+                name = js.get_name()
+                self.battery = {
+                    "connected": True,
+                    "pct": POWER_TO_PCT.get(level),
+                    "wired": level == "wired",
+                    "name": name,
+                    "family": controller_family(name),
+                }
+            except Exception:
+                self.battery = {"connected": True, "pct": None, "wired": False, "name": "", "family": "generic"}
+        if announce and self.on_controller and (self.battery.get("connected"), self.battery.get("name")) != before:
+            try:
+                self.on_controller(dict(self.battery))
+            except Exception:
+                pass

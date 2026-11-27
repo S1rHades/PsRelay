@@ -17,7 +17,7 @@
     let timers = [];
     let upd = { current: "1.0", from_source: false, has_token: false, status: "idle", release: null, error: "" };
     return {
-      get_state: async () => ({ version: "dev", config: cfg, chiaki_found: "C:\\Program Files\\chiaki-ng\\chiaki.exe", registered: ["PS5-123", "PS5-456"], streaming: false }),
+      get_state: async () => ({ version: "dev", config: cfg, chiaki_found: location.search.includes("nochiaki") ? "" : "C:\\Program Files\\chiaki-ng\\chiaki.exe", registered: location.search.includes("nochiaki") ? [] : ["PS5-123", "PS5-456"], streaming: false, controller: { connected: true, name: (location.search.match(/pad=([^&]+)/) || [])[1] || "DualSense Wireless Controller", family: (location.search.match(/fam=(\w+)/) || [])[1] || "ps5", pct: 55 } }),
       get_telemetry: async () => ({ battery: { connected: true, pct: 55, wired: false }, ping_ms: 3.1, jitter_ms: 1.2, loss_pct: 0, watchdog: { state: "streaming", inbound_kbps: 29800, recoveries: 0, reason: "Streaming" } }),
       validate_host: async (s) => (ipOk(s) ? { value: s.trim(), error: null } : { value: null, error: "An IP address has four numbers, like 192.168.1.20." }),
       validate_pin: async (s) => { const d = s.replace(/\D/g, ""); return d.length === 8 ? { value: d, error: null } : { value: null, error: `The PIN has 8 digits; you entered ${d.length}.` }; },
@@ -26,6 +26,7 @@
       discover: async () => [{ host: "192.168.1.20", name: "PS5-123", awake: true, type: "PS5" }, { host: "192.168.1.31", name: "PS5-456", awake: false, type: "PS5" }],
       refresh_registered: async () => ({ registered: ["PS5-123", "PS5-456"], chiaki_found: "C:\\chiaki-ng\\chiaki.exe" }),
       open_chiaki_for_registration: async () => ({ ok: true }),
+      open_chiaki_download: async () => ({ ok: true }),
       save_settings: async (d) => { Object.assign(cfg.stream, d.stream || {}); Object.assign(cfg.watchdog, d.watchdog || {}); return { ok: true, config: cfg }; },
       connect: async () => {
         timers.forEach(clearTimeout); timers = [];
@@ -36,6 +37,12 @@
       disconnect: async () => { timers.forEach(clearTimeout); emit({ type: "stream_mode", on: false }); emit({ type: "watchdog", state: "stopped", reason: "Stream ended" }); return true; },
       reconnect: async () => true, close_overlay: async () => true, quit: async () => {},
       get_update_state: async () => upd,
+      run_hw_check: async () => { await new Promise((r) => setTimeout(r, 600)); return {
+        report: { gpus: [{ name: "NVIDIA GeForce RTX 3060", hevc: true }], cpu_cores: 12, cpu_ghz: 3.7, link: { kind: "wifi", name: "Wi-Fi", band: "5 GHz", signal_pct: 62, rx_mbps: 300 }, latency: { ping_ms: 4.2, jitter_ms: 3.1, loss_pct: 0 }, console: "192.168.1.20" },
+        current: { ...cfg.stream }, recommended: { ...cfg.stream, bitrate_mbps: 20 },
+        reasons: { bitrate: "Wi-Fi with a modest link (300 Mbps, 62% signal): 20 Mbps keeps it steady.", resolution: "1080p is the best a PS5 Remote Play stream offers.", fps: "60 fps for smooth motion.", codec: "Your GPU decodes HEVC in hardware: sharper picture at the same bitrate.", mtu: "Your network's default is fine." },
+        warnings: [] }; },
+      apply_settings: async (st) => { Object.assign(cfg.stream, st); return { ok: true, config: cfg }; },
       check_update: async () => { upd = { ...upd, status: "available", release: { version: "1.1", tag: "v1.1", notes: "### Streaming core\n- Example change one\n- Example change two", size: 31000000 } }; emit({ type: "update", ...upd }); return upd; },
       install_update: async () => { let f = 0; const t = setInterval(() => { f += 0.2; upd = { ...upd, status: f >= 1 ? "installing" : "downloading", progress: Math.min(1, f) }; emit({ type: "update", ...upd }); if (f >= 1) clearInterval(t); }, 300); return { ok: true }; },
       set_token_from_clipboard: async () => ({ ok: false, error: "The clipboard is empty. Copy your GitHub token first." }),

@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+### Settings behind the gear
+- All settings now live under the **gear** at the top right: **Streaming** first, then **Advanced** as its own section below. The separate Stream tab is gone
+- **Triangle opens Settings** from the home screen, like on a PS5, and Triangle closes it again. Console options (connect, remove) moved to the **Options** button, as on a PS5
+
+### Controller detection
+- PSRelay recognises DualSense, DualShock 4, Xbox, Switch Pro and generic controllers and shows that controller's buttons in every prompt (✕ ○ △ □, A B X Y, and so on). It tells you when a controller connects or disconnects
+- Buttons work by position on every pad, so "confirm" is always the bottom face button
+
+### Check hardware & Wi-Fi
+- New **Settings → Check hardware & Wi-Fi**: checks whether your graphics card can decode HEVC in hardware, your processor, and your connection to the console (Ethernet or Wi-Fi band, signal, link speed, ping, jitter, loss)
+- Shows current vs recommended resolution, frame rate, bitrate, codec and MTU, each with a reason, plus tips (for example "switch to 5 GHz"). **Apply Recommended** or **Keep Current**; nothing changes until you choose
+
+### Adding a console
+- **Sign in with PSN**: opens chiaki-ng's Register dialog, where you sign in to your PlayStation account and it fills in your account ID. PSRelay then spots the new console automatically, so there's no need to press Refresh. PIN-only registration is still available
+- If chiaki-ng isn't installed, Add Console says so and opens chiaki-ng's official download page, then checks again when you're back
+
 ## v1.2
 
 **Fixes PSRelay not starting** after extracting the downloaded zip. v1.0 and v1.1 crashed with "Failed to resolve Python.Runtime.Loader.Initialize": Windows marks every file extracted from a downloaded zip as "from the internet", and .NET then refuses to load the files PSRelay's window depends on. PSRelay now clears that mark from its own folder before starting, the same as Windows' **Unblock** option.

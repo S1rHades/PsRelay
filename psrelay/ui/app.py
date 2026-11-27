@@ -49,6 +49,7 @@ class Api:
             "chiaki_found": str(s.chiaki_exe) if s.chiaki_exe else "",
             "registered": s.registered,
             "streaming": bool(s.session and s.session.active),
+            "controller": s.gamepad.battery if s.gamepad else None,
         }
 
     def get_telemetry(self):
@@ -97,6 +98,20 @@ class Api:
         self._shell.refresh_chiaki()
         return {"registered": self._shell.registered, "chiaki_found": str(self._shell.chiaki_exe or "")}
 
+    CHIAKI_DOWNLOAD = "https://github.com/streetpea/chiaki-ng/releases/latest"
+
+    def open_chiaki_download(self):
+        """Open chiaki-ng's official releases page in the default browser (fixed URL only)."""
+        import webbrowser
+
+        webbrowser.open(self.CHIAKI_DOWNLOAD)
+        return {"ok": True, "url": self.CHIAKI_DOWNLOAD}
+
+    def chiaki_folder_hint(self):
+        from ..core import chiaki as _c
+
+        return {"folders": [str(d) for d in _c.candidate_dirs()[:3]]}
+
     def open_chiaki_for_registration(self):
         """chiaki-ng does the PIN registration itself; open its main window."""
         exe = self._shell.chiaki_exe
@@ -128,6 +143,29 @@ class Api:
         if "chiaki_path" in data:
             cfg.chiaki_path = str(data["chiaki_path"]).strip()
             self._shell.refresh_chiaki_async()
+        cfg.save()
+        return {"ok": True, "config": _config_for_ui(cfg)}
+
+    # ---- hardware & Wi-Fi check --------------------------------------------
+    def run_hw_check(self):
+        """Blocking (~3 s); pywebview runs JS API calls off the UI thread."""
+        from dataclasses import asdict as _asdict
+
+        from ..core import hwcheck
+
+        cfg = self._shell.cfg
+        host = cfg.consoles[cfg.last_console].host if cfg.consoles else ""
+        report = hwcheck.run_check(host)
+        rec = hwcheck.recommend(report)
+        return {"report": report.as_dict(), "recommended": _asdict(rec.settings), "current": _asdict(cfg.stream),
+                "reasons": rec.reasons, "warnings": rec.warnings}
+
+    def apply_settings(self, stream: dict):
+        cfg = self._shell.cfg
+        mtu, err = parse_mtu(stream.get("mtu"))
+        if err:
+            return {"ok": False, "error": err}
+        cfg.stream = StreamSettings(**{**asdict(cfg.stream), **{k: v for k, v in stream.items() if k in asdict(cfg.stream)}, "mtu": mtu}).normalised()
         cfg.save()
         return {"ok": True, "config": _config_for_ui(cfg)}
 
@@ -228,6 +266,7 @@ class Shell:
         from ..input.gamepad import Gamepad
 
         self.gamepad = Gamepad(self._on_action, self.cfg.ps_long_press_ms)
+        self.gamepad.on_controller = lambda info: self._push(self.main, {"type": "controller", **info})
         self.gamepad.start()
         self.refresh_chiaki_async()
         self._report_last_update()

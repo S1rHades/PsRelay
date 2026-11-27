@@ -22,5 +22,27 @@
     const col = pct != null && pct <= 20 ? "#ff6b6b" : "#fff";
     return `<svg viewBox="0 0 26 14"><rect x="0.75" y="0.75" width="21.5" height="12.5" rx="3" fill="none" stroke="rgba(255,255,255,0.8)" stroke-width="1.5"/><rect x="23" y="4.5" width="2.2" height="5" rx="1" fill="rgba(255,255,255,0.8)"/><rect x="2.5" y="2.5" width="${w}" height="9" rx="1.5" fill="${col}"/>${wired ? '<path d="M12 2.5l-3 5h3l-1 4 3.5-5.5h-3l1-3.5z" fill="#0b1020"/>' : ""}</svg>`;
   };
+  // Button artwork per controller family. Actions are positional (SDL maps
+  // the bottom face button to "cross" on every pad), so only the art changes.
+  const ps = { cross: G.cross, circle: G.circle, square: G.square, triangle: G.triangle, l1: G.l1, r1: G.r1, options: G.options, ps: G.ps };
+  const letter = (ch, col) => s(ring + `<text x="12" y="16.2" text-anchor="middle" font-size="11" font-weight="700" font-family="Segoe UI, sans-serif" fill="${col}">${ch}</text>`);
+  const pill = (t) => `<span class="glyph-pill">${t}</span>`;
+  const FAMILIES = {
+    ps5: ps,
+    ps4: { ...ps, options: pill("OPT") },
+    xbox: { cross: letter("A", "#6fd36f"), circle: letter("B", "#ff6b6b"), square: letter("X", "#6aa8ff"), triangle: letter("Y", "#ffd34d"), l1: pill("LB"), r1: pill("RB"), options: pill("≡"), ps: pill("XBOX") },
+    switch: { cross: letter("B", "#fff"), circle: letter("A", "#fff"), square: letter("Y", "#fff"), triangle: letter("X", "#fff"), l1: pill("L"), r1: pill("R"), options: pill("+"), ps: pill("HOME") },
+    generic: { cross: letter("1", "#fff"), circle: letter("2", "#fff"), square: letter("3", "#fff"), triangle: letter("4", "#fff"), l1: pill("L1"), r1: pill("R1"), options: pill("START"), ps: pill("HOME") },
+  };
+  const NAMES = {
+    ps5: { cross: "Cross", triangle: "Triangle", options: "Options", ps: "PS" },
+    ps4: { cross: "Cross", triangle: "Triangle", options: "Options", ps: "PS" },
+    xbox: { cross: "A", triangle: "Y", options: "Menu", ps: "Xbox" },
+    switch: { cross: "B", triangle: "X", options: "+", ps: "Home" },
+    generic: { cross: "bottom button", triangle: "top button", options: "Start", ps: "Home" },
+  };
+  G.family = "ps5";
+  G.setFamily = (f) => { G.family = FAMILIES[f] ? f : "generic"; Object.assign(G, FAMILIES[G.family]); };
+  G.buttonName = (action) => (NAMES[G.family] || NAMES.generic)[action] || action;
   window.GLYPH = G;
 })();
