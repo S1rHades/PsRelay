@@ -1,0 +1,83 @@
+"""Startup check for a built PSRelay, run the way a real user gets it.
+
+Every file is given the "downloaded from the internet" mark (Zone.Identifier,
+ZoneId=3), as Windows Explorer adds when extracting a downloaded zip. Then:
+
+  1. With PSRelay's unblock step turned off, record whether startup fails
+     (reproduces the v1.0/v1.1 crash; informational only).
+  2. With it on, `PSRelay.exe --self-test` must load the window backend
+     (.NET, WinForms, WebView2 bindings) and SDL, and exit 0.
+
+Each run has a hard timeout, so an error dialog can never hang CI.
+"""
+
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+DIST = ROOT / "dist" / "PSRelay"
+EXE = DIST / "PSRelay.exe"
+REPORT = Path(os.environ.get("APPDATA", "")) / "PSRelay" / "self-test.txt"
+TIMEOUT = 60
+
+
+def log(msg):
+    print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
+
+
+def mark_as_downloaded() -> int:
+    n = 0
+    for p in DIST.rglob("*"):
+        if p.is_file():
+            with open(str(p) + ":Zone.Identifier", "w") as f:
+                f.write("[ZoneTransfer]\r\nZoneId=3\r\n")
+            n += 1
+    return n
+
+
+def count_marked() -> int:
+    return sum(1 for p in DIST.rglob("*") if p.is_file() and os.path.exists(str(p) + ":Zone.Identifier"))
+
+
+def run(skip_unblock: bool) -> int:
+    if REPORT.exists():
+        REPORT.unlink()
+    env = dict(os.environ, PSRELAY_SKIP_UNBLOCK="1" if skip_unblock else "0")
+    log(f"starting PSRelay.exe --self-test (unblock {'off' if skip_unblock else 'on'})")
+    try:
+        code = subprocess.run([str(EXE), "--self-test"], env=env, timeout=TIMEOUT).returncode
+    except subprocess.TimeoutExpired:
+        log(f"no exit after {TIMEOUT}s (probably an error dialog); killed")
+        subprocess.run(["taskkill", "/F", "/T", "/IM", "PSRelay.exe"], capture_output=True)
+        code = 999
+    log(f"exit code {code}")
+    if REPORT.exists():
+        print(REPORT.read_text(encoding="utf-8", errors="replace"), flush=True)
+    else:
+        log("no self-test report was written (crashed before reaching PSRelay's code)")
+    return code
+
+
+def main() -> int:
+    if not EXE.exists():
+        log(f"missing {EXE}")
+        return 2
+    log(f"marked {mark_as_downloaded()} files as downloaded")
+    code = run(skip_unblock=True)
+    log("REPRODUCED the downloaded-zip crash without the fix" if code != 0 else "without the fix it still started on this machine")
+
+    log(f"marked {mark_as_downloaded()} files as downloaded")
+    code = run(skip_unblock=False)
+    log(f"files still marked afterwards: {count_marked()}")
+    if code != 0:
+        log("FAIL: PSRelay doesn't start from a downloaded-style build")
+        return 1
+    log("PASS")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -56,7 +56,7 @@ jobs:
         if: steps.ver.outputs.exists == 'false'
         shell: pwsh
         timeout-minutes: 5
-        run: ./scripts/selftest.ps1
+        run: python scripts/selftest.py
       - name: Package
         if: steps.ver.outputs.exists == 'false'
         shell: pwsh

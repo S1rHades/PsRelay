@@ -35,15 +35,7 @@ jobs:
       - name: Startup self-test on a downloaded-style build
         shell: pwsh
         timeout-minutes: 5
-        run: ./scripts/selftest.ps1
-      - name: Keep self-test screenshots
-        if: failure()
-        uses: actions/upload-artifact@v4
-        continue-on-error: true
-        with:
-          name: selftest-output
-          path: selftest-output
-          retention-days: 3
+        run: python scripts/selftest.py
       - name: Smoke test (diagnostics run, no window)
         shell: pwsh
         run: |
