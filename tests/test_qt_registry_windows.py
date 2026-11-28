@@ -80,7 +80,7 @@ def test_qt_write_psrelay_read():
     s.endArray()
     s.sync()
     hosts = chiaki.registered_hosts(ROOT)
-    assert hosts == [{"nickname": "PS5-777", "regist_key": b"1a2b3c4d" + bytes(8), "target": 1000100, "mac": b""}]
+    assert hosts == [{"nickname": "PS5-777", "regist_key": b"1a2b3c4d" + bytes(8), "target": 1000100, "mac": b"", "psn_only": False}]
     assert chiaki.wake_credential(hosts[0]["regist_key"]) == 0x1A2B3C4D
 
 
