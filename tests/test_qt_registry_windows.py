@@ -76,11 +76,13 @@ def test_qt_write_psrelay_read():
     s.setArrayIndex(0)
     s.setValue("server_nickname", "PS5-777")
     s.setValue("rp_regist_key", QtCore.QByteArray(b"1a2b3c4d" + bytes(8)))
+    s.setValue("rp_key", QtCore.QByteArray(bytes(range(16))))
     s.setValue("target", 1000100)
     s.endArray()
     s.sync()
     hosts = chiaki.registered_hosts(ROOT)
-    assert hosts == [{"nickname": "PS5-777", "regist_key": b"1a2b3c4d" + bytes(8), "target": 1000100, "mac": b"", "psn_only": False}]
+    assert hosts == [{"nickname": "PS5-777", "regist_key": b"1a2b3c4d" + bytes(8), "target": 1000100, "mac": b"",
+                      "rp_key": bytes(range(16)), "psn_only": False}]  # rp_key: the engine's "morning" key
     assert chiaki.wake_credential(hosts[0]["regist_key"]) == 0x1A2B3C4D
 
 
