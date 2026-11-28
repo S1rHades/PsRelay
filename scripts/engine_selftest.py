@@ -35,7 +35,7 @@ def main():
     out = Path("engine-test.ppm")
     out.unlink(missing_ok=True)
     p = subprocess.run([engine, "--test-file", video, "--test-codec", codec, "--test-frames", "10",
-                        "--test-dump", str(out), *extra], capture_output=True, text=True, timeout=120)
+                        "--test-dump", str(out), *extra], capture_output=True, text=True, timeout=300)
     print(p.stdout)
     print(p.stderr[-4000:], file=sys.stderr)
     assert "READY" in p.stdout and "FIRST_FRAME" in p.stdout, "engine didn't render"

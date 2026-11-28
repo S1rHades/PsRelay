@@ -1137,8 +1137,15 @@ static DWORD WINAPI test_feed_thread(LPVOID arg)
 	AVCodecContext *pctx = avcodec_alloc_context3(c);
 	uint8_t *p = data;
 	int left = (int)size;
-	while(running && (left > 0))
+	while(running)
 	{
+		if(left <= 0)
+		{
+			// Play the clip again until the test has its frames: on a slow
+			// (software) GPU the first frames can take longer than the clip.
+			p = data;
+			left = (int)size;
+		}
 		uint8_t *out;
 		int out_size;
 		int used = av_parser_parse2(parser, pctx, &out, &out_size, p, left, AV_NOPTS_VALUE, AV_NOPTS_VALUE, 0);
