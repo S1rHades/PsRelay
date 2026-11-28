@@ -51,9 +51,9 @@ jobs:
         run: |
           icd=$(ls /mingw64/share/vulkan/icd.d/lvp_icd*.json | head -1)
           echo "lavapipe: $icd"
-          export VK_DRIVER_FILES="$(cygpath -w "$icd")" VK_ICD_FILENAMES="$(cygpath -w "$icd")"
-          cat "$icd"; ls /mingw64/bin | grep -i -E "lvp|vulkan" || true
-          VK_LOADER_DEBUG=error,warn,driver ./dist/engine/psrelay-engine.exe --test-file test.h264 --test-codec h264 --test-frames 2 2>&1 | head -60 || true
+          # The runner is elevated, and the Vulkan loader ignores driver
+          # environment variables there: register lavapipe like a real driver.
+          MSYS2_ARG_CONV_EXCL='*' reg add 'HKLM\SOFTWARE\Khronos\Vulkan\Drivers' /v "$(cygpath -w "$icd")" /t REG_DWORD /d 0 /f
           python scripts/engine_selftest.py ./dist/engine/psrelay-engine.exe test.h265 h265
           python scripts/engine_selftest.py ./dist/engine/psrelay-engine.exe test.h264 h264
 
