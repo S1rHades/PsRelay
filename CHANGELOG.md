@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.7
 
 ### Pair without leaving PSRelay
 - When you're signed in to PSN, **PSRelay now pairs your PS5 by itself**: choose the console, type the code from the PS5, done. chiaki-ng's pairing window no longer opens

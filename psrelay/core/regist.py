@@ -55,9 +55,13 @@ class RPCrypt:
         return hmac.new(HMAC_KEY_PS5, msg, hashlib.sha256).digest()[:16]
 
     def _cipher(self, counter: int):
-        from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+        from cryptography.hazmat.primitives.ciphers import Cipher, algorithms
 
-        return Cipher(algorithms.AES(self.bright), modes.CFB(self._iv(counter)))
+        try:  # newer cryptography moved CFB to "decrepit"; older ones only have it here
+            from cryptography.hazmat.decrepit.ciphers.modes import CFB
+        except ImportError:
+            from cryptography.hazmat.primitives.ciphers.modes import CFB
+        return Cipher(algorithms.AES(self.bright), CFB(self._iv(counter)))
 
     def encrypt(self, data: bytes, counter: int = 0) -> bytes:
         e = self._cipher(counter).encryptor()
