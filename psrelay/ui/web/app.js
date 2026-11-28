@@ -7,6 +7,7 @@
 
   // ------------------------------------------------------------------ chrome
   $("#gear-icon").innerHTML = GLYPH.gear;
+  $("#net-ico").innerHTML = GLYPH.signal;
   $("#gear-icon").setAttribute("data-focus", "");
   NAV.promptsEl = $("#prompts");
 
@@ -48,6 +49,8 @@
   // ------------------------------------------------------------ consoles
   function renderConsoles() {
     const cons = S.cfg.consoles;
+    $("#console-count").textContent = cons.length ? String(cons.length) : "";
+    $("#console-count").hidden = !cons.length;
     $("#carousel").innerHTML =
       cons.map((c, i) => {
         const f = S.found[c.host];
@@ -62,8 +65,13 @@
       card.dataset.index === "add" ? openAdd() : connect(+card.dataset.index);
     }));
     const target = $(`#card-${Math.min(S.focusIndex, cons.length - 1)}`) || $("#card-add");
-    if (S.tab === "consoles" && NAV.top() === base) NAV.setFocus(target, { instant: true });
+    // A refresh (e.g. a console's status changed) must not move focus away
+    // from what the user is on: only re-focus a card if a card had focus.
+    const cur = NAV.top() === base ? NAV.top().focused : null;
+    const hadCard = !cur || !document.body.contains(cur) || cur.classList.contains("card");
+    if (NAV.top() === base && hadCard) NAV.setFocus(target, { instant: true, silent: true });
     updateHero(target);
+    if (cur && document.body.contains(cur) && !hadCard && cur.id === "btn-connect") NAV.setFocus($("#btn-connect"), { instant: true, silent: true });
   }
 
   function updateHero(card) {
@@ -82,8 +90,8 @@
       const f = S.found[c.host];
       const s = S.cfg.stream;
       $("#hero-name").textContent = c.name;
-      $("#hero-meta").innerHTML = `<span>${esc(c.host)}</span><span>·</span><span>${s.resolution}p ${s.fps}fps · ${s.bitrate_mbps} Mbps · ${codecLabel(s.codec)}</span>${f && !f.awake ? "<span>· In rest mode</span>" : ""}${!f && S.psn.signed_in ? "<span>· Not on this network: connects through PSN</span>" : ""}`;
-      $("#hero-actions").innerHTML = `<span class="btn primary" id="btn-connect" data-focus data-up="#card-${card.dataset.index}">${S.connecting ? "Resume Stream" : "Connect"}</span>`;
+      $("#hero-meta").innerHTML = `<span class="chip">${esc(c.host)}</span><span class="chip">${s.resolution}p · ${s.fps} fps</span><span class="chip">${s.bitrate_mbps} Mbps</span><span class="chip">${codecLabel(s.codec)}</span>${f && !f.awake ? `<span class="chip note">In rest mode: PSRelay wakes it</span>` : ""}${!f && S.psn.signed_in ? `<span class="chip note">Away: connects through PSN</span>` : ""}`;
+      $("#hero-actions").innerHTML = `<span class="btn primary" id="btn-connect" data-focus data-up="#card-${card.dataset.index}">${GLYPH.play}${S.connecting ? "Resume Stream" : "Connect"}</span>`;
       $("#btn-connect").addEventListener("confirm", () => connect(+card.dataset.index));
     }
   }
@@ -133,7 +141,7 @@
   function getVal(row) {
     if (row.group === "controls") return (S.cfg.controls || {})[row.key];
     if (row.group === "watchdog") return S.cfg.watchdog[row.key];
-    if (row.group === "root") return S.cfg[row.key];
+    if (row.group === "root") return S.cfg[row.key] ?? (row.kind === "seg" && typeof row.options[0][0] === "boolean" ? false : S.cfg[row.key]);
     return S.cfg.stream[row.key];
   }
   function setVal(row, v) {
@@ -728,7 +736,7 @@
     $("#conn-detail").textContent = ""; $("#conn-detail").className = "conn-detail";
     $("#conn-actions").innerHTML = `<span class="btn" data-focus id="conn-cancel">Cancel</span>`;
     $("#conn-cancel").addEventListener("confirm", cancelConnect);
-    renderSteps(["Locating chiaki-ng", "Applying stream settings", "Tuning network", "Waking your PS5", "Connecting to console", "Streaming"], 0);
+    renderSteps(["Locating chiaki-ng", "Applying stream settings", "Checking your network", "Waking your PS5", "Connecting to console", "Streaming"], 0);
     openModal(conn.el, { prompts: [["circle", "Cancel"]], onBack: cancelConnect });
     api.connect(index).then((r) => { if (!r.ok) failConnect(r.error); });
   }

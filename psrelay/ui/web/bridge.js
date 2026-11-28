@@ -48,7 +48,7 @@
       save_settings: async (d) => { Object.assign(cfg.stream, d.stream || {}); Object.assign(cfg.watchdog, d.watchdog || {}); if ("dualsense_haptics" in d) cfg.dualsense_haptics = d.dualsense_haptics; if (d.controls) cfg.controls = { ...cfg.controls, ...d.controls }; return { ok: true, config: cfg }; },
       connect: async () => {
         timers.forEach(clearTimeout); timers = [];
-        const steps = ["Locating chiaki-ng", "Applying stream settings", "Tuning network", "Waking your PS5", "Connecting to console", "Streaming"];
+        const steps = ["Locating chiaki-ng", "Applying stream settings", "Checking your network", "Waking your PS5", "Connecting to console", "Streaming"];
         steps.forEach((_, i) => timers.push(setTimeout(() => emit({ type: "progress", step: i, steps }), 250 + i * 450)));
         return { ok: true };
       },

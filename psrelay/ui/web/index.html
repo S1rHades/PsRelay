@@ -11,11 +11,9 @@
 
 <div class="app">
   <header class="topbar">
-    <nav class="tabs" id="tabs">
-      <span class="tab active" data-tab="consoles">Consoles</span>
-    </nav>
+    <div class="brand"><img src="logo.svg" alt=""><span>PS<b>Relay</b></span></div>
     <div class="status">
-      <span class="badge" id="net-badge" title="Network to console"><span class="dot"></span><span id="net-text">—</span></span>
+      <span class="badge" id="net-badge" title="Network to console"><span id="net-ico"></span><span class="dot"></span><span id="net-text">—</span></span>
       <span class="battery" id="battery" title="Controller"></span>
       <span class="clock" id="clock">--:--</span>
       <span class="icon-btn" id="gear-icon" title="Settings"></span>
@@ -25,7 +23,7 @@
   <main class="screens">
     <!-- Consoles: the launch screen. Hick's Law: consoles + one primary action, nothing else. -->
     <section class="screen active" id="screen-consoles">
-      <div class="section-title">Your consoles</div>
+      <div class="section-title">Your consoles <span class="count" id="console-count"></span></div>
       <div class="carousel" id="carousel" data-scroll-row></div>
       <div class="hero" id="hero">
         <h1 id="hero-name">&nbsp;</h1>
@@ -43,7 +41,7 @@
 <!-- Settings: a full page, PS5-style. Categories left, contents right. -->
 <section class="settings-page" id="settings" aria-label="Settings">
   <header class="set-head">
-    <h1>Settings</h1><span id="app-version" class="set-ver"></span>
+    <img src="logo.svg" alt="" class="set-logo"><h1>Settings</h1><span id="app-version" class="set-ver"></span>
   </header>
   <div class="set-body">
     <nav class="set-nav" id="set-nav">

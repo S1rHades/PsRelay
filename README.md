@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/logo.png" width="112" alt="PSRelay logo"></p>
+
 <h1 align="center">PSRelay</h1>
 
 <p align="center">

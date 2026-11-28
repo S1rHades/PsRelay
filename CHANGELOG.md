@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### A cleaner, more polished look
+- **New PSRelay logo and app icon** (the window, taskbar and PSRelay.exe), plus the logo in the top bar and on the Settings page
+- **Inter typeface** bundled with the app (with its open font licence), so text looks the same on every PC
+- Console cards, the home screen details and the status badges were redrawn: new console artwork, info chips under the console name, a play icon on Connect and a count of your consoles
+
+### Fixes
+- **Triangle could lose the gear.** A background console scan finishing just after you pressed Triangle moved the focus back to the console card. Focus now stays where you put it
+- The glow around a focused console card was cut off at the edges
+- The connecting steps said "Tuning network" while the stream actually checks your network first; the label now matches
+- **DualSense haptics** showed neither Off nor On selected on a fresh install; it now shows Off
+
 ## v1.9
 
 ### Controls

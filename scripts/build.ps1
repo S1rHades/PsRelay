@@ -4,7 +4,7 @@ $ErrorActionPreference = "Stop"
 Set-Location (Join-Path $PSScriptRoot "..")
 python -m pip install -r requirements-dev.txt
 python -m pytest -q
-python -m PyInstaller --noconfirm --clean --windowed --name PSRelay `
+python -m PyInstaller --noconfirm --clean --windowed --name PSRelay --icon assets/psrelay.ico `
   --add-data "psrelay/ui/web;psrelay/ui/web" `
   --collect-all webview `
   scripts/launch.py
