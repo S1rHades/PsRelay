@@ -10,7 +10,7 @@ runs:
         install: git unzip
         pacboy: >-
           cc:p cmake:p ninja:p pkgconf:p python:p python-pip:p python-protobuf:p protobuf:p
-          openssl:p opus:p json-c:p miniupnpc:p libevent:p curl:p
+          openssl:p opus:p json-c:p miniupnpc:p libevent:p curl:p SDL2:p
           libplacebo:p vulkan-headers:p vulkan-loader:p mesa:p
 
     # The same FFmpeg build chiaki-ng ships (Vulkan Video decode included).

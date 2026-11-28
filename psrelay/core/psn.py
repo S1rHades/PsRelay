@@ -53,6 +53,22 @@ AUTHORIZE_URL = AUTH_BASE + "/authorize?" + urllib.parse.urlencode({
 })
 
 
+# PSN connections (chiaki-ng lib/src/remote/holepunch.c) only accept a token
+# that was signed in with a "duid": an ID for this PC, passed to the sign-in
+# page. Same format as chiaki_holepunch_generate_client_device_uid.
+DUID_PREFIX = "0000000700410080"
+
+
+def new_duid() -> str:
+    import secrets as _s
+
+    return DUID_PREFIX + _s.token_hex(16)
+
+
+def authorize_url(duid: str) -> str:
+    return AUTHORIZE_URL + "&" + urllib.parse.urlencode({"duid": duid})
+
+
 class PSNError(Exception):
     """A message that can be shown to the user as-is."""
 
@@ -66,6 +82,12 @@ class Account:
     signed_in_at: float = 0.0
     auth_token: str = ""
     expires_at: float = 0.0
+    duid: str = ""  # the PC ID the sign-in was made with; empty = signed in before v1.13
+
+    @property
+    def remote_ready(self) -> bool:
+        """Usable for PSN connections (away from home)."""
+        return bool(self.duid)
 
     def public(self) -> dict:
         return {"online_id": self.online_id, "account_id": self.account_id}
@@ -136,7 +158,7 @@ def token_info(access_token: str) -> dict:
     return _json(req)
 
 
-def account_from_code(code: str) -> Account:
+def account_from_code(code: str, duid: str = "") -> Account:
     tok = exchange_code(code)
     access = tok.get("access_token")
     if not access:
@@ -153,6 +175,7 @@ def account_from_code(code: str) -> Account:
         signed_in_at=time.time(),
         auth_token=str(access),
         expires_at=time.time() + int(tok.get("expires_in") or 0),
+        duid=duid,
     )
 
 

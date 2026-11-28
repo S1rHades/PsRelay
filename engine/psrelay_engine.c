@@ -6,6 +6,11 @@
 //                Vulkan device (zero-copy), software decode as a fallback.
 //   libplacebo → presenting: a Vulkan swapchain on PSRelay's own window.
 //                Decoded frames are drawn straight from the decoder's images.
+//   SDL        → sound (Opus decoded by libchiaki, played with a ~50 ms cap
+//                on queued audio) and controllers (sent to the console on
+//                every change, polled about every millisecond).
+//   PSN        → away from home: libchiaki's PSN tunnel (holepunch), the same
+//                code chiaki-ng uses, with PSRelay's own PSN sign-in.
 //
 // PSRelay (Python) starts this program, passes the connection details on
 // stdin (never on the command line), and frames the window into its own
@@ -43,6 +48,13 @@
 #include <chiaki/ffmpegdecoder.h>
 #include <chiaki/log.h>
 #include <chiaki/session.h>
+#include <chiaki/opusdecoder.h>
+#include <chiaki/controller.h>
+#include <chiaki/base64.h>
+#include <chiaki/remote/holepunch.h>
+
+#define SDL_MAIN_HANDLED
+#include <SDL.h>
 
 // ---------------------------------------------------------------------------
 // Configuration (key=value lines on stdin; test mode uses the command line)
@@ -55,6 +67,10 @@ typedef struct {
 	int width, height, fps, bitrate_kbps;
 	ChiakiCodec codec;
 	char decoder[16]; // "vulkan" (default) or "software"
+	// Through PSN (away from home): set when duid is
+	char psn_token[8192];
+	uint8_t psn_account_id[CHIAKI_PSN_ACCOUNT_ID_SIZE];
+	char duid[256];
 	HWND owner;
 	// test mode
 	const char *test_file;
@@ -115,6 +131,13 @@ static void read_stdin_config(void)
 		else if(!strcmp(k, "bitrate_kbps")) cfg.bitrate_kbps = atoi(v);
 		else if(!strcmp(k, "codec")) cfg.codec = !strcmp(v, "h264") ? CHIAKI_CODEC_H264 : !strcmp(v, "h265_hdr") ? CHIAKI_CODEC_H265_HDR : CHIAKI_CODEC_H265;
 		else if(!strcmp(k, "decoder")) snprintf(cfg.decoder, sizeof(cfg.decoder), "%s", v);
+		else if(!strcmp(k, "psn_token")) snprintf(cfg.psn_token, sizeof(cfg.psn_token), "%s", v);
+		else if(!strcmp(k, "duid")) snprintf(cfg.duid, sizeof(cfg.duid), "%s", v);
+		else if(!strcmp(k, "psn_account_id"))
+		{
+			size_t n = sizeof(cfg.psn_account_id);
+			chiaki_base64_decode(v, strlen(v), cfg.psn_account_id, &n);
+		}
 	}
 }
 
@@ -130,6 +153,7 @@ static HANDLE frame_event;
 static ChiakiLog engine_log;
 static ChiakiSession session;
 static bool session_started;
+static atomic_bool session_running;
 static ChiakiFfmpegDecoder decoder;
 static bool hw_decode;
 
@@ -165,6 +189,10 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 			resized = true;
 			if(frame_event)
 				SetEvent(frame_event);
+			return 0;
+		case WM_APP + 1: // first frame: show the stream
+			ShowWindow(h, SW_SHOW);
+			SetForegroundWindow(h);
 			return 0;
 		case WM_ERASEBKGND:
 			return 1; // Vulkan owns every pixel: no GDI flicker
@@ -217,7 +245,8 @@ static bool create_window(int w, int h)
 	GetClientRect(hwnd, &cr);
 	win_w = cr.right - cr.left;
 	win_h = cr.bottom - cr.top;
-	ShowWindow(hwnd, SW_SHOW);
+	// Shown with the first frame, so PSRelay's own progress screen stays
+	// visible while connecting (which takes a while through PSN).
 	return true;
 }
 
@@ -491,6 +520,8 @@ static DWORD WINAPI render_thread(LPVOID arg)
 		ChiakiFfmpegFrame fr = chiaki_ffmpeg_decoder_pull_frame(&decoder, &lost);
 		if(!fr.frame)
 			continue;
+		if(frames_rendered == 0)
+			SendMessageW(hwnd, WM_APP + 1, 0, 0);
 		present(fr.frame);
 		int n = ++frames_rendered;
 		if(n == 1)
@@ -527,30 +558,291 @@ static void log_cb(ChiakiLogLevel level, const char *msg, void *user)
 		fprintf(stderr, "[chiaki] %s\n", msg);
 }
 
+// ---------------------------------------------------------------------------
+// Sound (SDL): libchiaki decodes the console's Opus audio to 16-bit PCM
+// ---------------------------------------------------------------------------
+static HANDLE sdl_ready;
+static ChiakiOpusDecoder opus;
+static SDL_AudioDeviceID audio_dev;
+static uint32_t audio_rate, audio_channels;
+
+static void audio_settings_cb(uint32_t channels, uint32_t rate, void *user)
+{
+	(void)user;
+	if(audio_dev)
+		SDL_CloseAudioDevice(audio_dev);
+	SDL_AudioSpec want, have;
+	SDL_zero(want);
+	want.freq = (int)rate;
+	want.format = AUDIO_S16SYS;
+	want.channels = (Uint8)channels;
+	want.samples = 256; // ~5 ms device buffer at 48 kHz
+	audio_dev = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
+	audio_rate = rate;
+	audio_channels = channels;
+	if(audio_dev)
+	{
+		SDL_PauseAudioDevice(audio_dev, 0);
+		say("AUDIO %u Hz %u ch", rate, channels);
+	}
+	else
+		fprintf(stderr, "No sound output: %s\n", SDL_GetError());
+}
+
+static void audio_frame_cb(int16_t *buf, size_t samples, void *user)
+{
+	(void)user;
+	if(!audio_dev)
+		return;
+	// Never let sound lag the picture: if more than ~50 ms is queued (after a
+	// network hiccup), drop the stale part and carry on from now.
+	uint32_t max_queued = audio_rate * audio_channels * 2 / 20;
+	if(SDL_GetQueuedAudioSize(audio_dev) > max_queued)
+		SDL_ClearQueuedAudio(audio_dev);
+	SDL_QueueAudio(audio_dev, buf, (Uint32)(samples * audio_channels * sizeof(int16_t)));
+}
+
+// ---------------------------------------------------------------------------
+// Controllers (SDL game controller API, buttons by position)
+// ---------------------------------------------------------------------------
+#define MAX_PADS 8
+static SDL_GameController *pads[MAX_PADS];
+static ChiakiControllerState pad_state;
+static int8_t touch_ids[MAX_PADS][4];
+static atomic_bool session_live;
+static atomic_int rumble_left = -1, rumble_right = -1;
+
+static void open_pad(int index)
+{
+	for(int i = 0; i < MAX_PADS; i++)
+		if(!pads[i])
+		{
+			pads[i] = SDL_GameControllerOpen(index);
+			if(pads[i])
+			{
+				memset(touch_ids[i], -1, sizeof(touch_ids[i]));
+				say("PAD %s", SDL_GameControllerName(pads[i]) ? SDL_GameControllerName(pads[i]) : "controller");
+			}
+			return;
+		}
+}
+
+static int pad_slot(SDL_JoystickID id)
+{
+	for(int i = 0; i < MAX_PADS; i++)
+		if(pads[i] && SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(pads[i])) == id)
+			return i;
+	return -1;
+}
+
+static int16_t bigger(int16_t a, int16_t b)
+{
+	return abs(b) > abs(a) ? b : a;
+}
+
+// Buttons, sticks and triggers from every connected controller, merged.
+// Touches are kept as they are (they come from touchpad events).
+static void rebuild_pad_state(void)
+{
+	static const struct { SDL_GameControllerButton sdl; uint32_t ps; } map[] = {
+		{ SDL_CONTROLLER_BUTTON_A, CHIAKI_CONTROLLER_BUTTON_CROSS },
+		{ SDL_CONTROLLER_BUTTON_B, CHIAKI_CONTROLLER_BUTTON_MOON },
+		{ SDL_CONTROLLER_BUTTON_X, CHIAKI_CONTROLLER_BUTTON_BOX },
+		{ SDL_CONTROLLER_BUTTON_Y, CHIAKI_CONTROLLER_BUTTON_PYRAMID },
+		{ SDL_CONTROLLER_BUTTON_DPAD_LEFT, CHIAKI_CONTROLLER_BUTTON_DPAD_LEFT },
+		{ SDL_CONTROLLER_BUTTON_DPAD_RIGHT, CHIAKI_CONTROLLER_BUTTON_DPAD_RIGHT },
+		{ SDL_CONTROLLER_BUTTON_DPAD_UP, CHIAKI_CONTROLLER_BUTTON_DPAD_UP },
+		{ SDL_CONTROLLER_BUTTON_DPAD_DOWN, CHIAKI_CONTROLLER_BUTTON_DPAD_DOWN },
+		{ SDL_CONTROLLER_BUTTON_LEFTSHOULDER, CHIAKI_CONTROLLER_BUTTON_L1 },
+		{ SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, CHIAKI_CONTROLLER_BUTTON_R1 },
+		{ SDL_CONTROLLER_BUTTON_LEFTSTICK, CHIAKI_CONTROLLER_BUTTON_L3 },
+		{ SDL_CONTROLLER_BUTTON_RIGHTSTICK, CHIAKI_CONTROLLER_BUTTON_R3 },
+		{ SDL_CONTROLLER_BUTTON_START, CHIAKI_CONTROLLER_BUTTON_OPTIONS },
+		{ SDL_CONTROLLER_BUTTON_BACK, CHIAKI_CONTROLLER_BUTTON_SHARE },
+		{ SDL_CONTROLLER_BUTTON_TOUCHPAD, CHIAKI_CONTROLLER_BUTTON_TOUCHPAD },
+		{ SDL_CONTROLLER_BUTTON_GUIDE, CHIAKI_CONTROLLER_BUTTON_PS },
+	};
+	uint32_t buttons = 0;
+	int l2 = 0, r2 = 0;
+	int16_t lx = 0, ly = 0, rx = 0, ry = 0;
+	for(int i = 0; i < MAX_PADS; i++)
+	{
+		SDL_GameController *c = pads[i];
+		if(!c)
+			continue;
+		for(size_t b = 0; b < sizeof(map) / sizeof(map[0]); b++)
+			if(SDL_GameControllerGetButton(c, map[b].sdl))
+				buttons |= map[b].ps;
+		int t = SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_TRIGGERLEFT) >> 7;
+		if(t > l2) l2 = t;
+		t = SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) >> 7;
+		if(t > r2) r2 = t;
+		lx = bigger(lx, SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_LEFTX));
+		ly = bigger(ly, SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_LEFTY));
+		rx = bigger(rx, SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_RIGHTX));
+		ry = bigger(ry, SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_RIGHTY));
+	}
+	pad_state.buttons = buttons;
+	pad_state.l2_state = (uint8_t)(l2 > 255 ? 255 : l2);
+	pad_state.r2_state = (uint8_t)(r2 > 255 ? 255 : r2);
+	pad_state.left_x = lx;
+	pad_state.left_y = ly;
+	pad_state.right_x = rx;
+	pad_state.right_y = ry;
+}
+
+#define TOUCH_MAX_X 1919.0f // PS5 touchpad (chiaki-ng streamsession.cpp)
+#define TOUCH_MAX_Y 1079.0f
+
+static bool handle_sdl_event(SDL_Event *e)
+{
+	switch(e->type)
+	{
+		case SDL_CONTROLLERDEVICEADDED:
+			open_pad(e->cdevice.which);
+			return true;
+		case SDL_CONTROLLERDEVICEREMOVED: {
+			int i = pad_slot(e->cdevice.which);
+			if(i >= 0)
+			{
+				for(int f = 0; f < 4; f++)
+					if(touch_ids[i][f] >= 0)
+						chiaki_controller_state_stop_touch(&pad_state, (uint8_t)touch_ids[i][f]);
+				SDL_GameControllerClose(pads[i]);
+				pads[i] = NULL;
+			}
+			return true;
+		}
+		case SDL_CONTROLLERBUTTONDOWN:
+		case SDL_CONTROLLERBUTTONUP:
+		case SDL_CONTROLLERAXISMOTION:
+			return true;
+		case SDL_CONTROLLERTOUCHPADDOWN:
+		case SDL_CONTROLLERTOUCHPADMOTION:
+		case SDL_CONTROLLERTOUCHPADUP: {
+			int i = pad_slot(e->ctouchpad.which);
+			int f = e->ctouchpad.finger;
+			if(i < 0 || f < 0 || f > 3)
+				return false;
+			uint16_t x = (uint16_t)(e->ctouchpad.x * TOUCH_MAX_X);
+			uint16_t y = (uint16_t)(e->ctouchpad.y * TOUCH_MAX_Y);
+			if(e->type == SDL_CONTROLLERTOUCHPADDOWN)
+				touch_ids[i][f] = chiaki_controller_state_start_touch(&pad_state, x, y);
+			else if(touch_ids[i][f] >= 0)
+			{
+				if(e->type == SDL_CONTROLLERTOUCHPADMOTION)
+					chiaki_controller_state_set_touch_pos(&pad_state, (uint8_t)touch_ids[i][f], x, y);
+				else
+				{
+					chiaki_controller_state_stop_touch(&pad_state, (uint8_t)touch_ids[i][f]);
+					touch_ids[i][f] = -1;
+				}
+			}
+			return true;
+		}
+	}
+	return false;
+}
+
+// SDL is set up and pumped on this thread only (input and sound).
+static DWORD WINAPI input_thread(LPVOID arg)
+{
+	(void)arg;
+	SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
+	SDL_SetHint(SDL_HINT_GAMECONTROLLER_USE_BUTTON_LABELS, "0"); // by position, like PSRelay's menus
+	SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_PS4_RUMBLE, "1");
+	SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_PS5_RUMBLE, "1");
+	if(SDL_Init(SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER | SDL_INIT_EVENTS) != 0)
+		fprintf(stderr, "SDL: %s\n", SDL_GetError());
+	chiaki_controller_state_set_idle(&pad_state);
+	SetEvent(sdl_ready);
+	while(running)
+	{
+		SDL_Event e;
+		bool changed = false;
+		if(SDL_WaitEventTimeout(&e, 4))
+		{
+			do
+				changed |= handle_sdl_event(&e);
+			while(SDL_PollEvent(&e));
+		}
+		if(changed)
+		{
+			rebuild_pad_state();
+			if(session_live)
+				chiaki_session_set_controller_state(&session, &pad_state);
+		}
+		int l = atomic_exchange(&rumble_left, -1), r = atomic_exchange(&rumble_right, -1);
+		if(l >= 0 || r >= 0)
+			for(int i = 0; i < MAX_PADS; i++)
+				if(pads[i])
+					SDL_GameControllerRumble(pads[i], (Uint16)((l < 0 ? 0 : l) << 8), (Uint16)((r < 0 ? 0 : r) << 8), 5000);
+	}
+	for(int i = 0; i < MAX_PADS; i++)
+		if(pads[i])
+		{
+			SDL_GameControllerRumble(pads[i], 0, 0, 0);
+			SDL_GameControllerClose(pads[i]);
+		}
+	if(audio_dev)
+		SDL_CloseAudioDevice(audio_dev);
+	SDL_Quit();
+	return 0;
+}
+
+// ---------------------------------------------------------------------------
+// Session (libchiaki): direct at home, or through PSN
+// ---------------------------------------------------------------------------
+static ChiakiHolepunchSession holepunch;
+static atomic_bool connecting_psn;
+
 static void event_cb(ChiakiEvent *e, void *user)
 {
 	(void)user;
 	switch(e->type)
 	{
 		case CHIAKI_EVENT_CONNECTED:
+			session_live = true;
+			chiaki_session_set_controller_state(&session, &pad_state);
 			say("CONNECTED");
 			break;
 		case CHIAKI_EVENT_QUIT:
+			session_live = false;
 			engine_quit(chiaki_quit_reason_is_error(e->quit.reason) ? 2 : 0,
 					e->quit.reason_str ? e->quit.reason_str : chiaki_quit_reason_string(e->quit.reason));
 			break;
 		case CHIAKI_EVENT_LOGIN_PIN_REQUEST:
 			engine_quit(2, "This console asks for a login PIN, which PSRelay's engine doesn't support yet");
 			break;
+		case CHIAKI_EVENT_RUMBLE:
+			rumble_left = e->rumble.left;
+			rumble_right = e->rumble.right;
+			break;
 		default:
 			break;
 	}
 }
 
-static bool start_session(void)
+static const char *psn_error_text(ChiakiErrorCode err)
 {
+	switch(err)
+	{
+		case CHIAKI_ERR_HOST_DOWN:
+			return "Your PS5 didn't answer through PSN. It's off, or in rest mode without Stay Connected to the Internet turned on";
+		case CHIAKI_ERR_HOST_UNREACH:
+			return "PSN found your PS5 but couldn't open a connection to it. A router or firewall on one side is blocking it";
+		default:
+			return "Couldn't connect to your PS5 through PSN";
+	}
+}
+
+// Runs on its own thread: PSN setup takes a few seconds.
+static DWORD WINAPI session_thread(LPVOID arg)
+{
+	(void)arg;
 	ChiakiConnectInfo ci;
 	memset(&ci, 0, sizeof(ci));
+	bool psn = cfg.duid[0] != 0;
 	ci.ps5 = cfg.ps5;
 	ci.host = cfg.host;
 	memcpy(ci.regist_key, cfg.regist_key, sizeof(ci.regist_key));
@@ -563,20 +855,79 @@ static bool start_session(void)
 	ci.video_profile_auto_downgrade = true;
 	ci.enable_keyboard = false;
 	ci.enable_dualsense = false;
-	ci.audio_video_disabled = CHIAKI_AUDIO_DISABLED; // stage 1: video only
+	ci.audio_video_disabled = CHIAKI_NONE_DISABLED;
 	ci.packet_loss_max = 0.05;
 	ci.enable_idr_on_fec_failure = true;
+	if(psn)
+	{
+		// The console pairs with this PC again over the PSN tunnel, using
+		// the PSN account (libchiaki session.c), so no keys are needed here.
+		say("STATUS Signing in to PSN's connection service");
+		holepunch = chiaki_holepunch_session_init(cfg.psn_token, &engine_log);
+		if(!holepunch)
+		{
+			engine_quit(1, "Couldn't start a PSN connection. Sign in to PSN again in PSRelay");
+			return 0;
+		}
+		ci.holepunch_session = holepunch;
+		memcpy(ci.psn_account_id, cfg.psn_account_id, sizeof(ci.psn_account_id));
+	}
 	if(chiaki_session_init(&session, &ci, &engine_log) != CHIAKI_ERR_SUCCESS)
-		return false;
+	{
+		engine_quit(1, "couldn't start the session");
+		return 0;
+	}
+	session_started = true; // from here, chiaki_session_fini frees the PSN session too
+	ChiakiAudioSink sink;
+	chiaki_opus_decoder_init(&opus, &engine_log);
+	chiaki_opus_decoder_set_cb(&opus, audio_settings_cb, audio_frame_cb, NULL);
+	chiaki_opus_decoder_get_sink(&opus, &sink);
+	chiaki_session_set_audio_sink(&session, &sink);
 	chiaki_session_set_video_sample_cb(&session, chiaki_ffmpeg_decoder_video_sample_cb, &decoder);
 	chiaki_session_set_event_cb(&session, event_cb, NULL);
+
+	if(psn)
+	{
+		connecting_psn = true;
+		uint8_t duid[128];
+		size_t duid_len = hex_to_bytes(cfg.duid, duid, sizeof(duid));
+		ChiakiErrorCode err = chiaki_holepunch_upnp_discover(holepunch);
+		if(err == CHIAKI_ERR_SUCCESS)
+		{
+			say("STATUS Asking PSN for your PS5");
+			err = chiaki_holepunch_session_create(holepunch);
+		}
+		if(err == CHIAKI_ERR_SUCCESS)
+			err = holepunch_session_create_offer(holepunch);
+		if(err == CHIAKI_ERR_SUCCESS)
+		{
+			say("STATUS Waiting for your PS5 to answer");
+			err = chiaki_holepunch_session_start(holepunch, duid, cfg.ps5 ? CHIAKI_HOLEPUNCH_CONSOLE_TYPE_PS5 : CHIAKI_HOLEPUNCH_CONSOLE_TYPE_PS4);
+		}
+		if(err == CHIAKI_ERR_SUCCESS)
+		{
+			say("STATUS Opening a connection to your PS5");
+			err = chiaki_holepunch_session_punch_hole(holepunch, CHIAKI_HOLEPUNCH_PORT_TYPE_CTRL);
+		}
+		connecting_psn = false;
+		(void)duid_len;
+		if(err != CHIAKI_ERR_SUCCESS)
+		{
+			if(running)
+				engine_quit(2, psn_error_text(err));
+			return 0;
+		}
+		say("STATUS Connected through PSN, starting the stream");
+	}
+	if(!running)
+		return 0;
 	if(chiaki_session_start(&session) != CHIAKI_ERR_SUCCESS)
 	{
-		chiaki_session_fini(&session);
-		return false;
+		engine_quit(1, "couldn't start the session");
+		return 0;
 	}
-	session_started = true;
-	return true;
+	session_running = true;
+	return 0;
 }
 
 // Test mode: feed a local stream through the same decoder, frame by frame.
@@ -684,12 +1035,16 @@ int main(int argc, char **argv)
 
 	HANDLE rt = CreateThread(NULL, 0, render_thread, NULL, 0, NULL);
 	SetThreadPriority(rt, THREAD_PRIORITY_HIGHEST);
+	HANDLE it = NULL, st = NULL;
 	if(test)
 		CreateThread(NULL, 0, test_feed_thread, NULL, 0, NULL);
-	else if(!start_session())
+	else
 	{
-		say("QUIT 1 couldn't start the session");
-		running = false;
+		sdl_ready = CreateEventW(NULL, TRUE, FALSE, NULL);
+		it = CreateThread(NULL, 0, input_thread, NULL, 0, NULL);
+		SetThreadPriority(it, THREAD_PRIORITY_ABOVE_NORMAL);
+		WaitForSingleObject(sdl_ready, 5000); // sound and controllers ready before the stream
+		st = CreateThread(NULL, 0, session_thread, NULL, 0, NULL);
 	}
 
 	MSG msg;
@@ -700,12 +1055,22 @@ int main(int argc, char **argv)
 	}
 	running = false;
 	SetEvent(frame_event);
-	if(session_started)
+	if(connecting_psn && holepunch)
+		chiaki_holepunch_main_thread_cancel(holepunch, true);
+	if(st)
+		WaitForSingleObject(st, 15000);
+	if(session_running)
 	{
 		chiaki_session_stop(&session);
 		chiaki_session_join(&session);
-		chiaki_session_fini(&session);
 	}
+	if(session_started)
+	{
+		chiaki_session_fini(&session);
+		chiaki_opus_decoder_fini(&opus);
+	}
+	if(it)
+		WaitForSingleObject(it, 2000);
 	WaitForSingleObject(rt, 3000);
 	chiaki_ffmpeg_decoder_fini(&decoder);
 	for(int i = 0; i < 4; i++)

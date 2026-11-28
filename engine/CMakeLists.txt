@@ -20,9 +20,10 @@ add_subdirectory("${CHIAKI_SRC}" chiaki-ng EXCLUDE_FROM_ALL)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(PLACEBO REQUIRED IMPORTED_TARGET libplacebo>=7.349.0)
 pkg_check_modules(LIBAV REQUIRED IMPORTED_TARGET libavcodec libavutil)
+pkg_check_modules(SDL2 REQUIRED IMPORTED_TARGET sdl2)  # sound and controllers
 find_package(Vulkan REQUIRED)
 
 add_executable(psrelay-engine WIN32 psrelay_engine.c psrelay_engine.rc)
 target_include_directories(psrelay-engine PRIVATE ${Vulkan_INCLUDE_DIRS})
-target_link_libraries(psrelay-engine PRIVATE chiaki-lib PkgConfig::PLACEBO PkgConfig::LIBAV)
+target_link_libraries(psrelay-engine PRIVATE chiaki-lib PkgConfig::PLACEBO PkgConfig::LIBAV PkgConfig::SDL2)
 set_property(TARGET psrelay-engine PROPERTY C_STANDARD 11)

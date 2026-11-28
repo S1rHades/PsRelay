@@ -684,7 +684,8 @@ class Shell:
             return {"ok": True}
         self._psn_busy = True
         try:
-            win = webview.create_window("Sign in to PlayStation Network", url=psn.AUTHORIZE_URL, width=520, height=780, resizable=True)
+            duid = psn.new_duid()  # PSN connections need a sign-in tied to an ID for this PC
+            win = webview.create_window("Sign in to PlayStation Network", url=psn.authorize_url(duid), width=520, height=780, resizable=True)
         except Exception as e:
             self._psn_busy = False
             return {"ok": False, "error": f"Couldn't open the sign-in window: {e}"}
@@ -708,7 +709,7 @@ class Shell:
                             win.destroy()
                         except Exception:
                             pass
-                        acc = psn.account_from_code(code)
+                        acc = psn.account_from_code(code, duid)
                         psn.save(acc)
                         self._psn_account = acc
                         self._sync_psn_to_chiaki()
