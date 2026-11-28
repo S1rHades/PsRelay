@@ -80,5 +80,26 @@ def test_qt_write_psrelay_read():
     s.endArray()
     s.sync()
     hosts = chiaki.registered_hosts(ROOT)
-    assert hosts == [{"nickname": "PS5-777", "regist_key": b"1a2b3c4d" + bytes(8), "target": 1000100}]
+    assert hosts == [{"nickname": "PS5-777", "regist_key": b"1a2b3c4d" + bytes(8), "target": 1000100, "mac": b""}]
     assert chiaki.wake_credential(hosts[0]["regist_key"]) == 0x1A2B3C4D
+
+
+def test_controller_mapping_saved_where_qt_reads_it():
+    from psrelay.core import controls
+
+    controls.save_mapping("0x054c:0x0ce6", "PS5 Controller,a:b1,b:b0", ROOT)
+    controls.save_mapping("0x045e:0x0b13", "Xbox Controller,a:b0", ROOT)
+    controls.save_mapping("0x054c:0x0ce6", "PS5 Controller,a:b2,b:b0", ROOT)  # replace, not duplicate
+    s = qsettings()
+    n = s.beginReadArray("controller_mappings")
+    got = {}
+    for i in range(n):
+        s.setArrayIndex(i)
+        got[s.value("vidpid")] = s.value("controller_mapping")
+    s.endArray()
+    assert got == {"0x054c:0x0ce6": "PS5 Controller,a:b2,b:b0", "0x045e:0x0b13": "Xbox Controller,a:b0"}
+    assert controls.load_mapping("0x054c:0x0ce6", ROOT) == "PS5 Controller,a:b2,b:b0"
+    controls.save_mapping("0x054c:0x0ce6", None, ROOT)  # Restore Default Layout
+    s = qsettings()
+    assert s.beginReadArray("controller_mappings") == 1
+    s.endArray()
