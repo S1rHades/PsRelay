@@ -1,3 +1,4 @@
 pywebview>=5.3,<7
 psutil>=5.9
 pygame-ce>=2.5
+cryptography>=42

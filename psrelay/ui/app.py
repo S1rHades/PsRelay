@@ -113,27 +113,39 @@ class Api:
 
         return {"folders": [str(d) for d in _c.candidate_dirs()[:3]]}
 
-    def pair_console(self, host, pin):
-        """Pair through the streaming engine. Returns {ok, nickname} when the
-        engine can pair silently; otherwise opens its pairing window and
-        returns {handoff: True} so the UI can guide the user and watch."""
+    def pair_console(self, host, pin, use_window=False):
+        """Pair a PS5. Signed in to PSN: PSRelay pairs it itself (a port of
+        chiaki-ng's pairing, saved where chiaki-ng reads it), no extra window.
+        Otherwise, or if asked, chiaki-ng's pairing window opens instead."""
+        from ..core import regist
+
         host_v, err = parse_host(host)
         if err:
             return {"ok": False, "error": err}
         pin_v, err = parse_pin(pin)
         if err:
             return {"ok": False, "error": err}
-        exe = self._shell.chiaki_exe
+        shell = self._shell
+        if shell.session and shell.session.active:
+            return {"ok": False, "error": "Finish your stream first, then pair."}
+        exe = shell.chiaki_exe
         if not exe:
             return {"ok": False, "error": "The streaming engine is missing. Re-extract PSRelay."}
-        res = chiaki.register(exe, host_v, pin_v)
-        if res.get("ok"):
-            self._shell.refresh_chiaki()
-            return res
+        acc = shell.psn_state()
+        if acc.get("signed_in") and not use_window:
+            try:
+                r = regist.register(host_v, pin_v, acc["account_id"])
+                chiaki.save_registered_host(r)
+            except regist.RegistError as e:
+                return {"ok": False, "error": str(e), "can_use_window": True}
+            except OSError as e:
+                return {"ok": False, "error": f"Paired, but couldn't save it for the streaming engine: {e}", "can_use_window": True}
+            shell.refresh_chiaki()
+            return {"ok": True, "nickname": r.nickname or host_v}
         import subprocess
 
-        subprocess.Popen(chiaki.registration_window_command(exe, host_v))
-        return {"ok": False, "handoff": True, "needs_psn": True}
+        subprocess.Popen([str(exe)])
+        return {"ok": False, "handoff": True}
 
     def open_chiaki_for_registration(self):
         """chiaki-ng does the PIN registration itself; open its main window."""

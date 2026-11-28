@@ -17,7 +17,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python -m pip install psutil pytest
+      - run: python -m pip install psutil pytest cryptography
+      # Qt's own QSettings, to prove PSRelay reads/writes chiaki-ng's registry format exactly.
+      - if: runner.os == 'Windows'
+        run: python -m pip install PySide6-Essentials
       # On Windows this also proves the watchdog's stall probe sees socket traffic.
       - run: python -m pytest -q
 

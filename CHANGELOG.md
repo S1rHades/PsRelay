@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Pair without leaving PSRelay
+- When you're signed in to PSN, **PSRelay now pairs your PS5 by itself**: choose the console, type the code from the PS5, done. chiaki-ng's pairing window no longer opens
+- This is a port of chiaki-ng's own pairing code. Its encryption is checked byte for byte against chiaki-ng's real code, and the paired console is saved where chiaki-ng looks for it, in the same format (checked with Qt itself on Windows)
+- If pairing fails, PSRelay says why, using the PS5's own reason (wrong or expired code, Remote Play already in use, and so on), with **Try Again** or **Use chiaki-ng's Pairing Window** as a fallback
+- Not signed in to PSN? The Link step offers **Sign in with PSN** first; without it, the last step still uses chiaki-ng's window as before
+
 ## v1.6
 
 Built against chiaki-ng 1.10.1's actual source code, which turned up three bugs that would have stopped streaming or ignored your settings.

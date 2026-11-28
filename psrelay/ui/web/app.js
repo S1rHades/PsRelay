@@ -429,16 +429,22 @@
             <div class="field pcode" data-focus id="pl-code"><div class="flabel">Code shown on your PS5</div><div class="fvalue ${P.pin ? "" : "placeholder"}">${P.pin ? esc(P.pin.replace(/(\d{4})(\d{4})/, "$1 $2")) : "Select to enter"}</div></div>
             <div class="ferror">${esc(P.msg)}</div>
             ${f && !f.awake ? `<p class="lead" style="color:var(--warn)">This console is in rest mode. Turn it on first. Linking only works while it's on.</p>` : ""}
+            ${S.psn.signed_in ? `<p class="lead" style="font-size:14px">Pairing as <b>${esc(S.psn.online_id)}</b>. PSRelay pairs the console itself, with no extra windows.</p>`
+              : `<p class="lead" style="font-size:14px">Sign in to PSN first and PSRelay pairs the console by itself. Without it, chiaki-ng's pairing window opens for the last step.</p>
+                 <div class="chips" style="margin-bottom:10px"><span class="chip on" data-focus id="pl-psn">${S.psn.busy ? "Signing in…" : "Sign in with PSN"}</span></div>`}
             <div class="actions"><span class="btn primary" data-focus id="pl-next" ${P.pin ? "" : "disabled"}>Pair</span><span class="btn" data-focus id="pl-back">Back</span></div>
           </div>
         </div>`;
+    } else if (P.step === "pair" && P.failed) {
+      html = `<h2>Couldn't pair with ${esc(P.name || P.host)}</h2>
+        <p class="lead" style="color:var(--text)">${esc(P.msg)}</p>
+        <div class="actions"><span class="btn primary" data-focus id="pf-again">Try Again</span>${P.canWindow ? `<span class="btn" data-focus id="pf-window">Use chiaki-ng's Pairing Window</span>` : ""}<span class="btn" data-focus id="pp-cancel">Cancel</span></div>`;
     } else if (P.step === "pair") {
       html = `<h2>Pairing with ${esc(P.name || P.host)}</h2>
         <div class="progress" style="max-width:640px"><i style="transform:scaleX(${P.handoff ? 0.7 : 0.4});transition:transform 1.2s"></i></div>
         ${P.handoff ? `<p class="lead" style="margin-top:22px">The pairing window has opened. Choose <b>PS5</b>, check the address <b>${esc(P.host)}</b>, then paste the code with <b>Ctrl+V</b> (already copied) and confirm.${P.needsPsn ? " " : ""}</p>
           ${S.psn.signed_in ? `<p class="lead">Your PSN account is already filled in there, because you're signed in. Just the code is needed.</p>` : `<p class="lead">It also asks for your PSN account: sign in with its button, or sign in to PSN in PSRelay first (Settings → Consoles &amp; Pairing) and it's filled in for you.</p>`}
           <p class="lead">PSRelay finishes by itself once the console is paired. Keep this screen open.</p>` : `<p class="lead" style="margin-top:22px">Talking to your PS5…</p>`}
-        <p class="ferror">${esc(P.msg)}</p>
         <div class="actions">${P.handoff ? `<span class="btn" data-focus id="pp-code">Copy Code</span>${S.psn.signed_in ? `<span class="btn" data-focus id="pp-acct">Copy Account ID</span>` : ""}` : ""}<span class="btn" data-focus id="pp-cancel">Cancel</span></div>`;
     } else if (P.step === "done") {
       html = `<h2>Paired with ${esc(P.name)}</h2>
@@ -472,8 +478,11 @@
       if (P.pin) NAV.setFocus($("#pl-next"));
     });
     on("#pl-back", () => go("find"));
-    on("#pl-next", startPairing);
-    on("#pp-cancel", () => { clearInterval(P.watch); go("link"); });
+    on("#pl-next", () => startPairing(false));
+    on("#pp-cancel", () => { clearInterval(P.watch); P.failed = false; go("link"); });
+    on("#pf-again", () => { P.failed = false; go("link"); });
+    on("#pf-window", () => startPairing(true));
+    on("#pl-psn", async () => { const r = await api.psn_sign_in(); if (!r.ok) return toast(r.error, "warn"); S.psn = { ...S.psn, busy: true }; renderPair(); toast("Sign in on Sony's page. PSRelay carries on by itself.", "info", 6000); });
     const copy = async (t, what) => { try { await navigator.clipboard.writeText(t); toast(`${what} copied`); } catch { toast("Couldn't copy", "warn"); } };
     on("#pp-code", () => copy(P.pin, "Code"));
     on("#pp-acct", () => copy(S.psn.account_id, "Account ID"));
@@ -481,13 +490,13 @@
     on("#pd-connect", () => { const i = S.cfg.consoles.findIndex((c) => c.host === P.host); closePair(); if (i >= 0) connect(i); });
   }
 
-  async function startPairing() {
+  async function startPairing(useWindow = false) {
     if (!P.pin) return;
-    P.handoff = false; go("pair");
+    P.handoff = false; P.failed = false; go("pair");
     const before = new Set(S.registered);
-    const r = await api.pair_console(P.host, P.pin);
+    const r = await api.pair_console(P.host, P.pin, useWindow);
     if (r.ok) return finishPairing(r.nickname);
-    if (r.error && !r.handoff) { P.msg = r.error; return renderPair(); }
+    if (r.error && !r.handoff) { P.msg = r.error; P.failed = true; P.canWindow = !!r.can_use_window; return renderPair(); }
     // The engine has no silent pairing: open its pairing window with the code ready.
     try { await navigator.clipboard.writeText(P.pin); } catch {}
     P.handoff = true; P.needsPsn = !!r.needs_psn; renderPair();

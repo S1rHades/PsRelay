@@ -77,3 +77,19 @@ def test_find_and_list(tmp_path):
     assert chiaki.find_chiaki(str(tmp_path)) == exe
     assert chiaki.list_registered(exe) == ["PS5-123", "PS5-456"]
     assert chiaki.find_chiaki(str(tmp_path / "missing")) is None
+
+
+def test_qt_registry_encoding_roundtrips_through_our_reader():
+    from psrelay.core.regist import Registered
+
+    key = b"5ab7c32a" + bytes(8)
+    kind, data = chiaki.qt_reg_encode(key)
+    assert kind == chiaki.REG_BINARY  # contains NULs -> REG_BINARY UTF-16LE, as QSettings does
+    assert chiaki.qt_bytearray(data) == key
+    assert chiaki.qt_reg_encode(1000100) == (chiaki.REG_DWORD, 1000100)
+    assert chiaki.qt_reg_encode("PS5-321") == (chiaki.REG_SZ, "PS5-321")
+    assert chiaki.qt_reg_encode(b"\xa1\xb2\xc3\xd4\xe5\xf6") == (chiaki.REG_SZ, "@ByteArray(\xa1\xb2\xc3\xd4\xe5\xf6)")
+    rec = chiaki.host_record(Registered("PS5-321", key, bytes(16), 2, bytes(6)))
+    assert set(rec) == {"target", "ap_ssid", "ap_bssid", "ap_key", "ap_name", "server_nickname", "server_mac", "rp_regist_key", "rp_key_type", "rp_key", "console_pin"}
+    assert rec["target"] == 1000100
+    assert chiaki.wake_credential(chiaki.qt_bytearray(chiaki.qt_reg_encode(rec["rp_regist_key"])[1])) == 0x5AB7C32A

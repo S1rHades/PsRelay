@@ -142,25 +142,6 @@ _NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0  # CREATE_NO_WINDOW
 
 
 # ---------------------------------------------------------------------------
-# Pairing
-# ---------------------------------------------------------------------------
-def register(exe: Path, host: str, pin: str, account_id: str | None = None) -> dict:
-    """Silent pairing through chiaki-ng, when the installed version offers it.
-
-    chiaki-ng's documented command line has no registration command that we've
-    confirmed, so this reports "not supported" and the caller opens the
-    engine's own pairing window instead. Keeping it as one function means
-    switching to silent pairing later is a one-place change.
-    """
-    return {"ok": False, "supported": False}
-
-
-def registration_window_command(exe: Path, host: str) -> list[str]:
-    """Command that opens chiaki-ng ready for pairing."""
-    return [str(exe)]
-
-
-# ---------------------------------------------------------------------------
 # Settings store
 # ---------------------------------------------------------------------------
 class SettingsStore(Protocol):
@@ -392,14 +373,14 @@ def wake_credential(regist_key: bytes) -> int | None:
         return None
 
 
-def registered_hosts() -> list[dict]:
+def registered_hosts(root_path: str = r"Software\Chiaki\Chiaki") -> list[dict]:
     """[{nickname, regist_key(bytes), target(int)}] from chiaki-ng's registry settings (Windows)."""
     if sys.platform != "win32":
         return []
     import winreg
 
     out = []
-    base = r"Software\Chiaki\Chiaki\registered_hosts"
+    base = root_path + r"\registered_hosts"
     try:
         root = winreg.OpenKey(winreg.HKEY_CURRENT_USER, base)
     except OSError:
@@ -427,6 +408,83 @@ def registered_hosts() -> list[dict]:
             except OSError:
                 continue
     return out
+
+
+# ---------------------------------------------------------------------------
+# Saving a newly paired console (what chiaki-ng's Settings::AddRegisteredHost does)
+# ---------------------------------------------------------------------------
+REG_SZ, REG_BINARY, REG_DWORD = 1, 3, 4
+
+
+def qt_reg_encode(value) -> tuple[int, object]:
+    """Encode a value the way QSettings writes it to the Windows registry.
+
+    int -> REG_DWORD. str -> REG_SZ. QByteArray -> the string
+    "@ByteArray(<latin-1 bytes>)", stored as REG_SZ, or as REG_BINARY UTF-16LE
+    when it contains a NUL (QSettings' rule, qsettings_win.cpp).
+    """
+    if isinstance(value, bool):
+        value = int(value)
+    if isinstance(value, int):
+        return REG_DWORD, value & 0xFFFFFFFF
+    if isinstance(value, (bytes, bytearray)):
+        text = "@ByteArray(" + bytes(value).decode("latin-1") + ")"
+    else:
+        text = str(value)
+        if text.startswith("@"):
+            text = "@" + text  # QSettings escapes a leading @
+    if "\x00" in text:
+        return REG_BINARY, text.encode("utf-16-le")
+    return REG_SZ, text
+
+
+def host_record(r) -> dict:
+    """The fields RegisteredHost::SaveToSettings writes (gui/src/host.cpp)."""
+    return {
+        "target": int(r.target),
+        "ap_ssid": r.ap_ssid,
+        "ap_bssid": r.ap_bssid,
+        "ap_key": r.ap_key,
+        "ap_name": r.ap_name,
+        "server_nickname": r.nickname,
+        "server_mac": bytes(r.mac),
+        "rp_regist_key": bytes(r.regist_key),
+        "rp_key_type": int(r.rp_key_type),
+        "rp_key": bytes(r.rp_key),
+        "console_pin": "",
+    }
+
+
+CHIAKI_REG_ROOT = r"Software\Chiaki\Chiaki"  # QSettings("Chiaki", "Chiaki")
+
+
+def save_registered_host(r, root_path: str = CHIAKI_REG_ROOT) -> None:
+    """Add (or replace, matched by MAC) a console in chiaki-ng's registered_hosts."""
+    if sys.platform != "win32":
+        raise OSError("Saving a paired console is only supported on Windows")
+    import winreg
+
+    base = root_path + r"\registered_hosts"
+    with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, base, 0, winreg.KEY_READ | winreg.KEY_WRITE) as root:
+        try:
+            size = int(winreg.QueryValueEx(root, "size")[0])
+        except OSError:
+            size = 0
+        index = size + 1
+        for i in range(1, size + 1):  # same console paired again: replace it
+            try:
+                with winreg.OpenKey(root, str(i)) as k:
+                    if qt_bytearray(winreg.QueryValueEx(k, "server_mac")[0]) == bytes(r.mac):
+                        index = i
+                        break
+            except OSError:
+                continue
+        with winreg.CreateKeyEx(root, str(index), 0, winreg.KEY_WRITE) as k:
+            for name, value in host_record(r).items():
+                kind, data = qt_reg_encode(value)
+                winreg.SetValueEx(k, name, 0, kind, data)
+        if index > size:
+            winreg.SetValueEx(root, "size", 0, REG_DWORD, index)
 
 
 def backup_path() -> Path:

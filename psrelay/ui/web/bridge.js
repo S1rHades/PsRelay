@@ -33,7 +33,11 @@
       psn_sign_in: async () => { setTimeout(() => { psnState = { signed_in: true, online_id: "Player_One", account_id: "KgAAAAAAAAA=" }; emit({ type: "psn", status: "signed_in", ...psnState }); }, 900); return { ok: true }; },
       psn_sign_out: async () => (psnState = { signed_in: false }),
       retry_now: async () => true,
-      pair_console: async () => { setTimeout(() => (mockRegistered = [...mockRegistered, "PS5-NEW"]), 1500); return { ok: false, handoff: true, needs_psn: true }; },
+      pair_console: async (host, pin, useWindow) => {
+        await new Promise((r) => setTimeout(r, 700));
+        if (psnState.signed_in && !useWindow) return pin === "11111111" ? { ok: false, error: "Pairing failed, most likely a wrong or expired code. Get a new code on the PS5 (Link Device) and try again.", can_use_window: true } : { ok: true, nickname: "PS5-NEW" };
+        setTimeout(() => (mockRegistered = [...mockRegistered, "PS5-NEW"]), 1500); return { ok: false, handoff: true };
+      },
       save_settings: async (d) => { Object.assign(cfg.stream, d.stream || {}); Object.assign(cfg.watchdog, d.watchdog || {}); if ("dualsense_haptics" in d) cfg.dualsense_haptics = d.dualsense_haptics; return { ok: true, config: cfg }; },
       connect: async () => {
         timers.forEach(clearTimeout); timers = [];
