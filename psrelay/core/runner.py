@@ -149,6 +149,8 @@ class StreamSession:
         self._step(2)
         from . import network
 
+        if self.console.psn_only:
+            return self._start_psn_only(store, network)
         lan = network.console_awake(self.console.host)  # True on, False rest, None no answer
         if lan is None and self.psn_account:
             host = self._registered_host()
@@ -170,6 +172,34 @@ class StreamSession:
         self._step(4)
         cmd = chiaki.build_stream_command(self.exe, self.console, self.cfg)
         self._launch(cmd, self.cfg.watchdog)
+
+    def _start_psn_only(self, store, network) -> None:
+        """A console added from the PSN account: it has no LAN address, so connect through PSN."""
+        if not self.psn_account:
+            self._fail("This console was added through PSN. Sign in to PSN again in Settings → Consoles & Pairing to connect to it.")
+            return
+        # chiaki-ng hides a PSN console that it also finds on the local
+        # network, so at home it has to be paired on the network once (which
+        # is also the fastest way to play there).
+        here = next((d for d in network.discover() if d.name == self.console.nickname), None)
+        if here is not None:
+            self.on_event({"type": "pair_on_lan", "host": here.host, "name": self.console.name, "nickname": self.console.nickname})
+            self._fail(f"{self.console.name} is on this network. Link it once with the code from the PS5 for the fastest connection at home.")
+            return
+        host = self._registered_host()
+        if not host or len(host.get("mac", b"")) != 6:
+            try:
+                chiaki.add_psn_console(self.console.nickname, self.console.duid)
+            except OSError as e:
+                self._fail(f"Couldn't set up the console for the streaming engine: {e}")
+                return
+            host = self._registered_host()
+        if not host:
+            self._fail("The streaming engine doesn't know this console. Remove it and add it again from Pair a Console.")
+            return
+        self.mode = "away"
+        self.on_event({"type": "route", "mode": "away"})
+        self._start_away(store, host)
 
     def _registered_host(self) -> dict | None:
         return next((h for h in chiaki.registered_hosts() if h["nickname"] == self.console.nickname), None)

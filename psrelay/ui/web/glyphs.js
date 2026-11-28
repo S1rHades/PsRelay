@@ -20,6 +20,8 @@
   };
   G.play = '<svg viewBox="0 0 24 24"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.4-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z" fill="currentColor"/></svg>';
   G.signal = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2.5 9a14 14 0 0 1 19 0"/><path d="M5.5 12.5a9.5 9.5 0 0 1 13 0"/><path d="M8.7 16a5 5 0 0 1 6.6 0"/><circle cx="12" cy="19.3" r="1.2" fill="currentColor" stroke="none"/></svg>';
+  // Original controller silhouette for notifications (not Sony artwork).
+  G.pad = '<svg viewBox="0 0 48 32" fill="none"><path d="M14 4h20c6 0 9.5 4 11 10l2 9c1 4.5-1.5 7.5-5 7.5-2.5 0-4-1.5-5.5-4L34 23H14l-2.5 3.5c-1.5 2.5-3 4-5.5 4-3.5 0-6-3-5-7.5l2-9C4.5 8 8 4 14 4z" fill="url(#padg)" stroke="rgba(255,255,255,.35)"/><defs><linearGradient id="padg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f4f7ff"/><stop offset="1" stop-color="#c3cde3"/></linearGradient></defs><path d="M11 13.5h6M14 10.5v6" stroke="#1b2540" stroke-width="2" stroke-linecap="round"/><circle cx="34" cy="10.8" r="1.6" fill="#1b2540"/><circle cx="37.6" cy="14" r="1.6" fill="#1b2540"/><circle cx="30.4" cy="14" r="1.6" fill="#1b2540"/><circle cx="34" cy="17.2" r="1.6" fill="#1b2540"/><rect x="19" y="6.5" width="10" height="5" rx="1.5" fill="#1b2540" opacity=".25"/></svg>';
   G.battery = (pct, wired) => {
     const w = pct == null ? 0 : Math.max(2, Math.round((pct / 100) * 18));
     const col = pct != null && pct <= 20 ? "#ff6b6b" : "#fff";
@@ -30,11 +32,13 @@
   const ps = { cross: G.cross, circle: G.circle, square: G.square, triangle: G.triangle, l1: G.l1, r1: G.r1, options: G.options, ps: G.ps };
   const letter = (ch, col) => s(ring + `<text x="12" y="16.2" text-anchor="middle" font-size="11" font-weight="700" font-family="Segoe UI, sans-serif" fill="${col}">${ch}</text>`);
   const pill = (t) => `<span class="glyph-pill">${t}</span>`;
+  const key = (t) => `<span class="glyph-pill key">${t}</span>`;
   const FAMILIES = {
     ps5: ps,
     ps4: { ...ps, options: pill("OPT") },
     xbox: { cross: letter("A", "#6fd36f"), circle: letter("B", "#ff6b6b"), square: letter("X", "#6aa8ff"), triangle: letter("Y", "#ffd34d"), l1: pill("LB"), r1: pill("RB"), options: pill("≡"), ps: pill("XBOX") },
     switch: { cross: letter("B", "#fff"), circle: letter("A", "#fff"), square: letter("Y", "#fff"), triangle: letter("X", "#fff"), l1: pill("L"), r1: pill("R"), options: pill("+"), ps: pill("HOME") },
+    keyboard: { cross: key("Enter"), circle: key("Esc"), square: key("S"), triangle: key("T"), l1: key("Q"), r1: key("E"), options: key("Tab"), ps: key("Home") },
     generic: { cross: letter("1", "#fff"), circle: letter("2", "#fff"), square: letter("3", "#fff"), triangle: letter("4", "#fff"), l1: pill("L1"), r1: pill("R1"), options: pill("START"), ps: pill("HOME") },
   };
   const NAMES = {
@@ -42,6 +46,7 @@
     ps4: { cross: "Cross", triangle: "Triangle", options: "Options", ps: "PS" },
     xbox: { cross: "A", triangle: "Y", options: "Menu", ps: "Xbox" },
     switch: { cross: "B", triangle: "X", options: "+", ps: "Home" },
+    keyboard: { cross: "Enter", triangle: "T", options: "Tab", ps: "Home" },
     generic: { cross: "bottom button", triangle: "top button", options: "Start", ps: "Home" },
   };
   G.family = "ps5";

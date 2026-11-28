@@ -103,3 +103,24 @@ def test_controller_mapping_saved_where_qt_reads_it():
     s = qsettings()
     assert s.beginReadArray("controller_mappings") == 1
     s.endArray()
+
+
+def test_psn_console_entry_is_what_qt_reads_and_lan_pairing_replaces_it():
+    """A console added through PSN: chiaki-ng needs a registered host with its
+    nickname (updatePsnHosts). Pairing it on the network later replaces it."""
+    assert chiaki.add_psn_console("Holiday PS5", "00aabbcc", ROOT)
+    chiaki.add_psn_console("Holiday PS5", "00aabbcc", ROOT)  # adding again keeps one entry
+    hosts = chiaki.registered_hosts(ROOT)
+    assert [h["nickname"] for h in hosts] == ["Holiday PS5"] and hosts[0]["psn_only"]
+    s = qsettings()
+    assert s.beginReadArray("registered_hosts") == 1
+    s.setArrayIndex(0)
+    assert s.value("server_nickname") == "Holiday PS5"
+    assert int(s.value("target")) == 1000100
+    assert bytes(s.value("server_mac")) == chiaki.psn_entry_mac("00aabbcc")
+    s.endArray()
+    real = Registered("Holiday PS5", b"5ab7c32a" + bytes(8), bytes(range(16)), 2, bytes.fromhex("a1b2c3d4e5f6"))
+    chiaki.save_registered_host(real, ROOT)
+    hosts = chiaki.registered_hosts(ROOT)
+    assert len(hosts) == 1 and not hosts[0]["psn_only"] and hosts[0]["mac"] == real.mac
+    assert not chiaki.add_psn_console("Holiday PS5", "00aabbcc", ROOT)  # already paired for real

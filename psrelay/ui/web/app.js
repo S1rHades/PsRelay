@@ -10,6 +10,8 @@
   $("#net-ico").innerHTML = GLYPH.signal;
   $("#gear-icon").setAttribute("data-focus", "");
   NAV.promptsEl = $("#prompts");
+  // Clicking outside a dialog closes it, like Circle.
+  $("#modal-scrim").addEventListener("click", () => NAV.action("circle"));
 
   function tickClock() {
     const d = new Date();
@@ -27,14 +29,28 @@
 
   // ------------------------------------------------------- controller type
   const FAMILY_LABEL = { ps5: "DualSense", ps4: "DualShock 4", xbox: "Xbox controller", switch: "Switch controller", generic: "Controller" };
-  let lastPad = null;
+  let lastPad;
+  let notifyTimer = 0;
+  // PS5-style notification card, top right. Never shown while streaming.
+  function notify(title, sub, icon) {
+    if (document.body.classList.contains("streaming")) return;
+    const n = $("#notify");
+    n.innerHTML = `<div class="n-ico">${icon || GLYPH.pad}</div><div><div class="n-title">${esc(title)}</div>${sub ? `<div class="n-sub">${esc(sub)}</div>` : ""}</div>`;
+    n.classList.remove("show"); void n.offsetWidth; n.classList.add("show");
+    clearTimeout(notifyTimer); notifyTimer = setTimeout(() => n.classList.remove("show"), 4000);
+  }
   function setController(info) {
     if (!info) return;
     const fam = info.family || "generic";
-    if (info.connected) GLYPH.setFamily(fam);
+    // No controller: prompts show keyboard keys, and can be clicked.
+    GLYPH.setFamily(info.connected ? fam : "keyboard");
+    document.body.classList.toggle("no-pad", !info.connected);
     $("#battery").title = info.connected ? `${info.name || FAMILY_LABEL[fam]} connected` : "No controller";
-    const key = info.connected ? info.name : null;
-    if (lastPad !== null && key !== lastPad) toast(info.connected ? `${FAMILY_LABEL[fam]} connected. Button prompts updated.` : "Controller disconnected");
+    const key = info.connected ? info.name || fam : null;
+    if (key !== lastPad) {
+      if (info.connected) notify(`${FAMILY_LABEL[fam]} connected`, info.pct != null ? `Battery ${info.pct}%` : info.name && FAMILY_LABEL[fam] === "Controller" ? info.name : "Ready to play");
+      else if (lastPad) notify("Controller disconnected", "Use the mouse or keyboard, or connect a controller.");
+    }
     lastPad = key;
     NAV.renderPrompts();
     const m = $("#modal-check"); if (m.classList.contains("show")) NAV.renderPrompts();
@@ -53,8 +69,8 @@
     $("#console-count").hidden = !cons.length;
     $("#carousel").innerHTML =
       cons.map((c, i) => {
-        const f = S.found[c.host];
-        const status = f ? (f.awake ? ["good", "On"] : ["warn", "Rest mode"]) : S.psn.signed_in ? ["away", "Away · via PSN"] : ["", "Not found yet"];
+        const f = c.host ? S.found[c.host] : null;
+        const status = f ? (f.awake ? ["good", "On"] : ["warn", "Rest mode"]) : S.psn.signed_in ? ["away", c.host ? "Away · via PSN" : "Via PSN"] : ["", c.host ? "Not found yet" : "Sign in to PSN"];
         return `<div class="card" id="card-${i}" data-focus data-index="${i}" data-down="#btn-connect">
           <div class="console-art">${GLYPH.console}</div>
           <div><div class="name">${esc(c.name)}</div><div class="sub"><span class="dot ${status[0]}"></span>${status[1]}</div></div>
@@ -68,7 +84,8 @@
     // A refresh (e.g. a console's status changed) must not move focus away
     // from what the user is on: only re-focus a card if a card had focus.
     const cur = NAV.top() === base ? NAV.top().focused : null;
-    const hadCard = !cur || !document.body.contains(cur) || cur.classList.contains("card");
+    const hadCard = !S.rendered || !cur || !document.body.contains(cur) || cur.classList.contains("card");
+    S.rendered = true; // the first render always lands on your console
     if (NAV.top() === base && hadCard) NAV.setFocus(target, { instant: true, silent: true });
     updateHero(target);
     if (cur && document.body.contains(cur) && !hadCard && cur.id === "btn-connect") NAV.setFocus($("#btn-connect"), { instant: true, silent: true });
@@ -83,14 +100,14 @@
       $("#hero-name").textContent = S.cfg.consoles.length ? "Add a console" : "Welcome to PSRelay";
       $("#hero-meta").innerHTML = S.cfg.consoles.length
         ? "<span>Stream from another PS5 on your network.</span>"
-        : "<span>Add your PS5 to start streaming. You'll need it on and on the same network.</span>";
+        : "<span>Add your PS5 to start streaming: find it on your network, or sign in to PSN and pick it from your account.</span>";
       $("#hero-actions").innerHTML = `<span class="btn primary" id="btn-connect" data-focus data-up="#card-add">Add Console</span>`;
       $("#btn-connect").addEventListener("confirm", openAdd);
     } else {
-      const f = S.found[c.host];
+      const f = c.host ? S.found[c.host] : null;
       const s = S.cfg.stream;
       $("#hero-name").textContent = c.name;
-      $("#hero-meta").innerHTML = `<span class="chip">${esc(c.host)}</span><span class="chip">${s.resolution}p · ${s.fps} fps</span><span class="chip">${s.bitrate_mbps} Mbps</span><span class="chip">${codecLabel(s.codec)}</span>${f && !f.awake ? `<span class="chip note">In rest mode: PSRelay wakes it</span>` : ""}${!f && S.psn.signed_in ? `<span class="chip note">Away: connects through PSN</span>` : ""}`;
+      $("#hero-meta").innerHTML = `<span class="chip">${c.host ? esc(c.host) : "PSN"}</span><span class="chip">${s.resolution}p · ${s.fps} fps</span><span class="chip">${s.bitrate_mbps} Mbps</span><span class="chip">${codecLabel(s.codec)}</span>${f && !f.awake ? `<span class="chip note">In rest mode: PSRelay wakes it</span>` : ""}${!f && S.psn.signed_in ? `<span class="chip note">${c.host ? "Away: connects" : "Connects"} through PSN</span>` : ""}`;
       $("#hero-actions").innerHTML = `<span class="btn primary" id="btn-connect" data-focus data-up="#card-${card.dataset.index}">${GLYPH.play}${S.connecting ? "Resume Stream" : "Connect"}</span>`;
       $("#btn-connect").addEventListener("confirm", () => connect(+card.dataset.index));
     }
@@ -133,6 +150,7 @@
     { group: "watchdog", key: "handshake_timeout_s", label: "Connection timeout", help: "How long to wait for the console to start streaming (waking from rest takes longer).", kind: "range", min: 10, max: 60, step: 5, fmt: (v) => `${v} s` },
     { group: "watchdog", key: "max_recoveries", label: "Auto-reconnect attempts", help: "Within two minutes, before PSRelay stops trying.", kind: "range", min: 0, max: 5, step: 1, fmt: (v) => (v ? String(v) : "Off") },
     { group: "root", key: "chiaki_path", label: "chiaki-ng", help: "", kind: "text" },
+    { group: "root", key: "fullscreen", label: "Full screen", help: "Fill the whole screen with PSRelay, like a console. F11 switches it on a keyboard. Streams are always full screen.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
     { group: "update", key: "software_update", label: "Software update", help: "", kind: "update" },
     { group: "update", key: "update_access", label: "Update access", help: "", kind: "token" },
     { group: "action", key: "reset", label: "Restore defaults", help: "Stream quality and recovery settings go back to PSRelay's defaults.", kind: "action" },
@@ -145,6 +163,7 @@
     return S.cfg.stream[row.key];
   }
   function setVal(row, v) {
+    if (row.key === "fullscreen") return setFullscreen(v);
     if (row.group === "controls") { S.cfg.controls = { ...(S.cfg.controls || {}), [row.key]: v }; return save({ controls: S.cfg.controls }); }
     if (row.group === "watchdog") S.cfg.watchdog[row.key] = v;
     else if (row.group === "root") S.cfg[row.key] = v;
@@ -236,7 +255,7 @@
   ];
   const pick = (keys) => keys.map((k) => ADV_ROWS.find((r) => r.key === k));
   const NET_ROWS = pick(["hw_decoder", "mtu", "stall_timeout_s", "handshake_timeout_s", "max_recoveries"]);
-  const SYS_ROWS = pick(["software_update", "update_access", "reset"]);
+  const SYS_ROWS = pick(["fullscreen", "software_update", "update_access", "reset"]);
   const ENG_ROWS = pick(["chiaki_path"]);
   const LISTS = { ctrl: ["#ctrl-list", CTRL_ROWS], st: ["#stream-list", STREAM_ROWS], net: ["#net-list", NET_ROWS], sys: ["#sys-list", SYS_ROWS], eng: ["#eng-list", ENG_ROWS] };
   function rerender(prefix) {
@@ -245,6 +264,17 @@
     const [sel, rows] = LISTS[prefix];
     if ($(sel)) renderList($(sel), rows, prefix);
   }
+
+  async function setFullscreen(on) {
+    if (!api || !api.set_fullscreen) return;
+    const r = await api.set_fullscreen(!!on);
+    if (!r.ok) return toast(r.error, "warn");
+    S.cfg = r.config;
+    if ($("#settings").classList.contains("show")) rerender("sys");
+  }
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "F11") { ev.preventDefault(); if (S.cfg) setFullscreen(!S.cfg.fullscreen); }
+  });
 
   let saveTimer = 0;
   function save(extra) {
@@ -281,9 +311,9 @@
     const P0 = S.psn;
     const acct = `<div class="row" data-focus id="cp-psn"><div><div class="label">PlayStation account</div><div class="help">${P0.signed_in ? "Used when pairing a console. You stay signed in." : "Sign in once on Sony's page. Pairing then needs only the code from your PS5."}</div></div><div class="value">${P0.busy ? "<span>Signing in…</span>" : P0.signed_in ? `<span class="badge-pill">Signed in as ${esc(P0.online_id)}</span>` : "<span>Sign in</span>"}<span class="chev" style="opacity:.8">›</span></div></div>`;
     box.innerHTML = acct + cons.map((c, i) => {
-      const f = S.found[c.host];
+      const f = c.host ? S.found[c.host] : null;
       const pill = f ? (f.awake ? `<span class="badge-pill">On</span>` : `<span class="badge-pill warn">Rest mode</span>`) : "";
-      return `<div class="row" data-focus id="cp-${i}"><div><div class="label">${esc(c.name)}</div><div class="help">${esc(c.host)} · paired as “${esc(c.nickname)}”</div></div><div class="value">${pill}<span class="chev" style="opacity:.8">›</span></div></div>`;
+      return `<div class="row" data-focus id="cp-${i}"><div><div class="label">${esc(c.name)}</div><div class="help">${c.host ? `${esc(c.host)} · paired as “${esc(c.nickname)}”` : "Added from your PSN account · connects through PSN"}</div></div><div class="value">${pill}<span class="chev" style="opacity:.8">›</span></div></div>`;
     }).join("") +
       `<div class="row" data-focus id="cp-pair"><div><div class="label">Pair a new console</div><div class="help">Find your PS5, link it with the code it shows, done.</div></div><div class="value"><span class="chev" style="opacity:.8">›</span></div></div>` +
       `<div class="section-title" style="margin-top:26px">Streaming engine</div><div class="list" id="eng-list"></div>`;
@@ -435,7 +465,7 @@
   const STEPS = [["find", "Find your PS5"], ["link", "Link code"], ["pair", "Pair"], ["done", "Done"]];
 
   function openAdd() {
-    Object.assign(P, { step: S.chiakiFound ? "find" : "engine", found: [], host: "", name: "", pin: "", msg: "" });
+    Object.assign(P, { step: S.chiakiFound ? "find" : "engine", found: [], host: "", name: "", pin: "", msg: "", viaPsn: false });
     $("#pair").classList.add("show");
     NAV.push({ root: $("#pair"), prompts: [["cross", "Select"], ["circle", "Back"]], onBack: pairBack });
     renderPair();
@@ -487,9 +517,9 @@
           <div class="pcard-art">${GLYPH.console}</div>
           <div class="pcard-name">${esc(c.name)}</div>
           <div class="pcard-sub">${c.remote_play ? "On your PSN account" : "Remote Play is off on this PS5"}</div>
-          <div class="pcard-tag" style="color:var(--text-3)">Not on this network</div></div>`).join("");
+          ${S.cfg.consoles.some((x) => x.duid === c.duid) ? `<div class="pcard-tag">Already added</div>` : c.remote_play ? `<div class="pcard-tag">Add through PSN</div>` : ""}</div>`).join("");
       html = `<h2>Choose your PS5</h2>
-        <p class="lead">${P.scanning ? "Looking for PlayStation consoles on your network…" : P.found.length ? "These consoles are on your network. Choose the one to pair." : "No console answered. Make sure it's switched on (or in rest mode with Remote Play allowed) and on the same network as this PC."}</p>
+        <p class="lead">${P.scanning ? "Looking for PlayStation consoles on your network…" : P.found.length ? `These consoles are on your network. Choose the one to pair.${(P.account || []).length ? " Consoles on your PSN account can be added from anywhere, without a code." : ""}` : (P.account || []).length ? "Your PSN consoles are below. Choose one to add it: it doesn't need to be on this network." : S.psn.signed_in ? "No console answered on this network, and none with Remote Play was found on your PSN account." : "No console answered. Make sure it's on and on this network, or sign in to PSN (Settings → Consoles & Pairing) to add a console from anywhere."}</p>
         <div class="pcards">${cards}
           <div class="pcard alt" data-focus id="pf-ip"><div class="pcard-art big">⌨</div><div class="pcard-name">Enter IP address</div><div class="pcard-sub">PS5: Settings → Network → Connection Status</div></div>
           <div class="pcard alt" data-focus id="pf-scan"><div class="pcard-art big">${P.scanning ? "…" : "↻"}</div><div class="pcard-name">${P.scanning ? "Searching" : "Search again"}</div></div>
@@ -526,7 +556,7 @@
         <div class="actions">${P.handoff ? `<span class="btn" data-focus id="pp-code">Copy Code</span>${S.psn.signed_in ? `<span class="btn" data-focus id="pp-acct">Copy Account ID</span>` : ""}` : ""}<span class="btn" data-focus id="pp-cancel">Cancel</span></div>`;
     } else if (P.step === "done") {
       html = `<h2>Paired with ${esc(P.name)}</h2>
-        <p class="lead">You're all set. ${esc(P.name)} is on your home screen.</p>
+        <p class="lead">You're all set. ${esc(P.name)} is on your home screen.${P.viaPsn ? " It connects through PSN, from home or anywhere else. Make sure it's on, or in rest mode with <b>Stay Connected to the Internet</b> and <b>Enable Turning On PS5 from Network</b> turned on (Settings → System → Power Saving → Features Available in Rest Mode)." : ""}</p>
         <div class="actions"><span class="btn primary" data-focus id="pd-connect">Connect Now</span><span class="btn" data-focus id="pd-home">Done</span></div>`;
     }
     el.innerHTML = html;
@@ -541,9 +571,9 @@
     on("#pp-recheck", async () => { const r = await api.refresh_registered(); S.chiakiFound = r.chiaki_found; S.registered = r.registered; if (S.chiakiFound) { go("find"); scan(); } else toast("Still not found.", "warn"); });
     P.found.forEach((f, i) => on(`#pf-${i}`, () => { P.host = f.host; P.name = f.name; P.pin = ""; go("link"); }));
     on("#pf-scan", () => { if (!P.scanning) scan(); });
-    (P.account || []).forEach((c, i) => on(`#pa-${i}`, () => toast(c.remote_play
-      ? `${c.name} isn't on this network. Pairing has to happen at home once, on the same network as the PS5. After that you can play it from anywhere.`
-      : `Turn on Remote Play on ${c.name}: Settings → System → Remote Play.`, "info", 7000)));
+    (P.account || []).forEach((c, i) => on(`#pa-${i}`, () => c.remote_play
+      ? addThroughPsn(c)
+      : toast(`Turn on Remote Play on ${c.name}: Settings → System → Remote Play.`, "info", 7000)));
     on("#pf-ip", async () => {
       const v = await OSK.open({ layout: "ip", value: P.host, placeholder: "192.168.1.20", max: 39 });
       if (v === null) return;
@@ -568,7 +598,18 @@
     on("#pp-code", () => copy(P.pin, "Code"));
     on("#pp-acct", () => copy(S.psn.account_id, "Account ID"));
     on("#pd-home", closePair);
-    on("#pd-connect", () => { const i = S.cfg.consoles.findIndex((c) => c.host === P.host); closePair(); if (i >= 0) connect(i); });
+    on("#pd-connect", () => { const i = S.cfg.consoles.findIndex((c) => (P.viaPsn ? c.nickname === P.name : c.host === P.host)); closePair(); if (i >= 0) connect(i); });
+  }
+
+  // A console on the PSN account, wherever it is: no code and no shared
+  // network needed. It pairs over PSN each time it connects.
+  async function addThroughPsn(c) {
+    P.name = c.name; P.host = ""; P.handoff = false; P.failed = false; P.msg = ""; go("pair");
+    const r = await api.add_psn_console(c.name, c.duid);
+    if (!r.ok) { P.msg = r.error; P.failed = true; P.canWindow = false; return renderPair(); }
+    S.cfg = r.config;
+    S.focusIndex = Math.max(0, S.cfg.consoles.findIndex((x) => x.duid === c.duid));
+    P.viaPsn = true; go("done");
   }
 
   async function startPairing(useWindow = false) {
@@ -593,6 +634,9 @@
 
   async function finishPairing(nickname) {
     const name = P.name && P.name !== "PS5" ? P.name : nickname;
+    // Added through PSN before: the network pairing replaces that entry.
+    const viaPsn = S.cfg.consoles.findIndex((c) => !c.host && (c.nickname === nickname || c.name === name));
+    if (viaPsn >= 0) S.cfg = await api.remove_console(viaPsn);
     const existing = S.cfg.consoles.findIndex((c) => c.host === P.host);
     if (existing < 0) {
       const res = await api.add_console(name, P.host, nickname);
@@ -750,8 +794,17 @@
     S.connecting = false;
     $("#conn-title").textContent = "Couldn't connect";
     $("#conn-detail").textContent = text; $("#conn-detail").className = "conn-detail bad";
-    $("#conn-actions").innerHTML = `<span class="btn primary" data-focus id="conn-retry">Try Again</span><span class="btn" data-focus id="conn-close">Close</span>`;
-    $("#conn-retry").addEventListener("confirm", () => { closeModal(conn.el); connect(S.focusIndex); });
+    const lan = S.pairOnLan; S.pairOnLan = null;
+    $("#conn-actions").innerHTML = lan
+      ? `<span class="btn primary" data-focus id="conn-retry">Link Now</span><span class="btn" data-focus id="conn-close">Close</span>`
+      : `<span class="btn primary" data-focus id="conn-retry">Try Again</span><span class="btn" data-focus id="conn-close">Close</span>`;
+    $("#conn-retry").addEventListener("confirm", () => {
+      closeModal(conn.el);
+      if (!lan) return connect(S.focusIndex);
+      // Found at home: link it on the network once (code from the PS5).
+      openAdd(); clearInterval(P.watch);
+      Object.assign(P, { found: [{ host: lan.host, name: lan.nickname, awake: true }], host: lan.host, name: lan.name, pin: "" }); go("link");
+    });
     $("#conn-close").addEventListener("confirm", () => closeModal(conn.el));
     if (NAV.top().root === conn.el) NAV.setFocus($("#conn-retry"));
     NAV.top().prompts = [["cross", "Select"], ["circle", "Close"]];
@@ -800,6 +853,9 @@
         if (e.mode === "away") $("#conn-title").textContent = "Connecting through PSN";
         break;
       case "controller": setController(e); break;
+      case "pair_on_lan":
+        S.pairOnLan = e;
+        break;
       case "remap":
         clearTimeout(MAP.timer); const was = MAP.listening; MAP.listening = null;
         if (e.ok) { MAP.info = e.info; const row = (e.info.rows || []).find((r) => r.key === was); toast(row ? `${row.label} is now on ${row.now}` : "Saved"); }

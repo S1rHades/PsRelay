@@ -153,7 +153,15 @@
       const layer = top();
       if (!el || !layer) return;
       const p = typeof layer.prompts === "function" ? layer.prompts(layer.focused) : layer.prompts || [];
-      el.innerHTML = p.map(([g, label]) => `<span class="prompt">${GLYPH[g] || ""}<span>${label}</span></span>`).join("");
+      // Each prompt is also a button: with a mouse (or no controller at all)
+      // clicking it does exactly what pressing that button would.
+      el.innerHTML = p.map(([g, label]) => `<span class="prompt" role="button" data-act="${g}">${GLYPH[g] || ""}<span>${label}</span></span>`).join("");
     },
   };
+  document.addEventListener("click", (ev) => {
+    const p = ev.target.closest && ev.target.closest(".prompt[data-act]");
+    if (p) { ev.stopPropagation(); action(p.dataset.act); document.body.classList.remove("hide-cursor"); }
+  }, true);
+  // The mouse's Back side button works as Circle.
+  document.addEventListener("mouseup", (ev) => { if (ev.button === 3) { ev.preventDefault(); action("circle"); } });
 })();

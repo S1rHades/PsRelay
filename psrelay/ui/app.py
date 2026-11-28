@@ -83,6 +83,32 @@ class Api:
         self._shell.cfg.save()
         return {"ok": True, "config": _config_for_ui(self._shell.cfg)}
 
+    def add_psn_console(self, name, duid):
+        """Add a console from the PSN account. No local network needed: it
+        connects through PSN, which pairs with the console as it connects."""
+        shell = self._shell
+        if not shell.psn_state().get("signed_in"):
+            return {"ok": False, "error": "Sign in to PSN first."}
+        name = (name or "").strip()
+        duid = (duid or "").strip()
+        if not name or not duid:
+            return {"ok": False, "error": "That console's PSN details are missing. Search again."}
+        if not shell.chiaki_exe:
+            return {"ok": False, "error": "The streaming engine is missing. Re-extract PSRelay."}
+        try:
+            chiaki.add_psn_console(name, duid)
+        except OSError as e:
+            return {"ok": False, "error": f"Couldn't set up the console for the streaming engine: {e}"}
+        cfg = shell.cfg
+        if not any(c.duid == duid or c.nickname == name for c in cfg.consoles):
+            cfg.consoles.append(Console(name=name[:40], host="", nickname=name, duid=duid))
+            cfg.save()
+        shell.refresh_chiaki()
+        return {"ok": True, "nickname": name, "config": _config_for_ui(cfg)}
+
+    def set_fullscreen(self, on):
+        return self._shell.set_fullscreen(bool(on))
+
     def remove_console(self, index):
         cfg = self._shell.cfg
         if 0 <= index < len(cfg.consoles):
@@ -92,7 +118,7 @@ class Api:
         return _config_for_ui(cfg)
 
     def discover(self):
-        hosts = [c.host for c in self._shell.cfg.consoles]
+        hosts = [c.host for c in self._shell.cfg.consoles if c.host]
         return [d.as_dict() for d in discover(hosts)]
 
     def refresh_registered(self):
@@ -387,7 +413,7 @@ class Shell:
             height=720,
             min_size=(960, 600),
             background_color="#05070d",
-            fullscreen=False,
+            fullscreen=self.cfg.fullscreen,
         )
         self.overlay = webview.create_window(
             "PSRelay Control Center",
@@ -548,8 +574,9 @@ class Shell:
         self.cfg.save()
         self.psn_state()  # make sure the saved account is loaded
         self.session = StreamSession(self.cfg, console, self._on_stream_event, psn_account=self._psn_account or None)
-        self.latency = LatencyMonitor(console.host)
-        self.latency.start()
+        self.latency = LatencyMonitor(console.host) if console.host else None  # PSN-only: no LAN address to ping
+        if self.latency:
+            self.latency.start()
         self.session.start()
         return {"ok": True}
 
@@ -705,6 +732,16 @@ class Shell:
             pass
         self._push(self.overlay, {"type": "overlay", "open": True, "focus": focus})
 
+    def set_fullscreen(self, on: bool) -> dict:
+        if on != self.cfg.fullscreen:
+            try:
+                self.main.toggle_fullscreen()
+            except Exception as e:
+                return {"ok": False, "error": f"Couldn't switch full screen: {e}"}
+            self.cfg.fullscreen = on
+            self.cfg.save()
+        return {"ok": True, "fullscreen": self.cfg.fullscreen, "config": _config_for_ui(self.cfg)}
+
     def hide_overlay(self):
         if not self.overlay_open:
             return
@@ -728,9 +765,30 @@ def run(debug: bool = False):
             "• Make sure you extracted the zip and kept the _internal folder next to PSRelay.exe."
         )
         return
+    _set_app_id()
     Shell()
     # EdgeChromium = WebView2 on Windows: GPU-composited, no bundled Chromium.
-    webview.start(gui="edgechromium" if _is_windows() else None, debug=debug, private_mode=True)
+    icon = WEB / "psrelay.ico"
+    opts = dict(gui="edgechromium" if _is_windows() else None, debug=debug, private_mode=True)
+    try:
+        # The window and taskbar icon (pywebview 6 sets it on WinForms too;
+        # the exe's own icon is the fallback).
+        webview.start(**opts, icon=str(icon) if icon.is_file() else None)
+    except TypeError:  # an older pywebview without the option
+        webview.start(**opts)
+
+
+def _set_app_id():
+    """Give PSRelay its own taskbar identity, so Windows shows PSRelay's icon
+    (not the generic Python/PyInstaller one) and groups its windows together."""
+    if not _is_windows():
+        return
+    try:
+        import ctypes
+
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("PSRelay.App")
+    except Exception:
+        pass
 
 
 def _fatal(text: str) -> None:

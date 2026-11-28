@@ -21,7 +21,7 @@
     const mapInfo = { connected: true, name: "DualSense Wireless Controller", vidpid: "0x054c:0x0ce6", customised: false, rows: ["Cross", "Circle", "Square", "Triangle", "L1", "R1", "L2", "R2", "L3", "R3", "Options", "Create", "Touchpad"].map((l) => ({ key: l.toLowerCase(), label: l, now: l, custom: false })) };
     let upd = { current: "1.0", from_source: false, has_token: false, status: "idle", release: null, error: "" };
     return {
-      get_state: async () => ({ version: "dev", config: cfg, chiaki_found: location.search.includes("nochiaki") ? "" : "C:\\Program Files\\chiaki-ng\\chiaki.exe", registered: location.search.includes("nochiaki") ? [] : ["PS5-123", "PS5-456"], streaming: false, controller: { connected: true, name: (location.search.match(/pad=([^&]+)/) || [])[1] || "DualSense Wireless Controller", family: (location.search.match(/fam=(\w+)/) || [])[1] || "ps5", pct: 55 } }),
+      get_state: async () => ({ version: "dev", config: cfg, chiaki_found: location.search.includes("nochiaki") ? "" : "C:\\Program Files\\chiaki-ng\\chiaki.exe", registered: location.search.includes("nochiaki") ? [] : ["PS5-123", "PS5-456"], streaming: false, controller: { connected: !location.search.includes("nopad"), name: (location.search.match(/pad=([^&]+)/) || [])[1] || "DualSense Wireless Controller", family: (location.search.match(/fam=(\w+)/) || [])[1] || "ps5", pct: 55 } }),
       get_telemetry: async () => ({ battery: { connected: true, pct: 55, wired: false }, ping_ms: 3.1, jitter_ms: 1.2, loss_pct: 0, watchdog: { state: "streaming", inbound_kbps: 29800, recoveries: 0, reason: "Streaming" } }),
       validate_host: async (s) => (ipOk(s) ? { value: s.trim(), error: null } : { value: null, error: "An IP address has four numbers, like 192.168.1.20." }),
       validate_pin: async (s) => { const d = s.replace(/\D/g, ""); return d.length === 8 ? { value: d, error: null } : { value: null, error: `The PIN has 8 digits; you entered ${d.length}.` }; },
@@ -39,6 +39,8 @@
       start_remap: async (key) => { setTimeout(() => { const r = mapInfo.rows.find((x) => x.key === key); r.now = "Circle"; r.custom = true; mapInfo.customised = true; emit({ type: "remap", ok: true, button: key, info: mapInfo }); }, 900); return { ok: true }; },
       cancel_remap: async () => true,
       reset_mapping: async () => { mapInfo.rows.forEach((r) => { r.custom = false; r.now = r.label; }); mapInfo.customised = false; return { ok: true, info: mapInfo }; },
+      add_psn_console: async (name, duid) => { await new Promise((r) => setTimeout(r, 500)); if (!cfg.consoles.some((c) => c.duid === duid)) cfg.consoles.push({ name, host: "", nickname: name, duid }); return { ok: true, nickname: name, config: cfg }; },
+      set_fullscreen: async (on) => { cfg.fullscreen = on; return { ok: true, fullscreen: on, config: cfg }; },
       psn_consoles: async () => ({ ok: true, consoles: [{ duid: "aa", name: "PS5-123", remote_play: true }, { duid: "bb", name: "Holiday Home PS5", remote_play: true }] }),
       pair_console: async (host, pin, useWindow) => {
         await new Promise((r) => setTimeout(r, 700));

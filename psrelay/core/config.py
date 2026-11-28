@@ -80,15 +80,26 @@ class Console:
     name: str
     host: str
     nickname: str  # the console's name as registered in chiaki-ng ("chiaki list")
+    duid: str = ""  # PSN device ID: set for consoles added from the PSN account
+
+    @property
+    def psn_only(self) -> bool:
+        """Added through PSN, never paired on a local network: no LAN address."""
+        return bool(self.duid) and not self.host
 
     @classmethod
     def from_dict(cls, d: dict) -> "Console | None":
-        host, err = parse_host(str(d.get("host", "")))
         nickname = str(d.get("nickname", "")).strip()
+        duid = str(d.get("duid", "") or "").strip()
+        raw_host = str(d.get("host", "") or "").strip()
+        if duid and not raw_host:
+            host, err = "", None
+        else:
+            host, err = parse_host(raw_host)
         if err or not nickname:
             return None
         name = str(d.get("name", "")).strip() or nickname
-        return cls(name=name[:40], host=host, nickname=nickname)
+        return cls(name=name[:40], host=host, nickname=nickname, duid=duid)
 
 
 @dataclass
@@ -99,6 +110,7 @@ class AppConfig:
     ps_long_press_ms: int = 600
     raise_stream_priority: bool = True
     dualsense_haptics: bool = False  # chiaki-ng --dualsense (USB only)
+    fullscreen: bool = False  # PSRelay's own window (the stream is always full screen)
     config_version: int = CONFIG_VERSION
     stream: StreamSettings = field(default_factory=StreamSettings)
     watchdog: WatchdogSettings = field(default_factory=WatchdogSettings)
@@ -125,6 +137,7 @@ class AppConfig:
         cfg.ps_long_press_ms = clamp(raw.get("ps_long_press_ms", 600), 300, 2000, 600)
         cfg.raise_stream_priority = bool(raw.get("raise_stream_priority", True))
         cfg.dualsense_haptics = bool(raw.get("dualsense_haptics", False))
+        cfg.fullscreen = bool(raw.get("fullscreen", False))
         cfg.stream = _load_dc(StreamSettings, raw.get("stream")).normalised()
         if int(raw.get("config_version", 1) or 1) < 2 and cfg.stream.hw_decoder == "d3d11va":
             cfg.stream.hw_decoder = "auto"  # v1 default, not a user choice

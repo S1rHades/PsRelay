@@ -405,7 +405,8 @@ def registered_hosts(root_path: str = r"Software\Chiaki\Chiaki") -> list[dict]:
                     tgt = val("target")
                     mac = qt_bytearray(val("server_mac")) or b""
                     if nick:
-                        out.append({"nickname": str(nick), "regist_key": rk, "target": int(tgt or 0), "mac": mac})
+                        out.append({"nickname": str(nick), "regist_key": rk, "target": int(tgt or 0), "mac": mac,
+                                    "psn_only": val("ap_name") == PSN_ENTRY_TAG})
             except OSError:
                 continue
     return out
@@ -458,6 +459,43 @@ def host_record(r) -> dict:
 
 CHIAKI_REG_ROOT = r"Software\Chiaki\Chiaki"  # QSettings("Chiaki", "Chiaki")
 
+# ---------------------------------------------------------------------------
+# Consoles added through PSN, without the local network
+#
+# chiaki-ng (gui/src/qmlbackend.cpp, updatePsnHosts) lists a console from the
+# PSN account as connectable only if a registered host with the same nickname
+# exists. The keys in that entry are never used for a PSN connection: a PSN
+# session passes empty keys (connectToHost) and registers with the console
+# again over the PSN tunnel, using its fresh keys (lib/src/session.c,
+# regist_cb). So a console the account owns can be added with an entry that
+# carries only its name. It's tagged so a later pairing on the local network
+# replaces it.
+PSN_ENTRY_TAG = "PSRelay:PSN"
+
+
+def psn_entry_mac(duid: str) -> bytes:
+    """A stable, locally administered MAC for a PSN-only entry (never a real NIC's)."""
+    import hashlib
+
+    b = bytearray(hashlib.sha256(duid.encode()).digest()[:6])
+    b[0] = (b[0] | 0x02) & 0xFE  # locally administered, unicast
+    return bytes(b)
+
+
+def psn_entry(nickname: str, duid: str):
+    from .regist import TARGET_PS5_1, Registered
+
+    return Registered(nickname=nickname, regist_key=bytes(16), rp_key=bytes(16), rp_key_type=0,
+                      mac=psn_entry_mac(duid), ap_name=PSN_ENTRY_TAG, target=TARGET_PS5_1)
+
+
+def add_psn_console(nickname: str, duid: str, root_path: str = CHIAKI_REG_ROOT) -> bool:
+    """Make a PSN console connectable in chiaki-ng. False if it's already paired."""
+    if any(h["nickname"] == nickname and not h.get("psn_only") for h in registered_hosts(root_path)):
+        return False
+    save_registered_host(psn_entry(nickname, duid), root_path)
+    return True
+
 
 def save_registered_host(r, root_path: str = CHIAKI_REG_ROOT) -> None:
     """Add (or replace, matched by MAC) a console in chiaki-ng's registered_hosts."""
@@ -472,10 +510,19 @@ def save_registered_host(r, root_path: str = CHIAKI_REG_ROOT) -> None:
         except OSError:
             size = 0
         index = size + 1
-        for i in range(1, size + 1):  # same console paired again: replace it
+        for i in range(1, size + 1):
             try:
                 with winreg.OpenKey(root, str(i)) as k:
-                    if qt_bytearray(winreg.QueryValueEx(k, "server_mac")[0]) == bytes(r.mac):
+                    def val(name):
+                        try:
+                            return winreg.QueryValueEx(k, name)[0]
+                        except OSError:
+                            return None
+                    same_mac = qt_bytearray(val("server_mac")) == bytes(r.mac)
+                    # Paired on the network after being added through PSN:
+                    # the real pairing takes the PSN entry's place.
+                    psn_entry = val("ap_name") == PSN_ENTRY_TAG and val("server_nickname") == r.nickname
+                    if same_mac or psn_entry:
                         index = i
                         break
             except OSError:

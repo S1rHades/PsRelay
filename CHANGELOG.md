@@ -1,6 +1,23 @@
 # Changelog
 
-## Unreleased
+## v1.10
+
+### Add a PS5 from anywhere, through PSN
+- Signed in to PSN, **Pair a Console** lists the consoles on your account, and choosing one **adds it right away: no code, and no need to be on the same network as the PS5**. It connects through PSN, the way PXPlay does
+- How it works: chiaki-ng pairs with the console again over PSN every time it connects through PSN, using your account, so it never needs the keys from a pairing done at home. It only needs to know the console's name, which PSRelay now sets up for it
+- If a console you added this way turns out to be on your home network, Connect offers **Link Now**: pair it once with the code from the PS5 and it connects directly at home, the fastest way. chiaki-ng can't use the PSN route for a console it also sees at home
+- For a PS5 in rest mode, turn on **Stay Connected to the Internet** and **Enable Turning On PS5 from Network** (PS5: Settings → System → Power Saving → Features Available in Rest Mode)
+
+### Full screen
+- **Settings → System → Full screen** fills the whole screen with PSRelay, like a console, and remembers it. **F11** switches it from a keyboard
+
+### No controller? Use the mouse or keyboard
+- The button prompts at the bottom are now buttons too: click **Back**, **Settings**, **Options** and so on, and they do exactly what the controller button would. Without a controller they show keyboard keys (Enter, Esc, T, Tab) and look like buttons
+- Clicking outside a dialog closes it, and a mouse's Back side button works as Back
+
+### Controller notifications
+- Connecting a controller shows a PS5-style notification, **"DualSense connected"** (or DualShock 4, Xbox controller…), with its battery level. Disconnecting shows one too. Never shown during a stream
+
 
 ### A cleaner, more polished look
 - **New PSRelay logo and app icon** (the window, taskbar and PSRelay.exe), plus the logo in the top bar and on the Settings page
@@ -10,6 +27,8 @@
 ### Fixes
 - **Triangle could lose the gear.** A background console scan finishing just after you pressed Triangle moved the focus back to the console card. Focus now stays where you put it
 - The glow around a focused console card was cut off at the edges
+- **The window showed a floppy-disk icon** (the packaging tool's default) instead of PSRelay's. The app icon is now built into PSRelay.exe and also set on the window, and PSRelay has its own taskbar entry
+- At startup the focus could land on the Settings gear instead of your console
 - The connecting steps said "Tuning network" while the stream actually checks your network first; the label now matches
 - **DualSense haptics** showed neither Off nor On selected on a fresh install; it now shows Off
 
