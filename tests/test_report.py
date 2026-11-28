@@ -92,6 +92,7 @@ def test_full_report_builds_and_is_redacted(monkeypatch, tmp_path):
     monkeypatch.setattr(config, "app_dir", lambda: tmp_path)
     monkeypatch.setattr(diagnostics, "app_dir", lambda: tmp_path)
     monkeypatch.setattr(report, "app_dir", lambda: tmp_path)
+    monkeypatch.setattr(diagnostics, "connection_test", lambda extra=None: ["auth.api.sonyentertainmentnetwork.com IPv4: ok"])
     logs = tmp_path / "logs"
     logs.mkdir()
     (logs / "engine-20261128.log").write_text("READY decode=hw\nSTATUS Asking PSN for your PS5\nQUIT 2 Stream stalled\n")
@@ -105,3 +106,35 @@ def test_full_report_builds_and_is_redacted(monkeypatch, tmp_path):
     assert "PSN connections ready" in text
     for secret in ("KgAAAAAAAAA=", "Player_One", "4242424242", "cdcdcdcd"):
         assert secret not in text
+
+
+def test_connection_test_reports_failures_instead_of_raising(monkeypatch):
+    import socket
+
+    def boom(*a, **k):
+        raise TimeoutError("timed out")
+    monkeypatch.setattr(socket, "create_connection", boom)
+    monkeypatch.setattr(socket, "getaddrinfo", lambda h, p, fam, t: [(fam, t, 0, "", ("203.0.113.5", 443) if fam == socket.AF_INET else ("2001:db8::1", 443, 0, 0))])
+    lines = diagnostics.connection_test()
+    assert any(l.startswith("auth.api.sonyentertainmentnetwork.com IPv4: FAILED") for l in lines)
+    assert all("FAILED" in l for l in lines)
+
+
+def test_psn_requests_retry_then_explain(monkeypatch):
+    import urllib.error
+    import urllib.request
+
+    from psrelay.core import psn
+
+    calls = []
+
+    def fail(req, timeout=0):
+        calls.append(1)
+        raise urllib.error.URLError(TimeoutError("timed out"))
+    monkeypatch.setattr(urllib.request, "urlopen", fail)
+    monkeypatch.setattr(psn.time, "sleep", lambda s: None)
+    try:
+        psn._json(urllib.request.Request("https://auth.api.sonyentertainmentnetwork.com/x"))
+        assert False
+    except psn.PSNError as e:
+        assert len(calls) == 3 and "after 3 tries" in str(e) and "timed out" in str(e)

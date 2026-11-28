@@ -66,6 +66,61 @@ def _engine_version() -> str:
         return f"didn't start: {e}"
 
 
+SONY_HOSTS = (
+    "auth.api.sonyentertainmentnetwork.com",  # PSN sign-in
+    "ca.account.sony.com",                    # PSN sign-in page
+    "web.np.playstation.com",                 # console list
+    "m.np.playstation.com",                   # PSN connection sessions
+)
+CONTROL_HOSTS = ("www.google.com",)
+
+
+def _probe(host: str, family, timeout: float = 6.0) -> str:
+    """'ok 42 ms (tls 120 ms)' or why it failed, for one address family."""
+    import socket
+    import ssl
+
+    t0 = time.perf_counter()
+    try:
+        infos = socket.getaddrinfo(host, 443, family, socket.SOCK_STREAM)
+    except OSError as e:
+        return f"no address ({e.strerror or e})"
+    addr = infos[0][4]
+    try:
+        with socket.create_connection(addr[:2], timeout=timeout) as sock:
+            tcp = (time.perf_counter() - t0) * 1000
+            t1 = time.perf_counter()
+            ctx = ssl.create_default_context()
+            with ctx.wrap_socket(sock, server_hostname=host) as tls:
+                tls.settimeout(timeout)
+                tls.sendall(f"HEAD / HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n".encode())
+                tls.recv(64)
+            return f"ok, connect {tcp:.0f} ms, secure+reply {(time.perf_counter() - t1) * 1000:.0f} ms ({addr[0]})"
+    except Exception as e:
+        return f"FAILED after {(time.perf_counter() - t0) * 1000:.0f} ms: {type(e).__name__} {e} ({addr[0]})"
+
+
+def connection_test(extra_hosts: list[str] | None = None) -> list[str]:
+    """How this PC reaches Sony's PSN servers, over IPv4 and IPv6, three times each."""
+    import socket
+
+    out = []
+    for host in (*SONY_HOSTS, *(extra_hosts or []), *CONTROL_HOSTS):
+        for fam, name in ((socket.AF_INET, "IPv4"), (socket.AF_INET6, "IPv6")):
+            results = [_probe(host, fam) for _ in range(3 if fam == socket.AF_INET else 1)]
+            out.append(f"{host} {name}: " + " | ".join(results))
+    return out
+
+
+def _push_host() -> list[str]:
+    """The PSN connection server the engine last used (from its log)."""
+    p = _latest("engine-*.log")
+    if not p:
+        return []
+    hosts = re.findall(r"connecting to ([\w.-]+pushcl[\w.-]+)", tail(p, 400))
+    return hosts[-1:]
+
+
 def build(cfg, psn_account=None, chiaki_exe=None) -> str:
     from .. import __version__
     from . import hwcheck, report
@@ -95,6 +150,12 @@ def build(cfg, psn_account=None, chiaki_exe=None) -> str:
             add(f"Network to console: {asdict(link)}")
         except Exception:
             pass
+    add("")
+    add("== Connection to Sony's PSN servers (3 tries over IPv4, 1 over IPv6) ==")
+    try:
+        out.extend(connection_test(_push_host()))
+    except Exception as e:
+        add(f"couldn't run: {e}")
     add("")
     add("== Settings ==")
     c = asdict(cfg)

@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.19
+
+### When Sony's servers can't be reached
+- **PSN sign-in retries:** each request to Sony is now retried up to 3 times on a fresh connection, and the message says what actually failed (timed out, connection reset, ...) instead of only "check your internet connection". Every failure is written to PSRelay's log
+- **Connection test in the diagnostics report:** the report now tests how this PC reaches Sony's PSN servers (sign-in, sign-in page, console list, connection sessions and the PSN connection server the engine last used), over IPv4 (3 tries) and IPv6, with connect and secure-handshake times, and Google for comparison. That shows whether the route to Sony is blocked, slow, or only broken over one of IPv4/IPv6
+- A console added through PSN now shows **Via PSN** in the top bar instead of "Searching"
+
 ## v1.18
 
 ### Playing through PSN: requests to Sony that hang are retried

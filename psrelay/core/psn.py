@@ -124,19 +124,36 @@ def _post_token(form: dict) -> dict:
     return _json(req)
 
 
-def _json(req) -> dict:
-    try:
-        with urllib.request.urlopen(req, timeout=15) as r:
-            return json.loads(r.read().decode("utf-8"))
-    except urllib.error.HTTPError as e:
+def _json(req, attempts: int = 3) -> dict:
+    """Send a request to Sony; network failures are retried on a fresh connection.
+
+    Some networks stall a share of new connections to Sony's servers (seen in
+    a user's logs), so one failure isn't final. Every failure is logged with
+    its real cause for the diagnostics report."""
+    from .applog import log
+
+    last: Exception | None = None
+    for attempt in range(1, attempts + 1):
         try:
-            body = json.loads(e.read().decode("utf-8"))
-            detail = body.get("error_description") or body.get("error") or ""
-        except Exception:
-            detail = ""
-        raise PSNError(f"Sony refused the sign-in ({e.code}{': ' + detail if detail else ''}). Try signing in again.") from e
-    except (urllib.error.URLError, TimeoutError, OSError) as e:
-        raise PSNError("Couldn't reach Sony's sign-in service. Check your internet connection.") from e
+            with urllib.request.urlopen(req, timeout=12) as r:
+                return json.loads(r.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            try:
+                body = json.loads(e.read().decode("utf-8"))
+                detail = body.get("error_description") or body.get("error") or ""
+            except Exception:
+                detail = ""
+            log.warning("Sony %s answered HTTP %s %s", urllib.parse.urlparse(req.full_url).hostname, e.code, detail)
+            raise PSNError(f"Sony refused the sign-in ({e.code}{': ' + detail if detail else ''}). Try signing in again.") from e
+        except (urllib.error.URLError, TimeoutError, OSError) as e:
+            last = e
+            reason = getattr(e, "reason", e)
+            log.warning("Request to %s failed (attempt %d/%d): %s", urllib.parse.urlparse(req.full_url).hostname, attempt, attempts, reason)
+            if attempt < attempts:
+                time.sleep(1.0 * attempt)
+    reason = getattr(last, "reason", last)
+    raise PSNError(f"Couldn't reach Sony's servers after {attempts} tries ({reason}). Your internet works, so the route "
+                   "to Sony may be blocked or very slow: a diagnostics report (Settings → System) shows which.") from last
 
 
 def exchange_code(code: str) -> dict:

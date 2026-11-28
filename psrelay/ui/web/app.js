@@ -1000,7 +1000,7 @@
         dot.className = `dot ${f.awake ? "good" : "warn"}`;
         $("#net-text").textContent = f.awake ? "Console on" : "Rest mode";
       } else {
-        dot.className = "dot"; $("#net-text").textContent = c ? "Searching" : "No console";
+        dot.className = "dot"; $("#net-text").textContent = !c ? "No console" : c.host ? "Searching" : "Via PSN";
       }
     } catch {}
     setTimeout(pollTelemetry, 2000);
