@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.6
 
 Built against chiaki-ng 1.10.1's actual source code, which turned up three bugs that would have stopped streaming or ignored your settings.
 
