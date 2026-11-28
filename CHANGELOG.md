@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.12
+
+### PSRelay's own streaming engine (preview: picture only)
+- First stage of PSRelay's own engine, built the way PXPlay is: the PlayStation Remote Play protocol from **libchiaki** (the library inside chiaki-ng), with PSRelay's own decoding and display instead of chiaki-ng's app
+- **Video:** decoded with **Vulkan Video** on the graphics card and drawn straight from the decoder's images (no copy) with a Vulkan swapchain in PSRelay's own window, using libplacebo, the renderer mpv uses. Mailbox presenting: the newest frame shows at the next refresh, never queued behind older ones. Software decoding is the fallback if your graphics card or driver can't decode with Vulkan
+- Turn it on in **Settings → Streaming → Streaming engine → PSRelay (preview)**. **There's no sound or controller input yet**: those are the next stages. chiaki-ng stays the default, and PSRelay switches back to it by itself for PSN (away) connections and for consoles added through PSN
+- Every release now builds the engine and has to pass a picture test before it can publish: a known test video (HEVC and H.264) is played through the engine on a software Vulkan driver, and the rendered frame is checked pixel by pixel
+- The engine's log is in `%APPDATA%\PSRelay\logs\engine-<date>.log`
+
 ## v1.11
 
 ### The stream plays inside PSRelay
