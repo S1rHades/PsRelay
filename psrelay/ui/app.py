@@ -175,6 +175,12 @@ class Api:
         wd = data.get("watchdog")
         if isinstance(wd, dict):
             cfg.watchdog = WatchdogSettings(**{**asdict(cfg.watchdog), **wd}).normalised()
+        if isinstance(data.get("controls"), dict):
+            from ..core.controls import ControlsSettings
+
+            cfg.controls = ControlsSettings(**{**asdict(cfg.controls), **{k: v for k, v in data["controls"].items() if k in asdict(cfg.controls)}}).normalised()
+            if self._shell.gamepad:
+                self._shell.gamepad.control_center = cfg.controls.control_center
         if "dualsense_haptics" in data:
             cfg.dualsense_haptics = bool(data["dualsense_haptics"])
         if "chiaki_path" in data:
@@ -255,6 +261,76 @@ class Api:
     def psn_sign_out(self):
         return self._shell.psn_sign_out()
 
+    # ---- controls / button mapping -----------------------------------------
+    def controller_info(self):
+        from ..core import controls
+
+        gp = self._shell.gamepad
+        info = dict(gp.info) if gp else {}
+        if not info or not (gp and gp.battery.get("connected")):
+            return {"connected": False}
+        vidpid = controls.vidpid_from_guid(info.get("guid", ""))
+        default = {k: v for k, v in (info.get("mapping") or {}).items() if isinstance(v, str)}
+        saved = controls.load_mapping(vidpid) if vidpid else None
+        current = controls.parse_mapping(saved)[1] if saved else default
+        inverse = {}
+        for ps in controls.REMAPPABLE:
+            phys = default.get(controls.SDL_NAME[ps])
+            if phys:
+                inverse.setdefault(phys, ps)
+        rows = []
+        for ps in controls.REMAPPABLE:
+            phys = current.get(controls.SDL_NAME[ps])
+            if not phys and not default.get(controls.SDL_NAME[ps]):
+                continue  # this pad has no such input (e.g. no touchpad on Xbox)
+            src = inverse.get(phys)
+            rows.append({"key": ps, "label": controls.BUTTON_LABEL.get(ps, ps.upper()),
+                         "now": controls.BUTTON_LABEL.get(src, src.upper()) if src else (phys or "Not set"),
+                         "custom": phys != default.get(controls.SDL_NAME[ps])})
+        return {"connected": True, "name": info.get("name", "Controller"), "vidpid": vidpid,
+                "customised": bool(saved), "rows": rows, "family": gp.battery.get("family")}
+
+    def start_remap(self, ps_button):
+        from ..core import controls
+
+        sh = self._shell
+        if sh.session and sh.session.active:
+            return {"ok": False, "error": "Finish your stream first."}
+        info = self.controller_info()
+        if not info.get("connected") or not info.get("vidpid"):
+            return {"ok": False, "error": "Connect a controller first."}
+        gp = sh.gamepad
+        default = {k: v for k, v in (gp.info.get("mapping") or {}).items() if isinstance(v, str)}
+        saved = controls.load_mapping(info["vidpid"])
+        name, current = controls.parse_mapping(saved) if saved else (gp.info.get("name") or "Controller", default)
+
+        def got(raw):
+            try:
+                new = controls.remap(current, ps_button, raw)
+                controls.save_mapping(info["vidpid"], controls.build_mapping(name, new))
+                sh._push(sh.main, {"type": "remap", "ok": True, "button": ps_button, "info": self.controller_info()})
+            except Exception as e:
+                sh._push(sh.main, {"type": "remap", "ok": False, "error": f"Couldn't save the mapping: {e}"})
+
+        gp.capture = got
+        return {"ok": True}
+
+    def cancel_remap(self):
+        if self._shell.gamepad:
+            self._shell.gamepad.capture = None
+        return True
+
+    def reset_mapping(self):
+        from ..core import controls
+
+        info = self.controller_info()
+        if info.get("vidpid"):
+            try:
+                controls.save_mapping(info["vidpid"], None)
+            except OSError as e:
+                return {"ok": False, "error": str(e)}
+        return {"ok": True, "info": self.controller_info()}
+
     def psn_consoles(self):
         """Consoles on the signed-in PSN account (name, Remote Play on/off)."""
         from ..core import psn
@@ -333,6 +409,7 @@ class Shell:
         from ..input.gamepad import Gamepad
 
         self.gamepad = Gamepad(self._on_action, self.cfg.ps_long_press_ms)
+        self.gamepad.control_center = self.cfg.controls.control_center
         self.gamepad.on_controller = lambda info: self._push(self.main, {"type": "controller", **info})
         self.gamepad.start()
         self.refresh_chiaki_async()

@@ -131,11 +131,13 @@
   ];
 
   function getVal(row) {
+    if (row.group === "controls") return (S.cfg.controls || {})[row.key];
     if (row.group === "watchdog") return S.cfg.watchdog[row.key];
     if (row.group === "root") return S.cfg[row.key];
     return S.cfg.stream[row.key];
   }
   function setVal(row, v) {
+    if (row.group === "controls") { S.cfg.controls = { ...(S.cfg.controls || {}), [row.key]: v }; return save({ controls: S.cfg.controls }); }
     if (row.group === "watchdog") S.cfg.watchdog[row.key] = v;
     else if (row.group === "root") S.cfg[row.key] = v;
     else S.cfg.stream[row.key] = v;
@@ -153,6 +155,8 @@
       value = `<span class="chev">‹</span><span class="seg">${row.options.map(([ov, ol]) => `<span class="${ov === v ? "on" : ""}">${ol}</span>`).join("")}</span><span class="chev">›</span>`;
     } else if (row.kind === "text") {
       value = `<span style="max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(v || (S.chiakiBundled ? "Built in · ready" : S.chiakiFound ? "Installed copy" : "Not found. Select to set"))}</span>`;
+    } else if (row.kind === "mapping") {
+      value = `<span class="chev" style="opacity:.8">›</span>`;
     } else if (row.kind === "update") {
       value = `<span>${esc(updateLabel())}</span><span class="chev" style="opacity:.8">›</span>`;
     } else if (row.kind === "token") {
@@ -198,6 +202,8 @@
           if (v !== null) { setVal(row, v.trim()); rerender(prefix); }
         } else if (row.kind === "action") {
           resetDefaults();
+        } else if (row.kind === "mapping") {
+          openMapping();
         } else if (row.kind === "update") {
           openUpdate();
         } else if (row.kind === "token") {
@@ -212,11 +218,19 @@
     if (chk) chk.addEventListener("confirm", openCheck);
     if (focusedId) { const el = container.querySelector(`#${focusedId}`); if (el) NAV.setFocus(el, { instant: true, silent: true }); }
   }
+  const CTRL_ROWS = [
+    { group: "controls", key: "control_center", label: "Open the Control Center", help: "While streaming. Xbox controllers: Windows keeps the Xbox button for Game Bar, so use View + Menu.", kind: "seg", options: [["ps_hold", "Hold PS"], ["view_menu_hold", "Hold View + Menu"]] },
+    { group: "action", key: "mapping", label: "Button mapping", help: "Choose a button, then press the one you want for it. Saved per controller.", kind: "mapping" },
+    { group: "controls", key: "touchpad_enabled", label: "Touchpad from D-pad", help: "For controllers without a touchpad: hold the combination below, then the D-pad moves your finger on the touchpad.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
+    { group: "controls", key: "touchpad_combo", label: "Touchpad combination", help: "Hold these together to switch the D-pad into touchpad mode.", kind: "seg", options: [["l1_r1_up", "L1 + R1 + Up"], ["l1_r1_l3", "L1 + R1 + L3"], ["share_up", "Create + Up"]] },
+    { group: "controls", key: "touchpad_speed", label: "Touchpad speed", help: "How far each D-pad step moves on the touchpad.", kind: "range", min: 10, max: 80, step: 10, fmt: (v) => String(v) },
+    { group: "controls", key: "chiaki_menu_enabled", label: "Streaming engine's own menu", help: "chiaki-ng's in-stream menu (hold L1 + R1 + L3 + R3). Off by default, because the Control Center does the same job.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
+  ];
   const pick = (keys) => keys.map((k) => ADV_ROWS.find((r) => r.key === k));
   const NET_ROWS = pick(["hw_decoder", "mtu", "stall_timeout_s", "handshake_timeout_s", "max_recoveries"]);
   const SYS_ROWS = pick(["software_update", "update_access", "reset"]);
   const ENG_ROWS = pick(["chiaki_path"]);
-  const LISTS = { st: ["#stream-list", STREAM_ROWS], net: ["#net-list", NET_ROWS], sys: ["#sys-list", SYS_ROWS], eng: ["#eng-list", ENG_ROWS] };
+  const LISTS = { ctrl: ["#ctrl-list", CTRL_ROWS], st: ["#stream-list", STREAM_ROWS], net: ["#net-list", NET_ROWS], sys: ["#sys-list", SYS_ROWS], eng: ["#eng-list", ENG_ROWS] };
   function rerender(prefix) {
     if (prefix === "adv") { ["net", "sys"].forEach(rerender); renderConsolesPanel(); return; }
     if (prefix === "cons") return renderConsolesPanel();
@@ -273,7 +287,7 @@
 
   function openSettings(cat) {
     if (NAV.top().root === $("#settings")) return;
-    ["st", "net", "sys"].forEach(rerender); renderConsolesPanel();
+    ["ctrl", "st", "net", "sys"].forEach(rerender); renderConsolesPanel();
     showCat(cat || curCat);
     $("#settings").classList.add("show");
     NAV.push({
@@ -329,6 +343,53 @@
     });
     $("#opt-cancel", m).addEventListener("confirm", () => closeModal(m));
     openModal(m, { prompts: [["cross", "Select"], ["circle", "Back"]], onBack: () => closeModal(m) });
+  }
+
+  // ------------------------------------------------------ button mapping
+  const MAP = { listening: null, timer: 0, info: null };
+  async function openMapping() {
+    const m = $("#modal-map");
+    MAP.info = await api.controller_info();
+    renderMapping();
+    if (!m.classList.contains("show")) openModal(m, { prompts: [["cross", "Change"], ["circle", "Back"]], onBack: () => { if (!MAP.listening) closeModal(m); } });
+  }
+  function renderMapping() {
+    const m = $("#modal-map");
+    const I = MAP.info || {};
+    if (!I.connected) {
+      m.innerHTML = `<h2>Button mapping</h2><p>Connect the controller you want to set up, then try again.</p><div class="actions"><span class="btn" data-focus id="mp-close">Close</span></div>`;
+    } else if (MAP.listening) {
+      const row = I.rows.find((r) => r.key === MAP.listening);
+      m.innerHTML = `<h2>Press the button for ${esc(row ? row.label : MAP.listening)}</h2>
+        <p>Press any button on your ${esc(I.name)}. It becomes ${esc(row ? row.label : "")}, and whatever used that button takes over the old one, so nothing is lost.</p>
+        <div class="progress"><i id="mp-bar" style="transform:scaleX(1);transition:transform 8s linear"></i></div>
+        <p style="font-size:14px;color:var(--text-3);margin-top:12px">Every button counts while PSRelay is listening, so wait 8 seconds to cancel.</p>`;
+      requestAnimationFrame(() => { const b = $("#mp-bar"); if (b) b.style.transform = "scaleX(0)"; });
+    } else {
+      m.innerHTML = `<h2>Button mapping</h2>
+        <p style="margin-bottom:10px">${esc(I.name)}${I.customised ? " · customised" : " · default layout"}</p>
+        <div class="list" style="max-height:360px;overflow-y:auto" data-scroll-col>${I.rows.map((r) => `<div class="row" data-focus id="mp-${r.key}" style="min-height:52px"><div class="label">${esc(r.label)}</div><div class="value"><span ${r.custom ? 'style="color:#9cc2ff;font-weight:600"' : ""}>${esc(r.now)}</span><span class="chev" style="opacity:.8">›</span></div></div>`).join("")}</div>
+        <div class="actions">${I.customised ? `<span class="btn" data-focus id="mp-reset">Restore Default Layout</span>` : ""}<span class="btn" data-focus id="mp-close">Done</span></div>`;
+      I.rows.forEach((r) => $(`#mp-${r.key}`, m).addEventListener("confirm", () => listen(r.key)));
+      const reset = $("#mp-reset", m);
+      if (reset) reset.addEventListener("confirm", async () => { const r = await api.reset_mapping(); if (!r.ok) return toast(r.error, "warn"); MAP.info = r.info; renderMapping(); toast("Default layout restored"); });
+    }
+    const close = $("#mp-close", m);
+    if (close) close.addEventListener("confirm", () => closeModal(m));
+    if (NAV.top().root === m) {
+      // While listening every button is captured, so offer no button prompts.
+      NAV.top().prompts = MAP.listening ? [] : [["cross", "Change"], ["circle", "Back"]];
+      NAV.renderPrompts();
+    }
+    const first = m.querySelector("[data-focus]");
+    if (first && NAV.top().root === m) NAV.setFocus(first, { instant: true });
+  }
+  async function listen(key) {
+    const r = await api.start_remap(key);
+    if (!r.ok) return toast(r.error, "warn");
+    MAP.listening = key; renderMapping();
+    clearTimeout(MAP.timer);
+    MAP.timer = setTimeout(async () => { if (MAP.listening) { await api.cancel_remap(); MAP.listening = null; renderMapping(); toast("Nothing pressed. Mapping unchanged."); } }, 8000);
   }
 
   // ------------------------------------------------------ PSN account
@@ -731,6 +792,12 @@
         if (e.mode === "away") $("#conn-title").textContent = "Connecting through PSN";
         break;
       case "controller": setController(e); break;
+      case "remap":
+        clearTimeout(MAP.timer); const was = MAP.listening; MAP.listening = null;
+        if (e.ok) { MAP.info = e.info; const row = (e.info.rows || []).find((r) => r.key === was); toast(row ? `${row.label} is now on ${row.now}` : "Saved"); }
+        else toast(e.error, "warn");
+        if ($("#modal-map").classList.contains("show")) renderMapping();
+        break;
       case "psn":
         if (e.status === "signed_in") { S.psn = { signed_in: true, online_id: e.online_id, account_id: e.account_id }; toast(`Signed in as ${e.online_id}`); }
         else { S.psn = { ...S.psn, busy: false }; if (e.status === "error") toast(e.error, "warn", 7000); }

@@ -10,6 +10,7 @@
       stream: { bitrate_mbps: 30, resolution: 1080, fps: 60, codec: "h265", hw_decoder: "auto", mtu: null },
       watchdog: { handshake_timeout_s: 25, stall_timeout_s: 4, stall_min_kbps: 300, hang_timeout_s: 5, max_recoveries: 3, recovery_window_s: 120 },
       consoles: [{ name: "Living Room PS5", host: "192.168.1.20", nickname: "PS5-123" }, { name: "Bedroom PS5", host: "192.168.1.31", nickname: "PS5-456" }],
+      controls: { touchpad_enabled: true, touchpad_combo: "l1_r1_up", touchpad_speed: 30, chiaki_menu_enabled: false, chiaki_menu_combo: "l1_r1_l3_r3", control_center: "ps_hold" },
       last_console: 0, limits: { bitrate: [15, 50], resolutions: [720, 1080], fps: [30, 60] },
     };
     const emit = (e) => setTimeout(() => PSR.onEvent(e), 0);
@@ -17,6 +18,7 @@
     let timers = [];
     let mockRegistered = ["PS5-123", "PS5-456"];
     let psnState = { signed_in: false };
+    const mapInfo = { connected: true, name: "DualSense Wireless Controller", vidpid: "0x054c:0x0ce6", customised: false, rows: ["Cross", "Circle", "Square", "Triangle", "L1", "R1", "L2", "R2", "L3", "R3", "Options", "Create", "Touchpad"].map((l) => ({ key: l.toLowerCase(), label: l, now: l, custom: false })) };
     let upd = { current: "1.0", from_source: false, has_token: false, status: "idle", release: null, error: "" };
     return {
       get_state: async () => ({ version: "dev", config: cfg, chiaki_found: location.search.includes("nochiaki") ? "" : "C:\\Program Files\\chiaki-ng\\chiaki.exe", registered: location.search.includes("nochiaki") ? [] : ["PS5-123", "PS5-456"], streaming: false, controller: { connected: true, name: (location.search.match(/pad=([^&]+)/) || [])[1] || "DualSense Wireless Controller", family: (location.search.match(/fam=(\w+)/) || [])[1] || "ps5", pct: 55 } }),
@@ -33,13 +35,17 @@
       psn_sign_in: async () => { setTimeout(() => { psnState = { signed_in: true, online_id: "Player_One", account_id: "KgAAAAAAAAA=" }; emit({ type: "psn", status: "signed_in", ...psnState }); }, 900); return { ok: true }; },
       psn_sign_out: async () => (psnState = { signed_in: false }),
       retry_now: async () => true,
+      controller_info: async () => mapInfo,
+      start_remap: async (key) => { setTimeout(() => { const r = mapInfo.rows.find((x) => x.key === key); r.now = "Circle"; r.custom = true; mapInfo.customised = true; emit({ type: "remap", ok: true, button: key, info: mapInfo }); }, 900); return { ok: true }; },
+      cancel_remap: async () => true,
+      reset_mapping: async () => { mapInfo.rows.forEach((r) => { r.custom = false; r.now = r.label; }); mapInfo.customised = false; return { ok: true, info: mapInfo }; },
       psn_consoles: async () => ({ ok: true, consoles: [{ duid: "aa", name: "PS5-123", remote_play: true }, { duid: "bb", name: "Holiday Home PS5", remote_play: true }] }),
       pair_console: async (host, pin, useWindow) => {
         await new Promise((r) => setTimeout(r, 700));
         if (psnState.signed_in && !useWindow) return pin === "11111111" ? { ok: false, error: "Pairing failed, most likely a wrong or expired code. Get a new code on the PS5 (Link Device) and try again.", can_use_window: true } : { ok: true, nickname: "PS5-NEW" };
         setTimeout(() => (mockRegistered = [...mockRegistered, "PS5-NEW"]), 1500); return { ok: false, handoff: true };
       },
-      save_settings: async (d) => { Object.assign(cfg.stream, d.stream || {}); Object.assign(cfg.watchdog, d.watchdog || {}); if ("dualsense_haptics" in d) cfg.dualsense_haptics = d.dualsense_haptics; return { ok: true, config: cfg }; },
+      save_settings: async (d) => { Object.assign(cfg.stream, d.stream || {}); Object.assign(cfg.watchdog, d.watchdog || {}); if ("dualsense_haptics" in d) cfg.dualsense_haptics = d.dualsense_haptics; if (d.controls) cfg.controls = { ...cfg.controls, ...d.controls }; return { ok: true, config: cfg }; },
       connect: async () => {
         timers.forEach(clearTimeout); timers = [];
         const steps = ["Locating chiaki-ng", "Applying stream settings", "Tuning network", "Waking your PS5", "Connecting to console", "Streaming"];

@@ -108,6 +108,9 @@ class Gamepad:
         self.battery: dict = {"connected": False, "pct": None, "wired": False, "name": "", "family": "ps5"}
         self.on_controller: Callable[[dict], None] | None = None  # called when the pad changes
         self.streaming = False  # while True: only the PS gesture is reported
+        self.control_center = "ps_hold"  # or "view_menu_hold" (Xbox: Windows keeps the Xbox button)
+        self.capture: Callable[[str], None] | None = None  # set while remapping: gets "b3", "h0.1", "a4"
+        self.info: dict = {}  # name, guid, mapping of the active controller
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -150,12 +153,33 @@ class Gamepad:
         }
         pads: dict[int, object] = {}
         dpad_held: set[str] = set()
+        combo = PSButtonGesture(self.ps.long_s * 1000)  # View + Menu held together
+        held: set[int] = set()
+        axis_rest: dict[tuple, float] = {}
         rep = StickRepeater()
         last_battery = 0.0
 
         while not self._stop.is_set():
             now = time.monotonic()
             for ev in pygame.event.get():
+                # Remapping: report the next raw input as SDL mapping syntax.
+                if self.capture is not None:
+                    raw = None
+                    if ev.type == pygame.JOYBUTTONDOWN:
+                        raw = f"b{ev.button}"
+                    elif ev.type == pygame.JOYHATMOTION and ev.value != (0, 0):
+                        raw = f"h{ev.hat}." + str({(0, 1): 1, (1, 0): 2, (0, -1): 4, (-1, 0): 8}.get(tuple(ev.value), 1))
+                    elif ev.type == pygame.JOYAXISMOTION:
+                        rest = axis_rest.setdefault((ev.instance_id, ev.axis), ev.value)
+                        if abs(ev.value - rest) > 1.2:  # a trigger pulled all the way
+                            raw = f"a{ev.axis}"
+                    if raw:
+                        cb, self.capture = self.capture, None
+                        try:
+                            cb(raw)
+                        except Exception:
+                            pass
+                    continue
                 if ev.type == pygame.CONTROLLERDEVICEADDED:
                     try:
                         c = controller.Controller(ev.device_index)
@@ -167,6 +191,9 @@ class Gamepad:
                     pads.pop(ev.instance_id, None)
                     self._read_battery(pads, announce=True)
                 elif ev.type == pygame.CONTROLLERBUTTONDOWN:
+                    held.add(ev.button)
+                    if self.control_center == "view_menu_hold" and {pygame.CONTROLLER_BUTTON_BACK, pygame.CONTROLLER_BUTTON_START} <= held:
+                        combo.press(now)
                     if ev.button == pygame.CONTROLLER_BUTTON_GUIDE:
                         self.ps.press(now)
                     elif ev.button in DPAD:
@@ -174,12 +201,17 @@ class Gamepad:
                     else:
                         self._emit(B.get(ev.button))
                 elif ev.type == pygame.CONTROLLERBUTTONUP:
+                    held.discard(ev.button)
+                    if ev.button in (pygame.CONTROLLER_BUTTON_BACK, pygame.CONTROLLER_BUTTON_START):
+                        combo.release(now)
                     if ev.button == pygame.CONTROLLER_BUTTON_GUIDE:
                         self._emit(self.ps.release(now))
                     elif ev.button in DPAD:
                         dpad_held.discard(DPAD[ev.button])
 
             self._emit(self.ps.poll(now))
+            if self.control_center == "view_menu_hold":
+                self._emit(combo.poll(now))  # "ps_long" when View + Menu are held
 
             direction = next(iter(dpad_held), None)
             if direction is None and pads:
@@ -210,6 +242,15 @@ class Gamepad:
                 js = c.as_joystick()
                 level = js.get_power_level()
                 name = js.get_name()
+                try:
+                    guid = js.get_guid()
+                except Exception:
+                    guid = ""
+                try:
+                    mapping = c.get_mapping()
+                except Exception:
+                    mapping = {}
+                self.info = {"name": name, "guid": guid, "mapping": mapping}
                 self.battery = {
                     "connected": True,
                     "pct": POWER_TO_PCT.get(level),

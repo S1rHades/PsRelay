@@ -13,6 +13,7 @@ import tempfile
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from .controls import ControlsSettings
 from .validation import clamp, parse_host, parse_mtu
 
 BITRATE_MIN, BITRATE_MAX = 15, 50
@@ -101,6 +102,7 @@ class AppConfig:
     config_version: int = CONFIG_VERSION
     stream: StreamSettings = field(default_factory=StreamSettings)
     watchdog: WatchdogSettings = field(default_factory=WatchdogSettings)
+    controls: ControlsSettings = field(default_factory=ControlsSettings)
     consoles: list[Console] = field(default_factory=list)
     last_console: int = 0
 
@@ -127,6 +129,7 @@ class AppConfig:
         if int(raw.get("config_version", 1) or 1) < 2 and cfg.stream.hw_decoder == "d3d11va":
             cfg.stream.hw_decoder = "auto"  # v1 default, not a user choice
         cfg.watchdog = _load_dc(WatchdogSettings, raw.get("watchdog")).normalised()
+        cfg.controls = _load_dc(ControlsSettings, raw.get("controls")).normalised()
         cfg.consoles = [c for c in (Console.from_dict(d) for d in raw.get("consoles", []) if isinstance(d, dict)) if c]
         cfg.last_console = clamp(raw.get("last_console", 0), 0, max(0, len(cfg.consoles) - 1), 0)
         return cfg

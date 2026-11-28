@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Controls
+- New **Settings → Controls** page
+- **Button mapping**, like PXPlay's: choose a button, then press the one you want for it. Whatever used that button takes over the old one, so nothing ends up unmapped. Saved per controller, with **Restore Default Layout** to undo
+- **Touchpad from D-pad** for controllers without a touchpad (Xbox and others): hold the combination (L1 + R1 + Up by default, or pick another), then the D-pad moves your finger on the touchpad, with adjustable speed
+- **Open the Control Center** with **Hold PS** or **Hold View + Menu**. Use the second on Xbox controllers, where Windows keeps the Xbox button for Game Bar
+- The streaming engine's own in-stream menu is now **off by default**, so it can't clash with the Control Center (turn it back on in Controls)
+- All of this is applied inside chiaki-ng's own input handling, so it adds no extra step, and no delay, between your controller and the stream
+
 ## v1.8
 
 ### Play away from home

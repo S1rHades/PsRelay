@@ -49,6 +49,7 @@
     <nav class="set-nav" id="set-nav">
       <div class="set-cat" data-focus data-cat="streaming"><span class="set-ico">▶</span>Streaming</div>
       <div class="set-cat" data-focus data-cat="network"><span class="set-ico">≋</span>Network & Recovery</div>
+      <div class="set-cat" data-focus data-cat="controls"><span class="set-ico">✚</span>Controls</div>
       <div class="set-cat" data-focus data-cat="consoles"><span class="set-ico">▣</span>Consoles & Pairing</div>
       <div class="set-cat" data-focus data-cat="system"><span class="set-ico">⚙</span>System</div>
     </nav>
@@ -60,6 +61,10 @@
       <div class="set-panel" data-panel="network" hidden>
         <h2>Network & Recovery</h2><p class="lead">The defaults suit most home networks. Change these only if you see stutter or drop-outs.</p>
         <div class="list" id="net-list"></div>
+      </div>
+      <div class="set-panel" data-panel="controls" hidden>
+        <h2>Controls</h2><p class="lead">Button mapping, the touchpad on controllers without one, and how to open the Control Center. These are applied inside the streaming engine, so they add no input delay.</p>
+        <div class="list" id="ctrl-list"></div>
       </div>
       <div class="set-panel" data-panel="consoles" hidden>
         <h2>Consoles & Pairing</h2><p class="lead">Your paired consoles, pairing a new one, and the streaming engine.</p>
@@ -93,6 +98,7 @@
 <div class="modal" id="modal-options" role="dialog" aria-label="Console options"></div>
 <div class="modal" id="modal-update" role="dialog" aria-label="Software update"></div>
 <div class="modal" id="modal-check" role="dialog" aria-label="Check hardware and Wi-Fi"></div>
+<div class="modal" id="modal-map" role="dialog" aria-label="Button mapping"></div>
 
 <!-- On-screen keyboard -->
 <div class="scrim osk-scrim" id="osk-scrim"></div>

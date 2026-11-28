@@ -139,6 +139,9 @@ class StreamSession:
         try:
             store = chiaki.detect_store(self.exe)
             chiaki.apply_stream_settings(store, self.cfg.stream, chiaki.backup_path())
+            from . import controls
+
+            controls.apply(store, self.cfg.controls)
         except Exception as e:
             self._fail(f"Couldn't write chiaki-ng's settings: {e}")
             return
