@@ -1,5 +1,22 @@
 # Changelog
 
+## v1.13
+
+### PSRelay's own engine: sound, controller, and play from anywhere
+- **Sound:** the console's audio is decoded by libchiaki and played with at most about 50 ms queued. After a network hiccup, stale sound is dropped so it never drifts behind the picture
+- **Controller:** every connected controller is read (by button position, like PSRelay's menus) and sent to the PS5 the moment anything changes, checked about every millisecond. Sticks, triggers, all buttons including PS and Create, the DualSense **touchpad** (touches and click) and **rumble** from games
+- **Through PSN, from anywhere:** when your PS5 isn't on the network you're on, or you added it from your PSN account, PSRelay's engine connects through PSN with libchiaki's PSN connection code, the same as chiaki-ng's. No port forwarding. The console pairs with your PC over PSN as the stream starts, so it doesn't need to have been paired at home first
+- While connecting, PSRelay's progress screen stays up; the stream appears with its first frame
+- Choose it in **Settings → Streaming → Streaming engine → PSRelay**. chiaki-ng is still there to switch back to
+- Not there yet: DualSense haptics and adaptive triggers, motion controls, the microphone, and Controls → Button mapping (those still apply to chiaki-ng only)
+
+### Fixed: playing through PSN needs a new sign-in (once)
+- PSN connections only work with a sign-in tied to an ID for your PC, which PSRelay's sign-in didn't include. That broke playing away from home through PSN, with chiaki-ng too. Sign-in now includes it
+- **If you signed in to PSN before v1.13, sign in once more** (Settings → Consoles & Pairing → PlayStation account). PSRelay tells you when it's needed
+
+### Checked in every release
+- The engine's controller path is now tested too: a virtual gamepad presses Cross and PS, pulls L2 and pushes the left stick, and the state sent to the console must match. (The picture test from v1.12 still runs.)
+
 ## v1.12
 
 ### PSRelay's own streaming engine (preview: picture only)
