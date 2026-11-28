@@ -11,7 +11,7 @@ if [ ! -f "$SRC/lib/CMakeLists.txt" ]; then
 		https://github.com/streetpea/chiaki-ng.git "$SRC"
 fi
 cmake -S engine -B build/engine -G Ninja -DCMAKE_BUILD_TYPE=Release -DCHIAKI_SRC="$PWD/$SRC"
-cmake --build build/engine --target psrelay-engine
+cmake --build build/engine --target psrelay-engine -- -k 0
 
 OUT=dist/engine
 rm -rf "$OUT" && mkdir -p "$OUT"

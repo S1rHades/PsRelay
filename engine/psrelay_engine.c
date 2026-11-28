@@ -127,7 +127,7 @@ static atomic_int win_w, win_h;
 static atomic_bool resized;
 static HANDLE frame_event;
 
-static ChiakiLog chiaki_log;
+static ChiakiLog engine_log;
 static ChiakiSession session;
 static bool session_started;
 static ChiakiFfmpegDecoder decoder;
@@ -385,7 +385,7 @@ static bool init_decoder(ChiakiCodec codec)
 	if(!strcmp(cfg.decoder, "vulkan"))
 	{
 		vk_hw_dev = create_vk_hwdevice();
-		if(vk_hw_dev && chiaki_ffmpeg_decoder_init(&decoder, &chiaki_log, codec, cfg.fps, "vulkan", vk_hw_dev,
+		if(vk_hw_dev && chiaki_ffmpeg_decoder_init(&decoder, &engine_log, codec, cfg.fps, "vulkan", vk_hw_dev,
 					frame_available, NULL) == CHIAKI_ERR_SUCCESS)
 		{
 			hw_decode = true;
@@ -394,7 +394,7 @@ static bool init_decoder(ChiakiCodec codec)
 		fprintf(stderr, "Vulkan hardware decode unavailable, using software decode\n");
 	}
 	hw_decode = false;
-	return chiaki_ffmpeg_decoder_init(&decoder, &chiaki_log, codec, cfg.fps, NULL, NULL,
+	return chiaki_ffmpeg_decoder_init(&decoder, &engine_log, codec, cfg.fps, NULL, NULL,
 			frame_available, NULL) == CHIAKI_ERR_SUCCESS;
 }
 
@@ -566,7 +566,7 @@ static bool start_session(void)
 	ci.audio_video_disabled = CHIAKI_AUDIO_DISABLED; // stage 1: video only
 	ci.packet_loss_max = 0.05;
 	ci.enable_idr_on_fec_failure = true;
-	if(chiaki_session_init(&session, &ci, &chiaki_log) != CHIAKI_ERR_SUCCESS)
+	if(chiaki_session_init(&session, &ci, &engine_log) != CHIAKI_ERR_SUCCESS)
 		return false;
 	chiaki_session_set_video_sample_cb(&session, chiaki_ffmpeg_decoder_video_sample_cb, &decoder);
 	chiaki_session_set_event_cb(&session, event_cb, NULL);
@@ -657,7 +657,7 @@ int main(int argc, char **argv)
 	if(test && !cfg.test_codec)
 		cfg.test_codec = AV_CODEC_ID_HEVC;
 
-	chiaki_log_init(&chiaki_log, CHIAKI_LOG_ALL & ~CHIAKI_LOG_VERBOSE, log_cb, NULL);
+	chiaki_log_init(&engine_log, CHIAKI_LOG_ALL & ~CHIAKI_LOG_VERBOSE, log_cb, NULL);
 	if(chiaki_lib_init() != CHIAKI_ERR_SUCCESS)
 	{
 		say("QUIT 1 couldn't initialise the protocol library");
