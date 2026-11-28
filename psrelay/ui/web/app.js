@@ -51,7 +51,7 @@
     $("#carousel").innerHTML =
       cons.map((c, i) => {
         const f = S.found[c.host];
-        const status = f ? (f.awake ? ["good", "On"] : ["warn", "Rest mode"]) : ["", "Not found yet"];
+        const status = f ? (f.awake ? ["good", "On"] : ["warn", "Rest mode"]) : S.psn.signed_in ? ["away", "Away · via PSN"] : ["", "Not found yet"];
         return `<div class="card" id="card-${i}" data-focus data-index="${i}" data-down="#btn-connect">
           <div class="console-art">${GLYPH.console}</div>
           <div><div class="name">${esc(c.name)}</div><div class="sub"><span class="dot ${status[0]}"></span>${status[1]}</div></div>
@@ -82,7 +82,7 @@
       const f = S.found[c.host];
       const s = S.cfg.stream;
       $("#hero-name").textContent = c.name;
-      $("#hero-meta").innerHTML = `<span>${esc(c.host)}</span><span>·</span><span>${s.resolution}p ${s.fps}fps · ${s.bitrate_mbps} Mbps · ${codecLabel(s.codec)}</span>${f && !f.awake ? "<span>· In rest mode</span>" : ""}`;
+      $("#hero-meta").innerHTML = `<span>${esc(c.host)}</span><span>·</span><span>${s.resolution}p ${s.fps}fps · ${s.bitrate_mbps} Mbps · ${codecLabel(s.codec)}</span>${f && !f.awake ? "<span>· In rest mode</span>" : ""}${!f && S.psn.signed_in ? "<span>· Not on this network: connects through PSN</span>" : ""}`;
       $("#hero-actions").innerHTML = `<span class="btn primary" id="btn-connect" data-focus data-up="#card-${card.dataset.index}">${S.connecting ? "Resume Stream" : "Connect"}</span>`;
       $("#btn-connect").addEventListener("confirm", () => connect(+card.dataset.index));
     }
@@ -389,6 +389,10 @@
   async function scan() {
     P.scanning = true; renderPair();
     try { P.found = await api.discover(); } catch { P.found = []; }
+    P.account = [];
+    if (S.psn.signed_in && api.psn_consoles) {
+      try { const r = await api.psn_consoles(); P.account = (r.consoles || []).filter((c) => !P.found.some((f) => f.name === c.name)); } catch {}
+    }
     P.scanning = false;
     if (P.step === "find") renderPair();
   }
@@ -409,7 +413,12 @@
           <div class="pcard-art">${GLYPH.console}</div>
           <div class="pcard-name">${esc(f.name)}</div>
           <div class="pcard-sub"><span class="dot ${f.awake ? "good" : "warn"}"></span>${f.awake ? "On" : "Rest mode"} · ${esc(f.host)}</div>
-          ${paired.has(f.host) ? `<div class="pcard-tag">Already paired</div>` : ""}</div>`).join("");
+          ${paired.has(f.host) ? `<div class="pcard-tag">Already paired</div>` : ""}</div>`).join("") +
+        (P.account || []).map((c, i) => `<div class="pcard alt" data-focus id="pa-${i}">
+          <div class="pcard-art">${GLYPH.console}</div>
+          <div class="pcard-name">${esc(c.name)}</div>
+          <div class="pcard-sub">${c.remote_play ? "On your PSN account" : "Remote Play is off on this PS5"}</div>
+          <div class="pcard-tag" style="color:var(--text-3)">Not on this network</div></div>`).join("");
       html = `<h2>Choose your PS5</h2>
         <p class="lead">${P.scanning ? "Looking for PlayStation consoles on your network…" : P.found.length ? "These consoles are on your network. Choose the one to pair." : "No console answered. Make sure it's switched on (or in rest mode with Remote Play allowed) and on the same network as this PC."}</p>
         <div class="pcards">${cards}
@@ -463,6 +472,9 @@
     on("#pp-recheck", async () => { const r = await api.refresh_registered(); S.chiakiFound = r.chiaki_found; S.registered = r.registered; if (S.chiakiFound) { go("find"); scan(); } else toast("Still not found.", "warn"); });
     P.found.forEach((f, i) => on(`#pf-${i}`, () => { P.host = f.host; P.name = f.name; P.pin = ""; go("link"); }));
     on("#pf-scan", () => { if (!P.scanning) scan(); });
+    (P.account || []).forEach((c, i) => on(`#pa-${i}`, () => toast(c.remote_play
+      ? `${c.name} isn't on this network. Pairing has to happen at home once, on the same network as the PS5. After that you can play it from anywhere.`
+      : `Turn on Remote Play on ${c.name}: Settings → System → Remote Play.`, "info", 7000)));
     on("#pf-ip", async () => {
       const v = await OSK.open({ layout: "ip", value: P.host, placeholder: "192.168.1.20", max: 39 });
       if (v === null) return;
@@ -714,6 +726,10 @@
         break;
       case "stream_mode": setStreaming(e.on); if (!e.on) S.connecting = false; break;
       case "notice": toast(e.text, e.level, e.long ? 7000 : 2200); break;
+      case "route":
+        S.route = e.mode;
+        if (e.mode === "away") $("#conn-title").textContent = "Connecting through PSN";
+        break;
       case "controller": setController(e); break;
       case "psn":
         if (e.status === "signed_in") { S.psn = { signed_in: true, online_id: e.online_id, account_id: e.account_id }; toast(`Signed in as ${e.online_id}`); }

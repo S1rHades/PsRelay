@@ -85,6 +85,7 @@
       $("#telemetry").innerHTML =
         badge("Bitrate", `${mbps} Mbps`) + badge("Ping", ping, pingCls) +
         (t.jitter_ms != null ? badge("Jitter", `${t.jitter_ms} ms`) : "") + badge("Loss", loss, lossCls) +
+        (route === "away" ? badge("Route", "Away · PSN", "") : "") +
         badge("Link", (wd.state || "idle").replace(/^./, (c) => c.toUpperCase()) + (wd.recoveries ? ` · ${wd.recoveries} recovered` : ""), stateCls) +
         (b.connected ? `<span class="tm">${GLYPH.battery(b.pct, b.wired).replace("<svg", '<svg style="width:22px;height:12px"')} <b>${b.wired ? "Wired" : b.pct != null ? b.pct + "%" : ""}</b></span>` : "");
     } catch {}
@@ -94,6 +95,7 @@
 
   $("#t-resume").addEventListener("confirm", close);
   let recovering = false;
+  let route = "home";
   $("#t-reconnect").addEventListener("confirm", () => { recovering ? api.retry_now() : api.reconnect(); close(); });
   $("#t-disconnect").addEventListener("confirm", () => { api.disconnect(); close(); });
   function stepBitrate(d) { cfg.stream.bitrate_mbps = Math.max(15, Math.min(50, cfg.stream.bitrate_mbps + 5 * d)); save(); }
@@ -110,6 +112,7 @@
     // When the stream drops the shell opens this with focus on Retry Now.
     if (e.type === "overlay" && e.open) { NAV.setFocus($("#" + (e.focus || "t-resume")) || $("#t-resume"), { instant: true }); poll(); }
     if (e.type === "watchdog" && e.state === "recovering") poll();
+    if (e.type === "route") route = e.mode;
   };
 
   NAV.push({

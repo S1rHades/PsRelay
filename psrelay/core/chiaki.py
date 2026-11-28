@@ -200,6 +200,8 @@ class IniStore:
         cp = self._load()
         if not cp.has_section(group):
             cp.add_section(group)
+        if isinstance(value, (bytes, bytearray)):
+            value = "@ByteArray(" + bytes(value).decode("latin-1") + ")"
         cp.set(group, name, str(value))
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with open(self.path, "w", encoding="utf-8") as f:
@@ -244,10 +246,8 @@ class RegistryStore:
 
         group, name = key.split("/", 1)
         with self._key(group, True) as k:
-            if isinstance(value, int) and not isinstance(value, bool):
-                winreg.SetValueEx(k, name, 0, winreg.REG_DWORD, value)
-            else:
-                winreg.SetValueEx(k, name, 0, winreg.REG_SZ, str(value))
+            kind, data = qt_reg_encode(value)  # same encoding QSettings uses
+            winreg.SetValueEx(k, name, 0, kind, data)
 
     def describe(self) -> str:
         return "registry HKCU\\" + self.ROOT
@@ -403,8 +403,9 @@ def registered_hosts(root_path: str = r"Software\Chiaki\Chiaki") -> list[dict]:
                     nick = val("server_nickname")
                     rk = qt_bytearray(val("rp_regist_key")) or b""
                     tgt = val("target")
+                    mac = qt_bytearray(val("server_mac")) or b""
                     if nick:
-                        out.append({"nickname": str(nick), "regist_key": rk, "target": int(tgt or 0)})
+                        out.append({"nickname": str(nick), "regist_key": rk, "target": int(tgt or 0), "mac": mac})
             except OSError:
                 continue
     return out
@@ -485,6 +486,40 @@ def save_registered_host(r, root_path: str = CHIAKI_REG_ROOT) -> None:
                 winreg.SetValueEx(k, name, 0, kind, data)
         if index > size:
             winreg.SetValueEx(root, "size", 0, REG_DWORD, index)
+
+
+# ---------------------------------------------------------------------------
+# Away from home: chiaki-ng's auto-connect (gui/src/qmlbackend.cpp)
+# ---------------------------------------------------------------------------
+# With settings/auto_connect_mac set to a paired console's MAC, chiaki-ng
+# started without a command connects to it by itself: directly if it's on
+# the home network, otherwise (after ~5 s) through PSN, using the PSN
+# tokens in its settings. settings/window_type "Fullscreen" makes that
+# stream full screen.
+AWAY_KEYS = ("settings/auto_connect_mac", "settings/window_type")
+
+
+def build_away_command(exe: Path, cfg: AppConfig) -> list[str]:
+    opts = []
+    if cfg.exit_on_stream_end:
+        opts.append("--exit-app-on-stream-exit")
+    if getattr(cfg, "dualsense_haptics", False):
+        opts.append("--dualsense")
+    return [str(exe), *opts]
+
+
+def prepare_away(store: "SettingsStore", mac: bytes) -> dict:
+    previous = {k: store.read(k) for k in AWAY_KEYS}
+    store.write("settings/auto_connect_mac", bytes(mac))
+    store.write("settings/window_type", "Fullscreen")
+    return previous
+
+
+def restore_away(store: "SettingsStore", previous: dict) -> None:
+    """Put auto-connect back, so opening chiaki-ng yourself later doesn't auto-connect."""
+    store.write("settings/auto_connect_mac", previous.get("settings/auto_connect_mac") or b"")
+    if previous.get("settings/window_type") is not None:
+        store.write("settings/window_type", previous["settings/window_type"])
 
 
 def backup_path() -> Path:

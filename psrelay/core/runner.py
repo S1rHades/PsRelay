@@ -103,17 +103,27 @@ def set_own_priority(background: bool) -> None:
 
 
 class StreamSession:
-    STEPS = ("Locating chiaki-ng", "Applying stream settings", "Tuning network", "Waking your PS5", "Connecting to console", "Streaming")
+    STEPS = ("Locating chiaki-ng", "Applying stream settings", "Checking your network", "Waking your PS5", "Connecting to console", "Streaming")
+    AWAY_STEPS = ("Locating chiaki-ng", "Applying stream settings", "Checking your network", "Signing in to PSN", "Connecting through PSN", "Streaming")
+    AWAY_HANDSHAKE_S = 60.0  # chiaki-ng waits ~5 s for PSN, then hole-punches
 
-    def __init__(self, cfg: AppConfig, console: Console, on_event: Callable[[dict], None]):
+    def __init__(self, cfg: AppConfig, console: Console, on_event: Callable[[dict], None], psn_account=None):
         self.cfg = cfg
         self.console = console
         self.on_event = on_event
+        self.psn_account = psn_account  # psn.Account when signed in, else None
         self.watchdog: Watchdog | None = None
         self.exe: Path | None = None
+        self.mode = "home"  # "home": direct on the LAN; "away": through PSN
+        self._away_restore: dict | None = None
+        self._store = None
+
+    @property
+    def steps(self):
+        return self.AWAY_STEPS if self.mode == "away" else self.STEPS
 
     def _step(self, index: int, detail: str = "") -> None:
-        self.on_event({"type": "progress", "step": index, "steps": list(self.STEPS), "detail": detail})
+        self.on_event({"type": "progress", "step": index, "steps": list(self.steps), "detail": detail})
 
     def start(self) -> None:
         threading.Thread(target=self._start, name="psrelay-connect", daemon=True).start()
@@ -134,21 +144,56 @@ class StreamSession:
             return
 
         self._step(2)
-        if self.cfg.stream.mtu:
-            from . import network
+        from . import network
 
+        lan = network.console_awake(self.console.host)  # True on, False rest, None no answer
+        if lan is None and self.psn_account:
+            host = self._registered_host()
+            if host and len(host.get("mac", b"")) == 6:
+                self.mode = "away"
+                self.on_event({"type": "route", "mode": "away"})
+                return self._start_away(store, host)
+        if self.cfg.stream.mtu:
             ok, msg = network.apply_mtu(self.console.host, self.cfg.stream.mtu)
             self.on_event({"type": "notice", "level": "info" if ok else "warn", "text": msg})
+        self.on_event({"type": "route", "mode": "home"})
 
         self._step(3)
-        self._wake_if_needed()
+        if lan is False:
+            self._wake(network)
+        else:
+            self._step(3, "Already on")
 
         self._step(4)
         cmd = chiaki.build_stream_command(self.exe, self.console, self.cfg)
+        self._launch(cmd, self.cfg.watchdog)
+
+    def _registered_host(self) -> dict | None:
+        return next((h for h in chiaki.registered_hosts() if h["nickname"] == self.console.nickname), None)
+
+    def _start_away(self, store, host: dict) -> None:
+        """Connect through PSN with chiaki-ng's own auto-connect."""
+        from . import psn
+
+        self._step(3)
+        try:
+            acc = psn.ensure_fresh(self.psn_account)
+            chiaki.write_psn(store, acc.account_id, acc.auth_token, acc.refresh_token, acc.expires_at)
+        except psn.PSNError as e:
+            self._fail(str(e))
+            return
+        self._step(4, "Finding your PS5 through PSN. This takes a few seconds longer than at home.")
+        self._store = store
+        self._away_restore = chiaki.prepare_away(store, host["mac"])
+        wd = self.cfg.watchdog.normalised()
+        wd.handshake_timeout_s = max(wd.handshake_timeout_s, self.AWAY_HANDSHAKE_S)
+        self._launch(chiaki.build_away_command(self.exe, self.cfg), wd)
+
+    def _launch(self, cmd: list[str], wd_settings) -> None:
         log_path = app_dir() / "logs" / f"chiaki-{datetime.now():%Y%m%d}.log"
         traffic = AdapterTraffic(self.console.host)
         self.watchdog = Watchdog(
-            self.cfg.watchdog,
+            wd_settings,
             launch=lambda: ChiakiProcess(cmd, log_path, self.cfg.raise_stream_priority, traffic),
             kill=kill_tree,
             on_change=self._on_watchdog,
@@ -158,18 +203,13 @@ class StreamSession:
 
     WAKE_TIMEOUT_S = 30.0
 
-    def _wake_if_needed(self) -> None:
+    def _wake(self, network) -> None:
         """Wake a console in rest mode, then wait until it reports "on".
 
         Starting the stream only once the console is fully up avoids a failed
         handshake followed by watchdog retries, which is slower overall.
         """
-        from . import network
-
-        state = network.console_awake(self.console.host)
-        if state is not False:  # on, or no answer (chiaki-ng will report it)
-            return
-        host = next((h for h in chiaki.registered_hosts() if h["nickname"] == self.console.nickname), None)
+        host = self._registered_host()
         cred = chiaki.wake_credential(host["regist_key"]) if host else None
         if cred is None:
             self.on_event({"type": "notice", "level": "warn", "text": "Your PS5 is in rest mode and PSRelay couldn't wake it. Press the PS button on a controller paired to it."})
@@ -195,6 +235,7 @@ class StreamSession:
             set_own_priority(background=True)
         elif st.state in (State.STOPPED, State.FAILED):
             set_own_priority(background=False)
+            self._restore_away()
         self.on_event({"type": "watchdog", **st.as_dict()})
 
     def _fail(self, text: str) -> None:
@@ -214,11 +255,20 @@ class StreamSession:
         if wd._thread is None or not wd._thread.is_alive():
             wd.run_in_background()
 
+    def _restore_away(self) -> None:
+        if self._away_restore is not None and self._store is not None:
+            try:
+                chiaki.restore_away(self._store, self._away_restore)
+            except Exception:
+                pass
+            self._away_restore = None
+
     def stop(self) -> None:
         if self.watchdog is not None:
             self.watchdog.stop_by_user()
             self.watchdog.shutdown()
         set_own_priority(background=False)
+        self._restore_away()
 
     @property
     def active(self) -> bool:

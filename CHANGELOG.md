@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Play away from home
+- When your PS5 isn't on the network you're on and you're signed in to PSN, **Connect goes through PSN automatically**, the way PXPlay connects over the internet. At home PSRelay still connects directly, which is the fastest path, so nothing changes there
+- Console cards show **Away · via PSN** when that's how they'll connect, and the Control Center shows the route while streaming
+- This uses chiaki-ng's own PSN connection: PSRelay sets chiaki-ng's auto-connect to your console (with fresh PSN sign-in tokens), starts it, then puts auto-connect back afterwards, so opening chiaki-ng yourself later doesn't auto-connect
+- Away streams allow up to 60 s to connect (PSN takes longer than home), and network pings to the home address are switched off away from home, since they would only show false packet loss
+
+### Your PSN consoles
+- **Pair a Console** also lists the consoles on your PSN account. Ones that aren't on this network say so: pairing has to happen once on the same network as the PS5, after which you can play from anywhere
+
 ## v1.7
 
 ### Pair without leaving PSRelay

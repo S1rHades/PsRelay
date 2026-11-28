@@ -156,6 +156,50 @@ def account_from_code(code: str) -> Account:
     )
 
 
+# ---- consoles on the account (chiaki-ng lib/src/remote/holepunch.c) --------
+DEVICE_LIST_URL = (
+    "https://web.np.playstation.com/api/cloudAssistedNavigation/v2/users/me/clients"
+    "?platform=PS5&includeFields=device&limit=10&offset=0"
+)
+
+
+def parse_device_list(data: dict) -> list[dict]:
+    """[{duid, name, remote_play}] as chiaki_holepunch_list_devices reads it."""
+    out = []
+    for c in data.get("clients") or []:
+        dev = c.get("device") or {}
+        if not isinstance(c.get("duid"), str) or not isinstance(dev.get("name"), str):
+            continue
+        feats = dev.get("enabledFeatures") or []
+        out.append({"duid": c["duid"], "name": dev["name"], "remote_play": "remotePlay" in feats})
+    return out
+
+
+def list_consoles(access_token: str) -> list[dict]:
+    req = urllib.request.Request(DEVICE_LIST_URL, headers={
+        "Authorization": f"Bearer {access_token}",
+        "Accept-Language": "jp",  # chiaki-ng sends this too
+        "User-Agent": "PSRelay",
+    })
+    return parse_device_list(_json(req))
+
+
+def ensure_fresh(acc: Account, margin_s: float = 120) -> Account:
+    """Refresh the access token if it expires within `margin_s`; saves the result."""
+    if acc.auth_token and acc.expires_at - margin_s > time.time():
+        return acc
+    if not acc.refresh_token:
+        raise PSNError("Your PSN sign-in has expired. Sign in again in Settings → Consoles & Pairing.")
+    tok = refresh(acc.refresh_token)
+    acc.auth_token = str(tok.get("access_token") or "")
+    acc.refresh_token = str(tok.get("refresh_token") or acc.refresh_token)
+    acc.expires_at = time.time() + int(tok.get("expires_in") or 0)
+    if not acc.auth_token:
+        raise PSNError("Your PSN sign-in has expired. Sign in again in Settings → Consoles & Pairing.")
+    save(acc)
+    return acc
+
+
 # ---- storage (encrypted with DPAPI on Windows) -----------------------------
 def _path() -> Path:
     return app_dir() / "psn-account.bin"

@@ -255,6 +255,19 @@ class Api:
     def psn_sign_out(self):
         return self._shell.psn_sign_out()
 
+    def psn_consoles(self):
+        """Consoles on the signed-in PSN account (name, Remote Play on/off)."""
+        from ..core import psn
+
+        acc = self._shell._psn_account
+        if not acc:
+            return {"ok": False, "consoles": []}
+        try:
+            acc = psn.ensure_fresh(acc)
+            return {"ok": True, "consoles": psn.list_consoles(acc.auth_token)}
+        except psn.PSNError as e:
+            return {"ok": False, "consoles": [], "error": str(e)}
+
     def retry_now(self):
         s = self._shell.session
         if s and s.watchdog:
@@ -456,7 +469,8 @@ class Shell:
         console = self.cfg.consoles[index]
         self.cfg.last_console = index
         self.cfg.save()
-        self.session = StreamSession(self.cfg, console, self._on_stream_event)
+        self.psn_state()  # make sure the saved account is loaded
+        self.session = StreamSession(self.cfg, console, self._on_stream_event, psn_account=self._psn_account or None)
         self.latency = LatencyMonitor(console.host)
         self.latency.start()
         self.session.start()
@@ -465,6 +479,12 @@ class Shell:
     def _on_stream_event(self, evt: dict):
         self._push(self.main, evt)
         self._push(self.overlay, evt)
+        # Away from home the console isn't on this network: pinging its LAN
+        # address would only report 100% loss. Stream stats still come from
+        # the adapter and the watchdog.
+        if evt.get("type") == "route" and evt.get("mode") == "away" and self.latency:
+            self.latency.stop()
+            self.latency = None
         # A drop mid-stream: bring up the Control Center so the user sees the
         # countdown and can retry or stop, instead of staring at nothing.
         if evt.get("type") == "watchdog" and evt.get("state") == "recovering" and not self.overlay_open:

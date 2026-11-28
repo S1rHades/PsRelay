@@ -33,6 +33,7 @@
       psn_sign_in: async () => { setTimeout(() => { psnState = { signed_in: true, online_id: "Player_One", account_id: "KgAAAAAAAAA=" }; emit({ type: "psn", status: "signed_in", ...psnState }); }, 900); return { ok: true }; },
       psn_sign_out: async () => (psnState = { signed_in: false }),
       retry_now: async () => true,
+      psn_consoles: async () => ({ ok: true, consoles: [{ duid: "aa", name: "PS5-123", remote_play: true }, { duid: "bb", name: "Holiday Home PS5", remote_play: true }] }),
       pair_console: async (host, pin, useWindow) => {
         await new Promise((r) => setTimeout(r, 700));
         if (psnState.signed_in && !useWindow) return pin === "11111111" ? { ok: false, error: "Pairing failed, most likely a wrong or expired code. Get a new code on the PS5 (Link Device) and try again.", can_use_window: true } : { ok: true, nickname: "PS5-NEW" };
