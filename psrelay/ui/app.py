@@ -113,6 +113,28 @@ class Api:
 
         return {"folders": [str(d) for d in _c.candidate_dirs()[:3]]}
 
+    def pair_console(self, host, pin):
+        """Pair through the streaming engine. Returns {ok, nickname} when the
+        engine can pair silently; otherwise opens its pairing window and
+        returns {handoff: True} so the UI can guide the user and watch."""
+        host_v, err = parse_host(host)
+        if err:
+            return {"ok": False, "error": err}
+        pin_v, err = parse_pin(pin)
+        if err:
+            return {"ok": False, "error": err}
+        exe = self._shell.chiaki_exe
+        if not exe:
+            return {"ok": False, "error": "The streaming engine is missing. Re-extract PSRelay."}
+        res = chiaki.register(exe, host_v, pin_v)
+        if res.get("ok"):
+            self._shell.refresh_chiaki()
+            return res
+        import subprocess
+
+        subprocess.Popen(chiaki.registration_window_command(exe, host_v))
+        return {"ok": False, "handoff": True, "needs_psn": True}
+
     def open_chiaki_for_registration(self):
         """chiaki-ng does the PIN registration itself; open its main window."""
         exe = self._shell.chiaki_exe

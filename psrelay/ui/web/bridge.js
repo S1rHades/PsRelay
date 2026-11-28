@@ -15,6 +15,7 @@
     const emit = (e) => setTimeout(() => PSR.onEvent(e), 0);
     const ipOk = (s) => /^\s*(\d{1,3}\.){3}\d{1,3}\s*$/.test(s) && s.trim().split(".").every((n) => +n <= 255);
     let timers = [];
+    let mockRegistered = ["PS5-123", "PS5-456"];
     let upd = { current: "1.0", from_source: false, has_token: false, status: "idle", release: null, error: "" };
     return {
       get_state: async () => ({ version: "dev", config: cfg, chiaki_found: location.search.includes("nochiaki") ? "" : "C:\\Program Files\\chiaki-ng\\chiaki.exe", registered: location.search.includes("nochiaki") ? [] : ["PS5-123", "PS5-456"], streaming: false, controller: { connected: true, name: (location.search.match(/pad=([^&]+)/) || [])[1] || "DualSense Wireless Controller", family: (location.search.match(/fam=(\w+)/) || [])[1] || "ps5", pct: 55 } }),
@@ -23,10 +24,11 @@
       validate_pin: async (s) => { const d = s.replace(/\D/g, ""); return d.length === 8 ? { value: d, error: null } : { value: null, error: `The PIN has 8 digits; you entered ${d.length}.` }; },
       add_console: async (name, host, nick) => { cfg.consoles.push({ name: name || nick, host, nickname: nick }); return { ok: true, config: cfg }; },
       remove_console: async (i) => { cfg.consoles.splice(i, 1); return cfg; },
-      discover: async () => [{ host: "192.168.1.20", name: "PS5-123", awake: true, type: "PS5" }, { host: "192.168.1.31", name: "PS5-456", awake: false, type: "PS5" }],
-      refresh_registered: async () => ({ registered: ["PS5-123", "PS5-456"], chiaki_found: "C:\\chiaki-ng\\chiaki.exe" }),
+      discover: async () => { await new Promise((r) => setTimeout(r, 500)); return [{ host: "192.168.1.20", name: "PS5-123", awake: true, type: "PS5" }, { host: "192.168.1.31", name: "PS5-456", awake: false, type: "PS5" }]; },
+      refresh_registered: async () => ({ registered: mockRegistered, chiaki_found: "C:\\chiaki-ng\\chiaki.exe" }),
       open_chiaki_for_registration: async () => ({ ok: true }),
       open_chiaki_download: async () => ({ ok: true }),
+      pair_console: async () => { setTimeout(() => (mockRegistered = [...mockRegistered, "PS5-NEW"]), 1500); return { ok: false, handoff: true, needs_psn: true }; },
       save_settings: async (d) => { Object.assign(cfg.stream, d.stream || {}); Object.assign(cfg.watchdog, d.watchdog || {}); return { ok: true, config: cfg }; },
       connect: async () => {
         timers.forEach(clearTimeout); timers = [];

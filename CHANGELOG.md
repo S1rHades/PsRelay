@@ -7,6 +7,11 @@
 - **Triangle moves the focus to the Settings gear** (top right) instead of opening Settings straight away; press Cross to open it. Circle takes you back to your console
 - **Consoles & Pairing** lists your paired consoles (with on / rest-mode status), **Pair a new console**, and the streaming engine
 
+### Pairing, reworked
+- **Pair a console** is now a full-page, step-by-step flow, like PXPlay's: **Find your PS5** (scans your network by itself and shows each console as a card with on / rest-mode status, or enter an IP) → **Link code** (where to find the 8-digit code on the PS5, typed on screen) → **Pair** → **Done**, with **Connect Now**
+- PSRelay finishes on its own once the console is paired, and adds it to your home screen. No Refresh button, no typing the console's name
+- One step still uses chiaki-ng's own pairing window: chiaki-ng doesn't offer pairing without it. PSRelay opens it with the code already copied and tells you exactly what to press
+
 ### chiaki-ng is built in
 - The release zip now includes chiaki-ng (1.10.1, unmodified, with its licence and source link), so there's nothing extra to install. PSRelay always prefers its built-in copy. A release can't be published unless PSRelay finds and uses it
 

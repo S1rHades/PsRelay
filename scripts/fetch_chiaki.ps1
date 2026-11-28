@@ -37,10 +37,18 @@ Remove-Item -Recurse -Force $dest -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $dest | Out-Null
 Copy-Item -Recurse -Path (Join-Path $exe.DirectoryName "*") -Destination $dest
 
-gh api "repos/$repo/contents/LICENSE?ref=$($rel.tag_name)" -H "Accept: application/vnd.github.raw" > "$dest/LICENSE-chiaki-ng.txt"
+# The licence file's name varies (LICENSE, COPYING...). Take the first that exists.
+$licence = $null
+foreach ($name in @("LICENSE", "COPYING", "LICENSE.txt", "LICENSE.md", "COPYING.txt")) {
+  $text = gh api "repos/$repo/contents/$($name)?ref=$($rel.tag_name)" -H "Accept: application/vnd.github.raw" 2>$null
+  if ($LASTEXITCODE -eq 0 -and $text) { $licence = $name; $text | Set-Content -Encoding utf8 "$dest/LICENSE-chiaki-ng.txt"; break }
+}
+$global:LASTEXITCODE = 0
+if ($licence) { Write-Host "Copied chiaki-ng licence ($licence)" }
+else { Write-Host "No licence file found by name; SOURCE.txt links to the licence instead" }
 @"
 chiaki-ng $($rel.tag_name), bundled unmodified with PSRelay.
-License: GNU AGPL-3.0 (see LICENSE-chiaki-ng.txt).
+License: GNU AGPL-3.0 (see LICENSE-chiaki-ng.txt, or https://www.gnu.org/licenses/agpl-3.0.html).
 Source code for this exact version: https://github.com/$repo/tree/$($rel.tag_name)
 Release: https://github.com/$repo/releases/tag/$($rel.tag_name)
 "@ | Set-Content -Encoding utf8 "$dest/SOURCE.txt"

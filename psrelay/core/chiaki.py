@@ -131,6 +131,25 @@ _NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0  # CREATE_NO_WINDOW
 
 
 # ---------------------------------------------------------------------------
+# Pairing
+# ---------------------------------------------------------------------------
+def register(exe: Path, host: str, pin: str, account_id: str | None = None) -> dict:
+    """Silent pairing through chiaki-ng, when the installed version offers it.
+
+    chiaki-ng's documented command line has no registration command that we've
+    confirmed, so this reports "not supported" and the caller opens the
+    engine's own pairing window instead. Keeping it as one function means
+    switching to silent pairing later is a one-place change.
+    """
+    return {"ok": False, "supported": False}
+
+
+def registration_window_command(exe: Path, host: str) -> list[str]:
+    """Command that opens chiaki-ng ready for pairing."""
+    return [str(exe)]
+
+
+# ---------------------------------------------------------------------------
 # Settings store
 # ---------------------------------------------------------------------------
 class SettingsStore(Protocol):

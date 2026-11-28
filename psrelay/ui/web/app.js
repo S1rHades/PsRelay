@@ -327,129 +327,154 @@
     openModal(m, { prompts: [["cross", "Select"], ["circle", "Back"]], onBack: () => closeModal(m) });
   }
 
-  // ---- add console (Postel's Law: messy input in, clean values out) ----
+  // ------------------------------------------------ pairing (PXPlay-style)
+  // A full-page, step-by-step flow: Find → Link → Pair → Done. Every step is
+  // one decision, reachable with the D-pad, and the scan starts by itself.
+  const P = { step: "find", scanning: false, found: [], host: "", name: "", pin: "", msg: "", watch: 0 };
+  const STEPS = [["find", "Find your PS5"], ["link", "Link code"], ["pair", "Pair"], ["done", "Done"]];
+
   function openAdd() {
-    const m = $("#modal-add");
-    const A = { host: "", hostErr: "", nickname: S.registered[0] || "", name: "", pin: "", pinMsg: "", found: [] };
-    function render() {
-      const focusedId = NAV.top().root === m && NAV.top().focused ? NAV.top().focused.id : null;
-      const reg = S.registered;
-      if (!S.chiakiFound) {
-        m.innerHTML = `<h2>Install chiaki-ng first</h2>
-          <p>PSRelay streams through <b>chiaki-ng</b>, a free, open-source Remote Play app. It isn't installed on this PC yet.</p>
-          <p style="font-size:15px;color:var(--text-2)">1. Choose <b>Get chiaki-ng</b>. Your browser opens its official download page.<br>
-          2. Download the Windows installer (<b>chiaki-ng-Win…setup.exe</b>) and install it. Or unzip the portable version into a <b>chiaki-ng</b> folder next to PSRelay.exe.<br>
-          3. Come back and choose <b>Check again</b>.</p>
-          <div class="actions"><span class="btn primary" data-focus id="ci-get">Get chiaki-ng</span><span class="btn" data-focus id="ci-again">Check Again</span><span class="btn" data-focus id="f-cancel">Cancel</span></div>`;
-        $("#ci-get", m).addEventListener("confirm", async () => { await api.open_chiaki_download(); toast("Download page opened in your browser.", "info", 4000); });
-        $("#ci-again", m).addEventListener("confirm", async () => {
-          const r = await api.refresh_registered(); S.chiakiFound = r.chiaki_found; S.registered = r.registered;
-          if (!S.chiakiFound) return toast("Still can't find chiaki-ng. If you put it somewhere unusual, set its folder in Settings → Advanced.", "warn", 6000);
-          toast("chiaki-ng found."); A.nickname = S.registered[0] || ""; render(); NAV.setFocus($("[data-focus]", m));
-        });
-        $("#f-cancel", m).addEventListener("confirm", () => closeModal(m));
-        const back = focusedId && $(`#${focusedId}`, m);
-        if (back) NAV.setFocus(back, { instant: true, silent: true });
-        return;
-      }
-      m.innerHTML = `<h2>Add a console</h2>
-        <p>Turn your PS5 on, connected to the same network as this PC.</p>
-        <div class="field" data-focus id="f-host"><div class="flabel">IP address</div><div class="fvalue ${A.host ? "" : "placeholder"}">${esc(A.host || "e.g. 192.168.1.20")}</div></div>
-        <div class="ferror">${esc(A.hostErr)}</div>
-        <div class="chips">${A.found.map((f, i) => `<span class="chip ${f.host === A.host ? "on" : ""}" data-focus id="fd-${i}">${esc(f.name)} · ${esc(f.host)}${f.awake ? "" : " (rest)"}</span>`).join("")}
-          <span class="chip" data-focus id="f-find">Find on my network</span></div>
-        <div class="flabel" style="margin-top:16px;color:var(--text-3);font-size:13px">chiaki-ng registration</div>
-        ${reg.length
-          ? `<div class="chips">${reg.map((n, i) => `<span class="chip ${n === A.nickname ? "on" : ""}" data-focus id="rg-${i}">${esc(n)}</span>`).join("")}<span class="chip" data-focus id="f-refresh">Refresh</span><span class="chip" data-focus id="f-psn">Register another (PSN)</span></div>`
-          : `<p style="margin:8px 0 6px;font-size:15px">This console isn't registered with chiaki-ng yet. The easiest way is <b>Sign in with PSN</b>: chiaki-ng opens, you sign in to your PlayStation account in its <b>Register</b> dialog, and it fills in your account for you. On the PS5, get the 8-digit PIN from <b>Settings → System → Remote Play → Link Device</b>. PSRelay notices the new console when you come back.</p>
-             <div class="chips"><span class="chip on" data-focus id="f-psn">Sign in with PSN</span></div>
-             <div class="field" data-focus id="f-pin"><div class="flabel">PIN (optional helper)</div><div class="fvalue ${A.pin ? "" : "placeholder"}">${esc(A.pin ? A.pin.replace(/(\d{4})(\d{4})/, "$1 $2") : "8 digits")}</div></div>
-             <div class="ferror ${A.pinMsg.startsWith("Copied") ? "fok" : ""}">${esc(A.pinMsg)}</div>
-             <div class="chips"><span class="chip" data-focus id="f-register">Register with PIN only</span><span class="chip" data-focus id="f-refresh">I've registered: refresh</span></div>`}
-        <div class="field" data-focus id="f-name" style="margin-top:14px"><div class="flabel">Name (optional)</div><div class="fvalue ${A.name ? "" : "placeholder"}">${esc(A.name || A.nickname || "Living Room PS5")}</div></div>
-        <div class="actions"><span class="btn primary" data-focus id="f-save">Save Console</span><span class="btn" data-focus id="f-cancel">Cancel</span></div>`;
-      wire();
-      const back = focusedId && $(`#${focusedId}`, m);
-      if (back) NAV.setFocus(back, { instant: true, silent: true });
+    Object.assign(P, { step: S.chiakiFound ? "find" : "engine", found: [], host: "", name: "", pin: "", msg: "" });
+    $("#pair").classList.add("show");
+    NAV.push({ root: $("#pair"), prompts: [["cross", "Select"], ["circle", "Back"]], onBack: pairBack });
+    renderPair();
+    if (P.step === "find") scan();
+  }
+  function closePair() {
+    clearInterval(P.watch);
+    $("#pair").classList.remove("show");
+    if (NAV.top().root === $("#pair")) NAV.pop();
+    renderConsoles(); if ($("#settings").classList.contains("show")) renderConsolesPanel();
+  }
+  function pairBack() {
+    const order = ["find", "link", "pair"];
+    const i = order.indexOf(P.step);
+    if (i > 0 && P.step !== "pair") { P.step = order[i - 1]; P.msg = ""; renderPair(); }
+    else closePair();
+  }
+  function go(step) { P.step = step; P.msg = ""; renderPair(); }
+
+  async function scan() {
+    P.scanning = true; renderPair();
+    try { P.found = await api.discover(); } catch { P.found = []; }
+    P.scanning = false;
+    if (P.step === "find") renderPair();
+  }
+
+  function renderPair() {
+    const el = $("#pair-body");
+    const idx = STEPS.findIndex(([k]) => k === P.step);
+    $("#pair-steps").innerHTML = STEPS.map(([k, t], i) => `<span class="pstep ${i < idx ? "done" : i === idx ? "now" : ""}"><b>${i < idx ? "✓" : i + 1}</b>${t}</span>`).join("");
+    const paired = new Set(S.cfg.consoles.map((c) => c.host));
+    let html = "";
+    if (P.step === "engine") {
+      html = `<h2>The streaming engine is missing</h2>
+        <p class="lead">PSRelay normally includes chiaki-ng, its streaming engine. It isn't in this copy, which usually means the zip was only partly extracted.</p>
+        <p class="lead">Extract the whole PSRelay zip again, or point PSRelay at a chiaki-ng folder in Settings → Consoles &amp; Pairing.</p>
+        <div class="actions"><span class="btn primary" data-focus id="pp-recheck">Check Again</span><span class="btn" data-focus id="pp-close">Close</span></div>`;
+    } else if (P.step === "find") {
+      const cards = P.found.map((f, i) => `<div class="pcard" data-focus id="pf-${i}">
+          <div class="pcard-art">${GLYPH.console}</div>
+          <div class="pcard-name">${esc(f.name)}</div>
+          <div class="pcard-sub"><span class="dot ${f.awake ? "good" : "warn"}"></span>${f.awake ? "On" : "Rest mode"} · ${esc(f.host)}</div>
+          ${paired.has(f.host) ? `<div class="pcard-tag">Already paired</div>` : ""}</div>`).join("");
+      html = `<h2>Choose your PS5</h2>
+        <p class="lead">${P.scanning ? "Looking for PlayStation consoles on your network…" : P.found.length ? "These consoles are on your network. Choose the one to pair." : "No console answered. Make sure it's switched on (or in rest mode with Remote Play allowed) and on the same network as this PC."}</p>
+        <div class="pcards">${cards}
+          <div class="pcard alt" data-focus id="pf-ip"><div class="pcard-art big">⌨</div><div class="pcard-name">Enter IP address</div><div class="pcard-sub">PS5: Settings → Network → Connection Status</div></div>
+          <div class="pcard alt" data-focus id="pf-scan"><div class="pcard-art big">${P.scanning ? "…" : "↻"}</div><div class="pcard-name">${P.scanning ? "Searching" : "Search again"}</div></div>
+        </div>${P.msg ? `<p class="ferror">${esc(P.msg)}</p>` : ""}`;
+    } else if (P.step === "link") {
+      const f = P.found.find((x) => x.host === P.host);
+      html = `<h2>Link ${esc(P.name || "your PS5")}</h2>
+        <div class="plink">
+          <ol class="phow">
+            <li>On your PS5, open <b>Settings</b></li>
+            <li>Go to <b>System → Remote Play</b></li>
+            <li>Choose <b>Link Device</b>. Your PS5 shows an 8-digit code</li>
+          </ol>
+          <div>
+            <div class="field pcode" data-focus id="pl-code"><div class="flabel">Code shown on your PS5</div><div class="fvalue ${P.pin ? "" : "placeholder"}">${P.pin ? esc(P.pin.replace(/(\d{4})(\d{4})/, "$1 $2")) : "Select to enter"}</div></div>
+            <div class="ferror">${esc(P.msg)}</div>
+            ${f && !f.awake ? `<p class="lead" style="color:var(--warn)">This console is in rest mode. Turn it on first. Linking only works while it's on.</p>` : ""}
+            <div class="actions"><span class="btn primary" data-focus id="pl-next" ${P.pin ? "" : "disabled"}>Pair</span><span class="btn" data-focus id="pl-back">Back</span></div>
+          </div>
+        </div>`;
+    } else if (P.step === "pair") {
+      html = `<h2>Pairing with ${esc(P.name || P.host)}</h2>
+        <div class="progress" style="max-width:640px"><i style="transform:scaleX(${P.handoff ? 0.7 : 0.4});transition:transform 1.2s"></i></div>
+        ${P.handoff ? `<p class="lead" style="margin-top:22px">The pairing window has opened. Choose <b>PS5</b>, check the address <b>${esc(P.host)}</b>, then paste the code with <b>Ctrl+V</b> (already copied) and confirm.${P.needsPsn ? " If it asks for your PSN account, use its sign-in button." : ""}</p>
+          <p class="lead">PSRelay finishes by itself once the console is paired. Keep this screen open.</p>` : `<p class="lead" style="margin-top:22px">Talking to your PS5…</p>`}
+        <p class="ferror">${esc(P.msg)}</p>
+        <div class="actions"><span class="btn" data-focus id="pp-cancel">Cancel</span></div>`;
+    } else if (P.step === "done") {
+      html = `<h2>Paired with ${esc(P.name)}</h2>
+        <p class="lead">You're all set. ${esc(P.name)} is on your home screen.</p>
+        <div class="actions"><span class="btn primary" data-focus id="pd-connect">Connect Now</span><span class="btn" data-focus id="pd-home">Done</span></div>`;
     }
-    // After handing off to chiaki-ng, poll for the new registration so the
-    // user doesn't have to press Refresh.
-    let watching = 0;
-    function watchForRegistration() {
-      clearInterval(watching);
-      const before = S.registered.length;
-      let tries = 0;
-      watching = setInterval(async () => {
-        if (!m.classList.contains("show") || ++tries > 90) return clearInterval(watching);
-        const r = await api.refresh_registered();
-        if (r.registered.length > before) {
-          clearInterval(watching);
-          S.registered = r.registered; A.nickname = r.registered[r.registered.length - 1];
-          render(); toast(`Registered ${A.nickname}. Check the IP address, then Save Console.`);
-        }
-      }, 4000);
+    el.innerHTML = html;
+    wirePair();
+    const first = el.querySelector("[data-focus]:not([disabled])");
+    if (first) NAV.setFocus(P.step === "link" && !P.pin ? $("#pl-code") : first, { instant: true });
+  }
+
+  function wirePair() {
+    const on = (id, f) => { const n = $(id); if (n) n.addEventListener("confirm", f); };
+    on("#pp-close", closePair);
+    on("#pp-recheck", async () => { const r = await api.refresh_registered(); S.chiakiFound = r.chiaki_found; S.registered = r.registered; if (S.chiakiFound) { go("find"); scan(); } else toast("Still not found.", "warn"); });
+    P.found.forEach((f, i) => on(`#pf-${i}`, () => { P.host = f.host; P.name = f.name; P.pin = ""; go("link"); }));
+    on("#pf-scan", () => { if (!P.scanning) scan(); });
+    on("#pf-ip", async () => {
+      const v = await OSK.open({ layout: "ip", value: P.host, placeholder: "192.168.1.20", max: 39 });
+      if (v === null) return;
+      const r = await api.validate_host(v);
+      if (r.error) { P.msg = r.error; return renderPair(); }
+      P.host = r.value; P.name = P.name || "PS5"; go("link");
+    });
+    on("#pl-code", async () => {
+      const v = await OSK.open({ layout: "pin", value: P.pin, placeholder: "12345678", max: 9 });
+      if (v === null) return;
+      const r = await api.validate_pin(v);
+      P.pin = r.value || ""; P.msg = r.error || ""; renderPair();
+      if (P.pin) NAV.setFocus($("#pl-next"));
+    });
+    on("#pl-back", () => go("find"));
+    on("#pl-next", startPairing);
+    on("#pp-cancel", () => { clearInterval(P.watch); go("link"); });
+    on("#pd-home", closePair);
+    on("#pd-connect", () => { const i = S.cfg.consoles.findIndex((c) => c.host === P.host); closePair(); if (i >= 0) connect(i); });
+  }
+
+  async function startPairing() {
+    if (!P.pin) return;
+    P.handoff = false; go("pair");
+    const before = new Set(S.registered);
+    const r = await api.pair_console(P.host, P.pin);
+    if (r.ok) return finishPairing(r.nickname);
+    if (r.error && !r.handoff) { P.msg = r.error; return renderPair(); }
+    // The engine has no silent pairing: open its pairing window with the code ready.
+    try { await navigator.clipboard.writeText(P.pin); } catch {}
+    P.handoff = true; P.needsPsn = !!r.needs_psn; renderPair();
+    clearInterval(P.watch);
+    let tries = 0;
+    P.watch = setInterval(async () => {
+      if (P.step !== "pair" || ++tries > 150) return clearInterval(P.watch);
+      const rr = await api.refresh_registered();
+      const added = rr.registered.filter((n) => !before.has(n));
+      if (added.length) { clearInterval(P.watch); S.registered = rr.registered; finishPairing(added[added.length - 1]); }
+    }, 2000);
+  }
+
+  async function finishPairing(nickname) {
+    const name = P.name && P.name !== "PS5" ? P.name : nickname;
+    const existing = S.cfg.consoles.findIndex((c) => c.host === P.host);
+    if (existing < 0) {
+      const res = await api.add_console(name, P.host, nickname);
+      if (!res.ok) { P.msg = res.error; return renderPair(); }
+      S.cfg = res.config;
     }
-    function wire() {
-      $("#f-host", m).addEventListener("confirm", async () => {
-        const v = await OSK.open({ layout: "ip", value: A.host, placeholder: "192.168.1.20", max: 39 });
-        if (v === null) return;
-        const r = await api.validate_host(v);
-        A.host = r.value || v; A.hostErr = r.error || ""; render();
-      });
-      $("#f-find", m).addEventListener("confirm", async () => {
-        toast("Looking for consoles…");
-        A.found = await api.discover();
-        if (!A.found.length) toast("No console answered. Check it's on, or type its IP.", "warn");
-        else if (!A.host) { A.host = A.found[0].host; A.hostErr = ""; }
-        render();
-      });
-      A.found.forEach((f, i) => $(`#fd-${i}`, m).addEventListener("confirm", () => { A.host = f.host; A.hostErr = ""; render(); }));
-      S.registered.forEach((n, i) => { const c = $(`#rg-${i}`, m); if (c) c.addEventListener("confirm", () => { A.nickname = n; render(); }); });
-      const refresh = $("#f-refresh", m);
-      if (refresh) refresh.addEventListener("confirm", async () => {
-        const r = await api.refresh_registered(); S.registered = r.registered; S.chiakiFound = r.chiaki_found;
-        if (!A.nickname && S.registered.length) A.nickname = S.registered[0];
-        render(); toast(S.registered.length ? "Registration found" : "Nothing registered in chiaki-ng yet", S.registered.length ? "info" : "warn");
-      });
-      const pin = $("#f-pin", m);
-      if (pin) pin.addEventListener("confirm", async () => {
-        const v = await OSK.open({ layout: "pin", value: A.pin, placeholder: "12345678", max: 8 });
-        if (v === null) return;
-        const r = await api.validate_pin(v);
-        if (r.error) { A.pin = v; A.pinMsg = r.error; }
-        else {
-          A.pin = r.value;
-          try { await navigator.clipboard.writeText(r.value); A.pinMsg = "Copied. Paste it into chiaki-ng's Register dialog."; }
-          catch { A.pinMsg = "PIN looks right. Type it into chiaki-ng's Register dialog."; }
-        }
-        render();
-      });
-      const psn = $("#f-psn", m);
-      if (psn) psn.addEventListener("confirm", async () => {
-        const r = await api.open_chiaki_for_registration();
-        if (!r.ok) return toast(r.error, "warn");
-        toast("chiaki-ng is open. Choose Register, sign in to PSN, enter the PIN, then come back here.", "info", 7000);
-        watchForRegistration();
-      });
-      const reg = $("#f-register", m);
-      if (reg) reg.addEventListener("confirm", async () => { const r = await api.open_chiaki_for_registration(); if (!r.ok) return toast(r.error, "warn"); watchForRegistration(); });
-      $("#f-name", m).addEventListener("confirm", async () => {
-        const v = await OSK.open({ layout: "text", value: A.name, placeholder: A.nickname || "Living Room PS5", max: 40 });
-        if (v !== null) { A.name = v; render(); }
-      });
-      $("#f-save", m).addEventListener("confirm", async () => {
-        const r = await api.validate_host(A.host);
-        if (r.error) { A.hostErr = r.error; render(); NAV.setFocus($("#f-host", m)); return; }
-        if (!A.nickname) { toast("Register the console in chiaki-ng first, then refresh.", "warn"); return; }
-        const res = await api.add_console(A.name, r.value, A.nickname);
-        if (!res.ok) return toast(res.error, "warn");
-        S.cfg = res.config; S.focusIndex = S.cfg.consoles.length - 1;
-        closeModal(m); renderConsoles(); toast("Console added");
-      });
-      $("#f-cancel", m).addEventListener("confirm", () => closeModal(m));
-    }
-    render();
-    openModal(m, { prompts: [["cross", "Select"], ["circle", "Cancel"]], onBack: () => closeModal(m) });
+    S.focusIndex = Math.max(0, S.cfg.consoles.findIndex((c) => c.host === P.host));
+    P.name = name; go("done");
   }
 
   // ------------------------------------------------------------ updates

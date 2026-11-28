@@ -186,6 +186,30 @@ body.streaming #ambient { display: none; }
 .row .badge-pill { font-size: 12px; padding: 3px 10px; border-radius: 999px; background: rgba(79,209,165,0.16); color: var(--good); }
 .row .badge-pill.warn { background: rgba(255,200,87,0.16); color: var(--warn); }
 
+/* ---------- Pairing page ---------- */
+#pair { z-index: 22; }
+.psteps { display: flex; gap: 26px; padding: 4px 56px 18px; color: var(--text-3); font-size: 15px; }
+.pstep { display: inline-flex; align-items: center; gap: 10px; }
+.pstep b { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; border: 2px solid rgba(255,255,255,0.25); font-size: 12px; }
+.pstep.now { color: var(--text); } .pstep.now b { border-color: #fff; }
+.pstep.done { color: var(--text-2); } .pstep.done b { background: var(--good); border-color: var(--good); color: #062018; }
+.pair-body { flex: 1; padding: 10px 56px 90px; overflow-y: auto; }
+.pair-body h2 { margin: 0 0 8px; font-size: 30px; font-weight: 600; }
+.pair-body .lead { color: var(--text-2); font-size: 16px; line-height: 1.55; max-width: 760px; margin: 0 0 18px; }
+.pcards { display: flex; flex-wrap: wrap; gap: 22px; padding: 14px 4px; }
+.pcard { width: 230px; height: 240px; border-radius: var(--radius); padding: 18px; display: flex; flex-direction: column; gap: 6px;
+  background: linear-gradient(160deg, rgba(255,255,255,0.12), rgba(255,255,255,0.03)); border: 1px solid var(--glass-border); }
+.pcard.focused { transform: scale(1.05); }
+.pcard.alt { background: rgba(255,255,255,0.035); border-style: dashed; }
+.pcard-art { flex: 1; display: grid; place-items: center; } .pcard-art svg { width: 84px; height: 84px; }
+.pcard-art.big { font-size: 46px; color: var(--text-2); }
+.pcard-name { font-size: 18px; font-weight: 600; } .pcard-sub { font-size: 13px; color: var(--text-3); display: flex; gap: 6px; align-items: center; }
+.pcard-tag { font-size: 12px; color: var(--good); }
+.plink { display: grid; grid-template-columns: minmax(280px, 420px) minmax(320px, 480px); gap: 48px; margin-top: 18px; align-items: start; }
+.phow { margin: 0; padding-left: 22px; font-size: 18px; line-height: 2; color: var(--text-2); }
+.phow b { color: var(--text); }
+.pcode .fvalue { font-size: 34px; letter-spacing: 4px; }
+
 /* ---------- Modal ---------- */
 .modal {
   position: fixed; left: 50%; top: 50%; z-index: 31; width: min(760px, 92vw);
