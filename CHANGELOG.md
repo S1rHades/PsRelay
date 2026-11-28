@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.4
 
 ### Settings is now a full page
 - Settings opens as its own full screen, laid out like the PS5's: **Streaming**, **Network & Recovery**, **Consoles & Pairing** and **System** on the left, their options on the right. Circle steps back from the options to the list, then closes Settings
