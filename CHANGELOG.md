@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.8
 
 ### Play away from home
 - When your PS5 isn't on the network you're on and you're signed in to PSN, **Connect goes through PSN automatically**, the way PXPlay connects over the internet. At home PSRelay still connects directly, which is the fastest path, so nothing changes there
