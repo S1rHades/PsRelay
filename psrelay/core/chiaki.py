@@ -56,6 +56,18 @@ def candidate_dirs() -> list[Path]:
     return dirs
 
 
+def bundled_dir() -> Path | None:
+    """Where the release zip puts chiaki-ng: PSRelay/chiaki-ng/ next to PSRelay.exe."""
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent / "chiaki-ng"
+    return None
+
+
+def is_bundled(exe: Path | None) -> bool:
+    b = bundled_dir()
+    return bool(exe and b and b in Path(exe).resolve().parents)
+
+
 def find_chiaki(configured: str = "") -> Path | None:
     if configured:
         p = Path(configured).expanduser()
@@ -68,6 +80,12 @@ def find_chiaki(configured: str = "") -> Path | None:
         for name in EXE_NAMES:
             if (d / name).is_file():
                 return d / name
+        # A portable zip may unpack into one extra folder level.
+        if d.is_dir():
+            for sub in sorted(p for p in d.iterdir() if p.is_dir()):
+                for name in EXE_NAMES:
+                    if (sub / name).is_file():
+                        return sub / name
     for name in EXE_NAMES:
         found = shutil.which(name)
         if found:

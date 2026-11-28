@@ -29,6 +29,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Fetch chiaki-ng (bundled engine)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/fetch_chiaki.ps1
       - name: Build PSRelay.exe
         shell: pwsh
         run: ./scripts/build.ps1

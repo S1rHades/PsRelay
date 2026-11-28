@@ -47,6 +47,7 @@ class Api:
             "version": __version__,
             "config": _config_for_ui(s.cfg),
             "chiaki_found": str(s.chiaki_exe) if s.chiaki_exe else "",
+            "chiaki_bundled": chiaki.is_bundled(s.chiaki_exe),
             "registered": s.registered,
             "streaming": bool(s.session and s.session.active),
             "controller": s.gamepad.battery if s.gamepad else None,
@@ -289,7 +290,7 @@ class Shell:
     def refresh_chiaki(self):
         self.chiaki_exe = chiaki.find_chiaki(self.cfg.chiaki_path)
         self.registered = chiaki.list_registered(self.chiaki_exe) if self.chiaki_exe else []
-        self._push(self.main, {"type": "chiaki", "found": str(self.chiaki_exe or ""), "registered": self.registered})
+        self._push(self.main, {"type": "chiaki", "found": str(self.chiaki_exe or ""), "bundled": chiaki.is_bundled(self.chiaki_exe), "registered": self.registered})
 
     def refresh_chiaki_async(self):
         threading.Thread(target=self.refresh_chiaki, daemon=True).start()

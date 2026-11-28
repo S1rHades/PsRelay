@@ -109,6 +109,15 @@ def main() -> int:
         log("FAIL: PSRelay doesn't start from a downloaded-style build")
         return 1
     log("startup: PASS")
+    if (DIST / "chiaki-ng").is_dir():
+        diag = Path(os.environ.get("APPDATA", "")) / "PSRelay" / "diagnostics.txt"
+        subprocess.run([str(EXE), "--dry-run"], timeout=TIMEOUT)
+        text = diag.read_text(encoding="utf-8", errors="replace") if diag.exists() else ""
+        print(text, flush=True)
+        if str(DIST / "chiaki-ng") not in text:
+            log("FAIL: PSRelay didn't pick up its built-in chiaki-ng")
+            return 1
+        log("built-in chiaki-ng: found and used")
     if not update_swap_test():
         return 1
     log("PASS")

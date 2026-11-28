@@ -48,6 +48,12 @@ jobs:
           "tag=$tag" >> $env:GITHUB_OUTPUT
           "exists=$($exists.ToString().ToLower())" >> $env:GITHUB_OUTPUT
           if ($exists) { Write-Host "$tag is already released; nothing to do." }
+      - name: Fetch chiaki-ng (bundled engine)
+        if: steps.ver.outputs.exists == 'false'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/fetch_chiaki.ps1
       - name: Build (runs the tests first)
         if: steps.ver.outputs.exists == 'false'
         shell: pwsh

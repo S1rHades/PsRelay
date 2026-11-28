@@ -157,25 +157,34 @@ body.streaming #ambient { display: none; }
 .chev { opacity: 0; transition: opacity var(--t-fast); font-size: 20px; }
 .row.focused .chev { opacity: 0.8; }
 .seg { display: flex; gap: 6px; }
-.seg span { padding: 6px 14px; border-radius: 999px; font-size: 15px; color: var(--text-3); }
+.seg span { white-space: nowrap; padding: 6px 14px; border-radius: 999px; font-size: 15px; color: var(--text-3); }
 .seg span.on { background: rgba(255,255,255,0.92); color: #0b1020; font-weight: 600; }
 .meter { width: 220px; height: 6px; border-radius: 6px; background: rgba(255,255,255,0.12); overflow: hidden; }
 .meter i { display: block; height: 100%; background: linear-gradient(90deg, var(--accent), #8fc1ff); transform-origin: left; transition: transform var(--t) var(--ease); }
 
-/* ---------- Drawer (progressive disclosure) ---------- */
-.scrim { position: fixed; inset: 0; background: rgba(2,4,10,0.6); opacity: 0; pointer-events: none; transition: opacity var(--t) var(--ease); z-index: 20; }
-.scrim.show { opacity: 1; pointer-events: auto; }
-.drawer {
-  position: fixed; top: 0; right: 0; bottom: 0; width: min(640px, 92vw); z-index: 21;
-  background: rgba(12, 18, 34, 0.86); backdrop-filter: blur(28px); -webkit-backdrop-filter: blur(28px);
-  border-left: 1px solid var(--glass-border); padding: 36px 34px 90px;
-  transform: translateX(105%); transition: transform var(--t-slow) var(--ease-out);
-  overflow-y: auto; scrollbar-width: none;
+/* ---------- Settings page (full screen, PS5 layout) ---------- */
+.settings-page {
+  position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column;
+  background: radial-gradient(120% 90% at 80% -10%, #13234a 0%, #0a1020 40%, var(--bg) 80%);
+  opacity: 0; transform: scale(1.02); pointer-events: none;
+  transition: opacity var(--t) var(--ease), transform var(--t-slow) var(--ease-out);
 }
-.drawer.show { transform: none; }
-.drawer h2 { margin: 0 0 6px; font-size: 28px; font-weight: 600; }
-.drawer .lead { color: var(--text-3); margin: 0 0 22px; font-size: 14px; line-height: 1.5; }
-.drawer .list { max-width: none; }
+.settings-page.show { opacity: 1; transform: none; pointer-events: auto; }
+.set-head { display: flex; align-items: baseline; gap: 14px; padding: 30px 56px 8px; }
+.set-head h1 { margin: 0; font-size: 34px; font-weight: 600; }
+.set-ver { color: var(--text-3); font-size: 15px; }
+.set-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 330px 1fr; gap: 40px; padding: 18px 56px 80px; }
+.set-nav { display: flex; flex-direction: column; gap: 8px; }
+.set-cat { height: 62px; border-radius: var(--radius-sm); padding: 0 20px; display: flex; align-items: center; gap: 16px; font-size: 19px; font-weight: 500; color: var(--text-2); }
+.set-cat.current { background: var(--glass); color: var(--text); }
+.set-cat.focused { background: var(--glass-strong); color: var(--text); }
+.set-ico { width: 26px; text-align: center; opacity: 0.85; }
+.set-panels { overflow-y: auto; scrollbar-width: none; padding: 6px 8px 40px 6px; }
+.set-panel h2 { margin: 2px 0 6px; font-size: 26px; font-weight: 600; }
+.set-panel .lead { color: var(--text-3); margin: 0 0 20px; font-size: 14px; line-height: 1.5; }
+.set-panel .list { max-width: 920px; }
+.row .badge-pill { font-size: 12px; padding: 3px 10px; border-radius: 999px; background: rgba(79,209,165,0.16); color: var(--good); }
+.row .badge-pill.warn { background: rgba(255,200,87,0.16); color: var(--warn); }
 
 /* ---------- Modal ---------- */
 .modal {
@@ -231,7 +240,7 @@ body.streaming #ambient { display: none; }
 .scrim.osk-scrim { z-index: 40; background: rgba(2,4,10,0.35); }
 
 /* ---------- Bottom prompts (Recognition over Recall) ---------- */
-.prompts { display: flex; align-items: center; justify-content: flex-end; gap: 28px; padding: 0 44px; font-size: 15px; color: var(--text-2); position: relative; z-index: 50; }
+.prompts { display: flex; align-items: center; justify-content: flex-end; gap: 28px; padding: 0 44px; font-size: 15px; color: var(--text-2); position: fixed; left: 0; right: 0; bottom: 0; height: 64px; z-index: 50; }
 .prompt { display: inline-flex; align-items: center; gap: 9px; }
 .glyph { width: 24px; height: 24px; display: inline-block; vertical-align: middle; }
 .glyph-pill { display: inline-grid; place-items: center; height: 22px; min-width: 30px; padding: 0 6px; border-radius: 6px; border: 1.5px solid rgba(255,255,255,0.7); font-size: 11px; font-weight: 700; letter-spacing: 0.3px; }

@@ -94,17 +94,20 @@
     // screen; Options opens the focused item's own menu.
     prompts: (el) => {
       const onConsole = el && el.classList.contains("card") && el.dataset.index !== "add";
+      if (el && el.id === "gear-icon") return [["cross", "Open Settings"], ["circle", "Back"]];
       return [["cross", el && el.dataset.index === "add" ? "Add" : "Connect"], ...(onConsole ? [["options", "Options"]] : []), ["triangle", "Settings"]];
     },
     onFocus: (el) => { if (el.classList.contains("card")) updateHero(el); },
-    onBack: () => {},
+    // Circle on the gear returns to the console you were on.
+    onBack: () => { const f = NAV.top().focused; if (f && f.id === "gear-icon") NAV.setFocus($(`#card-${S.focusIndex}`) || $("#card-add")); },
     onAction: (a, el) => {
-      if (a === "triangle") { openDrawer(); return true; }
+      // PS5: Triangle jumps focus to the Settings gear; Cross then opens it.
+      if (a === "triangle") { NAV.setFocus($("#gear-icon")); return true; }
       if (a === "options" && el && el.classList.contains("card") && el.dataset.index !== "add") { openOptions(+el.dataset.index); return true; }
       return false;
     },
   };
-  $("#gear-icon").addEventListener("confirm", () => openDrawer());
+  $("#gear-icon").addEventListener("confirm", () => openSettings());
 
   // ------------------------------------------------------- stream settings
   const codecLabel = (c) => ({ h264: "H.264", h265: "HEVC", h265_hdr: "HEVC HDR" })[c] || c;
@@ -120,7 +123,7 @@
     { group: "watchdog", key: "stall_timeout_s", label: "Stall detection", help: "Reconnect when no video arrives for this long.", kind: "range", min: 2, max: 10, step: 1, fmt: (v) => `${v} s` },
     { group: "watchdog", key: "handshake_timeout_s", label: "Connection timeout", help: "How long to wait for the console to start streaming (waking from rest takes longer).", kind: "range", min: 10, max: 60, step: 5, fmt: (v) => `${v} s` },
     { group: "watchdog", key: "max_recoveries", label: "Auto-reconnect attempts", help: "Within two minutes, before PSRelay stops trying.", kind: "range", min: 0, max: 5, step: 1, fmt: (v) => (v ? String(v) : "Off") },
-    { group: "root", key: "chiaki_path", label: "chiaki-ng location", help: "", kind: "text" },
+    { group: "root", key: "chiaki_path", label: "chiaki-ng", help: "", kind: "text" },
     { group: "update", key: "software_update", label: "Software update", help: "", kind: "update" },
     { group: "update", key: "update_access", label: "Update access", help: "", kind: "token" },
     { group: "action", key: "reset", label: "Restore defaults", help: "Stream quality and recovery settings go back to PSRelay's defaults.", kind: "action" },
@@ -148,7 +151,7 @@
     } else if (row.kind === "seg") {
       value = `<span class="chev">‹</span><span class="seg">${row.options.map(([ov, ol]) => `<span class="${ov === v ? "on" : ""}">${ol}</span>`).join("")}</span><span class="chev">›</span>`;
     } else if (row.kind === "text") {
-      value = `<span style="max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(v || (S.chiakiFound ? "Auto: " + S.chiakiFound : "Not found. Select to set"))}</span>`;
+      value = `<span style="max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(v || (S.chiakiBundled ? "Built in · ready" : S.chiakiFound ? "Installed copy" : "Not found. Select to set"))}</span>`;
     } else if (row.kind === "update") {
       value = `<span>${esc(updateLabel())}</span><span class="chev" style="opacity:.8">›</span>`;
     } else if (row.kind === "token") {
@@ -157,7 +160,7 @@
       value = `<span class="chev" style="opacity:.8">›</span>`;
     }
     let help = row.help;
-    if (row.key === "chiaki_path") help = S.chiakiFound ? "Found and ready." : "PSRelay couldn't find chiaki-ng. Point it at the folder that contains chiaki.exe.";
+    if (row.key === "chiaki_path") help = S.chiakiBundled ? "PSRelay's built-in copy is ready. Nothing to install." : S.chiakiFound ? "Using a separately installed chiaki-ng. PSRelay's built-in copy is used when there is one." : "PSRelay couldn't find its built-in chiaki-ng. Re-extract the PSRelay zip, or choose a chiaki.exe folder here.";
     if (row.key === "software_update") help = `You have v${S.update.current || "?"}. PSRelay checks for new versions each time it starts.`;
     if (row.key === "update_access") help = "Only needed while PSRelay's GitHub repository is private: a read-only token lets the updater see new releases.";
     return `<div class="row" data-focus ${row.kind === "range" || row.kind === "seg" ? "data-stepper" : ""} id="${prefix}-${i}">
@@ -208,9 +211,16 @@
     if (chk) chk.addEventListener("confirm", openCheck);
     if (focusedId) { const el = container.querySelector(`#${focusedId}`); if (el) NAV.setFocus(el, { instant: true, silent: true }); }
   }
+  const pick = (keys) => keys.map((k) => ADV_ROWS.find((r) => r.key === k));
+  const NET_ROWS = pick(["hw_decoder", "mtu", "stall_timeout_s", "handshake_timeout_s", "max_recoveries"]);
+  const SYS_ROWS = pick(["software_update", "update_access", "reset"]);
+  const ENG_ROWS = pick(["chiaki_path"]);
+  const LISTS = { st: ["#stream-list", STREAM_ROWS], net: ["#net-list", NET_ROWS], sys: ["#sys-list", SYS_ROWS], eng: ["#eng-list", ENG_ROWS] };
   function rerender(prefix) {
-    if (prefix === "st") renderList($("#stream-list"), STREAM_ROWS, "st");
-    else renderList($("#adv-list"), ADV_ROWS, "adv");
+    if (prefix === "adv") { ["net", "sys"].forEach(rerender); renderConsolesPanel(); return; }
+    if (prefix === "cons") return renderConsolesPanel();
+    const [sel, rows] = LISTS[prefix];
+    if ($(sel)) renderList($(sel), rows, prefix);
   }
 
   let saveTimer = 0;
@@ -230,26 +240,68 @@
     save(); rerender("st"); rerender("adv");
   }
 
-  // ------------------------------------------------------------ drawer
-  function openDrawer() {
-    if (NAV.top().root === $("#drawer")) return;
-    renderList($("#stream-list"), STREAM_ROWS, "st");
-    renderList($("#adv-list"), ADV_ROWS, "adv");
-    $("#drawer").classList.add("show"); $("#drawer-scrim").classList.add("show");
-    NAV.push({
-      root: $("#drawer"),
-      prompts: [["dpad", "Change"], ["cross", "Select"], ["circle", "Close"]],
-      onBack: closeDrawer,
-      onAction: (a) => (a === "triangle" ? (closeDrawer(), true) : false),
-      initial: "#st-0",
-    });
-    $("#drawer").scrollTop = 0;
+  // ------------------------------------------------------- settings page
+  let curCat = "streaming";
+  const catEl = (c) => $(`.set-cat[data-cat="${c}"]`);
+  function showCat(cat) {
+    curCat = cat;
+    document.querySelectorAll(".set-panel").forEach((p) => (p.hidden = p.dataset.panel !== cat));
+    document.querySelectorAll(".set-cat").forEach((c) => c.classList.toggle("current", c.dataset.cat === cat));
+    $(".set-panels").scrollTop = 0;
   }
-  function closeDrawer() {
-    $("#drawer").classList.remove("show"); $("#drawer-scrim").classList.remove("show");
+  function firstInPanel() { return $(`.set-panel[data-panel="${curCat}"] [data-focus]`); }
+
+  function renderConsolesPanel() {
+    const box = $("#cons-list");
+    if (!box || !S.cfg) return;
+    const cons = S.cfg.consoles;
+    box.innerHTML = cons.map((c, i) => {
+      const f = S.found[c.host];
+      const pill = f ? (f.awake ? `<span class="badge-pill">On</span>` : `<span class="badge-pill warn">Rest mode</span>`) : "";
+      return `<div class="row" data-focus id="cp-${i}"><div><div class="label">${esc(c.name)}</div><div class="help">${esc(c.host)} · paired as “${esc(c.nickname)}”</div></div><div class="value">${pill}<span class="chev" style="opacity:.8">›</span></div></div>`;
+    }).join("") +
+      `<div class="row" data-focus id="cp-pair"><div><div class="label">Pair a new console</div><div class="help">Find your PS5, link it with the code it shows, done.</div></div><div class="value"><span class="chev" style="opacity:.8">›</span></div></div>` +
+      `<div class="section-title" style="margin-top:26px">Streaming engine</div><div class="list" id="eng-list"></div>`;
+    cons.forEach((_, i) => $(`#cp-${i}`, box).addEventListener("confirm", () => openOptions(i)));
+    $("#cp-pair", box).addEventListener("confirm", openAdd);
+    rerender("eng");
+  }
+
+  function openSettings(cat) {
+    if (NAV.top().root === $("#settings")) return;
+    ["st", "net", "sys"].forEach(rerender); renderConsolesPanel();
+    showCat(cat || curCat);
+    $("#settings").classList.add("show");
+    NAV.push({
+      root: $("#settings"),
+      initial: `.set-cat[data-cat="${curCat}"]`,
+      prompts: (el) => el && el.classList.contains("set-cat")
+        ? [["cross", "Open"], ["circle", "Back"]]
+        : [["dpad", "Change"], ["cross", "Select"], ["circle", "Back"]],
+      onFocus: (el) => { if (el.classList.contains("set-cat") && el.dataset.cat !== curCat) showCat(el.dataset.cat); },
+      onBack: () => {
+        const f = NAV.top().focused;
+        if (f && !f.classList.contains("set-cat")) NAV.setFocus(catEl(curCat));
+        else closeSettings();
+      },
+      onAction: (a, el) => {
+        if (!el) return false;
+        const inNav = el.classList.contains("set-cat");
+        if (inNav && (a === "right" || a === "cross")) { const t = firstInPanel(); if (t) NAV.setFocus(t); return true; }
+        // Left from a plain row returns to the category list (steppers use Left to change value).
+        if (!inNav && a === "left" && el.dataset.stepper === undefined) { NAV.setFocus(catEl(curCat)); return true; }
+        return false;
+      },
+    });
+  }
+  function closeSettings() {
+    $("#settings").classList.remove("show");
     NAV.pop();
     updateHero($(`#card-${S.focusIndex}`) || $("#card-add"));
+    renderConsoles();
   }
+  // Kept for callers elsewhere in this file.
+  const openDrawer = () => openSettings();
 
   // ------------------------------------------------------------ modals
   function openModal(el, layer) {
@@ -566,7 +618,7 @@
     switch (e.type) {
       case "nav": NAV.action(e.action); break;
       case "chiaki":
-        S.chiakiFound = e.found; S.registered = e.registered;
+        S.chiakiFound = e.found; S.chiakiBundled = !!e.bundled; S.registered = e.registered;
         if (!e.found) toast("chiaki-ng not found. Set its location in Advanced.", "warn");
         break;
       case "progress":
@@ -600,7 +652,7 @@
           toast(`PSRelay v${u.release.version} is available. Open Advanced → Software update.`);
         }
         if ($("#modal-update").classList.contains("show")) openUpdate();
-        if ($("#drawer").classList.contains("show")) rerender("adv");
+        if ($("#settings").classList.contains("show")) rerender("sys");
         break;
       }
     }
@@ -646,7 +698,7 @@
   API.then(async (a) => {
     api = a;
     const st = await api.get_state();
-    S.cfg = st.config; S.registered = st.registered; S.chiakiFound = st.chiaki_found;
+    S.cfg = st.config; S.registered = st.registered; S.chiakiFound = st.chiaki_found; S.chiakiBundled = !!st.chiaki_bundled;
     $("#app-version").textContent = `v${st.version}`;
     if (api.get_update_state) { try { S.update = await api.get_update_state(); } catch {} }
     S.focusIndex = Math.min(S.cfg.last_console || 0, Math.max(0, S.cfg.consoles.length - 1));
