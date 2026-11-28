@@ -78,7 +78,15 @@ class Watchdog:
         kill: Callable[[Handle], None],
         on_change: Callable[[Status], None] | None = None,
         clock: Callable[[], float] = time.monotonic,
+        video_signal_only: bool = False,
     ):
+        # video_signal_only: decide "streaming" only from the engine saying the
+        # video started (handle.video_started), never from network traffic.
+        # Through PSN the console has no local address, so traffic can only be
+        # measured across every adapter, and ordinary background traffic would
+        # look like a stream (v1.14: chiaki-ng restarted in a loop, PSRelay's
+        # engine sat on a black screen).
+        self.video_signal_only = video_signal_only
         self.cfg = settings.normalised()
         self._launch = launch
         self._kill = kill
@@ -160,11 +168,22 @@ class Watchdog:
             self._hung_since = None
 
         if st == State.STARTING:
-            if kbps is not None and kbps >= self.cfg.stall_min_kbps:
+            signal = getattr(self.handle, "video_started", None)  # None: this engine can't say
+            if signal:
+                self._low_since = None
+                self._set(State.STREAMING, "Streaming")
+            elif not self.video_signal_only and kbps is not None and kbps >= self.cfg.stall_min_kbps:
+                # At home the traffic is measured on the adapter that reaches
+                # the console, so it's a reliable sign on its own.
                 self._low_since = None
                 self._set(State.STREAMING, "Streaming")
             elif now - self._started_at >= self.cfg.handshake_timeout_s:
-                self._fault("No video arrived from the console")
+                if self.video_signal_only and not getattr(self.handle, "saw_output", True):
+                    # The engine shows no log at all, so it can't tell us: trust
+                    # the running process rather than kill a stream that works.
+                    self._set(State.STREAMING, "Streaming")
+                else:
+                    self._fault("No video arrived from the console")
             return
 
         # STREAMING

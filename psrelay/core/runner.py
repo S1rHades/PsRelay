@@ -29,6 +29,12 @@ BELOW_NORMAL_PRIORITY_CLASS = 0x00004000
 NORMAL_PRIORITY_CLASS = 0x00000020
 
 
+# Log lines that mean the video really started. PSRelay's engine prints
+# FIRST_FRAME; chiaki-ng prints libchiaki's log (lib/src/streamconnection.c,
+# videoreceiver.c) once the console starts streaming.
+VIDEO_MARKERS = ("FIRST_FRAME", "successfully received streaminfo", "BANG received", "Video Profiles:")
+
+
 class ChiakiProcess:
     """A launched chiaki-ng, adapted to the watchdog's Handle protocol."""
 
@@ -60,6 +66,8 @@ class ChiakiProcess:
         self.probe = ProcessProbe(self.proc.pid)
         self.traffic = traffic
         self.on_line = on_line
+        self.saw_output = False
+        self.video_started = False  # set from the engine's log, see VIDEO_MARKERS
         self.last_lines: list[str] = []
         threading.Thread(target=self._pump, name="chiaki-log", daemon=True).start()
 
@@ -69,6 +77,9 @@ class ChiakiProcess:
         assert self.proc.stdout is not None
         for line in self.proc.stdout:
             self._log.write(line)
+            self.saw_output = True
+            if not self.video_started and any(m in line for m in VIDEO_MARKERS):
+                self.video_started = True
             if self.on_line:
                 try:
                     self.on_line(line)
@@ -340,9 +351,10 @@ class StreamSession:
             wd_settings,
             launch=lambda: ChiakiProcess(cmd, log_path, self.cfg.raise_stream_priority, traffic,
                                          stdin_text() if callable(stdin_text) else stdin_text,
-                                         on_line=self.report.feed_line),
+                                         on_line=self._engine_line),
             kill=kill_tree,
             on_change=self._on_watchdog,
+            video_signal_only=self.mode == "away" or not self.console.host,
         )
         self.watchdog.start()
         self.watchdog.run_in_background()
@@ -374,6 +386,12 @@ class StreamSession:
                 last_send = time.monotonic()
             time.sleep(1.0)
         self.on_event({"type": "notice", "level": "warn", "text": "Your PS5 didn't wake within 30 s. Trying to connect anyway."})
+
+    def _engine_line(self, line: str) -> None:
+        self.report.feed_line(line)
+        # PSRelay's engine says what it's doing while connecting through PSN.
+        if line.startswith("STATUS ") and self.watchdog and self.watchdog.status.state == State.STARTING:
+            self._step(4, line[7:].strip())
 
     def _on_watchdog(self, st: Status) -> None:
         self.report.on_watchdog(st.state.value, st.reason, st.inbound_kbps, st.recoveries)

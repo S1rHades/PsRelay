@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.15
+
+### Fixed: streams through PSN restarting in a loop, or a black screen
+- Through PSN, PSRelay decided a stream had started as soon as **any** network traffic showed up. The console has no local address then, so traffic was counted across every adapter, and ordinary background traffic looked like a stream. A few seconds later, while chiaki-ng was still connecting through PSN, the traffic dipped, PSRelay called it a stall and **restarted chiaki-ng**, again and again. With PSRelay's engine, the same mistake switched PSRelay to its black stream backdrop while the engine was still connecting
+- Now a stream only counts as started when the engine says the video started: PSRelay's engine reports its first frame, and PSRelay reads chiaki-ng's own log for the moment the console starts streaming. At home nothing changes (traffic there is measured on the adapter that reaches the console, so it's reliable)
+- While PSRelay's engine connects through PSN, the connecting screen shows what it's doing ("Asking PSN for your PS5", "Waiting for your PS5 to answer", ...) instead of a black screen
+- Stream summaries no longer count time spent connecting as time played
+
 ## v1.14
 
 ### Stream summary

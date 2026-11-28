@@ -169,3 +169,56 @@ def test_retry_now_skips_the_backoff_and_reports_countdown():
     wd.retry_now()
     wd.tick()
     assert len(launched) == n + 1  # relaunched immediately, no waiting
+
+
+class _Signal:
+    """A running engine that says (or doesn't) when the video started, with busy background traffic."""
+
+    def __init__(self, started=False, saw_output=True):
+        self.video_started, self.saw_output, self.bytes = started, saw_output, 0
+
+    def poll(self):
+        return None
+
+    def inbound_bytes(self):
+        self.bytes += 10_000_000  # lots of unrelated traffic on every adapter
+        return self.bytes
+
+    def is_hung(self):
+        return False
+
+
+def _wd(handle, clock, **kw):
+    from psrelay.core.config import WatchdogSettings
+    from psrelay.core.watchdog import Watchdog
+
+    return Watchdog(WatchdogSettings(handshake_timeout_s=30), launch=lambda: handle, kill=lambda h: None, clock=clock, **kw)
+
+
+def test_through_psn_background_traffic_is_not_a_stream():
+    from psrelay.core.watchdog import State
+
+    t = [0.0]
+    h = _Signal()
+    wd = _wd(h, lambda: t[0], video_signal_only=True)
+    wd.start()
+    for _ in range(20):
+        t[0] += 0.5
+        wd.tick()
+    assert wd.status.state == State.STARTING  # v1.14 wrongly said "streaming" here
+    h.video_started = True
+    t[0] += 0.5
+    wd.tick()
+    assert wd.status.state == State.STREAMING
+
+
+def test_through_psn_engine_without_a_log_is_trusted_not_killed():
+    from psrelay.core.watchdog import State
+
+    t = [0.0]
+    wd = _wd(_Signal(saw_output=False), lambda: t[0], video_signal_only=True)
+    wd.start()
+    for _ in range(70):
+        t[0] += 0.5
+        wd.tick()
+    assert wd.status.state == State.STREAMING and wd.status.recoveries == 0
