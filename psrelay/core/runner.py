@@ -103,7 +103,7 @@ def set_own_priority(background: bool) -> None:
 
 
 class StreamSession:
-    STEPS = ("Locating chiaki-ng", "Applying stream settings", "Tuning network", "Connecting to console", "Streaming")
+    STEPS = ("Locating chiaki-ng", "Applying stream settings", "Tuning network", "Waking your PS5", "Connecting to console", "Streaming")
 
     def __init__(self, cfg: AppConfig, console: Console, on_event: Callable[[dict], None]):
         self.cfg = cfg
@@ -141,6 +141,9 @@ class StreamSession:
             self.on_event({"type": "notice", "level": "info" if ok else "warn", "text": msg})
 
         self._step(3)
+        self._wake_if_needed()
+
+        self._step(4)
         cmd = chiaki.build_stream_command(self.exe, self.console, self.cfg)
         log_path = app_dir() / "logs" / f"chiaki-{datetime.now():%Y%m%d}.log"
         traffic = AdapterTraffic(self.console.host)
@@ -153,9 +156,42 @@ class StreamSession:
         self.watchdog.start()
         self.watchdog.run_in_background()
 
+    WAKE_TIMEOUT_S = 30.0
+
+    def _wake_if_needed(self) -> None:
+        """Wake a console in rest mode, then wait until it reports "on".
+
+        Starting the stream only once the console is fully up avoids a failed
+        handshake followed by watchdog retries, which is slower overall.
+        """
+        from . import network
+
+        state = network.console_awake(self.console.host)
+        if state is not False:  # on, or no answer (chiaki-ng will report it)
+            return
+        host = next((h for h in chiaki.registered_hosts() if h["nickname"] == self.console.nickname), None)
+        cred = chiaki.wake_credential(host["regist_key"]) if host else None
+        if cred is None:
+            self.on_event({"type": "notice", "level": "warn", "text": "Your PS5 is in rest mode and PSRelay couldn't wake it. Press the PS button on a controller paired to it."})
+            return
+        network.send_wakeup(self.console.host, cred)
+        start = time.monotonic()
+        last_send = start
+        while time.monotonic() - start < self.WAKE_TIMEOUT_S:
+            waited = int(time.monotonic() - start)
+            self._step(3, f"Waking your PS5… {waited} s")
+            if network.console_awake(self.console.host) is True:
+                time.sleep(1.5)  # let Remote Play finish starting on the console
+                return
+            if time.monotonic() - last_send > 5:
+                network.send_wakeup(self.console.host, cred)  # UDP can be lost: resend
+                last_send = time.monotonic()
+            time.sleep(1.0)
+        self.on_event({"type": "notice", "level": "warn", "text": "Your PS5 didn't wake within 30 s. Trying to connect anyway."})
+
     def _on_watchdog(self, st: Status) -> None:
         if st.state == State.STREAMING:
-            self._step(4)
+            self._step(5)
             set_own_priority(background=True)
         elif st.state in (State.STOPPED, State.FAILED):
             set_own_priority(background=False)

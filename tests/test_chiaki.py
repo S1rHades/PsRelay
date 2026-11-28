@@ -12,25 +12,31 @@ from psrelay.core.config import AppConfig, Console, StreamSettings
 def test_command_line():
     cfg = AppConfig()
     cmd = chiaki.build_stream_command(chiaki.Path("C:/chiaki/chiaki.exe"), Console("Living", "192.168.1.20", "PS5-123"), cfg)
-    assert cmd[1:4] == ["stream", "PS5-123", "192.168.1.20"]
-    assert "--fullscreen" in cmd and cmd.count("--exit-app-on-stream-exit") == 1
+    # Options before "stream": chiaki-ng treats anything after it as positional.
+    assert cmd[-3:] == ["stream", "PS5-123", "192.168.1.20"]
+    assert cmd.index("--fullscreen") < cmd.index("stream")
+    assert cmd.count("--exit-app-on-stream-exit") == 1 and cmd.index("--exit-app-on-stream-exit") < cmd.index("stream")
+    cfg.dualsense_haptics = True
+    assert "--dualsense" in chiaki.build_stream_command(chiaki.Path("c"), Console("a", "1.2.3.4", "n"), cfg)[:-3]
     cfg.exit_on_stream_end = False
     assert "--exit-app-on-stream-exit" not in chiaki.build_stream_command(chiaki.Path("c"), Console("a", "1.2.3.4", "n"), cfg)
 
 
-def test_settings_written_to_every_known_key_with_backup(tmp_path):
-    store = chiaki.MemoryStore({"settings/bitrate": 10000})
+def test_settings_use_chiaki_ng_formats_with_backup(tmp_path):
+    # Formats from chiaki-ng 1.10.1 gui/src/settings.cpp
+    store = chiaki.MemoryStore({"settings/bitrate_local_ps5": 10000})
     backup = tmp_path / "backup.json"
-    chiaki.apply_stream_settings(store, StreamSettings(bitrate_mbps=40, resolution=720, fps=60, codec="h265_hdr"), backup)
-    assert store.data["settings/bitrate"] == 40000
-    assert store.data["settings/bitrate_local_ps5"] == 40000
-    assert store.data["settings/resolution_local_ps5"] == "720"
-    assert store.data["settings/codec"] == "h265_hdr"
-    assert store.data["settings/hw_decoder"] == "d3d11va"
-    assert json.loads(backup.read_text())["settings/bitrate"] == 10000
-    # A second apply must not overwrite the user's original backup.
+    chiaki.apply_stream_settings(store, StreamSettings(bitrate_mbps=40, resolution=720, fps=60, codec="h265_hdr", hw_decoder="auto"), backup)
+    d = store.data
+    assert d["settings/resolution_local_ps5"] == "720p" and d["settings/resolution_remote_ps5"] == "720p"
+    assert d["settings/fps_local_ps5"] == 60 and isinstance(d["settings/fps_local_ps5"], int)
+    assert d["settings/bitrate_local_ps5"] == 40000 and d["settings/bitrate_remote_ps5"] == 40000
+    assert d["settings/codec_local_ps5"] == "h265_hdr"
+    assert d["settings/hw_decoder"] == "auto"
+    assert "settings/resolution" not in d  # legacy key would trigger chiaki-ng's migration
+    assert json.loads(backup.read_text())["settings/bitrate_local_ps5"] == 10000
     chiaki.apply_stream_settings(store, StreamSettings(bitrate_mbps=15), backup)
-    assert json.loads(backup.read_text())["settings/bitrate"] == 10000
+    assert json.loads(backup.read_text())["settings/bitrate_local_ps5"] == 10000
 
 
 def test_ini_store_preserves_other_keys(tmp_path):
@@ -39,14 +45,34 @@ def test_ini_store_preserves_other_keys(tmp_path):
     store = chiaki.IniStore(ini)
     chiaki.apply_stream_settings(store, StreamSettings(bitrate_mbps=25))
     text = ini.read_text()
-    assert "foo=bar" in text and "log_verbose=true" in text and "bitrate=25000" in text
-    assert store.read("settings/fps") == "60"
+    assert "foo=bar" in text and "log_verbose=true" in text and "bitrate_local_ps5=25000" in text
+    assert store.read("settings/fps_local_ps5") == "60"
+
+
+def test_psn_handoff_writes_chiaki_keys():
+    store = chiaki.MemoryStore()
+    chiaki.write_psn(store, "KgAAAAAAAAA=", "AT", "RT", 0)
+    assert store.data["settings/psn_account_id"] == "KgAAAAAAAAA="
+    assert store.data["settings/psn_refresh_token"] == "RT"
+    assert store.data["settings/psn_auth_token_expiry"].endswith("UTC")
+    chiaki.clear_psn(store)
+    assert store.data["settings/psn_account_id"] == ""
+
+
+def test_qt_bytearray_and_wake_credential():
+    raw = b"1a2b3c4d" + b"\x00" * 8
+    as_reg_binary = ("@ByteArray(" + raw.decode("latin-1") + ")").encode("utf-16-le")
+    assert chiaki.qt_bytearray(as_reg_binary) == raw
+    assert chiaki.qt_bytearray("@ByteArray(abc)") == b"abc"
+    assert chiaki.wake_credential(raw) == 0x1A2B3C4D
+    assert chiaki.wake_credential(b"zz") is None
+    assert chiaki.wake_credential(b"123456789") is None  # longer than 8: chiaki-ng rejects it too
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="uses a shell-script stand-in")
 def test_find_and_list(tmp_path):
     exe = tmp_path / "chiaki"
-    exe.write_text("#!/bin/sh\necho '[I] Qt startup noise'\necho 'PS5-123'\necho 'PS5-456'\n")
+    exe.write_text("#!/bin/sh\necho '[I] Qt startup noise'\necho 'Host: PS5-123 '\necho 'Host: PS5-456 '\n")
     exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
     assert chiaki.find_chiaki(str(tmp_path)) == exe
     assert chiaki.list_registered(exe) == ["PS5-123", "PS5-456"]

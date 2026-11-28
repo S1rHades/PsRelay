@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+Built against chiaki-ng 1.10.1's actual source code, which turned up three bugs that would have stopped streaming or ignored your settings.
+
+### Fixes
+- **Streams now start.** PSRelay put chiaki-ng's options after `stream <console> <address>`, but chiaki-ng reads everything after "stream" as plain words and takes the last one as the address. Options now come first
+- **720p now applies.** chiaki-ng stores resolution as "720p" / "1080p"; PSRelay wrote "720" / "1080", so chiaki-ng ignored it and used 1080p. Frame rate is now stored as a number, as chiaki-ng expects
+- **Paired console names are read correctly.** chiaki-ng lists them as "Host: <name>"; PSRelay kept the "Host:" part, so Connect would have said "No configuration found"
+
+### Wake from rest
+- Connecting to a PS5 in rest mode now wakes it first ("Waking your PS5… N s"), waits until it's fully on, then connects. That's quicker and more reliable than connecting straight away, failing, and retrying. PSRelay sends the wake-up packet itself, so there's no extra program start
+
+### PSN, handed to chiaki-ng
+- Signing in to PSN in PSRelay now also gives chiaki-ng your account (with the same permissions chiaki-ng asks for). Its pairing window then **fills in your account and only asks for the code**, and its PSN remote connection can use your sign-in. Signing out removes it from chiaki-ng too
+
+### Lower latency by default
+- **Video decoder now defaults to Auto**, which lets chiaki-ng use the Vulkan path straight into its Vulkan renderer, with no extra copy of each frame. D3D11VA, Vulkan, CUDA and Software are still there. Existing installs that had the old D3D11VA default move to Auto; a decoder you picked yourself is kept
+- **DualSense haptics** (Settings → Streaming): haptic feedback and adaptive triggers in games, through chiaki-ng's `--dualsense` option. Needs the DualSense plugged in by USB
+
 ## v1.5
 
 ### Sign in to PlayStation Network inside PSRelay

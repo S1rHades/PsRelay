@@ -7,7 +7,7 @@
   function mock() {
     const cfg = {
       chiaki_path: "", chiaki_extra_args: ["--fullscreen"], exit_on_stream_end: true, ps_long_press_ms: 600,
-      stream: { bitrate_mbps: 30, resolution: 1080, fps: 60, codec: "h265", hw_decoder: "d3d11va", mtu: null },
+      stream: { bitrate_mbps: 30, resolution: 1080, fps: 60, codec: "h265", hw_decoder: "auto", mtu: null },
       watchdog: { handshake_timeout_s: 25, stall_timeout_s: 4, stall_min_kbps: 300, hang_timeout_s: 5, max_recoveries: 3, recovery_window_s: 120 },
       consoles: [{ name: "Living Room PS5", host: "192.168.1.20", nickname: "PS5-123" }, { name: "Bedroom PS5", host: "192.168.1.31", nickname: "PS5-456" }],
       last_console: 0, limits: { bitrate: [15, 50], resolutions: [720, 1080], fps: [30, 60] },
@@ -34,10 +34,10 @@
       psn_sign_out: async () => (psnState = { signed_in: false }),
       retry_now: async () => true,
       pair_console: async () => { setTimeout(() => (mockRegistered = [...mockRegistered, "PS5-NEW"]), 1500); return { ok: false, handoff: true, needs_psn: true }; },
-      save_settings: async (d) => { Object.assign(cfg.stream, d.stream || {}); Object.assign(cfg.watchdog, d.watchdog || {}); return { ok: true, config: cfg }; },
+      save_settings: async (d) => { Object.assign(cfg.stream, d.stream || {}); Object.assign(cfg.watchdog, d.watchdog || {}); if ("dualsense_haptics" in d) cfg.dualsense_haptics = d.dualsense_haptics; return { ok: true, config: cfg }; },
       connect: async () => {
         timers.forEach(clearTimeout); timers = [];
-        const steps = ["Locating chiaki-ng", "Applying stream settings", "Tuning network", "Connecting to console", "Streaming"];
+        const steps = ["Locating chiaki-ng", "Applying stream settings", "Tuning network", "Waking your PS5", "Connecting to console", "Streaming"];
         steps.forEach((_, i) => timers.push(setTimeout(() => emit({ type: "progress", step: i, steps }), 250 + i * 450)));
         return { ok: true };
       },

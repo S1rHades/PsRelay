@@ -272,5 +272,5 @@ def recommend(r: Report) -> Recommendation:
     else:
         reasons["mtu"] = "Your network's default is fine."
 
-    rec = StreamSettings(bitrate_mbps=bitrate, resolution=res, fps=fps, codec=codec, hw_decoder="d3d11va", mtu=mtu).normalised()
+    rec = StreamSettings(bitrate_mbps=bitrate, resolution=res, fps=fps, codec=codec, hw_decoder="auto", mtu=mtu).normalised()
     return Recommendation(rec, reasons, warnings)

@@ -32,7 +32,7 @@ def test_mtu():
 
 def test_stream_settings_clamped():
     s = StreamSettings(bitrate_mbps=999, resolution=1440, fps=120, codec="av1", hw_decoder="x", mtu="abc").normalised()
-    assert (s.bitrate_mbps, s.resolution, s.fps, s.codec, s.hw_decoder, s.mtu) == (50, 1080, 60, "h265", "d3d11va", None)
+    assert (s.bitrate_mbps, s.resolution, s.fps, s.codec, s.hw_decoder, s.mtu) == (50, 1080, 60, "h265", "auto", None)
 
 
 def test_config_roundtrip_and_tolerant_load(tmp_path):
@@ -55,3 +55,11 @@ def test_corrupt_config_falls_back(tmp_path):
     p = tmp_path / "config.json"
     p.write_text("{not json")
     assert AppConfig.load(p).stream.bitrate_mbps == 30
+
+
+def test_v1_d3d11va_default_migrates_to_auto_but_v2_choice_is_kept(tmp_path):
+    p = tmp_path / "c.json"
+    p.write_text(json.dumps({"stream": {"hw_decoder": "d3d11va"}}))
+    assert AppConfig.load(p).stream.hw_decoder == "auto"
+    p.write_text(json.dumps({"config_version": 2, "stream": {"hw_decoder": "d3d11va"}}))
+    assert AppConfig.load(p).stream.hw_decoder == "d3d11va"

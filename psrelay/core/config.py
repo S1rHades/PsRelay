@@ -19,7 +19,10 @@ BITRATE_MIN, BITRATE_MAX = 15, 50
 RESOLUTIONS = (720, 1080)
 FPS_OPTIONS = (30, 60)
 CODECS = ("h264", "h265", "h265_hdr")
-DECODERS = ("d3d11va", "auto", "none")
+# chiaki-ng's Windows decoders (gui/src/qmlsettings.cpp). "auto" lets it pick
+# the zero-copy Vulkan path into its Vulkan renderer when the GPU supports it.
+DECODERS = ("auto", "vulkan", "d3d11va", "cuda", "none")
+CONFIG_VERSION = 2
 
 
 def app_dir() -> Path:
@@ -36,7 +39,7 @@ class StreamSettings:
     resolution: int = 1080
     fps: int = 60
     codec: str = "h265"
-    hw_decoder: str = "d3d11va"
+    hw_decoder: str = "auto"
     mtu: int | None = None  # None = don't touch the network adapter
 
     def normalised(self) -> "StreamSettings":
@@ -45,7 +48,7 @@ class StreamSettings:
         s.resolution = self.resolution if self.resolution in RESOLUTIONS else 1080
         s.fps = self.fps if self.fps in FPS_OPTIONS else 60
         s.codec = self.codec if self.codec in CODECS else "h265"
-        s.hw_decoder = self.hw_decoder if self.hw_decoder in DECODERS else "d3d11va"
+        s.hw_decoder = self.hw_decoder if self.hw_decoder in DECODERS else "auto"
         s.mtu, _ = parse_mtu(self.mtu)
         return s
 
@@ -94,6 +97,8 @@ class AppConfig:
     exit_on_stream_end: bool = True  # pass --exit-app-on-stream-exit
     ps_long_press_ms: int = 600
     raise_stream_priority: bool = True
+    dualsense_haptics: bool = False  # chiaki-ng --dualsense (USB only)
+    config_version: int = CONFIG_VERSION
     stream: StreamSettings = field(default_factory=StreamSettings)
     watchdog: WatchdogSettings = field(default_factory=WatchdogSettings)
     consoles: list[Console] = field(default_factory=list)
@@ -117,7 +122,10 @@ class AppConfig:
         cfg.exit_on_stream_end = bool(raw.get("exit_on_stream_end", True))
         cfg.ps_long_press_ms = clamp(raw.get("ps_long_press_ms", 600), 300, 2000, 600)
         cfg.raise_stream_priority = bool(raw.get("raise_stream_priority", True))
+        cfg.dualsense_haptics = bool(raw.get("dualsense_haptics", False))
         cfg.stream = _load_dc(StreamSettings, raw.get("stream")).normalised()
+        if int(raw.get("config_version", 1) or 1) < 2 and cfg.stream.hw_decoder == "d3d11va":
+            cfg.stream.hw_decoder = "auto"  # v1 default, not a user choice
         cfg.watchdog = _load_dc(WatchdogSettings, raw.get("watchdog")).normalised()
         cfg.consoles = [c for c in (Console.from_dict(d) for d in raw.get("consoles", []) if isinstance(d, dict)) if c]
         cfg.last_console = clamp(raw.get("last_console", 0), 0, max(0, len(cfg.consoles) - 1), 0)

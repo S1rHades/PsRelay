@@ -28,7 +28,8 @@ def test_code_from_redirect():
 
 
 def test_account_from_code_uses_token_then_info(monkeypatch):
-    monkeypatch.setattr(psn, "exchange_code", lambda c: {"access_token": "AT", "refresh_token": "RT"})
+    assert "sessionManager:remotePlaySession.system.update" in psn.SCOPE  # needed for PSN remote play
+    monkeypatch.setattr(psn, "exchange_code", lambda c: {"access_token": "AT", "refresh_token": "RT", "expires_in": 3600})
     monkeypatch.setattr(psn, "token_info", lambda t: {"user_id": "42", "online_id": "Player_One"})
     acc = psn.account_from_code("code")
     assert acc.online_id == "Player_One" and acc.refresh_token == "RT"

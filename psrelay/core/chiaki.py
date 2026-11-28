@@ -28,15 +28,14 @@ from .config import AppConfig, Console, StreamSettings, app_dir
 
 EXE_NAMES = ("chiaki.exe", "chiaki-ng.exe") if sys.platform == "win32" else ("chiaki", "chiaki-ng")
 
-# Qt group "settings". chiaki-ng splits stream settings by local/remote and
-# PS4/PS5; older chiaki used one unsplit key. Writing both is harmless: each
-# version reads only the keys it knows.
+# Exact key names and value formats from chiaki-ng 1.10.1 (gui/src/settings.cpp).
+# PSRelay writes both the local and the remote (PSN) PS5 keys.
 SETTING_KEYS = {
-    "resolution": ("resolution_local_ps5", "resolution"),
-    "fps": ("fps_local_ps5", "fps"),
-    "bitrate": ("bitrate_local_ps5", "bitrate"),
-    "codec": ("codec_local_ps5", "codec"),
-    "hw_decoder": ("hw_decoder",),
+    "resolution": ("resolution_local_ps5", "resolution_remote_ps5"),  # "720p" / "1080p"
+    "fps": ("fps_local_ps5", "fps_remote_ps5"),  # int 30 / 60
+    "bitrate": ("bitrate_local_ps5", "bitrate_remote_ps5"),  # uint kbps, 0 = automatic
+    "codec": ("codec_local_ps5", "codec_remote_ps5"),  # "h264" / "h265" / "h265_hdr"
+    "hw_decoder": ("hw_decoder",),  # "auto" / "vulkan" / "d3d11va" / "cuda" / "none"
 }
 SETTINGS_GROUP = "settings"
 
@@ -97,11 +96,18 @@ def find_chiaki(configured: str = "") -> Path | None:
 # Command line
 # ---------------------------------------------------------------------------
 def build_stream_command(exe: Path, console: Console, cfg: AppConfig) -> list[str]:
-    cmd = [str(exe), "stream", console.nickname, console.host]
-    cmd += [a for a in cfg.chiaki_extra_args if a]
-    if cfg.exit_on_stream_end and "--exit-app-on-stream-exit" not in cmd:
-        cmd.append("--exit-app-on-stream-exit")
-    return cmd
+    """`chiaki [options] stream <nickname> <host>`.
+
+    Options must come BEFORE the command: chiaki-ng's parser uses
+    ParseAsPositionalArguments (gui/src/main.cpp), so anything after
+    "stream" is a positional argument, and the last one is taken as the host.
+    """
+    opts = [a for a in cfg.chiaki_extra_args if a]
+    if cfg.exit_on_stream_end and "--exit-app-on-stream-exit" not in opts:
+        opts.append("--exit-app-on-stream-exit")
+    if getattr(cfg, "dualsense_haptics", False) and "--dualsense" not in opts:
+        opts.append("--dualsense")
+    return [str(exe), *opts, "stream", console.nickname, console.host]
 
 
 _LIST_JUNK = re.compile(r"^\s*(\[|qt\.|warning|info|debug)", re.IGNORECASE)
@@ -119,10 +125,15 @@ def list_registered(exe: Path, timeout: float = 6.0) -> list[str]:
         )
     except (OSError, subprocess.TimeoutExpired):
         return []
+    # chiaki-ng prints one "Host: <nickname> " line per registered console.
     names = []
     for line in (out.stdout or "").splitlines():
         line = line.strip()
-        if line and not _LIST_JUNK.match(line) and line not in names:
+        if line.startswith("Host:"):
+            line = line[len("Host:"):].strip()
+        elif _LIST_JUNK.match(line):
+            continue
+        if line and line not in names:
             names.append(line)
     return names
 
@@ -162,11 +173,11 @@ class SettingsStore(Protocol):
 def to_chiaki_values(s: StreamSettings) -> dict[str, object]:
     s = s.normalised()
     return {
-        "resolution": str(s.resolution),  # "720" / "1080"
-        "fps": str(s.fps),  # "30" / "60"
+        "resolution": f"{s.resolution}p",  # chiaki-ng reads "720p" / "1080p"
+        "fps": int(s.fps),
         "bitrate": s.bitrate_mbps * 1000,  # chiaki stores kbps; 0 = automatic
         "codec": s.codec,  # "h264" / "h265" / "h265_hdr"
-        "hw_decoder": s.hw_decoder,  # "d3d11va" / "auto" / "none"
+        "hw_decoder": s.hw_decoder,
     }
 
 
@@ -319,6 +330,103 @@ def detect_store(exe: Path | None) -> SettingsStore:
     if sys.platform == "win32":
         return RegistryStore()
     return IniStore(candidates[-1])
+
+
+# ---------------------------------------------------------------------------
+# PSN account -> chiaki-ng
+# ---------------------------------------------------------------------------
+def write_psn(store: "SettingsStore", account_id: str, auth_token: str = "", refresh_token: str = "", expires_at: float = 0.0) -> None:
+    """Hand PSRelay's PSN sign-in to chiaki-ng.
+
+    With settings/psn_account_id set, chiaki-ng's Register dialog fills in the
+    account ID and hides its own PSN sign-in. With the tokens as well, its
+    "remote connection via PSN" works too. The expiry uses chiaki-ng's
+    format ("yyyy-MM-dd HH:mm:ss t"); if it can't parse it, chiaki-ng just
+    refreshes the token first, which is harmless.
+    """
+    import time as _t
+
+    store.write("settings/psn_account_id", account_id)
+    if auth_token and refresh_token:
+        exp = _t.strftime("%Y-%m-%d %H:%M:%S UTC", _t.gmtime(expires_at or 0))
+        store.write("settings/psn_auth_token", auth_token)
+        store.write("settings/psn_refresh_token", refresh_token)
+        store.write("settings/psn_auth_token_expiry", exp)
+
+
+def clear_psn(store: "SettingsStore") -> None:
+    for k in ("psn_account_id", "psn_auth_token", "psn_refresh_token", "psn_auth_token_expiry"):
+        store.write(f"settings/{k}", "")
+
+
+# ---------------------------------------------------------------------------
+# Registered consoles (read-only) and wake-up
+# ---------------------------------------------------------------------------
+def qt_bytearray(value) -> bytes | None:
+    """Decode a QByteArray as QSettings stores it ("@ByteArray(...)").
+
+    In the Windows registry Qt writes the text as UTF-16; it uses REG_BINARY
+    when the bytes contain NULs (registration keys do), REG_SZ otherwise.
+    """
+    if isinstance(value, (bytes, bytearray)):
+        try:
+            value = bytes(value).decode("utf-16-le")
+        except UnicodeDecodeError:
+            return None
+    if not isinstance(value, str):
+        return None
+    value = value.rstrip("\x00")
+    if value.startswith("@ByteArray(") and value.endswith(")"):
+        return value[len("@ByteArray("):-1].encode("latin-1", errors="replace")
+    return value.encode("latin-1", errors="replace")
+
+
+def wake_credential(regist_key: bytes) -> int | None:
+    """chiaki-ng's rule: the regist key up to the first NUL, read as hex (<= 8 chars)."""
+    key = regist_key.split(b"\x00", 1)[0]
+    if not key or len(key) > 8:
+        return None
+    try:
+        return int(key.decode("ascii"), 16)
+    except (UnicodeDecodeError, ValueError):
+        return None
+
+
+def registered_hosts() -> list[dict]:
+    """[{nickname, regist_key(bytes), target(int)}] from chiaki-ng's registry settings (Windows)."""
+    if sys.platform != "win32":
+        return []
+    import winreg
+
+    out = []
+    base = r"Software\Chiaki\Chiaki\registered_hosts"
+    try:
+        root = winreg.OpenKey(winreg.HKEY_CURRENT_USER, base)
+    except OSError:
+        return []
+    with root:
+        i = 0
+        while True:
+            try:
+                sub = winreg.EnumKey(root, i)
+            except OSError:
+                break
+            i += 1
+            try:
+                with winreg.OpenKey(root, sub) as k:
+                    def val(name):
+                        try:
+                            return winreg.QueryValueEx(k, name)[0]
+                        except OSError:
+                            return None
+                    nick = val("server_nickname")
+                    rk = qt_bytearray(val("rp_regist_key")) or b""
+                    tgt = val("target")
+                    if nick:
+                        out.append({"nickname": str(nick), "regist_key": rk, "target": int(tgt or 0)})
+            except OSError:
+                continue
+    return out
 
 
 def backup_path() -> Path:

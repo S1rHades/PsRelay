@@ -33,13 +33,16 @@ CLIENT_ID = "ba495a24-818c-472b-b12d-ff231c1b5745"
 CLIENT_SECRET = "mvaiZkRsAsI1IBkY"
 REDIRECT_URI = "https://remoteplay.dl.playstation.net/remoteplay/redirect"
 AUTH_BASE = "https://auth.api.sonyentertainmentnetwork.com/2.0/oauth"
+# Same scopes as chiaki-ng (gui/include/psnaccountid.h, gui/src/psntoken.cpp): the
+# extra three are what its "remote connection via PSN" needs.
+SCOPE = "psn:clientapp referenceDataService:countryConfig.read pushNotification:webSocket.desktop.connect sessionManager:remotePlaySession.system.update"
 
 AUTHORIZE_URL = AUTH_BASE + "/authorize?" + urllib.parse.urlencode({
     "service_entity": "urn:service-entity:psn",
     "response_type": "code",
     "client_id": CLIENT_ID,
     "redirect_uri": REDIRECT_URI,
-    "scope": "psn:clientapp",
+    "scope": SCOPE,
     "request_locale": "en_US",
     "ui": "pr",
     "service_logo": "ps",
@@ -61,6 +64,8 @@ class Account:
     user_id: str
     refresh_token: str = ""
     signed_in_at: float = 0.0
+    auth_token: str = ""
+    expires_at: float = 0.0
 
     def public(self) -> dict:
         return {"online_id": self.online_id, "account_id": self.account_id}
@@ -113,11 +118,11 @@ def _json(req) -> dict:
 
 
 def exchange_code(code: str) -> dict:
-    return _post_token({"grant_type": "authorization_code", "code": code, "redirect_uri": REDIRECT_URI})
+    return _post_token({"grant_type": "authorization_code", "code": code, "scope": SCOPE, "redirect_uri": REDIRECT_URI})
 
 
 def refresh(refresh_token: str) -> dict:
-    return _post_token({"grant_type": "refresh_token", "refresh_token": refresh_token, "scope": "psn:clientapp"})
+    return _post_token({"grant_type": "refresh_token", "refresh_token": refresh_token, "scope": SCOPE, "redirect_uri": REDIRECT_URI})
 
 
 def token_info(access_token: str) -> dict:
@@ -146,6 +151,8 @@ def account_from_code(code: str) -> Account:
         user_id=str(user_id),
         refresh_token=str(tok.get("refresh_token") or ""),
         signed_in_at=time.time(),
+        auth_token=str(access),
+        expires_at=time.time() + int(tok.get("expires_in") or 0),
     )
 
 

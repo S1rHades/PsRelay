@@ -115,10 +115,11 @@
     { key: "bitrate_mbps", label: "Bitrate", help: "Locked rate. Lower it if you see blocky frames or drop-outs on Wi-Fi.", kind: "range", min: 15, max: 50, step: 5, fmt: (v) => `${v} Mbps` },
     { key: "resolution", label: "Resolution", help: "1080p needs a PS5. 720p is steadier on weak Wi-Fi.", kind: "seg", options: [[720, "720p"], [1080, "1080p"]] },
     { key: "fps", label: "Frame rate", help: "60 fps for smooth motion; 30 fps halves the bandwidth.", kind: "seg", options: [[30, "30"], [60, "60"]] },
+    { group: "root", key: "dualsense_haptics", label: "DualSense haptics", help: "Haptic feedback and adaptive triggers in games. Needs the DualSense plugged in by USB.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
     { key: "codec", label: "Video codec", help: "HEVC gives a sharper picture at the same bitrate. HDR needs an HDR display.", kind: "seg", options: [["h264", "H.264"], ["h265", "HEVC"], ["h265_hdr", "HEVC HDR"]] },
   ];
   const ADV_ROWS = [
-    { group: "stream", key: "hw_decoder", label: "Video decoder", help: "D3D11VA decodes on your GPU (fastest). Software is a fallback for driver problems.", kind: "seg", options: [["d3d11va", "D3D11VA"], ["auto", "Auto"], ["none", "Software"]] },
+    { group: "stream", key: "hw_decoder", label: "Video decoder", help: "Auto picks the fastest path, usually Vulkan, which hands frames straight to the renderer with no extra copy. Software is a last resort for driver problems.", kind: "seg", options: [["auto", "Auto"], ["vulkan", "Vulkan"], ["d3d11va", "D3D11VA"], ["cuda", "CUDA"], ["none", "Software"]] },
     { group: "stream", key: "mtu", label: "Network MTU", help: "Lower (e.g. 1450) stops packet fragmentation on some routers or VPNs. Needs admin; resets on reboot.", kind: "range", values: [null, 1400, 1410, 1420, 1430, 1440, 1450, 1460, 1470, 1480, 1490, 1500], fmt: (v) => (v == null ? "Auto" : String(v)) },
     { group: "watchdog", key: "stall_timeout_s", label: "Stall detection", help: "Reconnect when no video arrives for this long.", kind: "range", min: 2, max: 10, step: 1, fmt: (v) => `${v} s` },
     { group: "watchdog", key: "handshake_timeout_s", label: "Connection timeout", help: "How long to wait for the console to start streaming (waking from rest takes longer).", kind: "range", min: 10, max: 60, step: 5, fmt: (v) => `${v} s` },
@@ -138,7 +139,7 @@
     if (row.group === "watchdog") S.cfg.watchdog[row.key] = v;
     else if (row.group === "root") S.cfg[row.key] = v;
     else S.cfg.stream[row.key] = v;
-    save(row.group === "root" ? { chiaki_path: v } : null);
+    save(row.group === "root" ? { [row.key]: v } : null);
   }
 
   function rowHtml(row, i, prefix) {
@@ -235,7 +236,7 @@
     }, 350);
   }
   function resetDefaults() {
-    S.cfg.stream = { bitrate_mbps: 30, resolution: 1080, fps: 60, codec: "h265", hw_decoder: "d3d11va", mtu: null };
+    S.cfg.stream = { bitrate_mbps: 30, resolution: 1080, fps: 60, codec: "h265", hw_decoder: "auto", mtu: null };
     S.cfg.watchdog = { ...S.cfg.watchdog, stall_timeout_s: 4, handshake_timeout_s: 25, max_recoveries: 3 };
     save(); rerender("st"); rerender("adv");
   }
@@ -434,8 +435,8 @@
     } else if (P.step === "pair") {
       html = `<h2>Pairing with ${esc(P.name || P.host)}</h2>
         <div class="progress" style="max-width:640px"><i style="transform:scaleX(${P.handoff ? 0.7 : 0.4});transition:transform 1.2s"></i></div>
-        ${P.handoff ? `<p class="lead" style="margin-top:22px">The pairing window has opened. Choose <b>PS5</b>, check the address <b>${esc(P.host)}</b>, then paste the code with <b>Ctrl+V</b> (already copied) and confirm.${P.needsPsn ? " If it asks for your PSN account, use its sign-in button." : ""}</p>
-          ${S.psn.signed_in ? `<p class="lead">It also asks for your PSN account ID: choose <b>Copy Account ID</b> below and paste it there.</p>` : ""}
+        ${P.handoff ? `<p class="lead" style="margin-top:22px">The pairing window has opened. Choose <b>PS5</b>, check the address <b>${esc(P.host)}</b>, then paste the code with <b>Ctrl+V</b> (already copied) and confirm.${P.needsPsn ? " " : ""}</p>
+          ${S.psn.signed_in ? `<p class="lead">Your PSN account is already filled in there, because you're signed in. Just the code is needed.</p>` : `<p class="lead">It also asks for your PSN account: sign in with its button, or sign in to PSN in PSRelay first (Settings → Consoles &amp; Pairing) and it's filled in for you.</p>`}
           <p class="lead">PSRelay finishes by itself once the console is paired. Keep this screen open.</p>` : `<p class="lead" style="margin-top:22px">Talking to your PS5…</p>`}
         <p class="ferror">${esc(P.msg)}</p>
         <div class="actions">${P.handoff ? `<span class="btn" data-focus id="pp-code">Copy Code</span>${S.psn.signed_in ? `<span class="btn" data-focus id="pp-acct">Copy Account ID</span>` : ""}` : ""}<span class="btn" data-focus id="pp-cancel">Cancel</span></div>`;
@@ -645,7 +646,7 @@
     $("#conn-detail").textContent = ""; $("#conn-detail").className = "conn-detail";
     $("#conn-actions").innerHTML = `<span class="btn" data-focus id="conn-cancel">Cancel</span>`;
     $("#conn-cancel").addEventListener("confirm", cancelConnect);
-    renderSteps(["Locating chiaki-ng", "Applying stream settings", "Tuning network", "Connecting to console", "Streaming"], 0);
+    renderSteps(["Locating chiaki-ng", "Applying stream settings", "Tuning network", "Waking your PS5", "Connecting to console", "Streaming"], 0);
     openModal(conn.el, { prompts: [["circle", "Cancel"]], onBack: cancelConnect });
     api.connect(index).then((r) => { if (!r.ok) failConnect(r.error); });
   }
@@ -684,6 +685,7 @@
       case "progress":
         if (!conn.el.classList.contains("show")) break;
         renderSteps(e.steps, e.step);
+        $("#conn-detail").textContent = e.detail || "";
         if (e.step === e.steps.length - 1) {
           $("#conn-title").textContent = "Streaming";
           setTimeout(() => closeModal(conn.el), 500);

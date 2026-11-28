@@ -55,6 +55,50 @@ def parse_discovery_reply(data: bytes, addr: str) -> Discovered | None:
     )
 
 
+def wakeup_packet(credential: int) -> bytes:
+    """chiaki-ng's WAKEUP packet (lib/src/discovery.c), NUL-terminated like its sendto."""
+    return (
+        "WAKEUP * HTTP/1.1\n"
+        "client-type:vr\n"
+        "auth-type:R\n"
+        "model:w\n"
+        "app-type:r\n"
+        f"user-credential:{int(credential)}\n"
+        "device-discovery-protocol-version:00030010\n"
+    ).encode("ascii") + b"\x00"
+
+
+def send_wakeup(host: str, credential: int) -> None:
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        s.sendto(wakeup_packet(credential), (host, PS5_DISCOVERY_PORT))
+    finally:
+        s.close()
+
+
+def console_awake(host: str, timeout: float = 0.5) -> bool | None:
+    """True = on, False = rest mode, None = no answer. Returns on the first reply."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.settimeout(timeout)
+        s.sendto(SRCH, (host, PS5_DISCOVERY_PORT))
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            try:
+                data, (addr, _) = s.recvfrom(2048)
+            except (socket.timeout, OSError):
+                return None
+            d = parse_discovery_reply(data, addr)
+            if d and addr == host:
+                return d.awake
+        return None
+    except OSError:
+        return None
+    finally:
+        s.close()
+
+
 def discover(targets: list[str] | None = None, timeout: float = 1.2) -> list[Discovered]:
     """Broadcast plus unicast to known hosts. Returns each console once."""
     found: dict[str, Discovered] = {}

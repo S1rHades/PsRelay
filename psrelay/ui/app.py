@@ -163,6 +163,8 @@ class Api:
         wd = data.get("watchdog")
         if isinstance(wd, dict):
             cfg.watchdog = WatchdogSettings(**{**asdict(cfg.watchdog), **wd}).normalised()
+        if "dualsense_haptics" in data:
+            cfg.dualsense_haptics = bool(data["dualsense_haptics"])
         if "chiaki_path" in data:
             cfg.chiaki_path = str(data["chiaki_path"]).strip()
             self._shell.refresh_chiaki_async()
@@ -328,6 +330,8 @@ class Shell:
 
     def refresh_chiaki(self):
         self.chiaki_exe = chiaki.find_chiaki(self.cfg.chiaki_path)
+        self.psn_state()  # loads the saved account, if any
+        self._sync_psn_to_chiaki()
         self.registered = chiaki.list_registered(self.chiaki_exe) if self.chiaki_exe else []
         self._push(self.main, {"type": "chiaki", "found": str(self.chiaki_exe or ""), "bundled": chiaki.is_bundled(self.chiaki_exe), "registered": self.registered})
 
@@ -453,7 +457,7 @@ class Shell:
         # countdown and can retry or stop, instead of staring at nothing.
         if evt.get("type") == "watchdog" and evt.get("state") == "recovering" and not self.overlay_open:
             self.show_overlay(focus="t-reconnect")
-        if evt.get("type") == "progress" and evt.get("step") == 4:
+        if evt.get("type") == "progress" and evt.get("step") == len(evt.get("steps", [])) - 1:
             self._enter_stream_mode()
         elif evt.get("type") == "watchdog" and evt.get("state") in ("stopped", "failed"):
             self._leave_stream_mode()
@@ -531,6 +535,7 @@ class Shell:
                         acc = psn.account_from_code(code)
                         psn.save(acc)
                         self._psn_account = acc
+                        self._sync_psn_to_chiaki()
                         result = {"type": "psn", "status": "signed_in", **acc.public()}
                         break
                     _t.sleep(0.3)
@@ -552,7 +557,23 @@ class Shell:
 
         psn.sign_out()
         self._psn_account = False
+        try:
+            if self.chiaki_exe:
+                chiaki.clear_psn(chiaki.detect_store(self.chiaki_exe))
+        except Exception:
+            pass
         return self.psn_state()
+
+    def _sync_psn_to_chiaki(self) -> None:
+        """Give chiaki-ng the account: its pairing dialog then pre-fills the
+        account ID, and its PSN remote connection can use the tokens."""
+        acc = self._psn_account
+        if not acc or not self.chiaki_exe:
+            return
+        try:
+            chiaki.write_psn(chiaki.detect_store(self.chiaki_exe), acc.account_id, acc.auth_token, acc.refresh_token, acc.expires_at)
+        except Exception:
+            pass
 
     # ---- overlay -----------------------------------------------------------
     def toggle_overlay(self):
