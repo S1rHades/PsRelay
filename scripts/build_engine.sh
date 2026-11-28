@@ -10,14 +10,9 @@ if [ ! -f "$SRC/lib/CMakeLists.txt" ]; then
 	git clone --depth 1 --branch "$CHIAKI_REF" --recurse-submodules --shallow-submodules \
 		https://github.com/streetpea/chiaki-ng.git "$SRC"
 fi
-# PSN connections: libchiaki gives each request to Sony's servers 10 s (5 s
-# for the console list). On slower routes to Sony that's not enough: a user's
-# log showed the console reachable and answering, then the attempt abandoned
-# because Sony's server took >10 s to acknowledge it. Allow 30 s (15 s).
-HP="$SRC/lib/src/remote/holepunch.c"
-sed -i 's/CURLOPT_TIMEOUT, 10L)/CURLOPT_TIMEOUT, 30L)/g; s/CURLOPT_TIMEOUT, 5L)/CURLOPT_TIMEOUT, 15L)/g' "$HP"
-if grep -q "CURLOPT_TIMEOUT, 10L)" "$HP"; then echo "PSN timeout patch didn't apply" >&2; exit 1; fi
-echo "PSN request timeouts: $(grep -c 'CURLOPT_TIMEOUT, 30L)' "$HP") raised to 30 s"
+# PSRelay's changes to libchiaki's PSN requests (retry on a fresh connection,
+# IPv4, no hanging revocation checks): see scripts/patch_libchiaki.py.
+python3 scripts/patch_libchiaki.py "$SRC"
 cmake -S engine -B build/engine -G Ninja -DCMAKE_BUILD_TYPE=Release -DCHIAKI_SRC="$PWD/$SRC"
 cmake --build build/engine --target psrelay-engine -- -k 0
 

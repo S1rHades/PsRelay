@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.18
+
+### Playing through PSN: requests to Sony that hang are retried
+- A user's log (PS5 in another house, PXPlay working from the same laptop) showed requests to Sony's PSN servers hanging until the time limit at nearly every step, even with 30 seconds allowed. libchiaki keeps connections to Sony open and reuses them, and never retries, so one silently dead connection was enough to make a whole attempt fail
+- PSRelay's engine now retries each request to Sony up to 3 times, always on a fresh connection, gives up on a stalled attempt after 12 seconds instead of waiting it out, connects over IPv4, and doesn't hang on certificate revocation checks Windows can't complete (the certificate is still fully verified). The engine log shows each retry
+- These are changes to the libchiaki that PSRelay builds (`scripts/patch_libchiaki.py`); chiaki-ng is unchanged
+
 ## v1.17
 
 ### Playing through PSN: don't give up on slow PSN servers

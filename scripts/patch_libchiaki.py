@@ -1,0 +1,85 @@
+"""PSRelay's changes to libchiaki's PSN connection code (applied at engine build).
+
+Why (from a user's engine log, PS5 in another house, PXPlay working from the
+same laptop): requests to Sony's PSN servers kept hanging until libchiaki's
+limit ran out, at nearly every step, even with 30 s allowed. libchiaki keeps
+connections to Sony open and reuses them; a kept-open connection that has
+silently died (routers, mobile networks, some ISPs' filtering) makes the next
+request hang until it times out, and libchiaki never retries.
+
+So every request to Sony (not the push-notification websocket) now:
+  - is retried up to 3 times, and a retry always uses a fresh connection
+  - gives up on a stalled attempt after 12 s (10 s to connect) instead of
+    waiting out one long timeout
+  - uses IPv4 (a half-working IPv6 route can stall connections)
+  - doesn't hang on certificate revocation checks Windows can't complete
+    (best effort; the certificate itself is still fully verified)
+
+    python scripts/patch_libchiaki.py <chiaki-ng source>
+"""
+
+import sys
+from pathlib import Path
+
+HELPER = r'''
+/* ---- PSRelay: resilient requests to Sony's PSN servers (scripts/patch_libchiaki.py) ---- */
+static CURLcode psrelay_perform(CURL *curl)
+{
+    curl_easy_setopt(curl, CURLOPT_IPRESOLVE, (long)CURL_IPRESOLVE_V4);
+    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 10L);
+    curl_easy_setopt(curl, CURLOPT_TIMEOUT, 12L);
+#ifdef CURLSSLOPT_REVOKE_BEST_EFFORT
+    curl_easy_setopt(curl, CURLOPT_SSL_OPTIONS, (long)CURLSSLOPT_REVOKE_BEST_EFFORT);
+#endif
+    CURLcode res = CURLE_OK;
+    for(int attempt = 1; attempt <= 3; attempt++)
+    {
+        if(attempt > 1)
+        {
+            /* never reuse a connection that may be the stalled one */
+            curl_easy_setopt(curl, CURLOPT_FRESH_CONNECT, 1L);
+            curl_easy_setopt(curl, CURLOPT_FORBID_REUSE, 1L);
+            fprintf(stderr, "[psrelay] PSN request retry %d/3 after: %s\n", attempt, curl_easy_strerror(res));
+        }
+        res = curl_easy_perform( curl ); /* spaced: not rewritten below */
+        if(res != CURLE_OPERATION_TIMEDOUT && res != CURLE_COULDNT_CONNECT && res != CURLE_SEND_ERROR
+            && res != CURLE_RECV_ERROR && res != CURLE_SSL_CONNECT_ERROR && res != CURLE_GOT_NOTHING
+            && res != CURLE_COULDNT_RESOLVE_HOST)
+            break;
+    }
+    return res;
+}
+/* ---- end PSRelay ---- */
+'''
+
+MARK = "psrelay_perform"
+
+
+def patch(src: Path) -> int:
+    p = src / "lib" / "src" / "remote" / "holepunch.c"
+    text = p.read_text(encoding="utf-8")
+    if MARK in text:
+        print("libchiaki already patched")
+        return 0
+    inc = "#include <curl/curl.h>\n"
+    assert inc in text, "curl include not found"
+    text = text.replace(inc, inc + "#include <stdio.h>\n" + HELPER, 1)
+    lines = text.split("\n")
+    replaced = 0
+    for i, line in enumerate(lines):
+        if line.strip() == "res = curl_easy_perform(curl);":
+            # Keep the long-lived push-notification websocket as it is.
+            context = "\n".join(lines[max(0, i - 6):i])
+            if "websocket_thread_func" in context:
+                continue
+            lines[i] = line.replace("curl_easy_perform(curl)", "psrelay_perform(curl)")
+            replaced += 1
+    if replaced != 11:
+        sys.exit(f"patch_libchiaki: expected 11 PSN requests, found {replaced}")
+    p.write_text("\n".join(lines), encoding="utf-8")
+    print(f"libchiaki: {replaced} PSN requests now retry on a fresh connection (IPv4, 12 s per attempt)")
+    return replaced
+
+
+if __name__ == "__main__":
+    patch(Path(sys.argv[1]))
