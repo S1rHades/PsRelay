@@ -118,6 +118,16 @@ def main() -> int:
             log("FAIL: PSRelay didn't pick up its built-in chiaki-ng")
             return 1
         log("built-in chiaki-ng: found and used")
+    eng = DIST / "engine" / "psrelay-engine.exe"
+    if eng.is_file():
+        # The engine's DLLs must all be in the zip (no MSYS2 on users' PCs).
+        p = subprocess.run([str(eng), "--version"], capture_output=True, text=True, timeout=TIMEOUT,
+                           env={k: v for k, v in os.environ.items() if k.upper() != "PATH"} | {"PATH": r"C:\Windows\System32;C:\Windows"})
+        print(p.stdout, p.stderr, flush=True)
+        if "psrelay-engine" not in p.stdout:
+            log(f"FAIL: the built-in streaming engine doesn't start (exit {p.returncode})")
+            return 1
+        log("built-in streaming engine: starts")
     if not update_swap_test():
         return 1
     log("PASS")

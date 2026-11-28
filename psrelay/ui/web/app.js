@@ -150,6 +150,7 @@
     { key: "resolution", label: "Resolution", help: "1080p needs a PS5. 720p is steadier on weak Wi-Fi.", kind: "seg", options: [[720, "720p"], [1080, "1080p"]] },
     { key: "fps", label: "Frame rate", help: "60 fps for smooth motion; 30 fps halves the bandwidth.", kind: "seg", options: [[30, "30"], [60, "60"]] },
     { group: "root", key: "dualsense_haptics", label: "DualSense haptics", help: "Haptic feedback and adaptive triggers in games. Needs the DualSense plugged in by USB.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
+    { key: "engine", label: "Streaming engine", help: "PSRelay's own engine is a preview: picture only for now, with no sound or controller yet. chiaki-ng does everything.", kind: "seg", options: [["chiaki", "chiaki-ng"], ["psrelay", "PSRelay (preview)"]] },
     { key: "window", label: "Stream window", help: "In PSRelay: the stream plays inside this window, like PXPlay. Separate: its own full-screen window.", kind: "seg", options: [["app", "In PSRelay"], ["fullscreen", "Separate"]] },
     { key: "renderer", label: "Renderer", help: "Vulkan is fastest. OpenGL is a fallback if Vulkan shows a black picture (no HDR).", kind: "seg", options: [["vulkan", "Vulkan"], ["opengl", "OpenGL"]] },
     { key: "codec", label: "Video codec", help: "HEVC gives a sharper picture at the same bitrate. HDR needs an HDR display.", kind: "seg", options: [["h264", "H.264"], ["h265", "HEVC"], ["h265_hdr", "HEVC HDR"]] },
@@ -299,7 +300,7 @@
     }, 350);
   }
   function resetDefaults() {
-    S.cfg.stream = { bitrate_mbps: 30, resolution: 1080, fps: 60, codec: "h265", hw_decoder: "auto", mtu: null, renderer: "vulkan", window: "app" };
+    S.cfg.stream = { bitrate_mbps: 30, resolution: 1080, fps: 60, codec: "h265", hw_decoder: "auto", mtu: null, renderer: "vulkan", window: "app", engine: S.cfg.stream.engine || "chiaki" };
     S.cfg.watchdog = { ...S.cfg.watchdog, stall_timeout_s: 4, handshake_timeout_s: 25, max_recoveries: 3 };
     save(); rerender("st"); rerender("adv");
   }

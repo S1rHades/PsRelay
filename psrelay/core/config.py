@@ -24,6 +24,7 @@ CODECS = ("h264", "h265", "h265_hdr")
 # the zero-copy Vulkan path into its Vulkan renderer when the GPU supports it.
 RENDERERS = ("vulkan", "opengl")  # chiaki-ng's settings/render_backend values
 STREAM_WINDOWS = ("app", "fullscreen")
+ENGINES = ("chiaki", "psrelay")
 DECODERS = ("auto", "vulkan", "d3d11va", "cuda", "none")
 CONFIG_VERSION = 2
 
@@ -46,6 +47,7 @@ class StreamSettings:
     mtu: int | None = None  # None = don't touch the network adapter
     renderer: str = "vulkan"  # chiaki-ng's render backend: "vulkan" or "opengl"
     window: str = "app"  # "app": the stream shows inside PSRelay; "fullscreen": its own full-screen window
+    engine: str = "chiaki"  # "chiaki": chiaki-ng; "psrelay": PSRelay's own engine (engine/, preview)
 
     def normalised(self) -> "StreamSettings":
         s = StreamSettings()
@@ -57,6 +59,7 @@ class StreamSettings:
         s.mtu, _ = parse_mtu(self.mtu)
         s.renderer = self.renderer if self.renderer in RENDERERS else "vulkan"
         s.window = self.window if self.window in STREAM_WINDOWS else "app"
+        s.engine = self.engine if self.engine in ENGINES else "chiaki"
         return s
 
 

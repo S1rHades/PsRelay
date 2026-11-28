@@ -32,7 +32,8 @@ NORMAL_PRIORITY_CLASS = 0x00000020
 class ChiakiProcess:
     """A launched chiaki-ng, adapted to the watchdog's Handle protocol."""
 
-    def __init__(self, cmd: list[str], log_path: Path, raise_priority: bool, traffic: Callable[[], int | None]):
+    def __init__(self, cmd: list[str], log_path: Path, raise_priority: bool, traffic: Callable[[], int | None],
+                 stdin_text: str | None = None):
         log_path.parent.mkdir(parents=True, exist_ok=True)
         self._log = open(log_path, "a", encoding="utf-8", errors="replace", buffering=1)
         self._log.write(f"\n--- {datetime.now():%Y-%m-%d %H:%M:%S} {' '.join(cmd)}\n")
@@ -43,11 +44,19 @@ class ChiakiProcess:
             cmd,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
-            stdin=subprocess.DEVNULL,
+            stdin=subprocess.PIPE if stdin_text is not None else subprocess.DEVNULL,
             creationflags=flags,
             text=True,
             errors="replace",
         )
+        if stdin_text is not None:
+            # Connection details (including the console's keys) go over a
+            # pipe, never on the command line where other programs can read them.
+            try:
+                self.proc.stdin.write(stdin_text)
+                self.proc.stdin.close()
+            except OSError:
+                pass
         self.probe = ProcessProbe(self.proc.pid)
         self.traffic = traffic
         self.last_lines: list[str] = []
@@ -115,6 +124,7 @@ class StreamSession:
         self.watchdog: Watchdog | None = None
         self.exe: Path | None = None
         self.mode = "home"  # "home": direct on the LAN; "away": through PSN
+        self.engine = "chiaki"  # which engine this stream runs on: "chiaki" or "psrelay"
         self._away_restore: dict | None = None
         self._store = None
 
@@ -170,8 +180,28 @@ class StreamSession:
             self._step(3, "Already on")
 
         self._step(4)
+        if self.cfg.stream.normalised().engine == "psrelay":
+            if self._start_own_engine():
+                return
         cmd = chiaki.build_stream_command(self.exe, self.console, self.cfg)
         self._launch(cmd, self.cfg.watchdog)
+
+    def _start_own_engine(self) -> bool:
+        """PSRelay's own engine (libchiaki + Vulkan). False = use chiaki-ng instead."""
+        from . import engine
+
+        exe = engine.find_engine()
+        host = self._registered_host()
+        if exe is None:
+            self.on_event({"type": "notice", "level": "warn", "text": "PSRelay's engine isn't in this copy, so chiaki-ng is used."})
+            return False
+        if not host or host.get("psn_only") or len(host.get("rp_key", b"")) != 16:
+            self.on_event({"type": "notice", "level": "warn", "text": "PSRelay's engine needs the console paired on this network. Using chiaki-ng."})
+            return False
+        self.engine = "psrelay"
+        self._launch(engine.build_command(exe), self.cfg.watchdog,
+                     stdin_text=engine.connect_config(self.console, host, self.cfg.stream))
+        return True
 
     def _start_psn_only(self, store, network) -> None:
         """A console added from the PSN account: it has no LAN address, so connect through PSN."""
@@ -222,12 +252,13 @@ class StreamSession:
         wd.handshake_timeout_s = max(wd.handshake_timeout_s, self.AWAY_HANDSHAKE_S)
         self._launch(chiaki.build_away_command(self.exe, self.cfg), wd)
 
-    def _launch(self, cmd: list[str], wd_settings) -> None:
-        log_path = app_dir() / "logs" / f"chiaki-{datetime.now():%Y%m%d}.log"
+    def _launch(self, cmd: list[str], wd_settings, stdin_text: str | None = None) -> None:
+        name = "engine" if self.engine == "psrelay" else "chiaki"
+        log_path = app_dir() / "logs" / f"{name}-{datetime.now():%Y%m%d}.log"
         traffic = AdapterTraffic(self.console.host)
         self.watchdog = Watchdog(
             wd_settings,
-            launch=lambda: ChiakiProcess(cmd, log_path, self.cfg.raise_stream_priority, traffic),
+            launch=lambda: ChiakiProcess(cmd, log_path, self.cfg.raise_stream_priority, traffic, stdin_text),
             kill=kill_tree,
             on_change=self._on_watchdog,
         )

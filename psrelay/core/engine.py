@@ -1,0 +1,79 @@
+"""PSRelay's own streaming engine (engine/psrelay_engine.c).
+
+libchiaki for the Remote Play protocol, FFmpeg for decoding (Vulkan Video
+hardware decode, software as a fallback) and libplacebo for presenting with a
+Vulkan swapchain on PSRelay's own window. Stage 1 is video only.
+
+This module finds the engine and prepares its connection details. Those go to
+the engine on stdin as key=value lines (never on the command line).
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+from .config import Console, StreamSettings
+
+EXE = "psrelay-engine.exe"
+
+
+def bundled_dir() -> Path | None:
+    """The release zip puts the engine in PSRelay/engine/ next to PSRelay.exe."""
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent / "engine"
+    return None
+
+
+def find_engine() -> Path | None:
+    dirs = [bundled_dir(), Path(__file__).resolve().parents[2] / "dist" / "engine"]
+    for d in dirs:
+        if d and (d / EXE).is_file():
+            return d / EXE
+    return None
+
+
+def owner_window() -> int | None:
+    """PSRelay's main window, so the stream window can sit inside it."""
+    if sys.platform != "win32":
+        return None
+    from .embed import _find_window
+
+    try:
+        return _find_window(os.getpid(), "PSRelay")
+    except Exception:
+        return None
+
+
+def build_command(exe: Path) -> list[str]:
+    cmd = [str(exe)]
+    owner = owner_window()
+    if owner:
+        cmd += ["--owner", str(int(owner))]
+    return cmd
+
+
+RESOLUTIONS = {720: (1280, 720), 1080: (1920, 1080)}
+
+
+def connect_config(console: Console, host: dict, s: StreamSettings) -> str:
+    """The engine's stdin: connection details for one stream."""
+    s = s.normalised()
+    w, h = RESOLUTIONS.get(s.resolution, (1920, 1080))
+    regist_key = bytes(host["regist_key"])[:16].ljust(16, b"\0")
+    lines = {
+        "host": console.host,
+        "regist_key": regist_key.hex(),
+        "morning": bytes(host["rp_key"]).hex(),
+        "ps5": "1" if int(host.get("target", 1000100)) >= 1000000 else "0",
+        "width": w,
+        "height": h,
+        "fps": s.fps,
+        "bitrate_kbps": s.bitrate_mbps * 1000,
+        "codec": s.codec,
+        # Vulkan Video hardware decode on the engine's own Vulkan device unless
+        # software decode was chosen; the engine falls back by itself if needed.
+        "decoder": "software" if s.hw_decoder == "none" else "vulkan",
+    }
+    return "".join(f"{k}={v}\n" for k, v in lines.items()) + "END\n"

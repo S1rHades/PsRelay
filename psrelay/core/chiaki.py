@@ -415,6 +415,7 @@ def registered_hosts(root_path: str = r"Software\Chiaki\Chiaki") -> list[dict]:
                     mac = qt_bytearray(val("server_mac")) or b""
                     if nick:
                         out.append({"nickname": str(nick), "regist_key": rk, "target": int(tgt or 0), "mac": mac,
+                                    "rp_key": qt_bytearray(val("rp_key")) or b"",
                                     "psn_only": val("ap_name") == PSN_ENTRY_TAG})
             except OSError:
                 continue

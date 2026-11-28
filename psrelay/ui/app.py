@@ -199,6 +199,7 @@ class Api:
             mtu=mtu,
             renderer=st.get("renderer", cfg.stream.renderer),
             window=st.get("window", cfg.stream.window),
+            engine=st.get("engine", cfg.stream.engine),
         ).normalised()
         wd = data.get("watchdog")
         if isinstance(wd, dict):
