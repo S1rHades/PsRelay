@@ -16,6 +16,7 @@
     const ipOk = (s) => /^\s*(\d{1,3}\.){3}\d{1,3}\s*$/.test(s) && s.trim().split(".").every((n) => +n <= 255);
     let timers = [];
     let mockRegistered = ["PS5-123", "PS5-456"];
+    let psnState = { signed_in: false };
     let upd = { current: "1.0", from_source: false, has_token: false, status: "idle", release: null, error: "" };
     return {
       get_state: async () => ({ version: "dev", config: cfg, chiaki_found: location.search.includes("nochiaki") ? "" : "C:\\Program Files\\chiaki-ng\\chiaki.exe", registered: location.search.includes("nochiaki") ? [] : ["PS5-123", "PS5-456"], streaming: false, controller: { connected: true, name: (location.search.match(/pad=([^&]+)/) || [])[1] || "DualSense Wireless Controller", family: (location.search.match(/fam=(\w+)/) || [])[1] || "ps5", pct: 55 } }),
@@ -28,6 +29,10 @@
       refresh_registered: async () => ({ registered: mockRegistered, chiaki_found: "C:\\chiaki-ng\\chiaki.exe" }),
       open_chiaki_for_registration: async () => ({ ok: true }),
       open_chiaki_download: async () => ({ ok: true }),
+      psn_state: async () => psnState,
+      psn_sign_in: async () => { setTimeout(() => { psnState = { signed_in: true, online_id: "Player_One", account_id: "KgAAAAAAAAA=" }; emit({ type: "psn", status: "signed_in", ...psnState }); }, 900); return { ok: true }; },
+      psn_sign_out: async () => (psnState = { signed_in: false }),
+      retry_now: async () => true,
       pair_console: async () => { setTimeout(() => (mockRegistered = [...mockRegistered, "PS5-NEW"]), 1500); return { ok: false, handoff: true, needs_psn: true }; },
       save_settings: async (d) => { Object.assign(cfg.stream, d.stream || {}); Object.assign(cfg.watchdog, d.watchdog || {}); return { ok: true, config: cfg }; },
       connect: async () => {

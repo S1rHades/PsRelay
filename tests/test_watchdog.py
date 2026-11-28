@@ -155,3 +155,17 @@ def test_launch_failure_reports_failed():
     wd = Watchdog(WatchdogSettings(), boom, lambda p: None)
     wd.start()
     assert wd.status.state == State.FAILED and "chiaki.exe" in wd.status.reason
+
+
+def test_retry_now_skips_the_backoff_and_reports_countdown():
+    wd, clock, launched, _ = make([dict(rate_kbps=lambda t: 0, exit_at=1, exit_code=1)] * 3 + [dict(rate_kbps=lambda t: 30000)], max_recoveries=5)
+    wd.start()
+    run(wd, clock, 1.5)
+    run(wd, clock, 2.5)  # second crash: backoff is now 2 s
+    assert wd.status.state == State.RECOVERING
+    wd.tick()
+    assert wd.status.as_dict()["retry_in"] > 0
+    n = len(launched)
+    wd.retry_now()
+    wd.tick()
+    assert len(launched) == n + 1  # relaunched immediately, no waiting

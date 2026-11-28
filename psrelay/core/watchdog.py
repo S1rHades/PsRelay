@@ -54,9 +54,11 @@ class Status:
     inbound_kbps: float = 0.0
     since: float = 0.0
     history: list[str] = field(default_factory=list)
+    retry_in: float = 0.0  # seconds until the next automatic reconnect
 
     def as_dict(self) -> dict:
         return {
+            "retry_in": round(self.retry_in, 1),
             "state": self.state.value,
             "reason": self.reason,
             "recoveries": self.recoveries,
@@ -104,6 +106,11 @@ class Watchdog:
             self.handle = None
         self._set(State.STOPPED, "Stream ended")
 
+    def retry_now(self) -> None:
+        """Skip the back-off wait (the user pressed Retry now)."""
+        if self.status.state == State.RECOVERING:
+            self._relaunch_at = self._clock()
+
     def run_in_background(self) -> None:
         self._stop.clear()
 
@@ -124,6 +131,7 @@ class Watchdog:
         st = self.status.state
 
         if st == State.RECOVERING:
+            self.status.retry_in = max(0.0, self._relaunch_at - now)
             if now >= self._relaunch_at:
                 self._spawn()
             return

@@ -29,13 +29,13 @@
 <body>
 <div class="cc" id="cc">
   <div class="cc-top">
-    <div class="cc-title">Control Center</div>
+    <div class="cc-title" id="cc-title">Control Center</div>
     <div class="telemetry" id="telemetry"></div>
   </div>
   <!-- Miller's Law: five tiles. Serial position: Resume first, Disconnect last. -->
   <div class="tiles" id="tiles">
     <div class="tile primary" data-focus id="t-resume"><div class="t-icon">▶</div><div><div class="t-label">Resume</div><div class="t-sub">Back to the game</div></div></div>
-    <div class="tile" data-focus id="t-reconnect"><div class="t-icon">↻</div><div><div class="t-label">Reconnect</div><div class="t-sub">Fresh stream, new settings</div></div></div>
+    <div class="tile" data-focus id="t-reconnect"><div class="t-icon">↻</div><div><div class="t-label" id="rc-label">Reconnect</div><div class="t-sub" id="rc-sub">Fresh stream, new settings</div></div></div>
     <div class="tile" data-focus data-adjust id="t-bitrate"><div class="t-icon">≋</div><div><div class="t-label" id="bitrate-label">30 Mbps</div><div class="t-sub">▲▼ adjust · on reconnect</div></div></div>
     <div class="tile" data-focus data-adjust id="t-quality"><div class="t-icon">▣</div><div><div class="t-label" id="quality-label">1080p 60</div><div class="t-sub">▲▼ adjust · on reconnect</div></div></div>
     <div class="tile danger" data-focus id="t-disconnect"><div class="t-icon">⏻</div><div><div class="t-label">Disconnect</div><div class="t-sub">End the stream</div></div></div>
@@ -69,6 +69,12 @@
     try {
       const t = await api.get_telemetry();
       const wd = t.watchdog || {};
+      const dropped = wd.state === "recovering" || (wd.state === "starting" && wd.recoveries);
+      $("#cc-title").textContent = dropped ? (wd.state === "recovering" ? `Stream dropped · retry in ${Math.ceil(wd.retry_in || 0)} s` : "Reconnecting…") : "Control Center";
+      $("#cc-title").style.color = dropped ? "var(--warn)" : "";
+      $("#rc-label").textContent = wd.state === "recovering" ? "Retry Now" : "Reconnect";
+      $("#rc-sub").textContent = wd.state === "recovering" ? "Skip the wait" : "Fresh stream, new settings";
+      recovering = wd.state === "recovering";
       const mbps = wd.inbound_kbps != null ? (wd.inbound_kbps / 1000).toFixed(1) : "–";
       const ping = t.ping_ms != null ? `${t.ping_ms} ms` : "–";
       const loss = t.loss_pct != null ? `${t.loss_pct}%` : "–";
@@ -87,7 +93,8 @@
   function close() { clearTimeout(polling); api.close_overlay(); }
 
   $("#t-resume").addEventListener("confirm", close);
-  $("#t-reconnect").addEventListener("confirm", () => { api.reconnect(); close(); });
+  let recovering = false;
+  $("#t-reconnect").addEventListener("confirm", () => { recovering ? api.retry_now() : api.reconnect(); close(); });
   $("#t-disconnect").addEventListener("confirm", () => { api.disconnect(); close(); });
   function stepBitrate(d) { cfg.stream.bitrate_mbps = Math.max(15, Math.min(50, cfg.stream.bitrate_mbps + 5 * d)); save(); }
   $("#t-bitrate").addEventListener("confirm", () => { cfg.stream.bitrate_mbps = cfg.stream.bitrate_mbps >= 50 ? 15 : cfg.stream.bitrate_mbps + 5; save(); });
@@ -100,7 +107,9 @@
 
   PSR.onEvent = (e) => {
     if (e.type === "nav") NAV.action(e.action);
-    if (e.type === "overlay" && e.open) { NAV.setFocus($("#t-resume"), { instant: true }); poll(); }
+    // When the stream drops the shell opens this with focus on Retry Now.
+    if (e.type === "overlay" && e.open) { NAV.setFocus($("#" + (e.focus || "t-resume")) || $("#t-resume"), { instant: true }); poll(); }
+    if (e.type === "watchdog" && e.state === "recovering") poll();
   };
 
   NAV.push({

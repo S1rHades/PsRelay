@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Sign in to PlayStation Network inside PSRelay
+- **Settings → Consoles & Pairing → PlayStation account → Sign in** opens Sony's own sign-in page in a PSRelay window, the way PXPlay does it. Your email and password go only to Sony, never to PSRelay
+- PSRelay keeps your PSN name, your account ID and an encrypted sign-in for your Windows account, so you sign in once. **Sign Out** removes it
+- While pairing, **Copy Account ID** and **Copy Code** buttons fill in what the pairing window asks for
+- Sony's sign-in page needs a keyboard (or Windows' on-screen keyboard); everything else stays controller-only
+
+### Faster recovery when a stream drops
+- If the stream drops, the **Control Center opens by itself**, showing "Stream dropped · retry in N s" with focus on **Retry Now**, so you can skip the wait or stop. Before, nothing was shown until the reconnect finished
+
 ## v1.4
 
 ### Settings is now a full page

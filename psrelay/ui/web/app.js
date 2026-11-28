@@ -3,7 +3,7 @@
   const $ = (s, r = document) => r.querySelector(s);
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   let api = null;
-  const S = { cfg: null, registered: [], chiakiFound: "", tab: "consoles", found: {}, focusIndex: 0, connecting: false, update: { status: "idle" }, updateToasted: false };
+  const S = { cfg: null, registered: [], chiakiFound: "", tab: "consoles", found: {}, focusIndex: 0, connecting: false, update: { status: "idle" }, updateToasted: false, psn: { signed_in: false } };
 
   // ------------------------------------------------------------------ chrome
   $("#gear-icon").innerHTML = GLYPH.gear;
@@ -255,7 +255,9 @@
     const box = $("#cons-list");
     if (!box || !S.cfg) return;
     const cons = S.cfg.consoles;
-    box.innerHTML = cons.map((c, i) => {
+    const P0 = S.psn;
+    const acct = `<div class="row" data-focus id="cp-psn"><div><div class="label">PlayStation account</div><div class="help">${P0.signed_in ? "Used when pairing a console. You stay signed in." : "Sign in once on Sony's page. Pairing then needs only the code from your PS5."}</div></div><div class="value">${P0.busy ? "<span>Signing in…</span>" : P0.signed_in ? `<span class="badge-pill">Signed in as ${esc(P0.online_id)}</span>` : "<span>Sign in</span>"}<span class="chev" style="opacity:.8">›</span></div></div>`;
+    box.innerHTML = acct + cons.map((c, i) => {
       const f = S.found[c.host];
       const pill = f ? (f.awake ? `<span class="badge-pill">On</span>` : `<span class="badge-pill warn">Rest mode</span>`) : "";
       return `<div class="row" data-focus id="cp-${i}"><div><div class="label">${esc(c.name)}</div><div class="help">${esc(c.host)} · paired as “${esc(c.nickname)}”</div></div><div class="value">${pill}<span class="chev" style="opacity:.8">›</span></div></div>`;
@@ -264,6 +266,7 @@
       `<div class="section-title" style="margin-top:26px">Streaming engine</div><div class="list" id="eng-list"></div>`;
     cons.forEach((_, i) => $(`#cp-${i}`, box).addEventListener("confirm", () => openOptions(i)));
     $("#cp-pair", box).addEventListener("confirm", openAdd);
+    $("#cp-psn", box).addEventListener("confirm", openPSN);
     rerender("eng");
   }
 
@@ -324,6 +327,34 @@
       S.cfg = await api.remove_console(index); S.focusIndex = 0; closeModal(m); renderConsoles(); toast(`Removed ${c.name}`);
     });
     $("#opt-cancel", m).addEventListener("confirm", () => closeModal(m));
+    openModal(m, { prompts: [["cross", "Select"], ["circle", "Back"]], onBack: () => closeModal(m) });
+  }
+
+  // ------------------------------------------------------ PSN account
+  function openPSN() {
+    const m = $("#modal-options");
+    const P0 = S.psn;
+    if (P0.signed_in) {
+      m.innerHTML = `<h2>${esc(P0.online_id)}</h2>
+        <p>Signed in to PlayStation Network. PSRelay keeps your account ID and an encrypted sign-in for this Windows account. It never sees your password.</p>
+        <div class="field"><div class="flabel">Account ID (used for pairing)</div><div class="fvalue" style="font-size:18px">${esc(P0.account_id)}</div></div>
+        <div class="actions"><span class="btn primary" data-focus id="ps-copy">Copy Account ID</span><span class="btn danger" data-focus id="ps-out">Sign Out</span><span class="btn" data-focus id="ps-close">Close</span></div>`;
+      $("#ps-copy", m).addEventListener("confirm", async () => { try { await navigator.clipboard.writeText(P0.account_id); toast("Account ID copied"); } catch { toast("Couldn't copy. Select the ID above instead.", "warn"); } });
+      $("#ps-out", m).addEventListener("confirm", async () => { S.psn = await api.psn_sign_out(); closeModal(m); renderConsolesPanel(); toast("Signed out of PlayStation Network"); });
+    } else {
+      m.innerHTML = `<h2>Sign in to PlayStation Network</h2>
+        <p>Sony's sign-in page opens in a new window. Type your email and password there. They go only to Sony, never to PSRelay. You only need to do this once.</p>
+        <p style="font-size:14px;color:var(--text-3)">The sign-in page needs a keyboard (or Windows' on-screen keyboard). Everything after it works with the controller again.</p>
+        <div class="ferror" id="ps-err"></div>
+        <div class="actions"><span class="btn primary" data-focus id="ps-in">Open Sign-In</span><span class="btn" data-focus id="ps-close">Not Now</span></div>`;
+      $("#ps-in", m).addEventListener("confirm", async () => {
+        const r = await api.psn_sign_in();
+        if (!r.ok) { $("#ps-err", m).textContent = r.error; return; }
+        S.psn = { ...S.psn, busy: true }; closeModal(m); renderConsolesPanel();
+        toast("Sign in on Sony's page. PSRelay finishes by itself.", "info", 6000);
+      });
+    }
+    $("#ps-close", m).addEventListener("confirm", () => closeModal(m));
     openModal(m, { prompts: [["cross", "Select"], ["circle", "Back"]], onBack: () => closeModal(m) });
   }
 
@@ -404,9 +435,10 @@
       html = `<h2>Pairing with ${esc(P.name || P.host)}</h2>
         <div class="progress" style="max-width:640px"><i style="transform:scaleX(${P.handoff ? 0.7 : 0.4});transition:transform 1.2s"></i></div>
         ${P.handoff ? `<p class="lead" style="margin-top:22px">The pairing window has opened. Choose <b>PS5</b>, check the address <b>${esc(P.host)}</b>, then paste the code with <b>Ctrl+V</b> (already copied) and confirm.${P.needsPsn ? " If it asks for your PSN account, use its sign-in button." : ""}</p>
+          ${S.psn.signed_in ? `<p class="lead">It also asks for your PSN account ID: choose <b>Copy Account ID</b> below and paste it there.</p>` : ""}
           <p class="lead">PSRelay finishes by itself once the console is paired. Keep this screen open.</p>` : `<p class="lead" style="margin-top:22px">Talking to your PS5…</p>`}
         <p class="ferror">${esc(P.msg)}</p>
-        <div class="actions"><span class="btn" data-focus id="pp-cancel">Cancel</span></div>`;
+        <div class="actions">${P.handoff ? `<span class="btn" data-focus id="pp-code">Copy Code</span>${S.psn.signed_in ? `<span class="btn" data-focus id="pp-acct">Copy Account ID</span>` : ""}` : ""}<span class="btn" data-focus id="pp-cancel">Cancel</span></div>`;
     } else if (P.step === "done") {
       html = `<h2>Paired with ${esc(P.name)}</h2>
         <p class="lead">You're all set. ${esc(P.name)} is on your home screen.</p>
@@ -441,6 +473,9 @@
     on("#pl-back", () => go("find"));
     on("#pl-next", startPairing);
     on("#pp-cancel", () => { clearInterval(P.watch); go("link"); });
+    const copy = async (t, what) => { try { await navigator.clipboard.writeText(t); toast(`${what} copied`); } catch { toast("Couldn't copy", "warn"); } };
+    on("#pp-code", () => copy(P.pin, "Code"));
+    on("#pp-acct", () => copy(S.psn.account_id, "Account ID"));
     on("#pd-home", closePair);
     on("#pd-connect", () => { const i = S.cfg.consoles.findIndex((c) => c.host === P.host); closePair(); if (i >= 0) connect(i); });
   }
@@ -669,6 +704,12 @@
       case "stream_mode": setStreaming(e.on); if (!e.on) S.connecting = false; break;
       case "notice": toast(e.text, e.level, e.long ? 7000 : 2200); break;
       case "controller": setController(e); break;
+      case "psn":
+        if (e.status === "signed_in") { S.psn = { signed_in: true, online_id: e.online_id, account_id: e.account_id }; toast(`Signed in as ${e.online_id}`); }
+        else { S.psn = { ...S.psn, busy: false }; if (e.status === "error") toast(e.error, "warn", 7000); }
+        if ($("#settings").classList.contains("show")) renderConsolesPanel();
+        if ($("#pair").classList.contains("show")) renderPair();
+        break;
       case "update": {
         const { type, ...u } = e;
         S.update = u;
@@ -729,6 +770,7 @@
     S.focusIndex = Math.min(S.cfg.last_console || 0, Math.max(0, S.cfg.consoles.length - 1));
     renderConsoles();
     if (st.controller) setController(st.controller);
+    if (api.psn_state) { try { S.psn = await api.psn_state(); } catch {} }
     NAV.renderPrompts();
     pollTelemetry();
     setTimeout(pollDiscovery, 300);

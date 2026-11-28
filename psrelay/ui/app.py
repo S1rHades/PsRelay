@@ -232,6 +232,21 @@ class Api:
             threading.Thread(target=self._shell.session.reconnect, daemon=True).start()
         return True
 
+    def psn_state(self):
+        return self._shell.psn_state()
+
+    def psn_sign_in(self):
+        return self._shell.psn_sign_in()
+
+    def psn_sign_out(self):
+        return self._shell.psn_sign_out()
+
+    def retry_now(self):
+        s = self._shell.session
+        if s and s.watchdog:
+            s.watchdog.retry_now()
+        return True
+
     def close_overlay(self):
         self._shell.hide_overlay()
         return True
@@ -256,6 +271,8 @@ class Shell:
         self.registered: list[str] = []
         self.api = Api(self)
         self.overlay_open = False
+        self._psn_account = None  # loaded on first use; False = signed out
+        self._psn_busy = False
         self.update: dict = {"status": "idle", "release": None, "error": ""}
         self._update_lock = threading.Lock()
 
@@ -432,6 +449,10 @@ class Shell:
     def _on_stream_event(self, evt: dict):
         self._push(self.main, evt)
         self._push(self.overlay, evt)
+        # A drop mid-stream: bring up the Control Center so the user sees the
+        # countdown and can retry or stop, instead of staring at nothing.
+        if evt.get("type") == "watchdog" and evt.get("state") == "recovering" and not self.overlay_open:
+            self.show_overlay(focus="t-reconnect")
         if evt.get("type") == "progress" and evt.get("step") == 4:
             self._enter_stream_mode()
         elif evt.get("type") == "watchdog" and evt.get("state") in ("stopped", "failed"):
@@ -464,6 +485,75 @@ class Shell:
             self.session.stop()
         self._leave_stream_mode()
 
+    # ---- PSN account -------------------------------------------------------
+    def psn_state(self) -> dict:
+        from ..core import psn
+
+        if self._psn_account is None:
+            self._psn_account = psn.load() or False
+        acc = self._psn_account
+        return {"signed_in": bool(acc), **(acc.public() if acc else {}), "busy": self._psn_busy}
+
+    def psn_sign_in(self) -> dict:
+        """Open Sony's sign-in page in its own window and finish in the background."""
+        from ..core import psn
+
+        if self.session and self.session.active:
+            return {"ok": False, "error": "Finish your stream first, then sign in."}
+        if self._psn_busy:
+            return {"ok": True}
+        self._psn_busy = True
+        try:
+            win = webview.create_window("Sign in to PlayStation Network", url=psn.AUTHORIZE_URL, width=520, height=780, resizable=True)
+        except Exception as e:
+            self._psn_busy = False
+            return {"ok": False, "error": f"Couldn't open the sign-in window: {e}"}
+        closed = threading.Event()
+        win.events.closed += lambda: closed.set()
+
+        def watch():
+            import time as _t
+
+            result = {"type": "psn", "status": "cancelled"}
+            try:
+                deadline = _t.monotonic() + 15 * 60
+                while not closed.is_set() and _t.monotonic() < deadline:
+                    try:
+                        url = win.get_current_url() or ""
+                    except Exception:
+                        url = ""
+                    code = psn.code_from_redirect(url)
+                    if code:
+                        try:
+                            win.destroy()
+                        except Exception:
+                            pass
+                        acc = psn.account_from_code(code)
+                        psn.save(acc)
+                        self._psn_account = acc
+                        result = {"type": "psn", "status": "signed_in", **acc.public()}
+                        break
+                    _t.sleep(0.3)
+            except psn.PSNError as e:
+                result = {"type": "psn", "status": "error", "error": str(e)}
+                try:
+                    win.destroy()
+                except Exception:
+                    pass
+            finally:
+                self._psn_busy = False
+                self._push(self.main, result)
+
+        threading.Thread(target=watch, name="psn-sign-in", daemon=True).start()
+        return {"ok": True}
+
+    def psn_sign_out(self) -> dict:
+        from ..core import psn
+
+        psn.sign_out()
+        self._psn_account = False
+        return self.psn_state()
+
     # ---- overlay -----------------------------------------------------------
     def toggle_overlay(self):
         if self.overlay_open:
@@ -471,7 +561,7 @@ class Shell:
         else:
             self.show_overlay()
 
-    def show_overlay(self):
+    def show_overlay(self, focus: str = "t-resume"):
         self.overlay_open = True
         if self.gamepad:
             self.gamepad.streaming = False  # overlay needs full navigation
@@ -483,7 +573,7 @@ class Shell:
             self.overlay.show()
         except Exception:
             pass
-        self._push(self.overlay, {"type": "overlay", "open": True})
+        self._push(self.overlay, {"type": "overlay", "open": True, "focus": focus})
 
     def hide_overlay(self):
         if not self.overlay_open:
