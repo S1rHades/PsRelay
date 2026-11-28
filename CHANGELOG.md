@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.11
+
+### The stream plays inside PSRelay
+- Connect no longer opens a second chiaki-ng window: **the stream plays inside PSRelay's own window**, the way PXPlay does. It moves, resizes and minimises with PSRelay and has no taskbar button of its own
+- It's still chiaki-ng's own **Vulkan** renderer drawing straight to the screen. PSRelay doesn't copy the video into its page (that would add delay to every frame): it frames chiaki-ng's borderless window exactly over its own. Nothing runs per frame, only when PSRelay's window moves
+- With **Full screen** on, the stream fills the whole monitor, the lowest-latency setup
+- **Settings → Streaming → Stream window**: **In PSRelay** (new default) or **Separate** (the old full-screen window)
+- **Settings → Streaming → Renderer**: **Vulkan** (default, fastest) or **OpenGL** as a fallback if Vulkan shows a black picture on your PC. OpenGL ES isn't one of chiaki-ng's renderers on Windows, so it isn't offered
+
+### Full screen on the home screen
+- The **Full screen** button is now on the home screen, next to the Settings gear (Triangle, then Left). F11 still works. It's no longer in Settings
+
 ## v1.10
 
 ### Add a PS5 from anywhere, through PSN
