@@ -16,10 +16,39 @@ cmake --build build/engine --target psrelay-engine -- -k 0
 OUT=dist/engine
 rm -rf "$OUT" && mkdir -p "$OUT"
 cp build/engine/psrelay-engine.exe "$OUT/"
-# Every non-system DLL the engine loads, from the MSYS2 prefix.
-ldd "$OUT/psrelay-engine.exe" | awk '{print $3}' | grep -i "^/mingw64/" | sort -u | while read -r dll; do
-	cp "$dll" "$OUT/"
-done
+# Every DLL the engine imports, recursively: anything that isn't part of
+# Windows comes from the MSYS2 prefix. (A missing DLL makes Windows show an
+# error box at start-up, which is why this walks the PE imports itself.)
+python3 - "$OUT" <<'PY'
+import os, subprocess, sys
+out = sys.argv[1]
+sysdir = os.path.join(os.environ.get("SYSTEMROOT", r"C:\Windows"), "System32")
+mingw = "/mingw64/bin"
+todo = [f for f in os.listdir(out) if f.lower().endswith((".exe", ".dll"))]
+seen = {f.lower() for f in todo}
+while todo:
+    f = todo.pop()
+    txt = subprocess.run(["objdump", "-p", os.path.join(out, f)], capture_output=True, text=True).stdout
+    for line in txt.splitlines():
+        line = line.strip()
+        if not line.startswith("DLL Name:"):
+            continue
+        dll = line.split(":", 1)[1].strip()
+        if dll.lower() in seen or dll.lower().startswith(("api-ms-", "ext-ms-")):
+            continue
+        seen.add(dll.lower())
+        src = os.path.join(mingw, dll)
+        if os.path.isfile(src):
+            subprocess.run(["cp", src, out], check=True)
+            todo.append(dll)
+        elif not os.path.isfile(os.path.join(sysdir, dll)):
+            sys.exit(f"missing DLL {dll} (needed by {f})")
+print(f"bundled {len(os.listdir(out))} files")
+PY
+# sdl2-compat loads SDL3 at run time
+[ -f /mingw64/bin/SDL3.dll ] && cp /mingw64/bin/SDL3.dll "$OUT/" || true
+# Must start with nothing but Windows on PATH (users don't have MSYS2).
+PATH="/c/Windows/System32:/c/Windows" timeout 30 "$OUT/psrelay-engine.exe" --version
 cp "$SRC/COPYING" "$OUT/LICENSE-libchiaki.txt"
 {
 	echo "PSRelay streaming engine"
