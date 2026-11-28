@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.9
 
 ### Controls
 - New **Settings → Controls** page
