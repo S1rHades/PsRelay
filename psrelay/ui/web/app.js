@@ -151,6 +151,9 @@
     { key: "fps", label: "Frame rate", help: "60 fps for smooth motion; 30 fps halves the bandwidth.", kind: "seg", options: [[30, "30"], [60, "60"]] },
     { group: "root", key: "dualsense_haptics", label: "DualSense haptics", help: "Haptic feedback and adaptive triggers in games. Needs the DualSense plugged in by USB.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
     { key: "engine", label: "Streaming engine", help: "PSRelay's own engine: picture, sound and controller, at home or through PSN from anywhere. New, so chiaki-ng is still there if anything misbehaves.", kind: "seg", options: [["chiaki", "chiaki-ng"], ["psrelay", "PSRelay"]] },
+    { key: "pacing", label: "Frame pacing", help: "PSRelay engine. Adaptive shows frames on a steady rhythm when the network is uneven (up to 3/4 of a frame of buffer, none on a steady network). Lowest latency shows every frame the moment it's decoded.", kind: "seg", options: [["adaptive", "Adaptive"], ["low_latency", "Lowest latency"]] },
+    { key: "upscale", label: "Upscaling", help: "PSRelay engine. When the stream is smaller than your screen: Sharp and Enhanced use high-quality GPU scalers (Enhanced also removes banding in dark areas) instead of plain bilinear. Turn off on a weak graphics chip if frames drop.", kind: "seg", options: [["off", "Off"], ["sharp", "Sharp"], ["enhanced", "Enhanced"]] },
+    { key: "hide_broken", label: "Hide broken frames", help: "PSRelay engine. When a frame is lost beyond repair, keep the last good picture (up to 1/4 s) until the console sends a fresh one, instead of showing smears.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
     { key: "window", label: "Stream window", help: "In PSRelay: the stream plays inside this window, like PXPlay. Separate: its own full-screen window.", kind: "seg", options: [["app", "In PSRelay"], ["fullscreen", "Separate"]] },
     { key: "renderer", label: "Renderer", help: "Vulkan is fastest. OpenGL is a fallback if Vulkan shows a black picture (no HDR).", kind: "seg", options: [["vulkan", "Vulkan"], ["opengl", "OpenGL"]] },
     { key: "codec", label: "Video codec", help: "HEVC gives a sharper picture at the same bitrate. HDR needs an HDR display.", kind: "seg", options: [["h264", "H.264"], ["h265", "HEVC"], ["h265_hdr", "HEVC HDR"]] },
@@ -162,6 +165,8 @@
     { group: "watchdog", key: "handshake_timeout_s", label: "Connection timeout", help: "How long to wait for the console to start streaming (waking from rest takes longer).", kind: "range", min: 10, max: 60, step: 5, fmt: (v) => `${v} s` },
     { group: "watchdog", key: "max_recoveries", label: "Auto-reconnect attempts", help: "Within two minutes, before PSRelay stops trying.", kind: "range", min: 0, max: 5, step: 1, fmt: (v) => (v ? String(v) : "Off") },
     { group: "root", key: "chiaki_path", label: "chiaki-ng", help: "", kind: "text" },
+    { group: "root", key: "accent", label: "Colour", help: "Highlights, buttons and the animated background's light.", kind: "swatch", options: Object.keys(THEME.ACCENTS).map((k) => [k, THEME.ACCENTS[k].name]) },
+    { group: "root", key: "background", label: "Background", help: "", kind: "link" },
     { group: "root", key: "fullscreen", label: "Full screen", help: "Fill the whole screen with PSRelay, like a console. F11 switches it on a keyboard. Streams are always full screen.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
     { group: "action", key: "diagnostics", label: "Diagnostics report", help: "Everything needed to look into a problem, in one text file: versions, your PC and network, settings, recent streams and the logs. Keys, tokens and account IDs are removed. Saved to your Desktop and copied, ready to share.", kind: "link" },
     { group: "update", key: "software_update", label: "Software update", help: "", kind: "update" },
@@ -172,11 +177,14 @@
   function getVal(row) {
     if (row.group === "controls") return (S.cfg.controls || {})[row.key];
     if (row.group === "watchdog") return S.cfg.watchdog[row.key];
+    if (row.key === "accent") return S.cfg.accent || "blue";
+    if (row.key === "background") return S.cfg.background || "animated";
     if (row.group === "root") return S.cfg[row.key] ?? (row.kind === "seg" && typeof row.options[0][0] === "boolean" ? false : S.cfg[row.key]);
     return S.cfg.stream[row.key];
   }
   function setVal(row, v) {
     if (row.key === "fullscreen") return setFullscreen(v);
+    if (row.key === "accent" || row.key === "background") { S.cfg[row.key] = v; THEME.apply(S.cfg); return save({ [row.key]: v }); }
     if (row.group === "controls") { S.cfg.controls = { ...(S.cfg.controls || {}), [row.key]: v }; return save({ controls: S.cfg.controls }); }
     if (row.group === "watchdog") S.cfg.watchdog[row.key] = v;
     else if (row.group === "root") S.cfg[row.key] = v;
@@ -191,6 +199,8 @@
       const txt = row.fmt(v);
       const pct = row.values ? row.values.indexOf(v) / (row.values.length - 1) : (v - row.min) / (row.max - row.min);
       value = `<span class="chev">‹</span>${row.key === "bitrate_mbps" ? `<span class="meter"><i style="transform:scaleX(${Math.max(0.02, pct)})"></i></span>` : ""}<span style="min-width:74px;text-align:right">${esc(txt)}</span><span class="chev">›</span>`;
+    } else if (row.kind === "swatch") {
+      value = `<span class="chev">‹</span><span class="swatches">${row.options.map(([k, name]) => `<span class="swatch ${k === v ? "on" : ""}" title="${name}" style="background:${THEME.ACCENTS[k].accent}"></span>`).join("")}</span><span style="min-width:62px;text-align:right">${esc(THEME.ACCENTS[v].name)}</span><span class="chev">›</span>`;
     } else if (row.kind === "seg") {
       value = `<span class="chev">‹</span><span class="seg">${row.options.map(([ov, ol]) => `<span class="${ov === v ? "on" : ""}">${ol}</span>`).join("")}</span><span class="chev">›</span>`;
     } else if (row.kind === "text") {
@@ -206,9 +216,10 @@
     }
     let help = row.help;
     if (row.key === "chiaki_path") help = S.chiakiBundled ? "PSRelay's built-in copy is ready. Nothing to install." : S.chiakiFound ? "Using a separately installed chiaki-ng. PSRelay's built-in copy is used when there is one." : "PSRelay couldn't find its built-in chiaki-ng. Re-extract the PSRelay zip, or choose a chiaki.exe folder here.";
+    if (row.key === "background") help = `${THEME.BACKGROUNDS[getVal(row)].name}. Choose from animated or still backgrounds.`;
     if (row.key === "software_update") help = `You have v${S.update.current || "?"}. PSRelay checks for new versions each time it starts.`;
     if (row.key === "update_access") help = "Only needed while PSRelay's GitHub repository is private: a read-only token lets the updater see new releases.";
-    return `<div class="row" data-focus ${row.kind === "range" || row.kind === "seg" ? "data-stepper" : ""} id="${prefix}-${i}">
+    return `<div class="row" data-focus ${row.kind === "range" || row.kind === "seg" || row.kind === "swatch" ? "data-stepper" : ""} id="${prefix}-${i}">
       <div><div class="label">${row.label}</div>${help ? `<div class="help">${esc(help)}</div>` : ""}</div>
       <div class="value">${value}</div></div>`;
   }
@@ -221,7 +232,7 @@
       nv = row.values[Math.min(row.values.length - 1, Math.max(0, i + dir))];
     } else if (row.kind === "range") {
       nv = Math.min(row.max, Math.max(row.min, (Number(v) || row.min) + dir * row.step));
-    } else if (row.kind === "seg") {
+    } else if (row.kind === "seg" || row.kind === "swatch") {
       const i = row.options.findIndex(([ov]) => ov === v);
       nv = row.options[(i + dir + row.options.length) % row.options.length][0];
     }
@@ -240,6 +251,8 @@
         if (row.kind === "text") {
           const v = await OSK.open({ layout: "text", value: getVal(row) || "", placeholder: "C:\\Program Files\\chiaki-ng" });
           if (v !== null) { setVal(row, v.trim()); rerender(prefix); }
+        } else if (row.key === "background") {
+          openBackgrounds();
         } else if (row.key === "diagnostics") {
           saveReport();
         } else if (row.kind === "action") {
@@ -270,9 +283,10 @@
   ];
   const pick = (keys) => keys.map((k) => ADV_ROWS.find((r) => r.key === k));
   const NET_ROWS = pick(["hw_decoder", "mtu", "stall_timeout_s", "handshake_timeout_s", "max_recoveries"]);
+  const LOOK_ROWS = pick(["accent", "background"]);
   const SYS_ROWS = pick(["diagnostics", "software_update", "update_access", "reset"]);
   const ENG_ROWS = pick(["chiaki_path"]);
-  const LISTS = { ctrl: ["#ctrl-list", CTRL_ROWS], st: ["#stream-list", STREAM_ROWS], net: ["#net-list", NET_ROWS], sys: ["#sys-list", SYS_ROWS], eng: ["#eng-list", ENG_ROWS] };
+  const LISTS = { ctrl: ["#ctrl-list", CTRL_ROWS], st: ["#stream-list", STREAM_ROWS], net: ["#net-list", NET_ROWS], sys: ["#sys-list", SYS_ROWS], look: ["#look-list", LOOK_ROWS], eng: ["#eng-list", ENG_ROWS] };
   function rerender(prefix) {
     if (prefix === "adv") { ["net", "sys"].forEach(rerender); renderConsolesPanel(); return; }
     if (prefix === "cons") return renderConsolesPanel();
@@ -298,12 +312,12 @@
       const res = await api.save_settings({ stream: S.cfg.stream, watchdog: S.cfg.watchdog, ...(extra || {}) });
       if (!res.ok) return toast(res.error, "warn");
       S.cfg = res.config;
-      toast("Saved. Applies to your next stream.");
+      toast(extra && ("accent" in extra || "background" in extra) ? "Saved" : "Saved. Applies to your next stream.");
       updateHero($(`#card-${S.focusIndex}`) || $("#card-add"));
     }, 350);
   }
   function resetDefaults() {
-    S.cfg.stream = { bitrate_mbps: 30, resolution: 1080, fps: 60, codec: "h265", hw_decoder: "auto", mtu: null, renderer: "vulkan", window: "app", engine: S.cfg.stream.engine || "chiaki" };
+    S.cfg.stream = { bitrate_mbps: 30, resolution: 1080, fps: 60, codec: "h265", hw_decoder: "auto", mtu: null, renderer: "vulkan", window: "app", engine: S.cfg.stream.engine || "chiaki", pacing: "adaptive", upscale: "sharp", hide_broken: true };
     S.cfg.watchdog = { ...S.cfg.watchdog, stall_timeout_s: 4, handshake_timeout_s: 25, max_recoveries: 3 };
     save(); rerender("st"); rerender("adv");
   }
@@ -340,7 +354,7 @@
 
   function openSettings(cat) {
     if (NAV.top().root === $("#settings")) return;
-    ["ctrl", "st", "net", "sys"].forEach(rerender); renderConsolesPanel();
+    ["ctrl", "st", "net", "sys", "look"].forEach(rerender); renderConsolesPanel();
     showCat(cat || curCat);
     $("#settings").classList.add("show");
     NAV.push({
@@ -869,6 +883,21 @@
     openModal(m, { prompts: [["cross", "Select"], ["circle", "Close"]], onBack: () => closeModal(m) });
   }
 
+  function openBackgrounds() {
+    const m = $("#modal-options");
+    const cur = S.cfg.background || "animated";
+    m.innerHTML = `<h2>Background</h2><p>Animated is the original. Still backgrounds use no animation at all.</p>
+      <div class="bg-grid">${Object.entries(THEME.BACKGROUNDS).map(([k, b]) => `<div class="bg-tile ${k === cur ? "on" : ""}" data-focus data-bg="${k}"><div class="bg-prev bgart-${k}"></div><div class="bg-name">${b.name}</div></div>`).join("")}</div>`;
+    m.querySelectorAll(".bg-tile").forEach((t) => {
+      t.addEventListener("confirm", () => { S.cfg.background = t.dataset.bg; THEME.apply(S.cfg); save({ background: t.dataset.bg }); closeModal(m); rerender("look"); });
+    });
+    openModal(m, { prompts: [["cross", "Choose"], ["circle", "Back"]], onBack: () => closeModal(m), initial: `[data-bg="${cur}"]`,
+      onFocus: (el) => { if (el.dataset.bg) THEME.apply({ ...S.cfg, background: el.dataset.bg }); } });
+    // Leaving without choosing puts the current one back.
+    const layer = NAV.top(); const back = layer.onBack;
+    layer.onBack = () => { THEME.apply(S.cfg); back(); };
+  }
+
   async function saveReport() {
     if (!api.diagnostics_save) return;
     toast("Writing the diagnostics report…");
@@ -994,7 +1023,7 @@
   API.then(async (a) => {
     api = a;
     const st = await api.get_state();
-    S.cfg = st.config; paintFs(); S.registered = st.registered; S.chiakiFound = st.chiaki_found; S.chiakiBundled = !!st.chiaki_bundled;
+    S.cfg = st.config; THEME.apply(S.cfg); paintFs(); S.registered = st.registered; S.chiakiFound = st.chiaki_found; S.chiakiBundled = !!st.chiaki_bundled;
     $("#app-version").textContent = `v${st.version}`;
     if (api.get_update_state) { try { S.update = await api.get_update_state(); } catch {} }
     S.focusIndex = Math.min(S.cfg.last_console || 0, Math.max(0, S.cfg.consoles.length - 1));

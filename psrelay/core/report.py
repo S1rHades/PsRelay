@@ -90,12 +90,12 @@ def parse_stats(line: str) -> dict | None:
     out = {}
     for part in line.split()[1:]:
         k, _, v = part.partition("=")
-        if k in ("fps", "mbps", "loss", "rtt_ms"):
+        if k in ("fps", "mbps", "loss", "rtt_ms", "jitter_ms", "pacing_ms"):
             try:
                 out[k] = float(v)
             except ValueError:
                 pass
-        elif k == "lost":
+        elif k in ("lost", "fec_fail", "hidden"):
             out[k] = int(v) if v.lstrip("-").isdigit() else 0
         elif k in ("decode", "res"):
             out[k] = v
@@ -206,6 +206,10 @@ class StreamReport:
             "loss_max_pct": round(max(loss) * 100, 2) if loss else None,
             "rtt_ms": round(sum(rtt) / len(rtt), 1) if rtt else None,
             "frames_lost": int(last.get("lost", 0)) if last else None,
+            "jitter_ms": round(max(s.get("jitter_ms", 0) for s in self.stats), 1) if self.stats else None,
+            "pacing_ms": round(sum(s.get("pacing_ms", 0) for s in self.stats) / len(self.stats), 1) if self.stats else None,
+            "fec_failures": int(last.get("fec_fail", 0)) if last else None,
+            "frames_hidden": int(last.get("hidden", 0)) if last else None,
             "decode": last.get("decode"),
             "resolution": last.get("res"),
             "reconnects": self.recoveries,

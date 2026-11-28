@@ -74,6 +74,13 @@ jobs:
         shell: pwsh
         timeout-minutes: 5
         run: python scripts/selftest.py
+      # Update parts: the in-app updater only downloads what changed.
+      - name: Update parts
+        if: steps.ver.outputs.exists == 'false'
+        shell: pwsh
+        run: |
+          $v = "${{ steps.ver.outputs.tag }}".Substring(1)
+          python scripts/make_parts.py dist/PSRelay $v parts
       - name: Package
         if: steps.ver.outputs.exists == 'false'
         shell: pwsh
@@ -114,3 +121,4 @@ jobs:
           files: |
             PSRelay-${{ steps.ver.outputs.tag }}-win64.zip
             PSRelay-${{ steps.ver.outputs.tag }}-win64.zip.sha256
+            parts/*

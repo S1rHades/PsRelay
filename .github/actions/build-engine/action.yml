@@ -3,7 +3,15 @@ description: MSYS2 build of engine/ (libchiaki + FFmpeg + libplacebo), then a pi
 runs:
   using: composite
   steps:
+    # The engine only changes when its sources do: reuse the build (already
+    # built and picture-tested from these exact sources) instead of 4 minutes.
+    - uses: actions/cache@v4
+      id: engine-cache
+      with:
+        path: dist/engine
+        key: engine-${{ hashFiles('engine/**', 'scripts/build_engine.sh', 'scripts/engine_selftest.py', '.github/actions/build-engine/action.yml') }}
     - uses: msys2/setup-msys2@v2
+      if: steps.engine-cache.outputs.cache-hit != 'true'
       with:
         msystem: mingw64
         update: true
@@ -15,6 +23,7 @@ runs:
 
     # The same FFmpeg build chiaki-ng ships (Vulkan Video decode included).
     - name: FFmpeg
+      if: steps.engine-cache.outputs.cache-hit != 'true'
       shell: msys2 {0}
       run: |
         curl -fsSLO https://github.com/streetpea/FFmpeg-Builds/releases/download/latest/ffmpeg-n9.0-latest-win64-gpl-shared-9.0.zip
@@ -23,10 +32,12 @@ runs:
         cp -a $d/bin/. /mingw64/bin && cp -a $d/include/. /mingw64/include && cp -a $d/lib/. /mingw64/lib
 
     - name: Build
+      if: steps.engine-cache.outputs.cache-hit != 'true'
       shell: msys2 {0}
       run: ./scripts/build_engine.sh
 
     - name: Test videos (red left, blue right)
+      if: steps.engine-cache.outputs.cache-hit != 'true'
       shell: msys2 {0}
       run: |
         src="color=c=red:s=640x360:r=60,drawbox=x=320:y=0:w=320:h=360:color=blue:t=fill"
@@ -34,6 +45,7 @@ runs:
         ffmpeg -hide_banner -loglevel error -f lavfi -i "$src" -frames:v 60 -pix_fmt yuv420p -c:v libx264 -f h264 test.h264
 
     - name: Self-test on software Vulkan (lavapipe)
+      if: steps.engine-cache.outputs.cache-hit != 'true'
       shell: msys2 {0}
       run: |
         icd=$(ls /mingw64/share/vulkan/icd.d/lvp_icd*.json | head -1)
@@ -43,6 +55,8 @@ runs:
         MSYS2_ARG_CONV_EXCL='*' reg add 'HKLM\SOFTWARE\Khronos\Vulkan\Drivers' /v "$(cygpath -w "$icd")" /t REG_DWORD /d 0 /f
         python scripts/engine_selftest.py ./dist/engine/psrelay-engine.exe test.h265 h265
         python scripts/engine_selftest.py ./dist/engine/psrelay-engine.exe test.h264 h264
+        # Upscaled into a bigger window with the high-quality scalers and adaptive pacing.
+        python scripts/engine_selftest.py ./dist/engine/psrelay-engine.exe test.h265 h265 --test-window 960x540 --upscale enhanced --pacing adaptive
         # Controller input: a virtual gamepad's buttons, trigger and stick must reach the console's state.
         ./dist/engine/psrelay-engine.exe --test-input | tee input.txt
         grep -q INPUT_OK input.txt

@@ -82,6 +82,7 @@ def main(argv=None) -> int:
     # CI only: run the real folder swap with an already-staged build.
     p.add_argument("--apply-staged", metavar="FOLDER", help=argparse.SUPPRESS)
     p.add_argument("--updates-dir", metavar="FOLDER", help=argparse.SUPPRESS)
+    p.add_argument("--carry", default="", help=argparse.SUPPRESS)
     args = p.parse_args(argv)
 
     if args.apply_staged:
@@ -89,7 +90,8 @@ def main(argv=None) -> int:
 
         from .core import updater
 
-        updater.apply(Path(args.apply_staged), Path(args.updates_dir or updater.updates_dir()))
+        carry = [c for c in args.carry.split(",") if c]
+        updater.apply(Path(args.apply_staged), Path(args.updates_dir or updater.updates_dir()), carry)
         return 0
 
     if args.self_test:

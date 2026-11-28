@@ -1,5 +1,23 @@
 # Changelog
 
+## v1.16
+
+### Appearance
+- New **Settings → Appearance**: eight colours (**Blue**, the original and still the default, plus Purple, Teal, Green, Orange, Red, Pink and Silver) and eight backgrounds: **Animated** (the original, default) and seven **still** ones: Midnight, Aurora, Nebula, Dusk, Ocean, Carbon and Black. Previews update live as you move through them
+- Still backgrounds don't animate at all, so they use no GPU time. The animated background's light lines follow your colour
+- The Control Center uses your colour too
+
+### Smoother, cleaner picture (PSRelay's engine)
+- **Hide broken frames:** when a frame is lost beyond what error correction (FEC) can repair, the next frames show smears until the console sends a fresh keyframe. PSRelay now keeps the last good picture instead, for at most a quarter of a second. (The repair itself, Reed–Solomon FEC, and asking the console for a fresh keyframe were already done by libchiaki)
+- **Adaptive frame pacing:** PSRelay measures how evenly frames arrive. On an uneven network it shows them on a steady rhythm with a small buffer (twice the measured jitter, never more than 3/4 of a frame). On a steady network the buffer is zero, so it adds no delay. **Lowest latency** turns it off
+- **Upscaling:** when the stream is smaller than your screen (1080p on a 1440p/4K screen, or a 720p stream), **Sharp** (default) and **Enhanced** use libplacebo's high-quality EWA Lanczos scaler instead of plain bilinear; Enhanced also removes banding in dark gradients. This is classic high-quality scaling, not AI upscaling
+- All three are in **Settings → Streaming**. Stream summaries and diagnostics reports now also record jitter, pacing buffer, FEC failures and hidden frames
+
+### Faster updates
+- Updates now download **only what changed**: a small app package, plus chiaki-ng or the streaming engine only when they're new. Unchanged parts are moved over from your current install. A typical update goes from 210 MB to a fraction of that
+- The update that installs v1.16 itself still downloads everything once (older versions don't know about parts)
+- Releases build faster too: the streaming engine is reused when its sources haven't changed
+
 ## v1.15
 
 ### Fixed: streams through PSN restarting in a loop, or a black screen

@@ -50,6 +50,7 @@
       <div class="set-cat" data-focus data-cat="network"><span class="set-ico">≋</span>Network & Recovery</div>
       <div class="set-cat" data-focus data-cat="controls"><span class="set-ico">✚</span>Controls</div>
       <div class="set-cat" data-focus data-cat="consoles"><span class="set-ico">▣</span>Consoles & Pairing</div>
+      <div class="set-cat" data-focus data-cat="appearance"><span class="set-ico">◐</span>Appearance</div>
       <div class="set-cat" data-focus data-cat="system"><span class="set-ico">⚙</span>System</div>
     </nav>
     <div class="set-panels" data-scroll-col>
@@ -68,6 +69,10 @@
       <div class="set-panel" data-panel="consoles" hidden>
         <h2>Consoles & Pairing</h2><p class="lead">Your paired consoles, pairing a new one, and the streaming engine.</p>
         <div class="list" id="cons-list"></div>
+      </div>
+      <div class="set-panel" data-panel="appearance" hidden>
+        <h2>Appearance</h2><p class="lead">PSRelay's colour and background. Blue with the animated background is the original look. Still backgrounds don't animate at all.</p>
+        <div class="list" id="look-list"></div>
       </div>
       <div class="set-panel" data-panel="system" hidden>
         <h2>System</h2><p class="lead">Updates and app settings.</p>
@@ -107,6 +112,7 @@
 <div class="toast" id="toast"></div>
 <div class="notify" id="notify" role="status" aria-live="polite"></div>
 
+<script src="themes.js"></script>
 <script src="glyphs.js"></script>
 <script src="nav.js"></script>
 <script src="ambient.js"></script>

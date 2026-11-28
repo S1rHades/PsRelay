@@ -25,6 +25,7 @@
 #define VK_USE_PLATFORM_WIN32_KHR
 #include <windows.h>
 
+#include <math.h>
 #include <stdarg.h>
 #include <stdatomic.h>
 #include <stdbool.h>
@@ -67,6 +68,9 @@ typedef struct {
 	int width, height, fps, bitrate_kbps;
 	ChiakiCodec codec;
 	char decoder[16]; // "vulkan" (default) or "software"
+	bool pacing_adaptive; // adaptive frame pacing (else: show each frame the moment it's decoded)
+	int upscale; // 0 bilinear (fastest), 1 sharp (EWA Lanczos sharp), 2 enhanced (high-quality + debanding)
+	bool hide_broken; // keep the last good picture after an unrecoverable frame
 	// Through PSN (away from home): set when duid is
 	char psn_token[8192];
 	uint8_t psn_account_id[CHIAKI_PSN_ACCOUNT_ID_SIZE];
@@ -80,6 +84,7 @@ typedef struct {
 } Config;
 
 static Config cfg = {
+	.pacing_adaptive = true, .upscale = 1, .hide_broken = true,
 	.ps5 = true, .width = 1920, .height = 1080, .fps = 60, .bitrate_kbps = 30000,
 	.codec = CHIAKI_CODEC_H265, .decoder = "vulkan",
 };
@@ -131,6 +136,9 @@ static void read_stdin_config(void)
 		else if(!strcmp(k, "bitrate_kbps")) cfg.bitrate_kbps = atoi(v);
 		else if(!strcmp(k, "codec")) cfg.codec = !strcmp(v, "h264") ? CHIAKI_CODEC_H264 : !strcmp(v, "h265_hdr") ? CHIAKI_CODEC_H265_HDR : CHIAKI_CODEC_H265;
 		else if(!strcmp(k, "decoder")) snprintf(cfg.decoder, sizeof(cfg.decoder), "%s", v);
+		else if(!strcmp(k, "pacing")) cfg.pacing_adaptive = strcmp(v, "low_latency") != 0;
+		else if(!strcmp(k, "upscale")) cfg.upscale = !strcmp(v, "off") ? 0 : !strcmp(v, "enhanced") ? 2 : 1;
+		else if(!strcmp(k, "hide_broken")) cfg.hide_broken = atoi(v) != 0;
 		else if(!strcmp(k, "psn_token")) snprintf(cfg.psn_token, sizeof(cfg.psn_token), "%s", v);
 		else if(!strcmp(k, "duid")) snprintf(cfg.duid, sizeof(cfg.duid), "%s", v);
 		else if(!strcmp(k, "psn_account_id"))
@@ -167,6 +175,10 @@ static AVBufferRef *vk_hw_dev;
 static pl_tex plane_tex[4];
 
 static atomic_int frames_rendered;
+static atomic_bool hold_broken;
+static double hold_since;
+static atomic_int fec_failures, frames_hidden;
+static struct pl_render_params render_params;
 static int total_lost;
 
 static atomic_int exit_code;
@@ -337,6 +349,21 @@ static bool init_vulkan(void)
 	int w = win_w, h = win_h;
 	pl_swapchain_resize(swapchain, &w, &h);
 	renderer = pl_renderer_create(plog, vk->gpu);
+	// Upscaling when the stream is smaller than the window (e.g. 1080p on a
+	// 1440p/4K screen, or a 720p stream). Same frame cost when sizes match.
+	if(cfg.upscale == 0)
+		render_params = pl_render_fast_params;
+	else if(cfg.upscale == 2)
+	{
+		render_params = pl_render_high_quality_params; // EWA Lanczos sharp + debanding
+		render_params.peak_detect_params = NULL;        // SDR stream: no HDR analysis needed
+	}
+	else
+	{
+		render_params = pl_render_default_params;
+		render_params.upscaler = &pl_filter_ewa_lanczossharp;
+		render_params.peak_detect_params = NULL;
+	}
 	return renderer != NULL;
 }
 
@@ -508,36 +535,121 @@ static void present(AVFrame *f)
 	}
 	// Letterbox to the stream's aspect ratio; black around it.
 	pl_rect2df_aspect_copy(&target.crop, &img.crop, 0.0f);
-	pl_render_image(renderer, &img, &target, &pl_render_fast_params);
+	pl_render_image(renderer, &img, &target, &render_params);
 	pl_swapchain_submit_frame(swapchain);
 	pl_swapchain_swap_buffers(swapchain);
 	pl_unmap_avframe(gpu, &img);
 }
 
+static double now_ms(void)
+{
+	static LARGE_INTEGER f;
+	LARGE_INTEGER c;
+	if(!f.QuadPart)
+		QueryPerformanceFrequency(&f);
+	QueryPerformanceCounter(&c);
+	return (double)c.QuadPart * 1000.0 / (double)f.QuadPart;
+}
+
+// Sub-millisecond waits for frame pacing (Sleep() alone rounds up to ~1-15 ms).
+static void wait_until(double target_ms)
+{
+	static HANDLE timer;
+	if(!timer)
+		timer = CreateWaitableTimerExW(NULL, NULL, 0x00000002 /* HIGH_RESOLUTION */, TIMER_ALL_ACCESS);
+	double left = target_ms - now_ms();
+	if(left > 1.2 && timer)
+	{
+		LARGE_INTEGER due;
+		due.QuadPart = -(LONGLONG)((left - 0.8) * 10000.0); // 100 ns units, relative
+		SetWaitableTimer(timer, &due, 0, NULL, NULL, FALSE);
+		WaitForSingleObject(timer, (DWORD)left + 5);
+	}
+	while(now_ms() < target_ms)
+		YieldProcessor();
+}
+
+static bool is_keyframe(const AVFrame *f)
+{
+	return (f->flags & AV_FRAME_FLAG_KEY) || f->pict_type == AV_PICTURE_TYPE_I;
+}
+
 static DWORD WINAPI render_thread(LPVOID arg)
 {
 	(void)arg;
-	LARGE_INTEGER freq, last, now;
-	QueryPerformanceFrequency(&freq);
-	QueryPerformanceCounter(&last);
-	int count = 0;
+	const double frame_ms = 1000.0 / (cfg.fps > 0 ? cfg.fps : 60);
+	double last_stats = now_ms(), last_arrival = 0, last_present = 0;
+	double jitter = 0, wait_sum = 0;
+	int count = 0, waits = 0;
 	while(running)
 	{
 		WaitForSingleObject(frame_event, 100);
 		int32_t lost = 0;
 		ChiakiFfmpegFrame fr = chiaki_ffmpeg_decoder_pull_frame(&decoder, &lost);
+		total_lost += lost;
 		if(!fr.frame)
 			continue;
+
+		// How evenly frames arrive: deviation from the expected interval, smoothed.
+		double arrival = now_ms();
+		if(last_arrival > 0)
+		{
+			double dev = fabs((arrival - last_arrival) - frame_ms);
+			if(dev < 250)
+				jitter = jitter * 0.95 + dev * 0.05;
+		}
+		last_arrival = arrival;
+
+		// Hide broken frames: after a frame FEC couldn't repair, the following
+		// frames reference damaged data and show smears until the console sends
+		// a fresh keyframe (libchiaki requests one). Keep the last good picture
+		// instead, for at most 250 ms.
+		if(hold_broken)
+		{
+			if(is_keyframe(fr.frame) || arrival - hold_since >= 250.0)
+				hold_broken = false;
+			else
+			{
+				frames_hidden++;
+				av_frame_free(&fr.frame);
+				continue;
+			}
+		}
+
+		// Adaptive pacing: show frames on a steady rhythm. The buffer is
+		// twice the measured jitter, capped at 3/4 of a frame, so on a steady
+		// network it's zero and nothing is added.
+		if(cfg.pacing_adaptive && last_present > 0)
+		{
+			double cap = fmin(jitter * 2.0, frame_ms * 0.75);
+			double target = last_present + frame_ms;
+			if(target > arrival + cap)
+				target = arrival + cap;
+			if(target > arrival + 0.5)
+			{
+				wait_until(target);
+				wait_sum += target - arrival;
+				waits++;
+				int32_t l2 = 0;
+				ChiakiFfmpegFrame newer = chiaki_ffmpeg_decoder_pull_frame(&decoder, &l2);
+				total_lost += l2;
+				if(newer.frame) // a newer frame arrived meanwhile: never show a stale one
+				{
+					av_frame_free(&fr.frame);
+					fr = newer;
+				}
+			}
+		}
+
 		if(frames_rendered == 0)
 			SendMessageW(hwnd, WM_APP + 1, 0, 0);
 		present(fr.frame);
+		last_present = now_ms();
 		int n = ++frames_rendered;
 		if(n == 1)
 			say("FIRST_FRAME %dx%d decode=%s", fr.frame->width, fr.frame->height, hw_decode ? "hw" : "sw");
 		count++;
-		QueryPerformanceCounter(&now);
-		double secs = (double)(now.QuadPart - last.QuadPart) / freq.QuadPart;
-		total_lost += lost;
+		double secs = (last_present - last_stats) / 1000.0;
 		if(secs >= 5.0)
 		{
 			// One line every 5 s for PSRelay's stream summary and the log.
@@ -548,10 +660,13 @@ static DWORD WINAPI render_thread(LPVOID arg)
 				loss = session.stream_connection.congestion_control.packet_loss;
 				rtt = session.rtt_us / 1000.0;
 			}
-			say("STATS fps=%.1f mbps=%.1f loss=%.4f lost=%d rtt_ms=%.1f decode=%s res=%dx%d",
-					count / secs, mbps, loss, total_lost, rtt, hw_decode ? "hw" : "sw", fr.frame->width, fr.frame->height);
+			say("STATS fps=%.1f mbps=%.1f loss=%.4f lost=%d rtt_ms=%.1f decode=%s res=%dx%d jitter_ms=%.1f pacing_ms=%.1f fec_fail=%d hidden=%d",
+					count / secs, mbps, loss, total_lost, rtt, hw_decode ? "hw" : "sw", fr.frame->width, fr.frame->height,
+					jitter, waits ? wait_sum / waits : 0.0, (int)fec_failures, (int)frames_hidden);
 			count = 0;
-			last = now;
+			waits = 0;
+			wait_sum = 0;
+			last_stats = last_present;
 		}
 		if(cfg.test_frames && n >= cfg.test_frames)
 		{
@@ -873,6 +988,14 @@ static void event_cb(ChiakiEvent *e, void *user)
 		case CHIAKI_EVENT_LOGIN_PIN_REQUEST:
 			engine_quit(2, "This console asks for a login PIN, which PSRelay's engine doesn't support yet");
 			break;
+		case CHIAKI_EVENT_VIDEO_FEC_FAILURE:
+			fec_failures++;
+			if(cfg.hide_broken && !hold_broken)
+			{
+				hold_since = now_ms();
+				hold_broken = true;
+			}
+			break;
 		case CHIAKI_EVENT_RUMBLE:
 			rumble_left = e->rumble.left;
 			rumble_right = e->rumble.right;
@@ -1047,6 +1170,8 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
 	return main(__argc, __argv);
 }
 
+static int test_w = 640, test_h = 360;
+
 int main(int argc, char **argv)
 {
 	bool test = false;
@@ -1059,6 +1184,9 @@ int main(int argc, char **argv)
 		else if(!strcmp(a, "--test-codec") && v) { cfg.test_codec = !strcmp(v, "h264") ? AV_CODEC_ID_H264 : AV_CODEC_ID_HEVC; i++; }
 		else if(!strcmp(a, "--test-frames") && v) { cfg.test_frames = atoi(v); i++; }
 		else if(!strcmp(a, "--test-dump") && v) { cfg.test_dump = v; i++; }
+		else if(!strcmp(a, "--upscale") && v) { cfg.upscale = !strcmp(v, "off") ? 0 : !strcmp(v, "enhanced") ? 2 : 1; i++; }
+		else if(!strcmp(a, "--pacing") && v) { cfg.pacing_adaptive = strcmp(v, "low_latency") != 0; i++; }
+		else if(!strcmp(a, "--test-window") && v) { sscanf(v, "%dx%d", &test_w, &test_h); i++; }
 		else if(!strcmp(a, "--decoder") && v) { snprintf(cfg.decoder, sizeof(cfg.decoder), "%s", v); i++; }
 		else if(!strcmp(a, "--test-input")) return test_input();
 		else if(!strcmp(a, "--version")) { say("psrelay-engine 1 (libchiaki, FFmpeg %s, libplacebo %d)", av_version_info(), PL_API_VER); return 0; }
@@ -1075,7 +1203,7 @@ int main(int argc, char **argv)
 		return 1;
 	}
 	frame_event = CreateEventW(NULL, FALSE, FALSE, NULL);
-	if(!create_window(test ? 640 : 1280, test ? 360 : 720))
+	if(!create_window(test ? test_w : 1280, test ? test_h : 720))
 	{
 		say("QUIT 1 couldn't create the stream window");
 		return 1;

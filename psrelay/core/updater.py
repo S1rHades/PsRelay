@@ -5,6 +5,11 @@ Flow:
                 tag (v1.X) with our __version__.
   2. download() fetch PSRelay-v1.X-win64.zip and check it against the
                 .sha256 file the release workflow publishes beside it.
+     Since v1.16 a release also has update parts (scripts/make_parts.py):
+     a small app zip and one zip per big component (chiaki-ng, engine), with
+     a manifest. download_parts() fetches the app, plus a component only when
+     its id differs from the installed one: unchanged components are moved
+     over from the current install instead of downloaded again.
   3. stage()    unzip into %LOCALAPPDATA%\\PSRelay\\updates\\staging and make
                 sure PSRelay.exe is inside.
   4. apply()    PSRelay can't overwrite its own running .exe, so it writes a
@@ -71,6 +76,8 @@ class Release:
     asset_size: int
     sha256_api_url: str | None
     page_url: str
+    manifest_api_url: str | None = None
+    assets: dict | None = None  # name -> (api url, size)
 
     def as_dict(self) -> dict:
         return {"version": self.version, "tag": self.tag, "notes": self.notes, "size": self.asset_size, "page": self.page_url}
@@ -95,6 +102,8 @@ def parse_release(data: dict) -> Release | None:
         asset_size=int(z.get("size") or 0),
         sha256_api_url=sha["url"] if sha else None,
         page_url=str(data.get("html_url", "")),
+        manifest_api_url=next((a["url"] for a in assets if a.get("name") == "manifest.json"), None),
+        assets={str(a.get("name")): (a.get("url"), int(a.get("size") or 0)) for a in assets},
     )
 
 
@@ -178,6 +187,87 @@ def download(rel: Release, dest_dir: Path, token: str = "", progress: Callable[[
     return target
 
 
+def _fetch(api_url: str, dest: Path, token: str, size: int, sha: str | None, progress: Callable[[int], None]) -> Path:
+    part = dest.with_suffix(dest.suffix + ".part")
+    digest = hashlib.sha256()
+    done = 0
+    with _open(api_url, token, "application/octet-stream", timeout=60) as r, open(part, "wb") as f:
+        while True:
+            chunk = r.read(256 * 1024)
+            if not chunk:
+                break
+            f.write(chunk)
+            digest.update(chunk)
+            done += len(chunk)
+            progress(len(chunk))
+    if size and done != size:
+        part.unlink(missing_ok=True)
+        raise UpdateError("The download was incomplete. Try again.")
+    if sha and digest.hexdigest() != sha.lower():
+        part.unlink(missing_ok=True)
+        raise UpdateError("The download didn't match its checksum, so it wasn't installed.")
+    os.replace(part, dest)
+    return dest
+
+
+def installed_component_id(name: str, install: Path | None = None) -> str:
+    install = install or install_dir()
+    try:
+        return (install / name / "COMPONENT").read_text(encoding="ascii").strip() if install else ""
+    except OSError:
+        return ""
+
+
+def plan_parts(manifest: dict, installed: Callable[[str], str]) -> tuple[list[str], list[str]]:
+    """(components to download, components to carry over from the current install)."""
+    download, carry = [], []
+    for name, meta in (manifest.get("components") or {}).items():
+        (carry if installed(name) == meta.get("id") else download).append(name)
+    return download, carry
+
+
+def download_parts(rel: Release, dest_dir: Path, token: str = "", progress: Callable[[float], None] | None = None) -> tuple[Path, list[str]] | None:
+    """Download only what changed. Returns (staged new build, components to carry
+    over), or None when this release has no update parts (use download())."""
+    if not rel.manifest_api_url or not rel.assets:
+        return None
+    with _open(rel.manifest_api_url, token, "application/octet-stream") as r:
+        manifest = json.loads(r.read().decode("utf-8"))
+    want, carry = plan_parts(manifest, installed_component_id)
+    items = [("app", manifest["app"])] + [(n, manifest["components"][n]) for n in want]
+    total = sum(int(m.get("size") or 0) for _, m in items) or 1
+    done = [0]
+
+    def tick(n: int) -> None:
+        done[0] += n
+        if progress:
+            progress(min(1.0, done[0] / total))
+
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    files = {}
+    for name, meta in items:
+        url = (rel.assets.get(meta["asset"]) or (None, 0))[0]
+        if not url:
+            return None  # incomplete release: fall back to the full zip
+        files[name] = _fetch(url, dest_dir / meta["asset"], token, int(meta.get("size") or 0), meta.get("sha256"), tick)
+    new_build = stage(files["app"], dest_dir / "staging")
+    for name in want:
+        target = new_build / name
+        _safe_extract(files[name], target)
+    return new_build, carry
+
+
+def _safe_extract(zip_path: Path, target: Path) -> None:
+    target.mkdir(parents=True, exist_ok=True)
+    root = target.resolve()
+    with zipfile.ZipFile(zip_path) as z:
+        for member in z.namelist():
+            dest = (target / member).resolve()
+            if root not in dest.parents and dest != root:
+                raise UpdateError("The update archive contains unsafe paths, so it wasn't installed.")
+        z.extractall(target)
+
+
 def stage(zip_path: Path, staging_root: Path) -> Path:
     """Unzip safely and return the folder that contains PSRelay.exe."""
     if staging_root.exists():
@@ -219,9 +309,15 @@ def _ps_quote(p: Path | str) -> str:
     return "'" + str(p).replace("'", "''") + "'"
 
 
-def build_swap_script(pid: int, install: Path, new_build: Path, log: Path) -> str:
-    """PowerShell that swaps folders once PSRelay has exited, with rollback."""
+def build_swap_script(pid: int, install: Path, new_build: Path, log: Path, carry: list[str] | None = None) -> str:
+    """PowerShell that swaps folders once PSRelay has exited, with rollback.
+
+    carry: component folders (chiaki-ng, engine) that the new build doesn't
+    include because they haven't changed: moved over from the old install
+    (fast, same disk), and moved back if the update rolls back."""
     old = install.with_name(install.name + ".old")
+    names = sorted(set(carry or []) | {"chiaki-ng"})
+    carry_ps = "@(" + ", ".join(_ps_quote(n) for n in names) + ")"
     return f"""$ErrorActionPreference = 'Stop'
 $install = {_ps_quote(install)}
 $new = {_ps_quote(new_build)}
@@ -253,14 +349,21 @@ try {{
   if ($i -gt 2) {{ Log "install folder was busy; renamed after $($i - 1) tries" }}
   try {{
     Move-Item -Path $new -Destination $install
-    $chiaki = Join-Path $old 'chiaki-ng'
-    if ((Test-Path $chiaki) -and -not (Test-Path (Join-Path $install 'chiaki-ng'))) {{
-      Copy-Item -Recurse -Path $chiaki -Destination (Join-Path $install 'chiaki-ng')
+    foreach ($c in {carry_ps}) {{
+      $from = Join-Path $old $c
+      if ((Test-Path $from) -and -not (Test-Path (Join-Path $install $c))) {{
+        Move-Item -Path $from -Destination (Join-Path $install $c)
+        Log "kept $c from the previous version"
+      }}
     }}
     if (-not (Test-Path (Join-Path $install 'PSRelay.exe'))) {{ throw 'PSRelay.exe missing after update' }}
     Log "update installed"
   }} catch {{
     Log "install failed, rolling back: $_"
+    foreach ($c in {carry_ps}) {{
+      $moved = Join-Path $install $c
+      if ((Test-Path $moved) -and -not (Test-Path (Join-Path $old $c))) {{ Move-Item -Path $moved -Destination (Join-Path $old $c) }}
+    }}
     if (Test-Path $install) {{ Remove-Item -Recurse -Force $install }}
     Rename-Item -Path $old -NewName (Split-Path $install -Leaf)
     throw
@@ -317,7 +420,7 @@ def _result_from_log(updates_dir: Path, current: str) -> dict | None:
     return {"ok": "update installed" in last, "from": "?", "to": current, "log": str(log)}
 
 
-def apply(new_build: Path, updates_dir: Path) -> None:
+def apply(new_build: Path, updates_dir: Path, carry: list[str] | None = None) -> None:
     """Start the swap script and return; the caller must quit right after."""
     install = install_dir()
     if install is None:
@@ -327,7 +430,7 @@ def apply(new_build: Path, updates_dir: Path) -> None:
     if not can_write(install):
         raise UpdateError(f"PSRelay can't write to {install.parent}. Move the PSRelay folder somewhere you own (e.g. Documents) and try again.")
     script = updates_dir / "apply-update.ps1"
-    script.write_text(build_swap_script(os.getpid(), install, new_build, updates_dir / "update.log"), encoding="utf-8-sig")
+    script.write_text(build_swap_script(os.getpid(), install, new_build, updates_dir / "update.log", carry), encoding="utf-8-sig")
     subprocess.Popen(
         ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", str(script)],
         creationflags=0x08000000 | 0x00000200,  # CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP

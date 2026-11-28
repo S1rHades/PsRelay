@@ -31,10 +31,12 @@
         const y = base + Math.sin(x / w * 5.2 + ph) * amp + Math.sin(x / w * 2.1 - ph * 0.7) * amp * 0.6;
         x === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
       }
+      const [cr, cg, cb] = window.THEME ? THEME.rgb() : [80, 140, 255];
+      const mix = (c) => Math.min(255, Math.round(c + (255 - c) * (0.25 + k * 0.12)));
       const g = ctx.createLinearGradient(0, 0, w, 0);
-      g.addColorStop(0, "rgba(70,120,255,0)");
-      g.addColorStop(0.5, `rgba(${110 + k * 30},${160 + k * 20},255,${0.22 - k * 0.05})`);
-      g.addColorStop(1, "rgba(70,120,255,0)");
+      g.addColorStop(0, `rgba(${cr},${cg},${cb},0)`);
+      g.addColorStop(0.5, `rgba(${mix(cr)},${mix(cg)},${mix(cb)},${0.22 - k * 0.05})`);
+      g.addColorStop(1, `rgba(${cr},${cg},${cb},0)`);
       ctx.strokeStyle = g; ctx.lineWidth = 1.2 + k * 0.6; ctx.stroke();
     }
     for (const p of parts) {
@@ -45,7 +47,7 @@
     }
     ctx.globalAlpha = 1;
   }
-  function start() { if (!running && !document.hidden && !document.body.classList.contains("streaming")) { running = true; last = performance.now(); raf = requestAnimationFrame(frame); } }
+  function start() { if (!running && !document.hidden && !document.body.classList.contains("streaming") && !document.body.classList.contains("bg-still")) { running = true; last = performance.now(); raf = requestAnimationFrame(frame); } }
   function stop() { running = false; cancelAnimationFrame(raf); }
 
   addEventListener("resize", resize);

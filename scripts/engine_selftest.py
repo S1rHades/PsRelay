@@ -31,10 +31,11 @@ def avg(px, w, x0, x1, y0, y1):
 
 def main():
     engine, video, codec = sys.argv[1], sys.argv[2], sys.argv[3]
+    extra = sys.argv[4:]  # e.g. --test-window 960x540 --upscale enhanced --pacing adaptive
     out = Path("engine-test.ppm")
     out.unlink(missing_ok=True)
     p = subprocess.run([engine, "--test-file", video, "--test-codec", codec, "--test-frames", "10",
-                        "--test-dump", str(out)], capture_output=True, text=True, timeout=120)
+                        "--test-dump", str(out), *extra], capture_output=True, text=True, timeout=120)
     print(p.stdout)
     print(p.stderr[-4000:], file=sys.stderr)
     assert "READY" in p.stdout and "FIRST_FRAME" in p.stdout, "engine didn't render"

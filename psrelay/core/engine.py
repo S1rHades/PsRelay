@@ -69,6 +69,9 @@ def _stream_lines(s: StreamSettings) -> dict:
         # Vulkan Video hardware decode on the engine's own Vulkan device unless
         # software decode was chosen; the engine falls back by itself if needed.
         "decoder": "software" if s.hw_decoder == "none" else "vulkan",
+        "pacing": s.pacing,
+        "upscale": s.upscale,
+        "hide_broken": int(s.hide_broken),
     }
 
 

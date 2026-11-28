@@ -25,6 +25,8 @@ CODECS = ("h264", "h265", "h265_hdr")
 RENDERERS = ("vulkan", "opengl")  # chiaki-ng's settings/render_backend values
 STREAM_WINDOWS = ("app", "fullscreen")
 ENGINES = ("chiaki", "psrelay")
+ACCENTS = ("blue", "purple", "teal", "green", "orange", "red", "pink", "silver")
+BACKGROUNDS = ("animated", "midnight", "aurora", "nebula", "dusk", "ocean", "carbon", "black")
 DECODERS = ("auto", "vulkan", "d3d11va", "cuda", "none")
 CONFIG_VERSION = 2
 
@@ -48,6 +50,10 @@ class StreamSettings:
     renderer: str = "vulkan"  # chiaki-ng's render backend: "vulkan" or "opengl"
     window: str = "app"  # "app": the stream shows inside PSRelay; "fullscreen": its own full-screen window
     engine: str = "chiaki"  # "chiaki": chiaki-ng; "psrelay": PSRelay's own engine (engine/, preview)
+    # PSRelay's engine only:
+    pacing: str = "adaptive"  # "adaptive" (steady rhythm when the network is jittery) or "low_latency"
+    upscale: str = "sharp"  # "off" (bilinear), "sharp" (EWA Lanczos sharp), "enhanced" (+ debanding)
+    hide_broken: bool = True  # keep the last good picture after a frame FEC couldn't repair
 
     def normalised(self) -> "StreamSettings":
         s = StreamSettings()
@@ -60,6 +66,9 @@ class StreamSettings:
         s.renderer = self.renderer if self.renderer in RENDERERS else "vulkan"
         s.window = self.window if self.window in STREAM_WINDOWS else "app"
         s.engine = self.engine if self.engine in ENGINES else "chiaki"
+        s.pacing = self.pacing if self.pacing in ("adaptive", "low_latency") else "adaptive"
+        s.upscale = self.upscale if self.upscale in ("off", "sharp", "enhanced") else "sharp"
+        s.hide_broken = bool(self.hide_broken)
         return s
 
 
@@ -120,6 +129,8 @@ class AppConfig:
     raise_stream_priority: bool = True
     dualsense_haptics: bool = False  # chiaki-ng --dualsense (USB only)
     fullscreen: bool = False  # PSRelay's own window (the stream is always full screen)
+    accent: str = "blue"  # Appearance colour (ui/web/themes.js)
+    background: str = "animated"  # Appearance background: animated, or one of the stills
     config_version: int = CONFIG_VERSION
     stream: StreamSettings = field(default_factory=StreamSettings)
     watchdog: WatchdogSettings = field(default_factory=WatchdogSettings)
@@ -147,6 +158,8 @@ class AppConfig:
         cfg.raise_stream_priority = bool(raw.get("raise_stream_priority", True))
         cfg.dualsense_haptics = bool(raw.get("dualsense_haptics", False))
         cfg.fullscreen = bool(raw.get("fullscreen", False))
+        cfg.accent = raw.get("accent") if raw.get("accent") in ACCENTS else "blue"
+        cfg.background = raw.get("background") if raw.get("background") in BACKGROUNDS else "animated"
         cfg.stream = _load_dc(StreamSettings, raw.get("stream")).normalised()
         if int(raw.get("config_version", 1) or 1) < 2 and cfg.stream.hw_decoder == "d3d11va":
             cfg.stream.hw_decoder = "auto"  # v1 default, not a user choice

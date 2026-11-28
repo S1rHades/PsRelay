@@ -76,10 +76,14 @@ def update_swap_test() -> bool:
     updates = tmp / "updates"
     staged = updates / "staging" / "PSRelay"
     shutil.copytree(DIST, install)
-    shutil.copytree(DIST, staged)
+    # Like an update made of parts: the big components aren't in the new
+    # build, they're carried over from the installed copy.
+    carry = [c for c in ("chiaki-ng", "engine") if (DIST / c).is_dir()]
+    shutil.copytree(DIST, staged, ignore=lambda d, names: carry if Path(d) == DIST else [])
     (staged / "NEW-BUILD.txt").write_text("staged")
     log(f"update test: starting {install / 'PSRelay.exe'} with its own folder as the current directory")
-    subprocess.run([str(install / "PSRelay.exe"), "--apply-staged", str(staged), "--updates-dir", str(updates)],
+    subprocess.run([str(install / "PSRelay.exe"), "--apply-staged", str(staged), "--updates-dir", str(updates),
+                    "--carry", ",".join(carry)],
                    cwd=str(install), timeout=TIMEOUT)
     ok = False
     for _ in range(80):  # up to 40 s for the helper to finish
@@ -90,7 +94,9 @@ def update_swap_test() -> bool:
     subprocess.run(["taskkill", "/F", "/T", "/IM", "PSRelay.exe"], capture_output=True)  # the relaunched app
     print(text, flush=True)
     ok = "update installed" in text and (install / "NEW-BUILD.txt").exists() and (install.parent / "PSRelay.old").exists()
-    log("update test: " + ("PASS (folder swapped, old copy kept)" if ok else "FAIL"))
+    for c in carry:  # carried over, not lost
+        ok = ok and (install / c).is_dir() and any((install / c).iterdir())
+    log("update test: " + ("PASS (folder swapped, old copy kept, carried over: " + (", ".join(carry) or "nothing") + ")" if ok else "FAIL"))
     return ok
 
 

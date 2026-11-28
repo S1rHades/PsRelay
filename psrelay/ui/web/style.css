@@ -364,3 +364,44 @@ body.streaming.in-app .app, body.streaming.in-app .prompts, body.streaming.in-ap
 .db-tile.bad .db-value { color: var(--bad); }
 .db-tips { margin: 16px 0 0; padding-left: 20px; color: var(--text-2); line-height: 1.5; font-size: 14px; }
 .conn-tip { margin-top: 10px; color: var(--text); font-size: 14px; }
+
+/* ---- Backgrounds (body.bgart-*; the same classes draw the picker previews) --- */
+body.bg-still #ambient { display: none; }
+/* Animated keeps the original backdrop exactly; its light lines take the accent colour. */
+.bg-tile .bgart-animated { background: radial-gradient(120% 90% at 70% -10%, #13234a 0%, var(--bg-2) 38%, var(--bg) 75%); }
+.bgart-midnight { background:
+  radial-gradient(60% 40% at 80% 0%, rgba(var(--accent-rgb, 80,140,255), 0.28), transparent 70%),
+  radial-gradient(50% 35% at 10% 100%, rgba(var(--accent-rgb, 80,140,255), 0.12), transparent 70%),
+  radial-gradient(120% 90% at 70% -10%, #13234a 0%, #0a1020 40%, #05070d 78%); }
+.bgart-aurora { background:
+  radial-gradient(45% 35% at 20% 18%, rgba(46, 214, 160, 0.38), transparent 70%),
+  radial-gradient(40% 30% at 65% 10%, rgba(80, 180, 255, 0.30), transparent 70%),
+  radial-gradient(50% 40% at 85% 40%, rgba(150, 90, 255, 0.26), transparent 70%),
+  linear-gradient(180deg, #06121a 0%, #050a12 60%, #03060a 100%); }
+.bgart-nebula { background:
+  radial-gradient(40% 35% at 70% 30%, rgba(214, 70, 190, 0.34), transparent 70%),
+  radial-gradient(45% 40% at 30% 70%, rgba(90, 70, 255, 0.32), transparent 70%),
+  radial-gradient(30% 25% at 85% 85%, rgba(60, 150, 255, 0.22), transparent 70%),
+  radial-gradient(100% 100% at 50% 50%, #120a24 0%, #07040f 80%); }
+.bgart-dusk { background:
+  radial-gradient(70% 45% at 50% 105%, rgba(255, 140, 60, 0.45), transparent 70%),
+  radial-gradient(60% 40% at 20% 80%, rgba(240, 80, 120, 0.30), transparent 70%),
+  linear-gradient(180deg, #0d0a1f 0%, #24123a 55%, #3a1830 100%); }
+.bgart-ocean { background:
+  radial-gradient(60% 45% at 30% 0%, rgba(40, 170, 220, 0.32), transparent 70%),
+  radial-gradient(50% 40% at 90% 90%, rgba(20, 120, 160, 0.30), transparent 70%),
+  linear-gradient(170deg, #041a26 0%, #03121c 50%, #020a10 100%); }
+.bgart-carbon { background:
+  radial-gradient(70% 50% at 50% 0%, rgba(255, 255, 255, 0.06), transparent 70%),
+  repeating-linear-gradient(45deg, rgba(255,255,255,0.018) 0 2px, transparent 2px 6px),
+  linear-gradient(180deg, #16181c 0%, #0c0d10 100%); }
+.bgart-black { background: #000; }
+
+.swatches { display: flex; gap: 10px; align-items: center; }
+.swatch { width: 24px; height: 24px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.25); transition: transform var(--t-fast) var(--ease); }
+.swatch.on { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px #fff; transform: scale(1.08); }
+.bg-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 18px; }
+.bg-tile { border-radius: 14px; overflow: hidden; border: 1px solid var(--glass-border); }
+.bg-tile .bg-prev { height: 92px; }
+.bg-tile .bg-name { padding: 8px 12px; font-size: 14px; background: rgba(0,0,0,0.35); display: flex; justify-content: space-between; }
+.bg-tile.on .bg-name::after { content: "✓"; color: var(--accent-2); }

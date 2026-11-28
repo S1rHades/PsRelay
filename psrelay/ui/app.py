@@ -219,6 +219,9 @@ class Api:
             renderer=st.get("renderer", cfg.stream.renderer),
             window=st.get("window", cfg.stream.window),
             engine=st.get("engine", cfg.stream.engine),
+            pacing=st.get("pacing", cfg.stream.pacing),
+            upscale=st.get("upscale", cfg.stream.upscale),
+            hide_broken=st.get("hide_broken", cfg.stream.hide_broken),
         ).normalised()
         wd = data.get("watchdog")
         if isinstance(wd, dict):
@@ -229,6 +232,12 @@ class Api:
             cfg.controls = ControlsSettings(**{**asdict(cfg.controls), **{k: v for k, v in data["controls"].items() if k in asdict(cfg.controls)}}).normalised()
             if self._shell.gamepad:
                 self._shell.gamepad.control_center = cfg.controls.control_center
+        from ..core.config import ACCENTS, BACKGROUNDS
+
+        if data.get("accent") in ACCENTS:
+            cfg.accent = data["accent"]
+        if data.get("background") in BACKGROUNDS:
+            cfg.background = data["background"]
         if "dualsense_haptics" in data:
             cfg.dualsense_haptics = bool(data["dualsense_haptics"])
         if "chiaki_path" in data:
@@ -555,11 +564,19 @@ class Shell:
             try:
                 d = updater.updates_dir()
                 self._set_update(status="downloading", progress=0.0, error="")
-                zip_path = updater.download(rel, d, secrets.load_token(), lambda f: self._set_update(progress=round(f, 3)))
+                prog = lambda f: self._set_update(progress=round(f, 3))  # noqa: E731
+                # Only the parts that changed (the app, plus chiaki-ng or the
+                # engine when they're new); the full zip if the release has no parts.
+                parts = updater.download_parts(rel, d, secrets.load_token(), prog)
+                if parts:
+                    new_build, carry = parts
+                else:
+                    zip_path = updater.download(rel, d, secrets.load_token(), prog)
+                    self._set_update(status="installing", progress=1.0)
+                    new_build, carry = updater.stage(zip_path, d / "staging"), []
                 self._set_update(status="installing", progress=1.0)
-                new_build = updater.stage(zip_path, d / "staging")
                 updater.write_marker(d, rel.version)
-                updater.apply(new_build, d)
+                updater.apply(new_build, d, carry)
             except updater.UpdateError as e:
                 self._set_update(status="error", error=str(e))
                 return
