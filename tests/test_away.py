@@ -67,7 +67,7 @@ def route_for(monkeypatch, lan_state, signed_in):
     monkeypatch.setattr(network, "send_wakeup", lambda *a: None)
     monkeypatch.setattr(psn, "ensure_fresh", lambda a: a)
     monkeypatch.setattr(runner.StreamSession, "_launch", lambda self, cmd, wd: launched.update(cmd=cmd, wd=wd))
-    acc = psn.Account("p", "KgAAAAAAAAA=", "42", "RT", auth_token="AT", expires_at=time.time() + 3600) if signed_in else None
+    acc = psn.Account("p", "KgAAAAAAAAA=", "42", "RT", auth_token="AT", expires_at=time.time() + 3600, duid="0000000700410080" + "ab" * 16) if signed_in else None
     rec = Recorder()
     s = runner.StreamSession(AppConfig(), Console("PS5", "192.168.1.20", "PS5-1"), rec, psn_account=acc)
     s._start()

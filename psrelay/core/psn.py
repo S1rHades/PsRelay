@@ -90,7 +90,7 @@ class Account:
         return bool(self.duid)
 
     def public(self) -> dict:
-        return {"online_id": self.online_id, "account_id": self.account_id}
+        return {"online_id": self.online_id, "account_id": self.account_id, "remote_ready": self.remote_ready}
 
 
 def account_id_from_user_id(user_id) -> str:

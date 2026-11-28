@@ -40,7 +40,7 @@ def run_psn_only(monkeypatch, discovered, signed_in=True, hosts=None):
     monkeypatch.setattr(network, "console_awake", lambda *a, **k: (_ for _ in ()).throw(AssertionError("no LAN probe")))
     monkeypatch.setattr(psn, "ensure_fresh", lambda a: a)
     monkeypatch.setattr(runner.StreamSession, "_launch", lambda self, cmd, wd: launched.update(cmd=cmd, wd=wd))
-    acc = psn.Account("p", "KgAAAAAAAAA=", "42", "RT", auth_token="AT", expires_at=time.time() + 3600) if signed_in else None
+    acc = psn.Account("p", "KgAAAAAAAAA=", "42", "RT", auth_token="AT", expires_at=time.time() + 3600, duid="0000000700410080" + "ab" * 16) if signed_in else None
     events = []
     s = runner.StreamSession(AppConfig(), Console("Holiday PS5", "", "Holiday PS5", duid="00aa"), events.append, psn_account=acc)
     s._start()

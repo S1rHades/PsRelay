@@ -43,4 +43,7 @@ runs:
         MSYS2_ARG_CONV_EXCL='*' reg add 'HKLM\SOFTWARE\Khronos\Vulkan\Drivers' /v "$(cygpath -w "$icd")" /t REG_DWORD /d 0 /f
         python scripts/engine_selftest.py ./dist/engine/psrelay-engine.exe test.h265 h265
         python scripts/engine_selftest.py ./dist/engine/psrelay-engine.exe test.h264 h264
+        # Controller input: a virtual gamepad's buttons, trigger and stick must reach the console's state.
+        ./dist/engine/psrelay-engine.exe --test-input | tee input.txt
+        grep -q INPUT_OK input.txt
 

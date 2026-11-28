@@ -150,7 +150,7 @@
     { key: "resolution", label: "Resolution", help: "1080p needs a PS5. 720p is steadier on weak Wi-Fi.", kind: "seg", options: [[720, "720p"], [1080, "1080p"]] },
     { key: "fps", label: "Frame rate", help: "60 fps for smooth motion; 30 fps halves the bandwidth.", kind: "seg", options: [[30, "30"], [60, "60"]] },
     { group: "root", key: "dualsense_haptics", label: "DualSense haptics", help: "Haptic feedback and adaptive triggers in games. Needs the DualSense plugged in by USB.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
-    { key: "engine", label: "Streaming engine", help: "PSRelay's own engine is a preview: picture only for now, with no sound or controller yet. chiaki-ng does everything.", kind: "seg", options: [["chiaki", "chiaki-ng"], ["psrelay", "PSRelay (preview)"]] },
+    { key: "engine", label: "Streaming engine", help: "PSRelay's own engine: picture, sound and controller, at home or through PSN from anywhere. New, so chiaki-ng is still there if anything misbehaves.", kind: "seg", options: [["chiaki", "chiaki-ng"], ["psrelay", "PSRelay"]] },
     { key: "window", label: "Stream window", help: "In PSRelay: the stream plays inside this window, like PXPlay. Separate: its own full-screen window.", kind: "seg", options: [["app", "In PSRelay"], ["fullscreen", "Separate"]] },
     { key: "renderer", label: "Renderer", help: "Vulkan is fastest. OpenGL is a fallback if Vulkan shows a black picture (no HDR).", kind: "seg", options: [["vulkan", "Vulkan"], ["opengl", "OpenGL"]] },
     { key: "codec", label: "Video codec", help: "HEVC gives a sharper picture at the same bitrate. HDR needs an HDR display.", kind: "seg", options: [["h264", "H.264"], ["h265", "HEVC"], ["h265_hdr", "HEVC HDR"]] },
@@ -321,7 +321,7 @@
     if (!box || !S.cfg) return;
     const cons = S.cfg.consoles;
     const P0 = S.psn;
-    const acct = `<div class="row" data-focus id="cp-psn"><div><div class="label">PlayStation account</div><div class="help">${P0.signed_in ? "Used when pairing a console. You stay signed in." : "Sign in once on Sony's page. Pairing then needs only the code from your PS5."}</div></div><div class="value">${P0.busy ? "<span>Signing in…</span>" : P0.signed_in ? `<span class="badge-pill">Signed in as ${esc(P0.online_id)}</span>` : "<span>Sign in</span>"}<span class="chev" style="opacity:.8">›</span></div></div>`;
+    const acct = `<div class="row" data-focus id="cp-psn"><div><div class="label">PlayStation account</div><div class="help">${P0.signed_in && P0.remote_ready === false ? "Sign in once more to play through PSN, away from home. Your earlier sign-in is missing the PC ID PSN connections need." : P0.signed_in ? "Used for pairing and for playing through PSN, away from home. You stay signed in." : "Sign in once on Sony's page. Pairing then needs only the code from your PS5."}</div></div><div class="value">${P0.busy ? "<span>Signing in…</span>" : P0.signed_in ? `<span class="badge-pill">Signed in as ${esc(P0.online_id)}</span>` : "<span>Sign in</span>"}<span class="chev" style="opacity:.8">›</span></div></div>`;
     box.innerHTML = acct + cons.map((c, i) => {
       const f = c.host ? S.found[c.host] : null;
       const pill = f ? (f.awake ? `<span class="badge-pill">On</span>` : `<span class="badge-pill warn">Rest mode</span>`) : "";
@@ -446,7 +446,7 @@
   function openPSN() {
     const m = $("#modal-options");
     const P0 = S.psn;
-    if (P0.signed_in) {
+    if (P0.signed_in && P0.remote_ready !== false) {
       m.innerHTML = `<h2>${esc(P0.online_id)}</h2>
         <p>Signed in to PlayStation Network. PSRelay keeps your account ID and an encrypted sign-in for this Windows account. It never sees your password.</p>
         <div class="field"><div class="flabel">Account ID (used for pairing)</div><div class="fvalue" style="font-size:18px">${esc(P0.account_id)}</div></div>
@@ -454,7 +454,8 @@
       $("#ps-copy", m).addEventListener("confirm", async () => { try { await navigator.clipboard.writeText(P0.account_id); toast("Account ID copied"); } catch { toast("Couldn't copy. Select the ID above instead.", "warn"); } });
       $("#ps-out", m).addEventListener("confirm", async () => { S.psn = await api.psn_sign_out(); closeModal(m); renderConsolesPanel(); toast("Signed out of PlayStation Network"); });
     } else {
-      m.innerHTML = `<h2>Sign in to PlayStation Network</h2>
+      m.innerHTML = `<h2>${P0.signed_in ? "Sign in once more" : "Sign in to PlayStation Network"}</h2>
+        ${P0.signed_in ? "<p>To play through PSN, away from home, PSN needs a sign-in tied to this PC. Your earlier sign-in doesn't have that. This is needed once.</p>" : ""}
         <p>Sony's sign-in page opens in a new window. Type your email and password there. They go only to Sony, never to PSRelay. You only need to do this once.</p>
         <p style="font-size:14px;color:var(--text-3)">The sign-in page needs a keyboard (or Windows' on-screen keyboard). Everything after it works with the controller again.</p>
         <div class="ferror" id="ps-err"></div>

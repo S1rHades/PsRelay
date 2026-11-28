@@ -57,16 +57,10 @@ def build_command(exe: Path) -> list[str]:
 RESOLUTIONS = {720: (1280, 720), 1080: (1920, 1080)}
 
 
-def connect_config(console: Console, host: dict, s: StreamSettings) -> str:
-    """The engine's stdin: connection details for one stream."""
+def _stream_lines(s: StreamSettings) -> dict:
     s = s.normalised()
     w, h = RESOLUTIONS.get(s.resolution, (1920, 1080))
-    regist_key = bytes(host["regist_key"])[:16].ljust(16, b"\0")
-    lines = {
-        "host": console.host,
-        "regist_key": regist_key.hex(),
-        "morning": bytes(host["rp_key"]).hex(),
-        "ps5": "1" if int(host.get("target", 1000100)) >= 1000000 else "0",
+    return {
         "width": w,
         "height": h,
         "fps": s.fps,
@@ -76,4 +70,34 @@ def connect_config(console: Console, host: dict, s: StreamSettings) -> str:
         # software decode was chosen; the engine falls back by itself if needed.
         "decoder": "software" if s.hw_decoder == "none" else "vulkan",
     }
+
+
+def _text(lines: dict) -> str:
     return "".join(f"{k}={v}\n" for k, v in lines.items()) + "END\n"
+
+
+def connect_config(console: Console, host: dict, s: StreamSettings) -> str:
+    """The engine's stdin for a direct stream on the home network."""
+    regist_key = bytes(host["regist_key"])[:16].ljust(16, b"\0")
+    return _text({
+        "host": console.host,
+        "regist_key": regist_key.hex(),
+        "morning": bytes(host["rp_key"]).hex(),
+        "ps5": "1" if int(host.get("target", 1000100)) >= 1000000 else "0",
+        **_stream_lines(s),
+    })
+
+
+def psn_config(account, duid: str, s: StreamSettings) -> str:
+    """The engine's stdin for a stream through PSN (from anywhere).
+
+    No console keys: the console pairs with this PC over the PSN tunnel as the
+    session starts, using the PSN account (libchiaki session.c)."""
+    return _text({
+        "host": "",
+        "ps5": "1",
+        "psn_token": account.auth_token,
+        "psn_account_id": account.account_id,
+        "duid": duid,
+        **_stream_lines(s),
+    })

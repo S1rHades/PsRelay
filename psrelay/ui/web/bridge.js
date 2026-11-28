@@ -32,7 +32,7 @@
       open_chiaki_for_registration: async () => ({ ok: true }),
       open_chiaki_download: async () => ({ ok: true }),
       psn_state: async () => psnState,
-      psn_sign_in: async () => { setTimeout(() => { psnState = { signed_in: true, online_id: "Player_One", account_id: "KgAAAAAAAAA=" }; emit({ type: "psn", status: "signed_in", ...psnState }); }, 900); return { ok: true }; },
+      psn_sign_in: async () => { setTimeout(() => { psnState = { signed_in: true, online_id: "Player_One", account_id: "KgAAAAAAAAA=", remote_ready: true }; emit({ type: "psn", status: "signed_in", ...psnState }); }, 900); return { ok: true }; },
       psn_sign_out: async () => (psnState = { signed_in: false }),
       retry_now: async () => true,
       controller_info: async () => mapInfo,

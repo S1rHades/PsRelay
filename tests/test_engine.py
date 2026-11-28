@@ -61,3 +61,60 @@ def test_falls_back_to_chiaki_ng_without_the_engine_or_keys(monkeypatch):
     assert s.engine == "chiaki" and launched["cmd"][-3] == "stream"
     s, launched, _ = start(monkeypatch, "psrelay", host={**HOST, "psn_only": True})
     assert s.engine == "chiaki"
+
+
+ACC = psn.Account("p", "KgAAAAAAAAA=", "42", "RT", auth_token="AT", expires_at=time.time() + 3600,
+                  duid=psn.DUID_PREFIX + "ab" * 16)
+
+
+def test_sign_in_url_carries_a_pc_id_like_chiaki_ng():
+    d = psn.new_duid()
+    assert d.startswith("0000000700410080") and len(d) == 48
+    assert "duid=" + d in psn.authorize_url(d)
+    assert not psn.Account("p", "a", "1").remote_ready  # signed in before v1.13
+
+
+def away(monkeypatch, console, acc=ACC, consoles=()):
+    launched = {}
+    monkeypatch.setattr(chiaki, "find_chiaki", lambda p: chiaki.Path("chiaki.exe"))
+    monkeypatch.setattr(chiaki, "detect_store", lambda exe: chiaki.MemoryStore())
+    monkeypatch.setattr(chiaki, "apply_stream_settings", lambda *a, **k: {})
+    monkeypatch.setattr(chiaki, "registered_hosts", lambda: [HOST])
+    monkeypatch.setattr(network, "console_awake", lambda *a, **k: None)  # not on this network
+    monkeypatch.setattr(network, "discover", lambda *a, **k: [])
+    monkeypatch.setattr(engine, "find_engine", lambda: chiaki.Path("engine.exe"))
+    monkeypatch.setattr(engine, "owner_window", lambda: None)
+    monkeypatch.setattr(psn, "ensure_fresh", lambda a: a)
+    monkeypatch.setattr(psn, "list_consoles", lambda tok: list(consoles))
+    monkeypatch.setattr(runner.StreamSession, "_launch", lambda self, cmd, wd, stdin_text=None: launched.update(cmd=cmd, wd=wd, stdin=stdin_text))
+    cfg = AppConfig()
+    cfg.stream.engine = "psrelay"
+    events = []
+    s = runner.StreamSession(cfg, console, events.append, psn_account=acc)
+    s._start()
+    return s, launched, events
+
+
+def test_own_engine_connects_through_psn_away_from_home(monkeypatch):
+    s, launched, _ = away(monkeypatch, Console("Living Room", "192.168.1.20", "PS5-1"),
+                          consoles=[{"duid": "aa11", "name": "PS5-1", "remote_play": True}])
+    assert s.mode == "away" and s.engine == "psrelay" and launched["wd"].handshake_timeout_s >= 60
+    c = parse(launched["stdin"]())  # built fresh on every (re)start: fresh PSN token
+    assert c["duid"] == "aa11" and c["psn_token"] == "AT" and c["psn_account_id"] == "KgAAAAAAAAA="
+    assert "regist_key" not in c  # pairs over the PSN tunnel instead
+
+
+def test_psn_only_console_uses_its_own_duid_even_at_home(monkeypatch):
+    s, launched, _ = away(monkeypatch, Console("Holiday", "", "Holiday PS5", duid="bb22"))
+    assert s.engine == "psrelay" and parse(launched["stdin"]())["duid"] == "bb22"
+
+
+def test_old_sign_in_asks_to_sign_in_again(monkeypatch):
+    old = psn.Account("p", "KgAAAAAAAAA=", "42", "RT", auth_token="AT", expires_at=time.time() + 3600)
+    s, launched, events = away(monkeypatch, Console("Holiday", "", "Holiday PS5", duid="bb22"), acc=old)
+    assert not launched and "sign in to PSN once more" in events[-1]["reason"]
+
+
+def test_console_missing_from_psn_account(monkeypatch):
+    s, launched, events = away(monkeypatch, Console("Living Room", "192.168.1.20", "PS5-1"), consoles=[])
+    assert not launched and "isn't on your PSN account" in events[-1]["reason"]

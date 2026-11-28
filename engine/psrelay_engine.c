@@ -790,6 +790,47 @@ static DWORD WINAPI input_thread(LPVOID arg)
 	return 0;
 }
 
+// Test mode (CI): a virtual SDL gamepad presses Cross and PS, pulls L2 fully
+// and pushes the left stick fully left; the state sent to the console must match.
+static int test_input(void)
+{
+	SDL_SetHint(SDL_HINT_GAMECONTROLLER_USE_BUTTON_LABELS, "0");
+	if(SDL_Init(SDL_INIT_GAMECONTROLLER | SDL_INIT_EVENTS) != 0)
+	{
+		say("INPUT_FAILED sdl %s", SDL_GetError());
+		return 5;
+	}
+	chiaki_controller_state_set_idle(&pad_state);
+	int idx = SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_GAMECONTROLLER, SDL_CONTROLLER_AXIS_MAX, SDL_CONTROLLER_BUTTON_MAX, 0);
+	SDL_Event e;
+	SDL_Delay(50);
+	while(SDL_PollEvent(&e))
+		handle_sdl_event(&e);
+	if(!pads[0])
+		open_pad(idx);
+	if(!pads[0])
+	{
+		say("INPUT_FAILED no virtual pad: %s", SDL_GetError());
+		return 5;
+	}
+	SDL_Joystick *j = SDL_GameControllerGetJoystick(pads[0]);
+	SDL_JoystickSetVirtualButton(j, SDL_CONTROLLER_BUTTON_A, 1);
+	SDL_JoystickSetVirtualButton(j, SDL_CONTROLLER_BUTTON_GUIDE, 1);
+	SDL_JoystickSetVirtualAxis(j, SDL_CONTROLLER_AXIS_TRIGGERLEFT, 32767);
+	SDL_JoystickSetVirtualAxis(j, SDL_CONTROLLER_AXIS_LEFTX, -32768);
+	SDL_GameControllerUpdate();
+	while(SDL_PollEvent(&e))
+		handle_sdl_event(&e);
+	rebuild_pad_state();
+	bool ok = (pad_state.buttons & CHIAKI_CONTROLLER_BUTTON_CROSS) && (pad_state.buttons & CHIAKI_CONTROLLER_BUTTON_PS)
+		&& !(pad_state.buttons & CHIAKI_CONTROLLER_BUTTON_MOON) && pad_state.l2_state >= 250 && pad_state.r2_state == 0
+		&& pad_state.left_x <= -32000 && pad_state.right_x == 0;
+	say("%s buttons=0x%x l2=%u r2=%u lx=%d rx=%d", ok ? "INPUT_OK" : "INPUT_FAILED", pad_state.buttons,
+			pad_state.l2_state, pad_state.r2_state, pad_state.left_x, pad_state.right_x);
+	SDL_Quit();
+	return ok ? 0 : 5;
+}
+
 // ---------------------------------------------------------------------------
 // Session (libchiaki): direct at home, or through PSN
 // ---------------------------------------------------------------------------
@@ -1001,6 +1042,7 @@ int main(int argc, char **argv)
 		else if(!strcmp(a, "--test-frames") && v) { cfg.test_frames = atoi(v); i++; }
 		else if(!strcmp(a, "--test-dump") && v) { cfg.test_dump = v; i++; }
 		else if(!strcmp(a, "--decoder") && v) { snprintf(cfg.decoder, sizeof(cfg.decoder), "%s", v); i++; }
+		else if(!strcmp(a, "--test-input")) return test_input();
 		else if(!strcmp(a, "--version")) { say("psrelay-engine 1 (libchiaki, FFmpeg %s, libplacebo %d)", av_version_info(), PL_API_VER); return 0; }
 	}
 	if(!test)
