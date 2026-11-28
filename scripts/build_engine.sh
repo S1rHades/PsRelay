@@ -19,11 +19,10 @@ cp build/engine/psrelay-engine.exe "$OUT/"
 # Every DLL the engine imports, recursively: anything that isn't part of
 # Windows comes from the MSYS2 prefix. (A missing DLL makes Windows show an
 # error box at start-up, which is why this walks the PE imports itself.)
-python3 - "$OUT" <<'PY'
+python3 - "$OUT" "$(cygpath -w /mingw64/bin)" <<'PY'
 import os, subprocess, sys
-out = sys.argv[1]
+out, mingw = sys.argv[1], sys.argv[2]  # native Windows Python: Windows paths
 sysdir = os.path.join(os.environ.get("SYSTEMROOT", r"C:\Windows"), "System32")
-mingw = "/mingw64/bin"
 todo = [f for f in os.listdir(out) if f.lower().endswith((".exe", ".dll"))]
 seen = {f.lower() for f in todo}
 while todo:
