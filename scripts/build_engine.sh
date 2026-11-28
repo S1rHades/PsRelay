@@ -47,7 +47,7 @@ PY
 # sdl2-compat loads SDL3 at run time
 [ -f /mingw64/bin/SDL3.dll ] && cp /mingw64/bin/SDL3.dll "$OUT/" || true
 # Must start with nothing but Windows on PATH (users don't have MSYS2).
-PATH="/c/Windows/System32:/c/Windows" timeout 30 "$OUT/psrelay-engine.exe" --version
+PATH="/c/Windows/System32:/c/Windows" /usr/bin/timeout 30 "$OUT/psrelay-engine.exe" --version
 cp "$SRC/COPYING" "$OUT/LICENSE-libchiaki.txt"
 {
 	echo "PSRelay streaming engine"
