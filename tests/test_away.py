@@ -28,7 +28,7 @@ def test_prepare_and_restore_away_settings():
     store = chiaki.MemoryStore({"settings/window_type": "Adjust Manually"})
     prev = chiaki.prepare_away(store, b"\xa1\xb2\xc3\xd4\xe5\xf6")
     assert store.data["settings/auto_connect_mac"] == b"\xa1\xb2\xc3\xd4\xe5\xf6"
-    assert store.data["settings/window_type"] == "Fullscreen"
+    assert store.data["settings/window_type"] == "Adjust Manually"  # PSRelay's stream window choice is kept
     chiaki.restore_away(store, prev)
     assert store.data["settings/auto_connect_mac"] == b""  # chiaki-ng won't auto-connect later
     assert store.data["settings/window_type"] == "Adjust Manually"

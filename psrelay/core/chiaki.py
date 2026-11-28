@@ -36,7 +36,12 @@ SETTING_KEYS = {
     "bitrate": ("bitrate_local_ps5", "bitrate_remote_ps5"),  # uint kbps, 0 = automatic
     "codec": ("codec_local_ps5", "codec_remote_ps5"),  # "h264" / "h265" / "h265_hdr"
     "hw_decoder": ("hw_decoder",),  # "auto" / "vulkan" / "d3d11va" / "cuda" / "none"
+    "renderer": ("render_backend",),  # "vulkan" / "opengl" (gui/src/settings.cpp)
+    "window_type": ("window_type",),  # "Adjust Manually" / "Fullscreen"
 }
+# In PSRelay: a normal stream window that PSRelay frames inside its own
+# (core/embed.py). chiaki-ng keeps rendering with its own swapchain.
+WINDOW_TYPES = {"app": "Adjust Manually", "fullscreen": "Fullscreen"}
 SETTINGS_GROUP = "settings"
 
 
@@ -103,6 +108,8 @@ def build_stream_command(exe: Path, console: Console, cfg: AppConfig) -> list[st
     "stream" is a positional argument, and the last one is taken as the host.
     """
     opts = [a for a in cfg.chiaki_extra_args if a]
+    if cfg.stream.normalised().window == "app":
+        opts = [a for a in opts if a != "--fullscreen"]  # PSRelay frames the stream itself
     if cfg.exit_on_stream_end and "--exit-app-on-stream-exit" not in opts:
         opts.append("--exit-app-on-stream-exit")
     if getattr(cfg, "dualsense_haptics", False) and "--dualsense" not in opts:
@@ -159,6 +166,8 @@ def to_chiaki_values(s: StreamSettings) -> dict[str, object]:
         "bitrate": s.bitrate_mbps * 1000,  # chiaki stores kbps; 0 = automatic
         "codec": s.codec,  # "h264" / "h265" / "h265_hdr"
         "hw_decoder": s.hw_decoder,
+        "renderer": s.renderer,
+        "window_type": WINDOW_TYPES[s.window],
     }
 
 
@@ -558,7 +567,8 @@ def build_away_command(exe: Path, cfg: AppConfig) -> list[str]:
 def prepare_away(store: "SettingsStore", mac: bytes) -> dict:
     previous = {k: store.read(k) for k in AWAY_KEYS}
     store.write("settings/auto_connect_mac", bytes(mac))
-    store.write("settings/window_type", "Fullscreen")
+    if store.read("settings/window_type") is None:
+        store.write("settings/window_type", "Fullscreen")
     return previous
 
 

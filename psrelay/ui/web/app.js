@@ -9,6 +9,13 @@
   $("#gear-icon").innerHTML = GLYPH.gear;
   $("#net-ico").innerHTML = GLYPH.signal;
   $("#gear-icon").setAttribute("data-focus", "");
+  $("#fs-icon").setAttribute("data-focus", "");
+  function paintFs() {
+    const on = !!(S.cfg && S.cfg.fullscreen);
+    $("#fs-icon").innerHTML = on ? GLYPH.collapse : GLYPH.expand;
+    $("#fs-icon").title = on ? "Exit full screen (F11)" : "Full screen (F11)";
+  }
+  paintFs();
   NAV.promptsEl = $("#prompts");
   // Clicking outside a dialog closes it, like Circle.
   $("#modal-scrim").addEventListener("click", () => NAV.action("circle"));
@@ -120,11 +127,12 @@
     prompts: (el) => {
       const onConsole = el && el.classList.contains("card") && el.dataset.index !== "add";
       if (el && el.id === "gear-icon") return [["cross", "Open Settings"], ["circle", "Back"]];
+      if (el && el.id === "fs-icon") return [["cross", S.cfg && S.cfg.fullscreen ? "Exit Full Screen" : "Full Screen"], ["circle", "Back"]];
       return [["cross", el && el.dataset.index === "add" ? "Add" : "Connect"], ...(onConsole ? [["options", "Options"]] : []), ["triangle", "Settings"]];
     },
     onFocus: (el) => { if (el.classList.contains("card")) updateHero(el); },
     // Circle on the gear returns to the console you were on.
-    onBack: () => { const f = NAV.top().focused; if (f && f.id === "gear-icon") NAV.setFocus($(`#card-${S.focusIndex}`) || $("#card-add")); },
+    onBack: () => { const f = NAV.top().focused; if (f && (f.id === "gear-icon" || f.id === "fs-icon")) NAV.setFocus($(`#card-${S.focusIndex}`) || $("#card-add")); },
     onAction: (a, el) => {
       // PS5: Triangle jumps focus to the Settings gear; Cross then opens it.
       if (a === "triangle") { NAV.setFocus($("#gear-icon")); return true; }
@@ -133,6 +141,7 @@
     },
   };
   $("#gear-icon").addEventListener("confirm", () => openSettings());
+  $("#fs-icon").addEventListener("confirm", () => S.cfg && setFullscreen(!S.cfg.fullscreen));
 
   // ------------------------------------------------------- stream settings
   const codecLabel = (c) => ({ h264: "H.264", h265: "HEVC", h265_hdr: "HEVC HDR" })[c] || c;
@@ -141,6 +150,8 @@
     { key: "resolution", label: "Resolution", help: "1080p needs a PS5. 720p is steadier on weak Wi-Fi.", kind: "seg", options: [[720, "720p"], [1080, "1080p"]] },
     { key: "fps", label: "Frame rate", help: "60 fps for smooth motion; 30 fps halves the bandwidth.", kind: "seg", options: [[30, "30"], [60, "60"]] },
     { group: "root", key: "dualsense_haptics", label: "DualSense haptics", help: "Haptic feedback and adaptive triggers in games. Needs the DualSense plugged in by USB.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
+    { key: "window", label: "Stream window", help: "In PSRelay: the stream plays inside this window, like PXPlay. Separate: its own full-screen window.", kind: "seg", options: [["app", "In PSRelay"], ["fullscreen", "Separate"]] },
+    { key: "renderer", label: "Renderer", help: "Vulkan is fastest. OpenGL is a fallback if Vulkan shows a black picture (no HDR).", kind: "seg", options: [["vulkan", "Vulkan"], ["opengl", "OpenGL"]] },
     { key: "codec", label: "Video codec", help: "HEVC gives a sharper picture at the same bitrate. HDR needs an HDR display.", kind: "seg", options: [["h264", "H.264"], ["h265", "HEVC"], ["h265_hdr", "HEVC HDR"]] },
   ];
   const ADV_ROWS = [
@@ -255,7 +266,7 @@
   ];
   const pick = (keys) => keys.map((k) => ADV_ROWS.find((r) => r.key === k));
   const NET_ROWS = pick(["hw_decoder", "mtu", "stall_timeout_s", "handshake_timeout_s", "max_recoveries"]);
-  const SYS_ROWS = pick(["fullscreen", "software_update", "update_access", "reset"]);
+  const SYS_ROWS = pick(["software_update", "update_access", "reset"]);
   const ENG_ROWS = pick(["chiaki_path"]);
   const LISTS = { ctrl: ["#ctrl-list", CTRL_ROWS], st: ["#stream-list", STREAM_ROWS], net: ["#net-list", NET_ROWS], sys: ["#sys-list", SYS_ROWS], eng: ["#eng-list", ENG_ROWS] };
   function rerender(prefix) {
@@ -270,7 +281,7 @@
     const r = await api.set_fullscreen(!!on);
     if (!r.ok) return toast(r.error, "warn");
     S.cfg = r.config;
-    if ($("#settings").classList.contains("show")) rerender("sys");
+    paintFs(); NAV.renderPrompts();
   }
   document.addEventListener("keydown", (ev) => {
     if (ev.key === "F11") { ev.preventDefault(); if (S.cfg) setFullscreen(!S.cfg.fullscreen); }
@@ -288,7 +299,7 @@
     }, 350);
   }
   function resetDefaults() {
-    S.cfg.stream = { bitrate_mbps: 30, resolution: 1080, fps: 60, codec: "h265", hw_decoder: "auto", mtu: null };
+    S.cfg.stream = { bitrate_mbps: 30, resolution: 1080, fps: 60, codec: "h265", hw_decoder: "auto", mtu: null, renderer: "vulkan", window: "app" };
     S.cfg.watchdog = { ...S.cfg.watchdog, stall_timeout_s: 4, handshake_timeout_s: 25, max_recoveries: 3 };
     save(); rerender("st"); rerender("adv");
   }
@@ -846,7 +857,10 @@
         if (e.state === "stopped") { S.connecting = false; setStreaming(false); if (conn.el.classList.contains("show")) closeModal(conn.el); }
         updateHero($(`#card-${S.focusIndex}`) || $("#card-add"));
         break;
-      case "stream_mode": setStreaming(e.on); if (!e.on) S.connecting = false; break;
+      case "stream_mode":
+        // In PSRelay: the stream window sits over this page, which stays a plain black stage behind it.
+        document.body.classList.toggle("in-app", !!(e.on && e.in_app));
+        setStreaming(e.on); if (!e.on) S.connecting = false; break;
       case "notice": toast(e.text, e.level, e.long ? 7000 : 2200); break;
       case "route":
         S.route = e.mode;
@@ -922,7 +936,7 @@
   API.then(async (a) => {
     api = a;
     const st = await api.get_state();
-    S.cfg = st.config; S.registered = st.registered; S.chiakiFound = st.chiaki_found; S.chiakiBundled = !!st.chiaki_bundled;
+    S.cfg = st.config; paintFs(); S.registered = st.registered; S.chiakiFound = st.chiaki_found; S.chiakiBundled = !!st.chiaki_bundled;
     $("#app-version").textContent = `v${st.version}`;
     if (api.get_update_state) { try { S.update = await api.get_update_state(); } catch {} }
     S.focusIndex = Math.min(S.cfg.last_console || 0, Math.max(0, S.cfg.consoles.length - 1));

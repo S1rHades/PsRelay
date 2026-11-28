@@ -22,6 +22,8 @@ FPS_OPTIONS = (30, 60)
 CODECS = ("h264", "h265", "h265_hdr")
 # chiaki-ng's Windows decoders (gui/src/qmlsettings.cpp). "auto" lets it pick
 # the zero-copy Vulkan path into its Vulkan renderer when the GPU supports it.
+RENDERERS = ("vulkan", "opengl")  # chiaki-ng's settings/render_backend values
+STREAM_WINDOWS = ("app", "fullscreen")
 DECODERS = ("auto", "vulkan", "d3d11va", "cuda", "none")
 CONFIG_VERSION = 2
 
@@ -42,6 +44,8 @@ class StreamSettings:
     codec: str = "h265"
     hw_decoder: str = "auto"
     mtu: int | None = None  # None = don't touch the network adapter
+    renderer: str = "vulkan"  # chiaki-ng's render backend: "vulkan" or "opengl"
+    window: str = "app"  # "app": the stream shows inside PSRelay; "fullscreen": its own full-screen window
 
     def normalised(self) -> "StreamSettings":
         s = StreamSettings()
@@ -51,6 +55,8 @@ class StreamSettings:
         s.codec = self.codec if self.codec in CODECS else "h265"
         s.hw_decoder = self.hw_decoder if self.hw_decoder in DECODERS else "auto"
         s.mtu, _ = parse_mtu(self.mtu)
+        s.renderer = self.renderer if self.renderer in RENDERERS else "vulkan"
+        s.window = self.window if self.window in STREAM_WINDOWS else "app"
         return s
 
 

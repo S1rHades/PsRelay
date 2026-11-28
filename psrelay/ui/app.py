@@ -197,6 +197,8 @@ class Api:
             codec=st.get("codec", cfg.stream.codec),
             hw_decoder=st.get("hw_decoder", cfg.stream.hw_decoder),
             mtu=mtu,
+            renderer=st.get("renderer", cfg.stream.renderer),
+            window=st.get("window", cfg.stream.window),
         ).normalised()
         wd = data.get("watchdog")
         if isinstance(wd, dict):
@@ -274,8 +276,12 @@ class Api:
         return True
 
     def reconnect(self):
-        if self._shell.session:
-            threading.Thread(target=self._shell.session.reconnect, daemon=True).start()
+        sh = self._shell
+        if sh.session:
+            def run():
+                sh.session.reconnect()
+                sh._embed_stream()  # a new chiaki-ng window: frame it again
+            threading.Thread(target=run, daemon=True).start()
         return True
 
     def psn_state(self):
@@ -429,6 +435,16 @@ class Shell:
         )
         self.main.events.loaded += self._after_load
         self.main.events.closed += self.quit
+        # The stream shows inside this window (core/embed.py); keep it framed
+        # when the window moves or resizes. Only these events: no polling.
+        from ..core.embed import Embedder
+
+        self.embed = Embedder(owner_title="PSRelay")
+        for ev in ("moved", "resized", "maximized", "restored"):
+            try:
+                getattr(self.main.events, ev).__iadd__(lambda *a: self.embed.place())
+            except Exception:
+                pass
 
     # ---- lifecycle ---------------------------------------------------------
     def _after_load(self):
@@ -578,6 +594,7 @@ class Shell:
         if self.latency:
             self.latency.start()
         self.session.start()
+        self._embed_stream()
         return {"ok": True}
 
     def _on_stream_event(self, evt: dict):
@@ -591,6 +608,8 @@ class Shell:
             self.latency = None
         # A drop mid-stream: bring up the Control Center so the user sees the
         # countdown and can retry or stop, instead of staring at nothing.
+        if evt.get("type") == "watchdog" and evt.get("state") == "starting" and evt.get("recoveries"):
+            self._embed_stream()  # the watchdog started a fresh chiaki-ng window
         if evt.get("type") == "watchdog" and evt.get("state") == "recovering" and not self.overlay_open:
             self.show_overlay(focus="t-reconnect")
         if evt.get("type") == "progress" and evt.get("step") == len(evt.get("steps", [])) - 1:
@@ -598,16 +617,36 @@ class Shell:
         elif evt.get("type") == "watchdog" and evt.get("state") in ("stopped", "failed"):
             self._leave_stream_mode()
 
+    def _in_app(self) -> bool:
+        return self.cfg.stream.normalised().window == "app" and _is_windows()
+
+    def _embed_stream(self):
+        """Frame the stream into this window as soon as chiaki-ng opens it."""
+        if not self._in_app():
+            return
+
+        def pid():
+            s = self.session
+            h = s.watchdog.handle if s and s.watchdog else None
+            p = getattr(h, "proc", None)
+            return p.pid if p and p.poll() is None else None
+
+        self.embed.watch(pid)
+
     def _enter_stream_mode(self):
         if self.gamepad:
             self.gamepad.streaming = True
-        self._push(self.main, {"type": "stream_mode", "on": True})
+        self._push(self.main, {"type": "stream_mode", "on": True, "in_app": self._in_app()})
+        if self._in_app():
+            self.embed.place()  # PSRelay stays up as the stream's frame
+            return
         try:
             self.main.hide()
         except Exception:
             pass
 
     def _leave_stream_mode(self):
+        self.embed.stop()
         if self.gamepad:
             self.gamepad.streaming = False
         self.hide_overlay()

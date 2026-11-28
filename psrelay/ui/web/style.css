@@ -326,3 +326,8 @@ body.hide-cursor, body.hide-cursor * { cursor: none !important; }
 .notify .n-title { font-size: 17px; font-weight: 600; letter-spacing: 0.1px; }
 .notify .n-sub { font-size: 14px; color: var(--text-2); margin-top: 3px; }
 body.streaming .notify { display: none; }
+
+/* The stream plays inside PSRelay: the page is a black stage behind it. */
+body.streaming.in-app { background: #000; }
+body.streaming.in-app .app, body.streaming.in-app .prompts, body.streaming.in-app .modal, body.streaming.in-app .scrim { visibility: hidden; }
+#fs-icon svg { width: 20px; height: 20px; }

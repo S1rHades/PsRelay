@@ -7,7 +7,7 @@
   function mock() {
     const cfg = {
       chiaki_path: "", chiaki_extra_args: ["--fullscreen"], exit_on_stream_end: true, ps_long_press_ms: 600,
-      stream: { bitrate_mbps: 30, resolution: 1080, fps: 60, codec: "h265", hw_decoder: "auto", mtu: null },
+      stream: { bitrate_mbps: 30, resolution: 1080, fps: 60, codec: "h265", hw_decoder: "auto", mtu: null, renderer: "vulkan", window: "app" },
       watchdog: { handshake_timeout_s: 25, stall_timeout_s: 4, stall_min_kbps: 300, hang_timeout_s: 5, max_recoveries: 3, recovery_window_s: 120 },
       consoles: [{ name: "Living Room PS5", host: "192.168.1.20", nickname: "PS5-123" }, { name: "Bedroom PS5", host: "192.168.1.31", nickname: "PS5-456" }],
       controls: { touchpad_enabled: true, touchpad_combo: "l1_r1_up", touchpad_speed: 30, chiaki_menu_enabled: false, chiaki_menu_combo: "l1_r1_l3_r3", control_center: "ps_hold" },
