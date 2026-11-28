@@ -41,3 +41,15 @@ def test_controller_family():
     assert controller_family("Xbox Series X Controller") == "xbox"
     assert controller_family("Nintendo Switch Pro Controller") == "switch"
     assert controller_family("8BitDo SN30") == "generic"
+
+
+def test_discovery_reaches_every_address_on_the_home_network():
+    from psrelay.core import network
+
+    t = network.discovery_targets([("192.168.1.23", 24)], sweep=True)
+    assert t[0] == "192.168.1.255"  # directed broadcast for this adapter
+    assert "192.168.1.1" in t and "192.168.1.254" in t and "192.168.1.23" not in t
+    assert len(t) == 1 + 253
+    # A huge network isn't swept (only its broadcast is used).
+    big = network.discovery_targets([("10.0.0.5", 8)], sweep=True)
+    assert big == ["10.255.255.255"]

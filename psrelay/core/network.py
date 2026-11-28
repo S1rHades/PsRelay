@@ -99,16 +99,74 @@ def console_awake(host: str, timeout: float = 0.5) -> bool | None:
         s.close()
 
 
-def discover(targets: list[str] | None = None, timeout: float = 1.2) -> list[Discovered]:
-    """Broadcast plus unicast to known hosts. Returns each console once."""
+MAX_SWEEP_HOSTS = 1024  # a /22 at most: home networks are almost always a /24
+
+
+def local_networks() -> list[tuple[str, int]]:
+    """(this PC's IPv4 address, prefix length) for each private network adapter that's up."""
+    import ipaddress
+
+    try:
+        import psutil
+    except ImportError:
+        return []
+    up = {n for n, st in psutil.net_if_stats().items() if st.isup}
+    out = []
+    for name, addrs in psutil.net_if_addrs().items():
+        if name not in up:
+            continue
+        for a in addrs:
+            if a.family != socket.AF_INET or not a.netmask:
+                continue
+            try:
+                net = ipaddress.ip_network(f"{a.address}/{a.netmask}", strict=False)
+            except ValueError:
+                continue
+            if net.is_private and not ipaddress.ip_address(a.address).is_loopback and not ipaddress.ip_address(a.address).is_link_local:
+                out.append((a.address, net.prefixlen))
+    return out
+
+
+def discovery_targets(networks: list[tuple[str, int]], sweep: bool) -> list[str]:
+    """Directed broadcasts for every local network, plus (sweep) every host address.
+
+    Why: Windows sends 255.255.255.255 out of one adapter only (wrong with VPN or
+    virtual adapters), and Windows Firewall often drops the console's reply to a
+    broadcast. A reply to a message sent straight to the console's own address
+    is always let through, so sweeping finds consoles the broadcast can't."""
+    import ipaddress
+
+    out: list[str] = []
+    budget = MAX_SWEEP_HOSTS
+    for ip, prefix in networks:
+        net = ipaddress.ip_network(f"{ip}/{prefix}", strict=False)
+        out.append(str(net.broadcast_address))
+        if sweep and net.num_addresses - 2 <= budget:
+            hosts = [str(h) for h in net.hosts() if str(h) != ip]
+            budget -= len(hosts)
+            out.extend(hosts)
+    return list(dict.fromkeys(out))
+
+
+def discover(targets: list[str] | None = None, timeout: float = 1.2, sweep: bool = True) -> list[Discovered]:
+    """Broadcast, directed broadcasts, unicast to known hosts and (sweep) to every
+    address on the local networks. Returns each console once."""
     found: dict[str, Discovered] = {}
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        if sys.platform == "win32" and hasattr(socket, "SIO_UDP_CONNRESET"):
+            # Otherwise an "unreachable" reply from any swept address makes
+            # recvfrom fail and discovery stop early.
+            sock.ioctl(socket.SIO_UDP_CONNRESET, False)
         sock.settimeout(0.2)
         sock.bind(("", 0))
         dests = ["255.255.255.255"] + [t for t in (targets or []) if t]
-        for d in dests:
+        try:
+            dests += discovery_targets(local_networks(), sweep)
+        except Exception:
+            pass
+        for d in dict.fromkeys(dests):
             try:
                 sock.sendto(SRCH, (d, PS5_DISCOVERY_PORT))
             except OSError:
@@ -118,6 +176,8 @@ def discover(targets: list[str] | None = None, timeout: float = 1.2) -> list[Dis
             try:
                 data, (addr, _) = sock.recvfrom(2048)
             except socket.timeout:
+                continue
+            except ConnectionResetError:
                 continue
             except OSError:
                 break

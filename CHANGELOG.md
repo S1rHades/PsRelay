@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.17
+
+### Playing through PSN: don't give up on slow PSN servers
+- From a user's diagnostics report: the PS5 in another house was reachable and answering, but the connection was abandoned because one of Sony's PSN servers took more than 10 seconds to acknowledge it, which is libchiaki's limit for each request to Sony. PSRelay's engine now allows 30 seconds per request (libchiaki is built with this change)
+- PSRelay also allowed only 60 seconds for the whole PSN connection before restarting it, which cut slow but working attempts short. It now allows 150 seconds
+- If Sony's servers are still too slow, the connecting screen and the stream summary now say so in plain words, instead of a generic "couldn't connect"
+- chiaki-ng can't be changed from PSRelay, so for playing through PSN, use **Settings → Streaming → Streaming engine → PSRelay**
+
+### Finding consoles at home
+- PSRelay now also asks every address on your home network directly and broadcasts on every network adapter. Before, Windows Firewall (often on "Public" networks) or a VPN/virtual adapter could hide a console that was right there
+- If a paired console got a new address from the router, PSRelay follows it and remembers the new one
+- A console added through PSN that turns out to be on your network is offered **Link Now** whichever engine you use
+
 ## v1.16
 
 ### Appearance

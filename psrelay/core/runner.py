@@ -131,7 +131,9 @@ def set_own_priority(background: bool) -> None:
 class StreamSession:
     STEPS = ("Locating chiaki-ng", "Applying stream settings", "Checking your network", "Waking your PS5", "Connecting to console", "Streaming")
     AWAY_STEPS = ("Locating chiaki-ng", "Applying stream settings", "Checking your network", "Signing in to PSN", "Connecting through PSN", "Streaming")
-    AWAY_HANDSHAKE_S = 60.0  # chiaki-ng waits ~5 s for PSN, then hole-punches
+    # Through PSN, connecting can take a while: several round trips to Sony's
+    # servers (each allowed 30 s in PSRelay's engine) before the console answers.
+    AWAY_HANDSHAKE_S = 150.0
 
     def __init__(self, cfg: AppConfig, console: Console, on_event: Callable[[dict], None], psn_account=None):
         self.cfg = cfg
@@ -182,10 +184,28 @@ class StreamSession:
         from . import network
 
         if self.console.psn_only:
+            # At home after all? Then pair it here once: direct is the fastest
+            # route, and PSN between two devices behind the same router often
+            # can't connect at all.
+            here = self._find_on_lan(network)
+            if here is not None:
+                self.on_event({"type": "pair_on_lan", "host": here.host, "name": self.console.name, "nickname": self.console.nickname})
+                self._fail(f"{self.console.name} is on this network. Link it once with the code from the PS5 to play it here.")
+                return
             if self._own_engine_exe():
                 return self._start_own_engine_psn(self.console.duid)
             return self._start_psn_only(store, network)
         lan = network.console_awake(self.console.host)  # True on, False rest, None no answer
+        if lan is None:
+            # Not at its usual address: it may just have a new one from the router.
+            here = self._find_on_lan(network)
+            if here is not None and here.host != self.console.host:
+                from .applog import log
+
+                log.info("%s moved from %s to %s on the local network", self.console.name, self.console.host, here.host)
+                self.console.host = here.host
+                self.on_event({"type": "console_moved", "name": self.console.name, "host": here.host})
+                lan = here.awake
         if lan is None and self.psn_account:
             if self._own_engine_exe():
                 return self._start_own_engine_psn("")
@@ -231,6 +251,14 @@ class StreamSession:
 
     RESIGN = ("To play through PSN, sign in to PSN once more in Settings → Consoles & Pairing. "
               "Sign-ins from before v1.13 are missing the PC ID that PSN connections need.")
+
+    def _find_on_lan(self, network):
+        """The console on the local network, found by name (broadcast + address sweep)."""
+        names = {self.console.nickname.casefold(), self.console.name.casefold()}
+        try:
+            return next((d for d in network.discover() if d.name.casefold() in names), None)
+        except Exception:
+            return None
 
     def _own_engine_exe(self):
         """PSRelay's own engine, if it's chosen and in this copy."""

@@ -635,6 +635,11 @@ class Shell:
         return {"ok": True}
 
     def _on_stream_event(self, evt: dict):
+        if evt.get("type") == "console_moved":  # new address from the router: remember it
+            for c in self.cfg.consoles:
+                if c.name == evt.get("name") and not c.psn_only:
+                    c.host = evt["host"]
+            self.cfg.save()
         self._push(self.main, evt)
         self._push(self.overlay, evt)
         # Away from home the console isn't on this network: pinging its LAN
