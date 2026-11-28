@@ -1,0 +1,277 @@
+"""What happened during a stream: the numbers for the end-of-stream summary,
+and a plain-language reason when it ended badly.
+
+Fed from two places while the stream runs, neither of which adds work to the
+stream itself:
+  - the engine's status lines (PSRelay's engine prints one STATS line every
+    5 s, plus CONNECTED / FIRST_FRAME / QUIT ...), read from its log pipe
+  - the watchdog's state changes and its inbound-traffic samples
+Summaries are kept in logs/sessions.jsonl (last 50) for the diagnostics report.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .config import app_dir
+
+SESSIONS_FILE = "sessions.jsonl"
+KEEP_SESSIONS = 50
+
+
+@dataclass
+class Ending:
+    kind: str  # "user" | "normal" | "console" | "network" | "error" | "crash"
+    title: str
+    detail: str = ""
+    tip: str = ""
+
+    def as_dict(self) -> dict:
+        return {"kind": self.kind, "title": self.title, "detail": self.detail, "tip": self.tip}
+
+
+# Reasons from libchiaki (session.c chiaki_quit_reason_string) and PSRelay's
+# engine/watchdog, in plain words. First match wins.
+REASONS: list[tuple[str, str, str, str, str]] = [
+    # pattern, kind, title, detail, tip
+    (r"already in use", "error", "Remote Play is busy on your PS5",
+     "Another device is already using Remote Play on this console.", "Close Remote Play on the other device, then connect again."),
+    (r"remote play on console has crashed|rp_crash", "error", "Remote Play crashed on your PS5",
+     "The console's Remote Play service stopped.", "Restart the PS5, then connect again."),
+    (r"version mismatch", "error", "Your PS5 and PSRelay don't agree on the Remote Play version",
+     "", "Update the PS5's system software, and PSRelay."),
+    (r"server shut down", "console", "Your PS5 ended the stream",
+     "It went into rest mode, was turned off, or Remote Play was stopped on it.", ""),
+    (r"remote has disconnected", "console", "Your PS5 stopped the stream",
+     "The console closed the connection: it may have gone into rest mode or lost its network.", "Check the PS5 is on and connected, then connect again."),
+    (r"connection refused", "error", "Your PS5 refused the connection",
+     "It may be busy pairing with another device, or this PC's pairing was removed on the PS5.", "If this keeps happening, pair the console again (Settings → Consoles & Pairing)."),
+    (r"ctrl failed to connect|unknown ctrl error", "network", "Couldn't reach your PS5",
+     "The console didn't answer. It may be off, asleep without network wake-up, or a firewall is in the way.", "Check the PS5 is on, or in rest mode with Stay Connected to the Internet turned on."),
+    (r"registration using psn has failed|didn't accept this pc", "error", "Your PS5 didn't accept this PC through PSN",
+     "", "Sign in to PSN again in PSRelay, and check Remote Play is on (PS5: Settings → System → Remote Play)."),
+    (r"didn't answer through psn", "console", "Your PS5 didn't answer through PSN",
+     "It's off, or in rest mode without Stay Connected to the Internet.", "PS5: Settings → System → Power Saving → Features Available in Rest Mode: turn on Stay Connected to the Internet and Enable Turning On PS5 from Network."),
+    (r"couldn't open a connection to it|blocking it", "network", "PSN couldn't connect you to your PS5",
+     "PSN found the console, but a router or firewall on one side blocked the connection.", "Try another network (a phone hotspot often works), or turn on UPnP on the router at home."),
+    (r"login pin", "error", "This PS5 asks for a login PIN",
+     "PSRelay's engine can't enter the PIN yet.", "Turn off the PIN on the PS5, or use chiaki-ng (Settings → Streaming → Streaming engine)."),
+    (r"vulkan isn't available", "error", "Your graphics driver doesn't support Vulkan",
+     "", "Update the graphics driver, or switch Settings → Streaming → Streaming engine to chiaki-ng."),
+    (r"stream stalled", "network", "The connection stopped delivering video",
+     "No video arrived for a few seconds. That's usually Wi-Fi interference or a busy network.", "Use 5 GHz Wi-Fi or a cable, or lower the bitrate (Settings → Streaming)."),
+    (r"no video arrived", "network", "The console didn't start sending video",
+     "The connection opened, but no picture followed.", "Check the PS5 is on and not busy with an update, then connect again."),
+    (r"stopped responding", "crash", "The stream window froze",
+     "", "If it happens again, save a diagnostics report and share it."),
+    (r"stopped unexpectedly|exited unexpectedly", "crash", "The streaming engine crashed",
+     "", "Save a diagnostics report (Settings → System) and share it, so it can be fixed."),
+    (r"couldn't start", "error", "The stream couldn't start", "", ""),
+]
+
+
+def explain(text: str) -> Ending:
+    t = (text or "").strip()
+    low = t.lower()
+    for pat, kind, title, detail, tip in REASONS:
+        if re.search(pat, low):
+            return Ending(kind, title, detail or t, tip)
+    return Ending("error", "The stream ended with an error", t, "Save a diagnostics report (Settings → System) and share it.")
+
+
+def parse_stats(line: str) -> dict | None:
+    """'STATS fps=59.8 mbps=28.1 loss=0.0010 lost=3 rtt_ms=4.2 decode=hw res=1920x1080'."""
+    if not line.startswith("STATS "):
+        return None
+    out = {}
+    for part in line.split()[1:]:
+        k, _, v = part.partition("=")
+        if k in ("fps", "mbps", "loss", "rtt_ms"):
+            try:
+                out[k] = float(v)
+            except ValueError:
+                pass
+        elif k == "lost":
+            out[k] = int(v) if v.lstrip("-").isdigit() else 0
+        elif k in ("decode", "res"):
+            out[k] = v
+    return out
+
+
+@dataclass
+class StreamReport:
+    console: str
+    engine: str = "chiaki"
+    route: str = "home"
+    settings: dict = field(default_factory=dict)
+    started: float = field(default_factory=time.time)
+    first_frame: float | None = None
+    ended: float | None = None
+    stats: list[dict] = field(default_factory=list)
+    kbps: list[float] = field(default_factory=list)
+    quit_code: int | None = None
+    quit_text: str = ""
+    faults: list[str] = field(default_factory=list)
+    recoveries: int = 0
+    user_stopped: bool = False
+    final_state: str = ""
+    final_reason: str = ""
+    audio: str = ""
+    pads: list[str] = field(default_factory=list)
+
+    # ---- feeding -----------------------------------------------------------
+    def feed_line(self, line: str) -> None:
+        line = line.strip()
+        st = parse_stats(line)
+        if st is not None:
+            self.stats.append(st)
+            del self.stats[:-720]  # an hour of 5 s samples
+        elif line.startswith("FIRST_FRAME") and self.first_frame is None:
+            self.first_frame = time.time()
+        elif line.startswith("QUIT "):
+            parts = line.split(" ", 2)
+            try:
+                self.quit_code = int(parts[1])
+            except (IndexError, ValueError):
+                self.quit_code = None
+            self.quit_text = parts[2] if len(parts) > 2 else ""
+        elif line.startswith("AUDIO "):
+            self.audio = line[6:]
+        elif line.startswith("PAD "):
+            self.pads.append(line[4:])
+            del self.pads[:-8]
+
+    def on_watchdog(self, state: str, reason: str, kbps: float, recoveries: int) -> None:
+        if state == "streaming" and self.first_frame is None:
+            self.first_frame = time.time()
+        if state == "streaming" and kbps > 0:
+            self.kbps.append(kbps)
+            del self.kbps[:-3600]
+        if state == "recovering":
+            self.faults.append(reason)
+        self.recoveries = max(self.recoveries, recoveries)
+        if state in ("stopped", "failed"):
+            self.final_state, self.final_reason = state, reason
+            self.ended = self.ended or time.time()
+
+    # ---- results -----------------------------------------------------------
+    @property
+    def played(self) -> bool:
+        return self.first_frame is not None
+
+    def ending(self) -> Ending:
+        if self.user_stopped:
+            return Ending("user", "You ended the stream")
+        # The engine's own reason is the most precise one.
+        if self.quit_code not in (None, 0) and self.quit_text:
+            e = explain(self.quit_text)
+            if self.final_state == "failed" and self.recoveries:
+                e.detail = f"{e.detail} PSRelay tried to reconnect {self.recoveries} times.".strip()
+            return e
+        if self.final_state == "failed":
+            e = explain(self.final_reason)
+            if "gave up" in self.final_reason.lower() and self.recoveries:
+                e.detail = f"{e.detail} PSRelay tried to reconnect {self.recoveries} times.".strip()
+            return e
+        if self.quit_code == 0 and self.quit_text and "stopped" not in self.quit_text.lower():
+            return explain(self.quit_text)
+        return Ending("normal", "The stream ended", "The streaming engine closed normally (for example, the PS5 went into rest mode).")
+
+    def summary(self) -> dict:
+        end = self.ended or time.time()
+        played_s = max(0.0, end - self.first_frame) if self.first_frame else 0.0
+        fps = [s["fps"] for s in self.stats if "fps" in s]
+        mbps = [s["mbps"] for s in self.stats if s.get("mbps")]
+        loss = [s["loss"] for s in self.stats if "loss" in s]
+        rtt = [s["rtt_ms"] for s in self.stats if s.get("rtt_ms")]
+        last = self.stats[-1] if self.stats else {}
+        target_fps = int(self.settings.get("fps") or 60)
+        avg_mbps = (sum(mbps) / len(mbps)) if mbps else ((sum(self.kbps) / len(self.kbps) / 1000) if self.kbps else None)
+        s = {
+            "console": self.console,
+            "engine": self.engine,
+            "route": self.route,
+            "started": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(self.started)),
+            "played_s": round(played_s),
+            "connect_s": round(self.first_frame - self.started, 1) if self.first_frame else None,
+            "settings": self.settings,
+            "fps_avg": round(sum(fps) / len(fps), 1) if fps else None,
+            "fps_min": round(min(fps), 1) if fps else None,
+            "fps_target": target_fps,
+            "mbps_avg": round(avg_mbps, 1) if avg_mbps is not None else None,
+            "loss_max_pct": round(max(loss) * 100, 2) if loss else None,
+            "rtt_ms": round(sum(rtt) / len(rtt), 1) if rtt else None,
+            "frames_lost": int(last.get("lost", 0)) if last else None,
+            "decode": last.get("decode"),
+            "resolution": last.get("res"),
+            "reconnects": self.recoveries,
+            "faults": self.faults[-10:],
+            "audio": self.audio,
+            "controllers": self.pads,
+            "quit": {"code": self.quit_code, "text": self.quit_text} if self.quit_code is not None else None,
+            "final": {"state": self.final_state, "reason": self.final_reason},
+            "played": self.played,
+            "ending": self.ending().as_dict(),
+        }
+        s["grade"], s["tips"] = grade(s)
+        return s
+
+
+def grade(s: dict) -> tuple[str, list[str]]:
+    """Excellent / Good / Fair / Poor, with what to change if it wasn't great."""
+    tips: list[str] = []
+    score = 100.0
+    fps, tgt = s.get("fps_avg"), s.get("fps_target") or 60
+    if fps is not None and tgt:
+        ratio = fps / tgt
+        score -= max(0.0, (0.98 - ratio)) * 150
+        if ratio < 0.9:
+            tips.append("Frames were dropped. Try 5 GHz Wi-Fi or a cable, or a lower bitrate.")
+    loss = s.get("loss_max_pct")
+    if loss is not None and loss > 1:
+        score -= min(40.0, loss * 4)
+        tips.append(f"Up to {loss:g}% of packets were lost. That's the network: Wi-Fi interference, distance, or a busy connection.")
+    if s.get("reconnects"):
+        score -= 15 * s["reconnects"]
+        tips.append("The stream reconnected during play. A steadier connection (cable or 5 GHz) helps most.")
+    if s.get("decode") == "sw":
+        score -= 10
+        tips.append("Video was decoded in software. Updating the graphics driver usually enables hardware decoding.")
+    rtt = s.get("rtt_ms")
+    if rtt is not None and rtt > 40:
+        score -= 10
+        tips.append(f"Round trip to the console was {rtt:g} ms. Through PSN that's normal; at home, try a cable.")
+    if not s.get("played"):
+        return "None", tips
+    g = "Excellent" if score >= 90 else "Good" if score >= 75 else "Fair" if score >= 55 else "Poor"
+    return g, tips
+
+
+# ---- history -----------------------------------------------------------------
+def sessions_path() -> Path:
+    return app_dir() / "logs" / SESSIONS_FILE
+
+
+def save(summary: dict, path: Path | None = None) -> None:
+    path = path or sessions_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    lines.append(json.dumps(summary, ensure_ascii=False))
+    path.write_text("\n".join(lines[-KEEP_SESSIONS:]) + "\n", encoding="utf-8")
+
+
+def recent(n: int = 5, path: Path | None = None) -> list[dict]:
+    path = path or sessions_path()
+    if not path.exists():
+        return []
+    out = []
+    for line in path.read_text(encoding="utf-8").splitlines()[-n:]:
+        try:
+            out.append(json.loads(line))
+        except ValueError:
+            pass
+    return out

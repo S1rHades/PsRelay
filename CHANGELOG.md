@@ -1,5 +1,23 @@
 # Changelog
 
+## v1.14
+
+### Stream summary
+- When a stream ends, PSRelay shows a **summary**, GeForce NOW style: how long you played, frame rate (average and lowest, against your target), bitrate, round trip to the console, packet loss, frames lost, reconnects, picture size, codec and decoder, and how long it took to connect, with an overall **stream quality** grade
+- **How it ended, in plain words.** You ended it; your PS5 ended it (rest mode or turned off); the network stopped delivering video; Remote Play busy on another device; the console refused the connection; PSN couldn't reach the PS5; or the engine crashed. Each comes with what to try next
+- If a stream fails before it starts, the connecting screen now gives the same plain-language reason and tip
+- Tips when quality wasn't great: dropped frames, packet loss, reconnects, software decoding or a long round trip, each with what to change
+- Full stats come from PSRelay's own engine, which now reports frame rate, measured bitrate, packet loss, frames lost and round trip every 5 seconds. With chiaki-ng the summary shows duration, average bitrate, reconnects and how it ended
+
+### Diagnostics report, ready to share
+- **Settings → System → Diagnostics report** (or **Save Report** on a stream summary) writes one text file to your Desktop and copies it: PSRelay, engine and Windows versions, CPU and GPU, the network to your console, your settings, the last streams' summaries, and the end of each log
+- **Keys, tokens, account IDs, your PSN name and email addresses are removed** before it's saved, so it's safe to share
+- PSRelay now keeps its own log (`%APPDATA%\PSRelay\logs\psrelay.log`): every connect, route, reconnect and stream ending, and any crash inside PSRelay with its details. Stream summaries are kept in `sessions.jsonl` next to it
+
+### Fixes
+- PSRelay's engine now exits with a code that matches how the stream ended, so a dropped stream is reconnected automatically instead of being treated as a normal end
+- Messages said "chiaki-ng" when PSRelay's own engine was running
+
 ## v1.13
 
 ### PSRelay's own engine: sound, controller, and play from anywhere

@@ -163,6 +163,7 @@
     { group: "watchdog", key: "max_recoveries", label: "Auto-reconnect attempts", help: "Within two minutes, before PSRelay stops trying.", kind: "range", min: 0, max: 5, step: 1, fmt: (v) => (v ? String(v) : "Off") },
     { group: "root", key: "chiaki_path", label: "chiaki-ng", help: "", kind: "text" },
     { group: "root", key: "fullscreen", label: "Full screen", help: "Fill the whole screen with PSRelay, like a console. F11 switches it on a keyboard. Streams are always full screen.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
+    { group: "action", key: "diagnostics", label: "Diagnostics report", help: "Everything needed to look into a problem, in one text file: versions, your PC and network, settings, recent streams and the logs. Keys, tokens and account IDs are removed. Saved to your Desktop and copied, ready to share.", kind: "link" },
     { group: "update", key: "software_update", label: "Software update", help: "", kind: "update" },
     { group: "update", key: "update_access", label: "Update access", help: "", kind: "token" },
     { group: "action", key: "reset", label: "Restore defaults", help: "Stream quality and recovery settings go back to PSRelay's defaults.", kind: "action" },
@@ -239,6 +240,8 @@
         if (row.kind === "text") {
           const v = await OSK.open({ layout: "text", value: getVal(row) || "", placeholder: "C:\\Program Files\\chiaki-ng" });
           if (v !== null) { setVal(row, v.trim()); rerender(prefix); }
+        } else if (row.key === "diagnostics") {
+          saveReport();
         } else if (row.kind === "action") {
           resetDefaults();
         } else if (row.kind === "mapping") {
@@ -267,7 +270,7 @@
   ];
   const pick = (keys) => keys.map((k) => ADV_ROWS.find((r) => r.key === k));
   const NET_ROWS = pick(["hw_decoder", "mtu", "stall_timeout_s", "handshake_timeout_s", "max_recoveries"]);
-  const SYS_ROWS = pick(["software_update", "update_access", "reset"]);
+  const SYS_ROWS = pick(["diagnostics", "software_update", "update_access", "reset"]);
   const ENG_ROWS = pick(["chiaki_path"]);
   const LISTS = { ctrl: ["#ctrl-list", CTRL_ROWS], st: ["#stream-list", STREAM_ROWS], net: ["#net-list", NET_ROWS], sys: ["#sys-list", SYS_ROWS], eng: ["#eng-list", ENG_ROWS] };
   function rerender(prefix) {
@@ -788,6 +791,7 @@
   function connect(index) {
     if (S.connecting) return;
     S.connecting = true;
+    S.playedThis = false;
     conn.step = -1;
     $("#conn-title").textContent = `Connecting to ${S.cfg.consoles[index].name}`;
     $("#conn-detail").textContent = ""; $("#conn-detail").className = "conn-detail";
@@ -803,10 +807,12 @@
     $("#conn-bar").style.transform = `scaleX(${Math.min(1, (current + (current < steps.length - 1 ? 0.5 : 1)) / steps.length)})`;
   }
   function cancelConnect() { api.disconnect(); S.connecting = false; closeModal(conn.el); }
-  function failConnect(text) {
+  function failConnect(text, ending) {
     S.connecting = false;
-    $("#conn-title").textContent = "Couldn't connect";
-    $("#conn-detail").textContent = text; $("#conn-detail").className = "conn-detail bad";
+    $("#conn-title").textContent = ending && ending.title ? ending.title : "Couldn't connect";
+    const d = $("#conn-detail");
+    d.className = "conn-detail bad";
+    d.innerHTML = ending ? `${esc(ending.detail || text)}${ending.tip ? `<div class="conn-tip">${esc(ending.tip)}</div>` : ""}` : esc(text);
     const lan = S.pairOnLan; S.pairOnLan = null;
     $("#conn-actions").innerHTML = lan
       ? `<span class="btn primary" data-focus id="conn-retry">Link Now</span><span class="btn" data-focus id="conn-close">Close</span>`
@@ -823,6 +829,53 @@
     NAV.top().prompts = [["cross", "Select"], ["circle", "Close"]];
     NAV.top().onBack = () => closeModal(conn.el);
     NAV.renderPrompts();
+  }
+
+  // ------------------------------------------------- end-of-stream summary
+  const fmtDur = (s) => { s = Math.max(0, Math.round(s || 0)); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return h ? `${h} h ${m} min` : m ? `${m} min ${s % 60 ? (s % 60) + " s" : ""}`.trim() : `${s} s`; };
+  const ENDING_ICON = { user: "✓", normal: "✓", console: "i", network: "!", error: "!", crash: "!" };
+  function showDebrief(sm) {
+    const m = $("#modal-debrief");
+    const e = sm.ending || { kind: "normal", title: "The stream ended" };
+    const tile = (label, value, sub, cls = "") => `<div class="db-tile ${cls}"><div class="db-label">${label}</div><div class="db-value">${value ?? "—"}</div>${sub ? `<div class="db-sub">${sub}</div>` : ""}</div>`;
+    const fpsCls = sm.fps_avg == null ? "" : sm.fps_avg >= sm.fps_target * 0.95 ? "good" : sm.fps_avg >= sm.fps_target * 0.8 ? "warn" : "bad";
+    const lossCls = sm.loss_max_pct == null ? "" : sm.loss_max_pct <= 0.5 ? "good" : sm.loss_max_pct <= 2 ? "warn" : "bad";
+    const st = sm.settings || {};
+    m.innerHTML = `
+      <div class="db-head">
+        <div><div class="db-kicker">Stream summary</div><h2>${esc(sm.console)}</h2>
+          <div class="db-meta">${fmtDur(sm.played_s)} played · ${sm.route === "away" ? "Through PSN" : "Home network"} · ${sm.engine === "psrelay" ? "PSRelay engine" : "chiaki-ng"}</div></div>
+        ${sm.grade && sm.grade !== "None" ? `<div class="db-grade g-${sm.grade.toLowerCase()}"><span>${sm.grade}</span><small>Stream quality</small></div>` : ""}
+      </div>
+      <div class="db-end k-${e.kind}"><div class="db-end-ico">${ENDING_ICON[e.kind] || "!"}</div>
+        <div><div class="db-end-title">${esc(e.title)}</div>${e.detail ? `<div class="db-end-detail">${esc(e.detail)}</div>` : ""}${e.tip ? `<div class="db-end-tip">${esc(e.tip)}</div>` : ""}</div></div>
+      <div class="db-grid">
+        ${tile("Frame rate", sm.fps_avg != null ? `${sm.fps_avg} fps` : null, sm.fps_avg != null ? `target ${sm.fps_target} · lowest ${sm.fps_min}` : "not measured", fpsCls)}
+        ${tile("Bitrate", sm.mbps_avg != null ? `${sm.mbps_avg} Mbps` : null, `set to ${st.bitrate_mbps || "?"} Mbps`)}
+        ${tile("Round trip", sm.rtt_ms != null ? `${sm.rtt_ms} ms` : null, "to the console")}
+        ${tile("Packet loss", sm.loss_max_pct != null ? `${sm.loss_max_pct}%` : null, "highest", lossCls)}
+        ${tile("Frames lost", sm.frames_lost, "recovered by the engine")}
+        ${tile("Reconnects", sm.reconnects ?? 0, sm.reconnects ? "automatic" : "none needed", sm.reconnects ? "warn" : "good")}
+        ${tile("Picture", sm.resolution ? sm.resolution.replace("x", " × ") : `${st.resolution || "?"}p`, `${codecLabel(st.codec || "")}${sm.decode ? ` · ${sm.decode === "hw" ? "hardware" : "software"} decode` : ""}`)}
+        ${tile("Connect time", sm.connect_s != null ? `${sm.connect_s} s` : null, "until the first frame")}
+      </div>
+      ${(sm.tips || []).length ? `<ul class="db-tips">${sm.tips.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>` : ""}
+      <div class="actions"><span class="btn primary" data-focus id="db-done">Done</span><span class="btn" data-focus id="db-again">Play Again</span><span class="btn" data-focus id="db-report">Save Report</span></div>`;
+    $("#db-done", m).addEventListener("confirm", () => closeModal(m));
+    $("#db-again", m).addEventListener("confirm", () => { closeModal(m); connect(S.focusIndex); });
+    $("#db-report", m).addEventListener("confirm", saveReport);
+    if (conn.el.classList.contains("show")) closeModal(conn.el);
+    S.playedThis = false;
+    openModal(m, { prompts: [["cross", "Select"], ["circle", "Close"]], onBack: () => closeModal(m) });
+  }
+
+  async function saveReport() {
+    if (!api.diagnostics_save) return;
+    toast("Writing the diagnostics report…");
+    const r = await api.diagnostics_save();
+    if (!r.ok) return toast(r.error, "warn", 7000);
+    try { await navigator.clipboard.writeText(r.text); } catch {}
+    toast(`Saved to your Desktop (${r.path.split(/[\\/]/).pop()}) and copied. Attach the file, or paste it into the chat.`, "info", 9000);
   }
 
   function setStreaming(on) {
@@ -852,14 +905,17 @@
           $("#conn-detail").textContent = e.reason;
         }
         if (e.state === "failed") {
-          if (!conn.el.classList.contains("show")) openModal(conn.el, { prompts: [], onBack: () => closeModal(conn.el) });
-          failConnect(e.reason);
+          if (!S.playedThis && !conn.el.classList.contains("show")) openModal(conn.el, { prompts: [], onBack: () => closeModal(conn.el) });
+          // Played already: the stream summary explains what happened instead.
+          if (!S.playedThis) failConnect(e.reason, e.ending);
           setStreaming(false);
         }
         if (e.state === "stopped") { S.connecting = false; setStreaming(false); if (conn.el.classList.contains("show")) closeModal(conn.el); }
         updateHero($(`#card-${S.focusIndex}`) || $("#card-add"));
         break;
+      case "debrief": showDebrief(e.summary); break;
       case "stream_mode":
+        if (e.on) S.playedThis = true;
         // In PSRelay: the stream window sits over this page, which stays a plain black stage behind it.
         document.body.classList.toggle("in-app", !!(e.on && e.in_app));
         setStreaming(e.on); if (!e.on) S.connecting = false; break;

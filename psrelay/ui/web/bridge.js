@@ -65,6 +65,7 @@
       apply_settings: async (st) => { Object.assign(cfg.stream, st); return { ok: true, config: cfg }; },
       check_update: async () => { upd = { ...upd, status: "available", release: { version: "1.1", tag: "v1.1", notes: "### Streaming core\n- Example change one\n- Example change two", size: 31000000 } }; emit({ type: "update", ...upd }); return upd; },
       install_update: async () => { let f = 0; const t = setInterval(() => { f += 0.2; upd = { ...upd, status: f >= 1 ? "installing" : "downloading", progress: Math.min(1, f) }; emit({ type: "update", ...upd }); if (f >= 1) clearInterval(t); }, 300); return { ok: true }; },
+      diagnostics_save: async () => ({ ok: true, path: "C:\\Users\\you\\Desktop\\PSRelay-report-20261128-1900.txt", text: "PSRelay diagnostics report" }),
       set_token_from_clipboard: async () => ({ ok: false, error: "The clipboard is empty. Copy your GitHub token first." }),
       clear_token: async () => ({ ...upd, has_token: false }),
     };

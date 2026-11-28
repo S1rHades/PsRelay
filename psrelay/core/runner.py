@@ -33,7 +33,7 @@ class ChiakiProcess:
     """A launched chiaki-ng, adapted to the watchdog's Handle protocol."""
 
     def __init__(self, cmd: list[str], log_path: Path, raise_priority: bool, traffic: Callable[[], int | None],
-                 stdin_text: str | None = None):
+                 stdin_text: str | None = None, on_line: Callable[[str], None] | None = None):
         log_path.parent.mkdir(parents=True, exist_ok=True)
         self._log = open(log_path, "a", encoding="utf-8", errors="replace", buffering=1)
         self._log.write(f"\n--- {datetime.now():%Y-%m-%d %H:%M:%S} {' '.join(cmd)}\n")
@@ -59,6 +59,7 @@ class ChiakiProcess:
                 pass
         self.probe = ProcessProbe(self.proc.pid)
         self.traffic = traffic
+        self.on_line = on_line
         self.last_lines: list[str] = []
         threading.Thread(target=self._pump, name="chiaki-log", daemon=True).start()
 
@@ -68,6 +69,11 @@ class ChiakiProcess:
         assert self.proc.stdout is not None
         for line in self.proc.stdout:
             self._log.write(line)
+            if self.on_line:
+                try:
+                    self.on_line(line)
+                except Exception:
+                    pass
             self.last_lines.append(line.rstrip())
             del self.last_lines[:-40]
         self._log.close()
@@ -125,6 +131,11 @@ class StreamSession:
         self.exe: Path | None = None
         self.mode = "home"  # "home": direct on the LAN; "away": through PSN
         self.engine = "chiaki"  # which engine this stream runs on: "chiaki" or "psrelay"
+        from .report import StreamReport
+
+        s = cfg.stream.normalised()
+        self.report = StreamReport(console.name, settings={"resolution": s.resolution, "fps": s.fps,
+                                                           "bitrate_mbps": s.bitrate_mbps, "codec": s.codec})
         self._away_restore: dict | None = None
         self._store = None
 
@@ -318,12 +329,18 @@ class StreamSession:
     def _launch(self, cmd: list[str], wd_settings, stdin_text=None) -> None:
         """stdin_text: a string, or a function returning one (called on every (re)start)."""
         name = "engine" if self.engine == "psrelay" else "chiaki"
+        self.report.engine, self.report.route = self.engine, self.mode
+        from .applog import log
+
+        log.info("Starting %s for %s (%s)", "PSRelay's engine" if self.engine == "psrelay" else "chiaki-ng", self.console.name,
+                 "through PSN" if self.mode == "away" else "home network")
         log_path = app_dir() / "logs" / f"{name}-{datetime.now():%Y%m%d}.log"
         traffic = AdapterTraffic(self.console.host)
         self.watchdog = Watchdog(
             wd_settings,
             launch=lambda: ChiakiProcess(cmd, log_path, self.cfg.raise_stream_priority, traffic,
-                                         stdin_text() if callable(stdin_text) else stdin_text),
+                                         stdin_text() if callable(stdin_text) else stdin_text,
+                                         on_line=self.report.feed_line),
             kill=kill_tree,
             on_change=self._on_watchdog,
         )
@@ -359,16 +376,30 @@ class StreamSession:
         self.on_event({"type": "notice", "level": "warn", "text": "Your PS5 didn't wake within 30 s. Trying to connect anyway."})
 
     def _on_watchdog(self, st: Status) -> None:
+        self.report.on_watchdog(st.state.value, st.reason, st.inbound_kbps, st.recoveries)
+        if st.state in (State.STOPPED, State.FAILED) and st.kbps_n:
+            self.report.kbps = [st.kbps_sum / st.kbps_n]
+        from .applog import log
+
+        log.info("Stream %s: %s", st.state.value, st.reason)
         if st.state == State.STREAMING:
             self._step(5)
             set_own_priority(background=True)
         elif st.state in (State.STOPPED, State.FAILED):
             set_own_priority(background=False)
             self._restore_away()
-        self.on_event({"type": "watchdog", **st.as_dict()})
+        evt = {"type": "watchdog", **st.as_dict()}
+        if st.state in (State.STOPPED, State.FAILED):
+            evt["ending"] = self.report.ending().as_dict()
+        self.on_event(evt)
 
     def _fail(self, text: str) -> None:
-        self.on_event({"type": "watchdog", "state": State.FAILED.value, "reason": text, "recoveries": 0, "inbound_kbps": 0})
+        from .applog import log
+
+        log.warning("Couldn't start the stream: %s", text)
+        self.report.on_watchdog("failed", text, 0, 0)
+        self.on_event({"type": "watchdog", "state": State.FAILED.value, "reason": text, "recoveries": 0, "inbound_kbps": 0,
+                       "ending": self.report.ending().as_dict()})
 
     def reconnect(self) -> None:
         """Manual reconnect from the Control Center (also applies new settings)."""
@@ -393,6 +424,7 @@ class StreamSession:
             self._away_restore = None
 
     def stop(self) -> None:
+        self.report.user_stopped = True
         if self.watchdog is not None:
             self.watchdog.stop_by_user()
             self.watchdog.shutdown()

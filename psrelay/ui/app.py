@@ -106,6 +106,25 @@ class Api:
         shell.refresh_chiaki()
         return {"ok": True, "nickname": name, "config": _config_for_ui(cfg)}
 
+    def diagnostics_save(self):
+        """Write the diagnostics report to the Desktop; returns its path and text."""
+        from ..core import diagnostics
+        from ..core.applog import log
+
+        sh = self._shell
+        try:
+            text = diagnostics.build(sh.cfg, sh._psn_account or None, sh.chiaki_exe)
+            path = diagnostics.save_to_desktop(text)
+        except Exception as e:
+            log.exception("Diagnostics report failed")
+            return {"ok": False, "error": f"Couldn't write the report: {e}"}
+        log.info("Diagnostics report saved: %s", path)
+        if _is_windows():
+            import subprocess
+
+            subprocess.Popen(["explorer", "/select,", str(path)])  # show it, ready to attach
+        return {"ok": True, "path": str(path), "text": text}
+
     def set_fullscreen(self, on):
         return self._shell.set_fullscreen(bool(on))
 
@@ -617,6 +636,28 @@ class Shell:
             self._enter_stream_mode()
         elif evt.get("type") == "watchdog" and evt.get("state") in ("stopped", "failed"):
             self._leave_stream_mode()
+            self._debrief()
+
+    def _debrief(self):
+        """Save this stream's summary; after a stream that played, show it."""
+        s = self.session
+        if s is None or getattr(s, "_debriefed", False):
+            return
+        s._debriefed = True
+        from ..core import report
+        from ..core.applog import log
+
+        try:
+            summary = s.report.summary()
+            report.save(summary)
+            e = summary["ending"]
+            log.info("Stream summary: %s, played %ss, %s fps avg, %s Mbps, %s reconnects, grade %s",
+                     e["title"], summary["played_s"], summary["fps_avg"], summary["mbps_avg"], summary["reconnects"], summary["grade"])
+        except Exception:
+            log.exception("Couldn't build the stream summary")
+            return
+        if summary["played"]:
+            self._push(self.main, {"type": "debrief", "summary": summary})
 
     def _in_app(self) -> bool:
         return self.cfg.stream.normalised().window == "app" and _is_windows()
@@ -807,6 +848,9 @@ def run(debug: bool = False):
         )
         return
     _set_app_id()
+    from ..core import applog
+
+    applog.setup()
     Shell()
     # EdgeChromium = WebView2 on Windows: GPU-composited, no bundled Chromium.
     icon = WEB / "psrelay.ico"

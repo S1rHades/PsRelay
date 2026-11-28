@@ -55,6 +55,8 @@ class Status:
     since: float = 0.0
     history: list[str] = field(default_factory=list)
     retry_in: float = 0.0  # seconds until the next automatic reconnect
+    kbps_sum: float = 0.0  # while streaming, for the average in the stream summary
+    kbps_n: int = 0
 
     def as_dict(self) -> dict:
         return {
@@ -144,7 +146,7 @@ class Watchdog:
             if code == 0:
                 self._set(State.STOPPED, "Stream ended")
             else:
-                self._fault(f"chiaki-ng exited unexpectedly (code {code})")
+                self._fault(f"The streaming engine stopped unexpectedly (code {code})")
             return
 
         kbps = self._sample_rate(now)
@@ -168,6 +170,8 @@ class Watchdog:
         # STREAMING
         if kbps is None:
             return
+        self.status.kbps_sum += kbps
+        self.status.kbps_n += 1
         if kbps < self.cfg.stall_min_kbps:
             self._low_since = self._low_since or now
             if now - self._low_since >= self.cfg.stall_timeout_s:
@@ -201,7 +205,7 @@ class Watchdog:
             self.handle = self._launch()
         except Exception as e:  # missing exe, permissions...
             self.handle = None
-            self._set(State.FAILED, f"Couldn't start chiaki-ng: {e}")
+            self._set(State.FAILED, f"Couldn't start the streaming engine: {e}")
             return
         self._started_at = self._clock()
         label = "Reconnecting" if self.status.recoveries else "Connecting"

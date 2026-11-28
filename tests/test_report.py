@@ -1,0 +1,107 @@
+"""Stream summaries, plain-language endings and the shareable diagnostics report."""
+
+from psrelay.core import diagnostics, report
+from psrelay.core.report import StreamReport
+
+
+def stream(lines, **kw):
+    r = StreamReport("Living Room PS5", engine="psrelay", settings={"fps": 60, "bitrate_mbps": 30, "resolution": 1080, "codec": "h265"})
+    r.on_watchdog("starting", "Connecting", 0, 0)
+    for line in lines:
+        r.feed_line(line)
+    for k, v in kw.items():
+        setattr(r, k, v)
+    return r
+
+
+GOOD = ["FIRST_FRAME 1920x1080 decode=hw", "AUDIO 48000 Hz 2 ch", "PAD DualSense Wireless Controller",
+        "STATS fps=59.9 mbps=28.0 loss=0.0010 lost=0 rtt_ms=3.1 decode=hw res=1920x1080",
+        "STATS fps=59.7 mbps=29.0 loss=0.0020 lost=2 rtt_ms=3.3 decode=hw res=1920x1080"]
+
+
+def test_user_ending_and_numbers():
+    r = stream(GOOD, user_stopped=True)
+    r.on_watchdog("stopped", "Stream ended", 0, 0)
+    s = r.summary()
+    assert s["ending"]["kind"] == "user" and s["played"]
+    assert s["fps_avg"] == 59.8 and s["fps_min"] == 59.7 and s["mbps_avg"] == 28.5
+    assert s["loss_max_pct"] == 0.2 and s["frames_lost"] == 2 and s["decode"] == "hw" and s["rtt_ms"] == 3.2
+    assert s["grade"] == "Excellent" and s["controllers"] == ["DualSense Wireless Controller"]
+
+
+def test_console_closed_the_stream():
+    r = stream(GOOD + ["QUIT 2 Remote has disconnected from Stream Connection the because Server shut down"])
+    r.on_watchdog("failed", "The streaming engine stopped unexpectedly (code 2). Gave up after 3 reconnects.", 0, 3)
+    e = r.summary()["ending"]
+    assert e["kind"] == "console" and "ended the stream" in e["title"] and "3 times" in e["detail"]
+
+
+def test_network_drop_gives_a_reason_and_a_tip():
+    r = stream(GOOD)
+    r.on_watchdog("recovering", "Stream stalled (no data for 4s). Reconnecting in 1s", 0, 1)
+    r.on_watchdog("failed", "Stream stalled (no data for 4s). Gave up after 3 reconnects.", 0, 3)
+    s = r.summary()
+    assert s["ending"]["kind"] == "network" and "5 GHz" in s["ending"]["tip"]
+    assert s["reconnects"] == 3 and any("reconnected" in t for t in s["tips"])
+
+
+def test_crash_without_a_reason():
+    r = stream(GOOD)
+    r.on_watchdog("failed", "The streaming engine stopped unexpectedly (code -1073741819). Gave up after 3 reconnects.", 0, 3)
+    assert r.summary()["ending"]["kind"] == "crash"
+
+
+def test_known_libchiaki_reasons():
+    assert report.explain("Remote Play on Console is already in use").kind == "error"
+    assert "PSN" in report.explain("Your PS5 didn't answer through PSN. It's off").title
+    assert report.explain("something new").kind == "error"
+
+
+def test_poor_stream_grade_and_tips():
+    r = stream(["FIRST_FRAME", "STATS fps=40.0 mbps=12.0 loss=0.0600 lost=90 rtt_ms=60 decode=sw res=1280x720"], user_stopped=True)
+    s = r.summary()
+    assert s["grade"] in ("Fair", "Poor") and len(s["tips"]) >= 3
+
+
+def test_history_keeps_the_last_sessions(tmp_path):
+    p = tmp_path / "s.jsonl"
+    for i in range(report.KEEP_SESSIONS + 5):
+        report.save({"n": i}, p)
+    got = report.recent(3, p)
+    assert [x["n"] for x in got] == [report.KEEP_SESSIONS + 2, report.KEEP_SESSIONS + 3, report.KEEP_SESSIONS + 4]
+
+
+def test_report_never_contains_secrets():
+    text = ("regist_key=1a2b3c4d00000000 morning: 000102030405060708090a0b0c0d0e0f\n"
+            "psn_token=eyJhbGciOiJIUzI1NiJ9.abcdefghijklmnopqrstuvwxyz0123456789ABCDEF\n"
+            "duid 0000000700410080abababababababababababababababab\n"
+            "user me@example.com account KgAAAAAAAAA= online Player_One\n"
+            "ordinary line: 1080p 60 fps, 192.168.1.20")
+    out = diagnostics.redact(text, ["KgAAAAAAAAA=", "Player_One"])
+    for secret in ("1a2b3c4d", "000102030405", "eyJhbGci", "abababab", "me@example.com", "KgAAAAAAAAA=", "Player_One"):
+        assert secret not in out, secret
+    assert "ordinary line: 1080p 60 fps, 192.168.1.20" in out
+
+
+def test_full_report_builds_and_is_redacted(monkeypatch, tmp_path):
+    import time as _t
+
+    from psrelay.core import config, psn
+    from psrelay.core.config import AppConfig, Console
+
+    monkeypatch.setattr(config, "app_dir", lambda: tmp_path)
+    monkeypatch.setattr(diagnostics, "app_dir", lambda: tmp_path)
+    monkeypatch.setattr(report, "app_dir", lambda: tmp_path)
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    (logs / "engine-20261128.log").write_text("READY decode=hw\nSTATUS Asking PSN for your PS5\nQUIT 2 Stream stalled\n")
+    (logs / "psrelay.log").write_text("INFO Starting PSRelay's engine for Living Room PS5\n")
+    report.save({"console": "Living Room PS5", "ending": {"title": "You ended the stream"}})
+    cfg = AppConfig()
+    cfg.consoles = [Console("Living Room PS5", "192.168.1.20", "PS5-1")]
+    acc = psn.Account("Player_One", "KgAAAAAAAAA=", "4242424242", "RT", auth_token="tok", expires_at=_t.time(), duid="0000000700410080" + "cd" * 16)
+    text = diagnostics.build(cfg, acc, None)
+    assert "PSRelay diagnostics report" in text and "QUIT 2 Stream stalled" in text and "You ended the stream" in text
+    assert "PSN connections ready" in text
+    for secret in ("KgAAAAAAAAA=", "Player_One", "4242424242", "cdcdcdcd"):
+        assert secret not in text

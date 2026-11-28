@@ -167,9 +167,17 @@ static AVBufferRef *vk_hw_dev;
 static pl_tex plane_tex[4];
 
 static atomic_int frames_rendered;
+static int total_lost;
 
+static atomic_int exit_code;
+
+// QUIT <code> <reason>: 0 = the stream ended normally, 1 = couldn't start,
+// 2 = dropped or refused. The process exits with the same code, so PSRelay's
+// watchdog reconnects after a drop but not after a normal end.
 static void engine_quit(int code, const char *text)
 {
+	if(!exit_code)
+		exit_code = code;
 	say("QUIT %d %s", code, text ? text : "");
 	running = false;
 	if(hwnd)
@@ -529,9 +537,19 @@ static DWORD WINAPI render_thread(LPVOID arg)
 		count++;
 		QueryPerformanceCounter(&now);
 		double secs = (double)(now.QuadPart - last.QuadPart) / freq.QuadPart;
+		total_lost += lost;
 		if(secs >= 5.0)
 		{
-			say("STATS fps=%.1f lost=%d decode=%s", count / secs, lost, hw_decode ? "hw" : "sw");
+			// One line every 5 s for PSRelay's stream summary and the log.
+			double mbps = 0, loss = 0, rtt = 0;
+			if(session_running)
+			{
+				mbps = session.stream_connection.measured_bitrate;
+				loss = session.stream_connection.congestion_control.packet_loss;
+				rtt = session.rtt_us / 1000.0;
+			}
+			say("STATS fps=%.1f mbps=%.1f loss=%.4f lost=%d rtt_ms=%.1f decode=%s res=%dx%d",
+					count / secs, mbps, loss, total_lost, rtt, hw_decode ? "hw" : "sw", fr.frame->width, fr.frame->height);
 			count = 0;
 			last = now;
 		}
@@ -1129,5 +1147,5 @@ int main(int argc, char **argv)
 	}
 	pl_vk_inst_destroy(&vk_inst);
 	pl_log_destroy(&plog);
-	return 0;
+	return exit_code;
 }
