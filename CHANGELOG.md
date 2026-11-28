@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.5
 
 ### Sign in to PlayStation Network inside PSRelay
 - **Settings → Consoles & Pairing → PlayStation account → Sign in** opens Sony's own sign-in page in a PSRelay window, the way PXPlay does it. Your email and password go only to Sony, never to PSRelay
