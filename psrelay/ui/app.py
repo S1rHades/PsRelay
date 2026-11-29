@@ -94,12 +94,8 @@ class Api:
         duid = (duid or "").strip()
         if not name or not duid:
             return {"ok": False, "error": "That console's PSN details are missing. Search again."}
-        if not shell.chiaki_exe:
-            return {"ok": False, "error": "The streaming engine is missing. Re-extract PSRelay."}
-        try:
-            chiaki.add_psn_console(name, duid)
-        except OSError as e:
-            return {"ok": False, "error": f"Couldn't set up the console for the streaming engine: {e}"}
+        # PSRelay's engine connects with the PSN device ID alone: nothing to
+        # set up in chiaki-ng for a console added through PSN.
         cfg = shell.cfg
         if not any(c.duid == duid or c.nickname == name for c in cfg.consoles):
             cfg.consoles.append(Console(name=name[:40], host="", nickname=name, duid=duid))
@@ -324,7 +320,7 @@ class Api:
         if sh.session:
             def run():
                 sh.session.reconnect()
-                sh._embed_stream()  # a new chiaki-ng window: frame it again
+                sh._embed_stream()  # a new engine window: frame it again
             threading.Thread(target=run, daemon=True).start()
         return True
 
@@ -669,7 +665,7 @@ class Shell:
         # A drop mid-stream: bring up the Control Center so the user sees the
         # countdown and can retry or stop, instead of staring at nothing.
         if evt.get("type") == "watchdog" and evt.get("state") == "starting" and evt.get("recoveries"):
-            self._embed_stream()  # the watchdog started a fresh chiaki-ng window
+            self._embed_stream()  # the watchdog started a fresh engine window
         if evt.get("type") == "watchdog" and evt.get("state") == "recovering" and not self.overlay_open:
             self.show_overlay(focus="t-reconnect")
         if evt.get("type") == "progress" and evt.get("step") == len(evt.get("steps", [])) - 1:
@@ -700,10 +696,10 @@ class Shell:
             self._push(self.main, {"type": "debrief", "summary": summary})
 
     def _in_app(self) -> bool:
-        return self.cfg.stream.normalised().window == "app" and _is_windows()
+        return _is_windows()  # PSRelay's engine always plays inside this window
 
     def _embed_stream(self):
-        """Frame the stream into this window as soon as chiaki-ng opens it."""
+        """Keep the engine's stream window framed over this one (it opens owned by it)."""
         if not self._in_app():
             return
 

@@ -52,7 +52,7 @@ class StreamSettings:
     mtu: int | None = None  # None = don't touch the network adapter
     renderer: str = "vulkan"  # chiaki-ng's render backend: "vulkan" or "opengl"
     window: str = "app"  # "app": the stream shows inside PSRelay; "fullscreen": its own full-screen window
-    engine: str = "chiaki"  # "chiaki": chiaki-ng; "psrelay": PSRelay's own engine (engine/, preview)
+    engine: str = "psrelay"  # always PSRelay's engine now; chiaki-ng only pairs consoles (kept for old configs)
     # PSRelay's engine only:
     pacing: str = "adaptive"  # "adaptive" (steady rhythm when the network is jittery) or "low_latency"
     upscale: str = "sharp"  # "off" (bilinear), "sharp" (EWA Lanczos sharp), "enhanced" (+ debanding)
@@ -65,11 +65,13 @@ class StreamSettings:
         s.resolution = self.resolution if self.resolution in RESOLUTIONS else 1080
         s.fps = self.fps if self.fps in FPS_OPTIONS else 60
         s.codec = self.codec if self.codec in CODECS else "h265"
-        s.hw_decoder = self.hw_decoder if self.hw_decoder in DECODERS else "auto"
+        # PSRelay's engine: Vulkan Video (hardware) or software; chiaki-ng's
+        # other decoder choices from older configs mean hardware.
+        s.hw_decoder = "none" if self.hw_decoder == "none" else "auto"
         s.mtu, _ = parse_mtu(self.mtu)
         s.renderer = self.renderer if self.renderer in RENDERERS else "vulkan"
         s.window = self.window if self.window in STREAM_WINDOWS else "app"
-        s.engine = self.engine if self.engine in ENGINES else "chiaki"
+        s.engine = "psrelay"
         s.pacing = self.pacing if self.pacing in ("adaptive", "low_latency") else "adaptive"
         s.upscale = self.upscale if self.upscale in ("off", "sharp", "enhanced") else "sharp"
         s.hide_broken = bool(self.hide_broken)

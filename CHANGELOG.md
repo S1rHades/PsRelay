@@ -1,5 +1,35 @@
 # Changelog
 
+## v1.21
+
+### PSRelay's engine streams everything; chiaki-ng only pairs
+- Every stream (at home and through PSN) now runs on PSRelay's own engine. chiaki-ng is only used to pair a console on your network, and isn't started to stream. A console added through PSN no longer needs an entry in chiaki-ng either
+- The menus follow: the streaming-engine choice and chiaki-ng-only options (stream window, renderer, DualSense haptics, chiaki-ng's in-stream menu, touchpad-from-D-pad) are gone. Video decoder is Hardware or Software. Button mappings still work: PSRelay's engine applies them
+- Settings → Streaming is grouped into Picture and Smoothness & sharpness; the chiaki-ng row in Consoles & Pairing is now the "Pairing helper"
+
+### Smoother streams
+- **Packets keep arriving while drawing is busy.** Decoding moved off the network thread, so a slow frame, a window over the stream or the Control Center can no longer make Windows drop the console's packets (in a test session this caused a 15 fps stretch and dozens of lost frames)
+- **No more black flashes:** a frame that can't be prepared is skipped, keeping the last picture, instead of showing an undrawn (black) screen
+- **Upscaling steps down by itself** (Enhanced → Sharp → Off) if the graphics chip can't draw frames in time, and says so in the log
+- Lost frames are now counted separately: on the network, and dropped on this PC
+
+### In the stream
+- **Hold Options (or PS) for the Control Center.** The engine sees the controller directly, so it works whichever window is in front. A short Options press still reaches the game
+- **Performance overlay:** a small line of live numbers in the corner of the stream (fps, Mbps, latency, lost/dropped frames, draw time), along the top or down the side. From the Control Center's new Stats tile, or Settings → Streaming. It's a separate click-through window, so the video frames are untouched
+
+### Starting a stream
+- **Full-screen launch screen** with a timer
+- Through PSN: the UPnP router check waits 2.5 s instead of up to 7 s, and a stalled request to Sony is retried after 6 s instead of 12 s. The engine log now records how long each step of the PSN connection takes
+
+### Menus
+- One focus style, glowing in your chosen colour (it was always blue), with the ring and zoom moving together. Hovering console cards with the mouse no longer makes the focus jump
+- Without a controller, the bottom bar is plain mouse buttons with **‹ Back** on the left; right-click also goes back
+
+### Stream summary
+- Packet loss is the average over the stream, not the worst 0.2-second sample (one bad moment no longer makes a stream "Poor"). New: freezes per minute (frames that needed a keyframe), with tips for lost vs dropped frames
+- Controllers are listed once; closing the stream yourself reads "You ended the stream"; a console added through PSN shows "Through PSN" even if it fails early
+- chiaki-ng's log is read as UTF-8, so device names in other languages aren't garbled
+
 ## v1.20
 
 ### Playing through PSN

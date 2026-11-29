@@ -73,6 +73,11 @@ typedef struct {
 	bool hide_broken; // keep the last good picture after an unrecoverable frame
 	int menu_hold_ms; // hold Options this long: PSRelay's Control Center (0 = off)
 	int overlay; // performance strip: 0 off, 1 top (horizontal), 2 left (vertical)
+	// Saved button mappings: vid/pid ("0x054c:0x0ce6") and an SDL mapping
+	// without the GUID ("name,a:b0,..."), applied before a matching pad opens.
+	int pad_maps;
+	char pad_map_id[8][16];
+	char pad_map[8][1024];
 	// Through PSN (away from home): set when duid is
 	char psn_token[8192];
 	uint8_t psn_account_id[CHIAKI_PSN_ACCOUNT_ID_SIZE];
@@ -143,6 +148,16 @@ static void read_stdin_config(void)
 		else if(!strcmp(k, "hide_broken")) cfg.hide_broken = atoi(v) != 0;
 		else if(!strcmp(k, "menu_hold_ms")) cfg.menu_hold_ms = atoi(v);
 		else if(!strcmp(k, "overlay")) cfg.overlay = atoi(v);
+		else if(!strcmp(k, "pad_map") && cfg.pad_maps < 8)
+		{
+			const char *bar = strchr(v, '|');
+			if(bar && bar - v < 16)
+			{
+				snprintf(cfg.pad_map_id[cfg.pad_maps], sizeof(cfg.pad_map_id[0]), "%.*s", (int)(bar - v), v);
+				snprintf(cfg.pad_map[cfg.pad_maps], sizeof(cfg.pad_map[0]), "%s", bar + 1);
+				cfg.pad_maps++;
+			}
+		}
 		else if(!strcmp(k, "psn_token")) snprintf(cfg.psn_token, sizeof(cfg.psn_token), "%s", v);
 		else if(!strcmp(k, "duid")) snprintf(cfg.duid, sizeof(cfg.duid), "%s", v);
 		else if(!strcmp(k, "psn_account_id"))
@@ -926,8 +941,29 @@ static int8_t touch_ids[MAX_PADS][4];
 static atomic_bool session_live;
 static atomic_int rumble_left = -1, rumble_right = -1;
 
+// A saved remap for this controller (by vendor/product): add it to SDL
+// under the controller's GUID, as chiaki-ng does, before it's opened.
+static void apply_saved_mapping(int index)
+{
+	char id[16];
+	snprintf(id, sizeof(id), "0x%04x:0x%04x", SDL_JoystickGetDeviceVendor(index), SDL_JoystickGetDeviceProduct(index));
+	for(int m = 0; m < cfg.pad_maps; m++)
+		if(!strcmp(cfg.pad_map_id[m], id))
+		{
+			char guid[64];
+			SDL_JoystickGetGUIDString(SDL_JoystickGetDeviceGUID(index), guid, sizeof(guid));
+			char full[1200];
+			snprintf(full, sizeof(full), "%s,%s", guid, cfg.pad_map[m]);
+			if(SDL_GameControllerAddMapping(full) < 0)
+				fprintf(stderr, "[psrelay] couldn't apply the saved button mapping: %s\n", SDL_GetError());
+			else
+				fprintf(stderr, "[psrelay] saved button mapping applied for %s\n", id);
+		}
+}
+
 static void open_pad(int index)
 {
+	apply_saved_mapping(index);
 	for(int i = 0; i < MAX_PADS; i++)
 		if(!pads[i])
 		{

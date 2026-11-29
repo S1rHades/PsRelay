@@ -76,7 +76,11 @@ def _stream_lines(s: StreamSettings) -> dict:
 
 
 def _text(lines: dict) -> str:
-    return "".join(f"{k}={v}\n" for k, v in lines.items()) + "END\n"
+    out = []
+    for k, v in lines.items():
+        for item in v if isinstance(v, list) else [v]:  # a list: the key repeated
+            out.append(f"{k}={item}\n")
+    return "".join(out) + "END\n"
 
 
 def connect_config(console: Console, host: dict, s: StreamSettings, extra: dict | None = None) -> str:

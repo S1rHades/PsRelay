@@ -51,16 +51,16 @@ def test_own_engine_gets_keys_on_stdin_not_the_command_line(monkeypatch):
     assert "regist_key=" in launched["stdin"] and all("1a2b" not in a for a in launched["cmd"])
 
 
-def test_chiaki_ng_stays_the_default(monkeypatch):
-    s, launched, _ = start(monkeypatch, "chiaki")
-    assert s.engine == "chiaki" and launched["cmd"][-3] == "stream" and launched["stdin"] is None
+def test_psrelay_engine_streams_whatever_the_old_setting_said(monkeypatch):
+    s, launched, _ = start(monkeypatch, "chiaki")  # a config saved before v1.21
+    assert s.engine == "psrelay" and launched["cmd"] == ["engine.exe"]
 
 
-def test_falls_back_to_chiaki_ng_without_the_engine_or_keys(monkeypatch):
+def test_no_chiaki_ng_fallback_missing_engine_or_keys_fail_clearly(monkeypatch):
     s, launched, events = start(monkeypatch, "psrelay", exe=None)
-    assert s.engine == "chiaki" and launched["cmd"][-3] == "stream"
-    s, launched, _ = start(monkeypatch, "psrelay", host={**HOST, "psn_only": True})
-    assert s.engine == "chiaki"
+    assert not launched and "streaming engine is missing" in events[-1]["reason"]
+    s, launched, events = start(monkeypatch, "psrelay", host={**HOST, "psn_only": True})
+    assert not launched and "needs pairing on this network" in events[-1]["reason"]
 
 
 ACC = psn.Account("p", "KgAAAAAAAAA=", "42", "RT", auth_token="AT", expires_at=time.time() + 3600,

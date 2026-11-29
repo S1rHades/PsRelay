@@ -156,6 +156,27 @@ def remap(pairs: dict[str, str], ps_button: str, physical: str) -> dict[str, str
     return out
 
 
+def all_mappings(root_path: str = r"Software\Chiaki\Chiaki") -> list[tuple[str, str]]:
+    """Every saved remap as (vidpid, mapping), for PSRelay's engine to apply."""
+    if sys.platform != "win32":
+        return []
+    import winreg
+
+    out = []
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, root_path + r"\controller_mappings") as root:
+            size = int(winreg.QueryValueEx(root, "size")[0])
+            for i in range(1, size + 1):
+                try:
+                    with winreg.OpenKey(root, str(i)) as k:
+                        out.append((str(winreg.QueryValueEx(k, "vidpid")[0]), str(winreg.QueryValueEx(k, "controller_mapping")[0])))
+                except OSError:
+                    continue
+    except OSError:
+        pass
+    return out
+
+
 def load_mapping(vidpid: str, root_path: str = r"Software\Chiaki\Chiaki") -> str | None:
     """chiaki-ng's saved remap for this controller, if any."""
     if sys.platform != "win32":

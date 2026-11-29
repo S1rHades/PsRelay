@@ -23,35 +23,27 @@ def test_psn_entry_mac_is_stable_and_never_a_real_nic():
 
 
 def run_psn_only(monkeypatch, discovered, signed_in=True, hosts=None):
-    launched, added = {}, []
-    store = chiaki.MemoryStore()
-    monkeypatch.setattr(chiaki, "find_chiaki", lambda p: chiaki.Path("chiaki.exe"))
-    monkeypatch.setattr(chiaki, "detect_store", lambda exe: store)
-    monkeypatch.setattr(chiaki, "apply_stream_settings", lambda *a, **k: {})
-    reg = list(hosts or [])
-    monkeypatch.setattr(chiaki, "registered_hosts", lambda: reg)
+    from psrelay.core import engine
 
-    def add(nick, duid):
-        added.append((nick, duid))
-        reg.append({"nickname": nick, "mac": chiaki.psn_entry_mac(duid), "regist_key": bytes(16), "target": 1000100, "psn_only": True})
-        return True
-    monkeypatch.setattr(chiaki, "add_psn_console", add)
+    launched, added = {}, []
+    monkeypatch.setattr(engine, "find_engine", lambda: chiaki.Path("psrelay-engine.exe"))
+    monkeypatch.setattr(engine, "owner_window", lambda: None)
+    monkeypatch.setattr(chiaki, "registered_hosts", lambda: list(hosts or []))
     monkeypatch.setattr(network, "discover", lambda *a, **k: discovered)
     monkeypatch.setattr(network, "console_awake", lambda *a, **k: (_ for _ in ()).throw(AssertionError("no LAN probe")))
     monkeypatch.setattr(psn, "ensure_fresh", lambda a: a)
-    monkeypatch.setattr(runner.StreamSession, "_launch", lambda self, cmd, wd: launched.update(cmd=cmd, wd=wd))
+    monkeypatch.setattr(runner.StreamSession, "_launch", lambda self, cmd, wd, stdin_text=None: launched.update(cmd=cmd, wd=wd, stdin=stdin_text))
     acc = psn.Account("p", "KgAAAAAAAAA=", "42", "RT", auth_token="AT", expires_at=time.time() + 3600, duid="0000000700410080" + "ab" * 16) if signed_in else None
     events = []
     s = runner.StreamSession(AppConfig(), Console("Holiday PS5", "", "Holiday PS5", duid="00aa"), events.append, psn_account=acc)
     s._start()
-    return s, launched, store, events, added
+    return s, launched, None, events, added
 
 
-def test_psn_only_console_connects_through_psn_and_creates_the_entry(monkeypatch):
-    s, launched, store, events, added = run_psn_only(monkeypatch, [])
-    assert added == [("Holiday PS5", "00aa")]
-    assert s.mode == "away" and "stream" not in launched["cmd"]
-    assert store.data["settings/auto_connect_mac"] == chiaki.psn_entry_mac("00aa")
+def test_psn_only_console_connects_through_psn_with_psrelays_engine(monkeypatch):
+    s, launched, _, events, _ = run_psn_only(monkeypatch, [])
+    assert s.mode == "away" and s.engine == "psrelay"
+    assert "duid=00aa" in launched["stdin"]() and "psn_token=AT" in launched["stdin"]()
 
 
 def test_psn_only_console_found_at_home_asks_to_link_once(monkeypatch):

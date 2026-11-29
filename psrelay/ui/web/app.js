@@ -146,32 +146,26 @@
 
   // ------------------------------------------------------- stream settings
   const codecLabel = (c) => ({ h264: "H.264", h265: "HEVC", h265_hdr: "HEVC HDR" })[c] || c;
-  // Sections, and only the rows that apply to the chosen streaming engine.
+  // PSRelay's engine streams everything; chiaki-ng only pairs consoles.
   const STREAM_ROWS = [
     { kind: "header", label: "Picture" },
     { key: "bitrate_mbps", label: "Bitrate", help: "Locked rate. Lower it if you see blocky frames or drop-outs on Wi-Fi.", kind: "range", min: 15, max: 50, step: 5, fmt: (v) => `${v} Mbps` },
     { key: "resolution", label: "Resolution", help: "1080p needs a PS5. 720p is steadier on weak Wi-Fi.", kind: "seg", options: [[720, "720p"], [1080, "1080p"]] },
     { key: "fps", label: "Frame rate", help: "60 fps for smooth motion; 30 fps halves the bandwidth.", kind: "seg", options: [[30, "30"], [60, "60"]] },
     { key: "codec", label: "Video codec", help: "HEVC gives a sharper picture at the same bitrate. HDR needs an HDR display.", kind: "seg", options: [["h264", "H.264"], ["h265", "HEVC"], ["h265_hdr", "HEVC HDR"]] },
-    { kind: "header", label: "Streaming engine" },
-    { key: "engine", label: "Streaming engine", help: "PSRelay's own engine: picture, sound and controller, at home or through PSN from anywhere. New, so chiaki-ng is still there if anything misbehaves.", kind: "seg", options: [["chiaki", "chiaki-ng"], ["psrelay", "PSRelay"]] },
-    { kind: "header", label: "PSRelay engine", engine: "psrelay" },
-    { engine: "psrelay", key: "upscale", label: "Upscaling", help: "When the stream is smaller than your screen: Sharp and Enhanced use high-quality GPU scalers (Enhanced also removes banding in dark areas) instead of plain bilinear. If the graphics chip can't keep up, PSRelay steps it down by itself during the stream.", kind: "seg", options: [["off", "Off"], ["sharp", "Sharp"], ["enhanced", "Enhanced"]] },
-    { engine: "psrelay", key: "pacing", label: "Frame pacing", help: "Adaptive shows frames on a steady rhythm when the network is uneven (up to 3/4 of a frame of buffer, none on a steady network). Lowest latency shows every frame the moment it's decoded.", kind: "seg", options: [["adaptive", "Adaptive"], ["low_latency", "Lowest latency"]] },
-    { engine: "psrelay", key: "hide_broken", label: "Hide broken frames", help: "When a frame is lost beyond repair, keep the last good picture (up to 1/4 s) until the console sends a fresh one, instead of showing smears.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
-    { engine: "psrelay", key: "overlay", label: "Performance overlay", help: "A small line of live numbers in the corner of the stream: frame rate, bitrate, latency, lost and dropped frames, draw time. Also from the Control Center (hold Options).", kind: "seg", options: [["off", "Off"], ["top", "Top line"], ["side", "Side"]] },
-    { kind: "header", label: "chiaki-ng", engine: "chiaki" },
-    { engine: "chiaki", key: "window", label: "Stream window", help: "In PSRelay: the stream plays inside this window, like PXPlay. Separate: its own full-screen window.", kind: "seg", options: [["app", "In PSRelay"], ["fullscreen", "Separate"]] },
-    { engine: "chiaki", key: "renderer", label: "Renderer", help: "Vulkan is fastest. OpenGL is a fallback if Vulkan shows a black picture (no HDR).", kind: "seg", options: [["vulkan", "Vulkan"], ["opengl", "OpenGL"]] },
-    { engine: "chiaki", group: "root", key: "dualsense_haptics", label: "DualSense haptics", help: "Haptic feedback and adaptive triggers in games. Needs the DualSense plugged in by USB.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
+    { kind: "header", label: "Smoothness & sharpness" },
+    { key: "upscale", label: "Upscaling", help: "When the stream is smaller than your screen: Sharp and Enhanced use high-quality GPU scalers (Enhanced also removes banding in dark areas) instead of plain bilinear. If the graphics chip can't keep up, PSRelay steps it down by itself during the stream.", kind: "seg", options: [["off", "Off"], ["sharp", "Sharp"], ["enhanced", "Enhanced"]] },
+    { key: "pacing", label: "Frame pacing", help: "Adaptive shows frames on a steady rhythm when the network is uneven (up to 3/4 of a frame of buffer, none on a steady network). Lowest latency shows every frame the moment it's decoded.", kind: "seg", options: [["adaptive", "Adaptive"], ["low_latency", "Lowest latency"]] },
+    { key: "hide_broken", label: "Hide broken frames", help: "When a frame is lost beyond repair, keep the last good picture (up to 1/4 s) until the console sends a fresh one, instead of showing smears.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
+    { key: "overlay", label: "Performance overlay", help: "A small line of live numbers in the corner of the stream: frame rate, bitrate, latency, lost and dropped frames, draw time. Also from the Control Center (hold Options).", kind: "seg", options: [["off", "Off"], ["top", "Top line"], ["side", "Side"]] },
   ];
   const ADV_ROWS = [
-    { group: "stream", key: "hw_decoder", label: "Video decoder", help: "Auto picks the fastest path, usually Vulkan, which hands frames straight to the renderer with no extra copy. Software is a last resort for driver problems.", kind: "seg", options: [["auto", "Auto"], ["vulkan", "Vulkan"], ["d3d11va", "D3D11VA"], ["cuda", "CUDA"], ["none", "Software"]] },
+    { group: "stream", key: "hw_decoder", label: "Video decoder", help: "Hardware decodes on the graphics chip with Vulkan Video, straight into the picture with no extra copy. Software is a last resort for driver problems.", kind: "seg", options: [["auto", "Hardware"], ["none", "Software"]] },
     { group: "stream", key: "mtu", label: "Network MTU", help: "Lower (e.g. 1450) stops packet fragmentation on some routers or VPNs. Needs admin; resets on reboot.", kind: "range", values: [null, 1400, 1410, 1420, 1430, 1440, 1450, 1460, 1470, 1480, 1490, 1500], fmt: (v) => (v == null ? "Auto" : String(v)) },
     { group: "watchdog", key: "stall_timeout_s", label: "Stall detection", help: "Reconnect when no video arrives for this long.", kind: "range", min: 2, max: 10, step: 1, fmt: (v) => `${v} s` },
     { group: "watchdog", key: "handshake_timeout_s", label: "Connection timeout", help: "How long to wait for the console to start streaming (waking from rest takes longer).", kind: "range", min: 10, max: 60, step: 5, fmt: (v) => `${v} s` },
     { group: "watchdog", key: "max_recoveries", label: "Auto-reconnect attempts", help: "Within two minutes, before PSRelay stops trying.", kind: "range", min: 0, max: 5, step: 1, fmt: (v) => (v ? String(v) : "Off") },
-    { group: "root", key: "chiaki_path", label: "chiaki-ng", help: "", kind: "text" },
+    { group: "root", key: "chiaki_path", label: "Pairing helper (chiaki-ng)", help: "", kind: "text" },
     { group: "root", key: "accent", label: "Colour", help: "Highlights, buttons and the animated background's light.", kind: "swatch", options: Object.keys(THEME.ACCENTS).map((k) => [k, THEME.ACCENTS[k].name]) },
     { group: "root", key: "background", label: "Background", help: "", kind: "link" },
     { group: "root", key: "fullscreen", label: "Full screen", help: "Fill the whole screen with PSRelay, like a console. F11 switches it on a keyboard. Streams are always full screen.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
@@ -223,7 +217,7 @@
       value = `<span class="chev" style="opacity:.8">›</span>`;
     }
     let help = row.help;
-    if (row.key === "chiaki_path") help = S.chiakiBundled ? "PSRelay's built-in copy is ready. Nothing to install." : S.chiakiFound ? "Using a separately installed chiaki-ng. PSRelay's built-in copy is used when there is one." : "PSRelay couldn't find its built-in chiaki-ng. Re-extract the PSRelay zip, or choose a chiaki.exe folder here.";
+    if (row.key === "chiaki_path") help = S.chiakiBundled ? "Used only to pair consoles on your network; streaming is PSRelay's own engine. Built in, nothing to install." : S.chiakiFound ? "Used only to pair consoles on your network (a separately installed chiaki-ng). Streaming is PSRelay's own engine." : "Pairing a console on your network needs PSRelay's built-in chiaki-ng, which is missing. Re-extract the PSRelay zip, or choose a chiaki.exe folder here.";
     if (row.key === "background") help = `${THEME.BACKGROUNDS[getVal(row)].name}. Choose from animated or still backgrounds.`;
     if (row.key === "software_update") help = `You have v${S.update.current || "?"}. PSRelay checks for new versions each time it starts.`;
     if (row.key === "update_access") help = "Only needed while PSRelay's GitHub repository is private: a read-only token lets the updater see new releases.";
@@ -248,7 +242,7 @@
     return false;
   }
 
-  const rowShown = (r) => !r.engine || r.engine === ((S.cfg.stream || {}).engine || "chiaki");
+  const rowShown = () => true;
   function renderList(container, rows, prefix) {
     rows = rows.filter(rowShown);
     const focusedId = NAV.top() && NAV.top().focused && NAV.top().focused.id;
@@ -285,12 +279,7 @@
     if (focusedId) { const el = container.querySelector(`#${focusedId}`); if (el) NAV.setFocus(el, { instant: true, silent: true }); }
   }
   const CTRL_ROWS = [
-    { group: "controls", key: "control_center", label: "Open the Control Center", help: "While streaming, hold for about a second. With PSRelay's engine, holding Options or PS both work (a short Options press still reaches the game). Xbox controllers: Windows keeps the Xbox button for Game Bar, so use View + Menu.", kind: "seg", options: [["ps_hold", "Hold Options / PS"], ["view_menu_hold", "Hold View + Menu"]] },
     { group: "action", key: "mapping", label: "Button mapping", help: "Choose a button, then press the one you want for it. Saved per controller.", kind: "mapping" },
-    { group: "controls", key: "touchpad_enabled", label: "Touchpad from D-pad", help: "For controllers without a touchpad: hold the combination below, then the D-pad moves your finger on the touchpad.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
-    { group: "controls", key: "touchpad_combo", label: "Touchpad combination", help: "Hold these together to switch the D-pad into touchpad mode.", kind: "seg", options: [["l1_r1_up", "L1 + R1 + Up"], ["l1_r1_l3", "L1 + R1 + L3"], ["share_up", "Create + Up"]] },
-    { group: "controls", key: "touchpad_speed", label: "Touchpad speed", help: "How far each D-pad step moves on the touchpad.", kind: "range", min: 10, max: 80, step: 10, fmt: (v) => String(v) },
-    { group: "controls", key: "chiaki_menu_enabled", label: "Streaming engine's own menu", help: "chiaki-ng's in-stream menu (hold L1 + R1 + L3 + R3). Off by default, because the Control Center does the same job.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
   ];
   const pick = (keys) => keys.map((k) => ADV_ROWS.find((r) => r.key === k));
   const NET_ROWS = pick(["hw_decoder", "mtu", "stall_timeout_s", "handshake_timeout_s", "max_recoveries"]);
@@ -328,7 +317,7 @@
     }, 350);
   }
   function resetDefaults() {
-    S.cfg.stream = { bitrate_mbps: 30, resolution: 1080, fps: 60, codec: "h265", hw_decoder: "auto", mtu: null, renderer: "vulkan", window: "app", engine: S.cfg.stream.engine || "chiaki", pacing: "adaptive", upscale: "sharp", hide_broken: true, overlay: "off" };
+    S.cfg.stream = { bitrate_mbps: 30, resolution: 1080, fps: 60, codec: "h265", hw_decoder: "auto", mtu: null, engine: "psrelay", pacing: "adaptive", upscale: "sharp", hide_broken: true, overlay: "off" };
     S.cfg.watchdog = { ...S.cfg.watchdog, stall_timeout_s: 4, handshake_timeout_s: 25, max_recoveries: 3 };
     save(); rerender("st"); rerender("adv");
   }
@@ -413,7 +402,7 @@
   function openOptions(index) {
     const c = S.cfg.consoles[index];
     const m = $("#modal-options");
-    m.innerHTML = `<h2>${esc(c.name)}</h2><p>${esc(c.host)} · registered in chiaki-ng as “${esc(c.nickname)}”</p>
+    m.innerHTML = `<h2>${esc(c.name)}</h2><p>${esc(c.host)} · paired as “${esc(c.nickname)}”</p>
       <div class="actions"><span class="btn primary" data-focus id="opt-connect">Connect</span><span class="btn danger" data-focus id="opt-remove">Remove</span><span class="btn" data-focus id="opt-cancel">Cancel</span></div>`;
     $("#opt-connect", m).addEventListener("confirm", () => { closeModal(m); connect(index); });
     $("#opt-remove", m).addEventListener("confirm", async () => {
@@ -545,7 +534,7 @@
     let html = "";
     if (P.step === "engine") {
       html = `<h2>The streaming engine is missing</h2>
-        <p class="lead">PSRelay normally includes chiaki-ng, its streaming engine. It isn't in this copy, which usually means the zip was only partly extracted.</p>
+        <p class="lead">PSRelay pairs consoles with its built-in chiaki-ng, which isn't in this copy. That usually means the zip was only partly extracted.</p>
         <p class="lead">Extract the whole PSRelay zip again, or point PSRelay at a chiaki-ng folder in Settings → Consoles &amp; Pairing.</p>
         <div class="actions"><span class="btn primary" data-focus id="pp-recheck">Check Again</span><span class="btn" data-focus id="pp-close">Close</span></div>`;
     } else if (P.step === "find") {
@@ -827,7 +816,7 @@
     $("#conn-detail").textContent = ""; $("#conn-detail").className = "conn-detail";
     $("#conn-actions").innerHTML = `<span class="btn" data-focus id="conn-cancel">Cancel</span>`;
     $("#conn-cancel").addEventListener("confirm", cancelConnect);
-    renderSteps(["Locating chiaki-ng", "Applying stream settings", "Checking your network", "Waking your PS5", "Connecting to console", "Streaming"], 0);
+    renderSteps(["Starting the streaming engine", "Loading your settings", "Checking your network", "Waking your PS5", "Connecting to console", "Streaming"], 0);
     openModal(conn.el, { prompts: [["circle", "Cancel"]], onBack: cancelConnect });
     api.connect(index).then((r) => { if (!r.ok) failConnect(r.error); });
   }
@@ -879,7 +868,7 @@
     m.innerHTML = `
       <div class="db-head">
         <div><div class="db-kicker">Stream summary</div><h2>${esc(sm.console)}</h2>
-          <div class="db-meta">${fmtDur(sm.played_s)} played · ${sm.route === "away" ? "Through PSN" : "Home network"} · ${sm.engine === "psrelay" ? "PSRelay engine" : "chiaki-ng"}</div></div>
+          <div class="db-meta">${fmtDur(sm.played_s)} played · ${sm.route === "away" ? "Through PSN" : "Home network"} ${sm.engine && sm.engine !== "psrelay" ? " · chiaki-ng" : ""}</div></div>
         ${sm.grade && sm.grade !== "None" ? `<div class="db-grade g-${sm.grade.toLowerCase()}"><span>${sm.grade}</span><small>Stream quality</small></div>` : ""}
       </div>
       <div class="db-end k-${e.kind}"><div class="db-end-ico">${ENDING_ICON[e.kind] || "!"}</div>
@@ -939,7 +928,7 @@
       case "nav": NAV.action(e.action); break;
       case "chiaki":
         S.chiakiFound = e.found; S.chiakiBundled = !!e.bundled; S.registered = e.registered;
-        if (!e.found) toast("chiaki-ng not found. Set its location in Advanced.", "warn");
+        if (!e.found) toast("The pairing helper (chiaki-ng) is missing, so new consoles can't be paired at home. Re-extract PSRelay.", "warn");
         break;
       case "progress":
         if (!conn.el.classList.contains("show")) break;

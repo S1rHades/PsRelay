@@ -142,8 +142,8 @@ def set_own_priority(background: bool) -> None:
 
 
 class StreamSession:
-    STEPS = ("Locating chiaki-ng", "Applying stream settings", "Checking your network", "Waking your PS5", "Connecting to console", "Streaming")
-    AWAY_STEPS = ("Locating chiaki-ng", "Applying stream settings", "Checking your network", "Signing in to PSN", "Connecting through PSN", "Streaming")
+    STEPS = ("Starting the streaming engine", "Loading your settings", "Checking your network", "Waking your PS5", "Connecting to console", "Streaming")
+    AWAY_STEPS = ("Starting the streaming engine", "Loading your settings", "Checking your network", "Signing in to PSN", "Connecting through PSN", "Streaming")
     # Through PSN, connecting can take a while: several round trips to Sony's
     # servers (each allowed 30 s in PSRelay's engine) before the console answers.
     AWAY_HANDSHAKE_S = 150.0
@@ -156,7 +156,8 @@ class StreamSession:
         self.watchdog: Watchdog | None = None
         self.exe: Path | None = None
         self.mode = "home"  # "home": direct on the LAN; "away": through PSN
-        self.engine = "chiaki"  # which engine this stream runs on: "chiaki" or "psrelay"
+        self.engine = "psrelay"  # PSRelay's engine streams; chiaki-ng only pairs consoles
+        self._exe = None
         from .report import StreamReport
 
         s = cfg.stream.normalised()
@@ -178,26 +179,19 @@ class StreamSession:
         threading.Thread(target=self._start, name="psrelay-connect", daemon=True).start()
 
     def _start(self) -> None:
+        """PSRelay's engine streams; chiaki-ng only pairs consoles (its saved
+        pairing keys are read here, it isn't started)."""
+        from . import engine, network
+
+        self.engine = "psrelay"
         self._step(0)
-        self.exe = chiaki.find_chiaki(self.cfg.chiaki_path)
-        if self.exe is None:
-            self._fail("chiaki-ng isn't installed, or PSRelay can't find it. Set its location in Settings → Advanced.")
+        self._exe = engine.find_engine()
+        if self._exe is None:
+            self._fail("PSRelay's streaming engine is missing from this copy. Download PSRelay again from the releases page.")
             return
 
         self._step(1)
-        try:
-            store = chiaki.detect_store(self.exe)
-            chiaki.apply_stream_settings(store, self.cfg.stream, chiaki.backup_path())
-            from . import controls
-
-            controls.apply(store, self.cfg.controls)
-        except Exception as e:
-            self._fail(f"Couldn't write chiaki-ng's settings: {e}")
-            return
-
         self._step(2)
-        from . import network
-
         if self.console.psn_only:
             # At home after all? Then pair it here once: direct is the fastest
             # route, and PSN between two devices behind the same router often
@@ -207,9 +201,7 @@ class StreamSession:
                 self.on_event({"type": "pair_on_lan", "host": here.host, "name": self.console.name, "nickname": self.console.nickname})
                 self._fail(f"{self.console.name} is on this network. Link it once with the code from the PS5 to play it here.")
                 return
-            if self._own_engine_exe():
-                return self._start_own_engine_psn(self.console.duid)
-            return self._start_psn_only(store, network)
+            return self._start_own_engine_psn(self.console.duid)
         lan = network.console_awake(self.console.host)  # True on, False rest, None no answer
         if lan is None:
             # Not at its usual address: it may just have a new one from the router.
@@ -222,13 +214,7 @@ class StreamSession:
                 self.on_event({"type": "console_moved", "name": self.console.name, "host": here.host})
                 lan = here.awake
         if lan is None and self.psn_account:
-            if self._own_engine_exe():
-                return self._start_own_engine_psn("")
-            host = self._registered_host()
-            if host and len(host.get("mac", b"")) == 6:
-                self.mode = "away"
-                self.on_event({"type": "route", "mode": "away"})
-                return self._start_away(store, host)
+            return self._start_own_engine_psn("")
         if self.cfg.stream.mtu:
             ok, msg = network.apply_mtu(self.console.host, self.cfg.stream.mtu)
             self.on_event({"type": "notice", "level": "info" if ok else "warn", "text": msg})
@@ -241,28 +227,18 @@ class StreamSession:
             self._step(3, "Already on")
 
         self._step(4)
-        if self.cfg.stream.normalised().engine == "psrelay":
-            if self._start_own_engine():
-                return
-        cmd = chiaki.build_stream_command(self.exe, self.console, self.cfg)
-        self._launch(cmd, self.cfg.watchdog)
+        self._start_own_engine()
 
-    def _start_own_engine(self) -> bool:
-        """PSRelay's own engine (libchiaki + Vulkan). False = use chiaki-ng instead."""
+    def _start_own_engine(self) -> None:
+        """PSRelay's engine on the home network, with the console's pairing keys."""
         from . import engine
 
-        exe = engine.find_engine()
         host = self._registered_host()
-        if exe is None:
-            self.on_event({"type": "notice", "level": "warn", "text": "PSRelay's engine isn't in this copy, so chiaki-ng is used."})
-            return False
         if not host or host.get("psn_only") or len(host.get("rp_key", b"")) != 16:
-            self.on_event({"type": "notice", "level": "warn", "text": "PSRelay's engine needs the console paired on this network. Using chiaki-ng."})
-            return False
-        self.engine = "psrelay"
-        self._launch(engine.build_command(exe), self.cfg.watchdog,
+            self._fail(f"{self.console.name} needs pairing on this network first: Settings → Consoles & Pairing → Pair a Console.")
+            return
+        self._launch(engine.build_command(self._exe), self.cfg.watchdog,
                      stdin_text=engine.connect_config(self.console, host, self.cfg.stream, self._engine_extra()))
-        return True
 
     RESIGN = ("To play through PSN, sign in to PSN once more in Settings → Consoles & Pairing. "
               "Sign-ins from before v1.13 are missing the PC ID that PSN connections need.")
@@ -274,14 +250,6 @@ class StreamSession:
             return next((d for d in network.discover() if d.name.casefold() in names), None)
         except Exception:
             return None
-
-    def _own_engine_exe(self):
-        """PSRelay's own engine, if it's chosen and in this copy."""
-        if self.cfg.stream.normalised().engine != "psrelay":
-            return None
-        from . import engine
-
-        return engine.find_engine()
 
     def _start_own_engine_psn(self, duid: str) -> None:
         """PSRelay's engine through PSN: works from anywhere, no home network needed."""
@@ -315,7 +283,7 @@ class StreamSession:
         def details():  # fresh PSN token for every (re)start
             return engine.psn_config(psn.ensure_fresh(self.psn_account), duid, self.cfg.stream, self._engine_extra())
 
-        self._launch(engine.build_command(self._own_engine_exe()), wd, stdin_text=details)
+        self._launch(engine.build_command(self._exe), wd, stdin_text=details)
 
     def _psn_duid(self, psn, acc) -> str:
         """The console's PSN device ID, matched by name on the account's console list."""
@@ -325,60 +293,8 @@ class StreamSession:
                 return c["duid"]
         return ""
 
-    def _start_psn_only(self, store, network) -> None:
-        """A console added from the PSN account: it has no LAN address, so connect through PSN."""
-        if not self.psn_account:
-            self._fail("This console was added through PSN. Sign in to PSN again in Settings → Consoles & Pairing to connect to it.")
-            return
-        if not self.psn_account.remote_ready:
-            self._fail(self.RESIGN)
-            return
-        # chiaki-ng hides a PSN console that it also finds on the local
-        # network, so at home it has to be paired on the network once (which
-        # is also the fastest way to play there).
-        here = next((d for d in network.discover() if d.name == self.console.nickname), None)
-        if here is not None:
-            self.on_event({"type": "pair_on_lan", "host": here.host, "name": self.console.name, "nickname": self.console.nickname})
-            self._fail(f"{self.console.name} is on this network. Link it once with the code from the PS5 for the fastest connection at home.")
-            return
-        host = self._registered_host()
-        if not host or len(host.get("mac", b"")) != 6:
-            try:
-                chiaki.add_psn_console(self.console.nickname, self.console.duid)
-            except OSError as e:
-                self._fail(f"Couldn't set up the console for the streaming engine: {e}")
-                return
-            host = self._registered_host()
-        if not host:
-            self._fail("The streaming engine doesn't know this console. Remove it and add it again from Pair a Console.")
-            return
-        self.mode = "away"
-        self.on_event({"type": "route", "mode": "away"})
-        self._start_away(store, host)
-
     def _registered_host(self) -> dict | None:
         return next((h for h in chiaki.registered_hosts() if h["nickname"] == self.console.nickname), None)
-
-    def _start_away(self, store, host: dict) -> None:
-        """Connect through PSN with chiaki-ng's own auto-connect."""
-        from . import psn
-
-        self._step(3)
-        if not self.psn_account.remote_ready:
-            self._fail(self.RESIGN)
-            return
-        try:
-            acc = psn.ensure_fresh(self.psn_account)
-            chiaki.write_psn(store, acc.account_id, acc.auth_token, acc.refresh_token, acc.expires_at)
-        except psn.PSNError as e:
-            self._fail(str(e))
-            return
-        self._step(4, "Finding your PS5 through PSN. This takes a few seconds longer than at home.")
-        self._store = store
-        self._away_restore = chiaki.prepare_away(store, host["mac"])
-        wd = self.cfg.watchdog.normalised()
-        wd.handshake_timeout_s = max(wd.handshake_timeout_s, self.AWAY_HANDSHAKE_S)
-        self._launch(chiaki.build_away_command(self.exe, self.cfg), wd)
 
     def _launch(self, cmd: list[str], wd_settings, stdin_text=None) -> None:
         """stdin_text: a string, or a function returning one (called on every (re)start)."""
@@ -432,7 +348,12 @@ class StreamSession:
 
     def _engine_extra(self) -> dict:
         """Engine settings that aren't stream settings."""
-        return {"menu_hold_ms": int(self.cfg.ps_long_press_ms or 600),
+        from . import controls
+
+        # Button mappings saved in Settings → Controls: "0xVVVV:0xPPPP|name,a:b0,..."
+        maps = [f"{vp}|{m}" for vp, m in controls.all_mappings() if "|" not in vp and "\n" not in m]
+        return {"pad_map": maps,
+                "menu_hold_ms": int(self.cfg.ps_long_press_ms or 600),
                 "overlay": OVERLAY_MODES.index(self.cfg.stream.normalised().overlay)}
 
     def set_overlay(self, mode: str) -> None:

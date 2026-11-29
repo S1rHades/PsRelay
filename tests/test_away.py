@@ -53,44 +53,48 @@ class Recorder:
 
 
 def route_for(monkeypatch, lan_state, signed_in):
-    """Run StreamSession._start up to the launch decision with everything external faked."""
-    from psrelay.core import network
+    """Run StreamSession._start up to the launch decision with everything external faked.
+
+    PSRelay's engine streams on every route; chiaki-ng isn't started."""
+    from psrelay.core import engine, network
 
     launched = {}
-    monkeypatch.setattr(chiaki, "find_chiaki", lambda p: chiaki.Path("chiaki.exe"))
-    store = chiaki.MemoryStore()
-    monkeypatch.setattr(chiaki, "detect_store", lambda exe: store)
-    monkeypatch.setattr(chiaki, "backup_path", lambda: chiaki.Path("/nonexistent/backup.json"))
-    monkeypatch.setattr(chiaki, "apply_stream_settings", lambda *a, **k: {})
-    monkeypatch.setattr(chiaki, "registered_hosts", lambda: [{"nickname": "PS5-1", "regist_key": b"1a2b3c4d" + bytes(8), "target": 1000100, "mac": b"\x01\x02\x03\x04\x05\x06"}])
+    monkeypatch.setattr(engine, "find_engine", lambda: chiaki.Path("psrelay-engine.exe"))
+    monkeypatch.setattr(engine, "owner_window", lambda: None)
+    monkeypatch.setattr(chiaki, "find_chiaki", lambda p: (_ for _ in ()).throw(AssertionError("chiaki-ng must not be needed to stream")))
+    monkeypatch.setattr(chiaki, "registered_hosts", lambda: [{"nickname": "PS5-1", "regist_key": b"1a2b3c4d" + bytes(8), "rp_key": bytes(range(16)),
+                                                              "target": 1000100, "mac": b"\x01\x02\x03\x04\x05\x06"}])
     monkeypatch.setattr(network, "console_awake", lambda host, timeout=0.5: lan_state)
+    monkeypatch.setattr(network, "discover", lambda *a, **k: [])
     monkeypatch.setattr(network, "send_wakeup", lambda *a: None)
     monkeypatch.setattr(psn, "ensure_fresh", lambda a: a)
-    monkeypatch.setattr(runner.StreamSession, "_launch", lambda self, cmd, wd: launched.update(cmd=cmd, wd=wd))
+    monkeypatch.setattr(psn, "list_consoles", lambda token: [{"duid": "00aa", "name": "PS5", "remote_play": True}])
+    monkeypatch.setattr(runner.StreamSession, "_launch", lambda self, cmd, wd, stdin_text=None: launched.update(cmd=cmd, wd=wd, stdin=stdin_text))
     acc = psn.Account("p", "KgAAAAAAAAA=", "42", "RT", auth_token="AT", expires_at=time.time() + 3600, duid="0000000700410080" + "ab" * 16) if signed_in else None
     rec = Recorder()
     s = runner.StreamSession(AppConfig(), Console("PS5", "192.168.1.20", "PS5-1"), rec, psn_account=acc)
     s._start()
-    return s, launched, store, rec
+    return s, launched, rec
+
+
+def _stdin(launched):
+    t = launched["stdin"]
+    return t() if callable(t) else t
 
 
 def test_on_home_network_uses_direct_stream_even_when_signed_in(monkeypatch):
-    s, launched, store, _ = route_for(monkeypatch, True, True)
-    assert s.mode == "home" and launched["cmd"][-3:] == ["stream", "PS5-1", "192.168.1.20"]
-    assert "settings/auto_connect_mac" not in store.data
+    s, launched, _ = route_for(monkeypatch, True, True)
+    assert s.mode == "home" and s.engine == "psrelay"
+    assert "host=192.168.1.20" in _stdin(launched) and "psn_token" not in _stdin(launched)
 
 
 def test_not_on_home_network_and_signed_in_goes_through_psn(monkeypatch):
-    s, launched, store, rec = route_for(monkeypatch, None, True)
-    assert s.mode == "away" and "stream" not in launched["cmd"]
-    assert store.data["settings/auto_connect_mac"] == b"\x01\x02\x03\x04\x05\x06"
-    assert store.data["settings/psn_account_id"] == "KgAAAAAAAAA="
+    s, launched, rec = route_for(monkeypatch, None, True)
+    assert s.mode == "away" and "psn_token=AT" in _stdin(launched) and "duid=00aa" in _stdin(launched)
     assert launched["wd"].handshake_timeout_s >= 60  # PSN connect takes longer
     assert {"type": "route", "mode": "away"} in rec.events
-    s._restore_away()
-    assert store.data["settings/auto_connect_mac"] == b""
 
 
 def test_not_on_home_network_and_signed_out_stays_direct(monkeypatch):
-    s, launched, _, _ = route_for(monkeypatch, None, False)
-    assert s.mode == "home" and launched["cmd"][-3] == "stream"
+    s, launched, _ = route_for(monkeypatch, None, False)
+    assert s.mode == "home" and "host=192.168.1.20" in _stdin(launched)
