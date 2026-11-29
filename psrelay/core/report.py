@@ -91,6 +91,11 @@ def explain(text: str) -> Ending:
     return Ending("error", "The stream ended with an error", t, "Save a diagnostics report (Settings → System) and share it.")
 
 
+def _p90(vals: list) -> float | None:
+    vals = sorted(v for v in vals if v)
+    return round(vals[min(len(vals) - 1, int(len(vals) * 0.9))], 1) if len(vals) >= 6 else None
+
+
 def _avg_playing(stats: list[dict], key: str) -> float | None:
     """Average over samples with a picture: before the first frame (fps 0) the
     engine has no latency to report, only connection set-up."""
@@ -246,6 +251,8 @@ class StreamReport:
             "fps_min": round(min(fps), 1) if fps else None,
             "fps_target": target_fps,
             "mbps_avg": round(avg_mbps, 1) if avg_mbps is not None else None,
+            # The busiest scenes: what the PS5 actually sends at most.
+            "mbps_p90": _p90([x.get("mbps") for x in self.stats if x.get("fps", 0) > 0 and x.get("mbps")]),
             # Each STATS line carries a 0.2 s snapshot of loss: the average says
             # how the network was; one bad snapshot isn't a lossy stream.
             "loss_avg_pct": round(sum(loss) / len(loss) * 100, 2) if loss else None,
@@ -319,6 +326,16 @@ def grade(s: dict) -> tuple[str, list[str]]:
     if s.get("reconnects"):
         score -= 15 * s["reconnects"]
         tips.append("The stream reconnected during play. A steadier connection (cable or 5 GHz) helps most.")
+    p90, want = s.get("mbps_p90"), (s.get("settings") or {}).get("bitrate_mbps")
+    lossy = (loss or 0) > 0.5 or (upm or 0) > 0.2
+    if p90 and want and want >= 20 and p90 < want * 0.6 and lossy:
+        tips.append(f"The PS5 sent at most about {p90:g} Mbps (bitrate set to {want} Mbps) and packets were lost. "
+                    f"Setting the bitrate to about {max(15, int(round(p90 / 5.0)) * 5)} Mbps makes its bursts smaller, "
+                    "so fewer are lost, with no loss of picture.")
+    ur = s.get("audio_underruns")
+    if ur and s.get("played_s") and ur / max(1.0, s["played_s"] / 60) > 2:
+        tips.append("Sound ran out a few times a minute (late packets on the network). A steadier connection helps; "
+                    "the sound now waits a moment to refill instead of crackling.")
     if s.get("decode") == "sw":
         score -= 10
         tips.append("Video was decoded in software. Updating the graphics driver usually enables hardware decoding.")

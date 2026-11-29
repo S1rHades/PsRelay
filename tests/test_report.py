@@ -225,3 +225,14 @@ def test_audio_and_unshown_counters_are_read_and_add_up_across_reconnects():
     r.feed_line("STATS fps=58 audio_underrun=2 audio_drop=0")
     s = r.summary()
     assert s["audio_underruns"] == 6 and s["audio_dropped"] == 1
+
+
+def test_tip_suggests_a_bitrate_near_what_the_ps5_actually_sends_when_lossy():
+    from psrelay.core.report import grade
+    s = {"played": True, "fps_avg": 58, "fps_target": 60, "loss_avg_pct": 1.2, "mbps_p90": 13.4,
+         "settings": {"bitrate_mbps": 25, "codec": "h265"}}
+    _, tips = grade(s)
+    assert any("about 15 Mbps" in t for t in tips)
+    s["loss_avg_pct"] = 0.0  # no loss: nothing to gain, no tip
+    _, tips = grade(s)
+    assert not any("Mbps (bitrate set" in t for t in tips)
