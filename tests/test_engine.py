@@ -158,3 +158,18 @@ def test_engine_is_asked_to_quit_before_being_killed():
     runner.kill_tree(H(proc))
     assert proc.returncode == 0 and proc.stdout.read().strip() == "bye"
     assert time.monotonic() - t < runner.GRACEFUL_QUIT_S
+
+
+def test_closing_the_stream_window_ends_the_stream_without_reconnecting(monkeypatch):
+    from psrelay.core import runner
+    from psrelay.core.config import AppConfig, Console
+
+    s = runner.StreamSession(AppConfig(), Console("PS5", "192.168.1.20", "PS5-1"), lambda e: None)
+    stopped = []
+    monkeypatch.setattr(s, "stop", lambda: stopped.append(True))
+    s._engine_line("QUIT 0 You closed the stream\n")
+    for _ in range(50):
+        if stopped:
+            break
+        time.sleep(0.01)
+    assert stopped and s.report.ending().kind == "user"

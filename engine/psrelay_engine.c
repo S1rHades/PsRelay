@@ -241,12 +241,14 @@ static atomic_bool user_closed; // the stream window was closed (Alt+F4, or PSRe
 // watchdog reconnects after a drop but not after a normal end.
 // After QUIT the process must end even if a library shutdown step hangs
 // (seen: an engine still running minutes after "QUIT 2", so PSRelay waited
-// on it). 8 s is ample for a clean shutdown, including telling the PS5.
+// on it). 4 s covers a clean shutdown, including telling the PS5.
 static DWORD WINAPI reaper_thread(LPVOID arg)
 {
 	(void)arg;
-	Sleep(8000);
-	fprintf(stderr, "[psrelay] shutdown took more than 8 s: exiting anyway\n");
+	// By now the PS5 has been told (Disconnect is sent first); what's left
+	// is library cleanup, which can hang on the PSN connection.
+	Sleep(4000);
+	fprintf(stderr, "[psrelay] shutdown took more than 4 s: exiting anyway\n");
 	fflush(stdout);
 	fflush(stderr);
 	ExitProcess((UINT)exit_code);

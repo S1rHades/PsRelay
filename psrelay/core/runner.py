@@ -423,6 +423,14 @@ class StreamSession:
             h.send(f"OVERLAY {OVERLAY_MODES.index(mode)}")
 
     def _engine_line(self, line: str) -> None:
+        if line.startswith("QUIT 0 ") and "closed the stream" in line:
+            # The user closed the stream window (Alt+F4): that's the end, not a
+            # drop. Stop the watchdog now, so its stall check doesn't reconnect
+            # while the engine finishes shutting down. (Off the log thread:
+            # stopping waits for the engine, which needs its output read.)
+            self.report.feed_line(line)
+            threading.Thread(target=self.stop, name="psrelay-user-close", daemon=True).start()
+            return
         if line.startswith("NAVKEY "):  # the controller, while the Control Center is open
             self.on_event({"type": "navkey", "action": line[7:].strip()})
             return

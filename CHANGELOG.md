@@ -6,6 +6,11 @@
 - On v1.23 holding Options did open the Control Center (the logs show every request), but it opened behind the stream window: the stream holds the foreground, and Windows only lets the foreground program hand it over. The engine now allows PSRelay to come to the front when you ask for the menu, and PSRelay puts the Control Center on top with the keyboard
 - While the Control Center is open, the engine forwards the controller to it (D-pad, left stick, Cross, Circle, and the other face and shoulder buttons) and gives the PS5 an idle pad, so the game doesn't move behind the menu. PSRelay's own controller reader isn't needed for this, which matters because the engine holds the DualSense while streaming
 - Closing the Control Center gives the stream window the keyboard back (Alt+F4, Esc)
+- **The Control Center is shown even if placing it fails.** v1.23 placed and showed it in one step that hid errors, so a failure to place it meant it was never shown, though "opened" was logged. The log now says whether it actually appeared on screen
+
+### Alt+F4 ends the stream
+- On v1.23 Alt+F4 closed the stream properly, but PSRelay mistook the engine's shutdown for a stall and reconnected (a black screen, then the stream again). PSRelay now ends the stream as soon as the engine says you closed it, and goes back to the menu
+- The engine finishes shutting down within 4 s (it has told the PS5 by then); a library cleanup step that hangs no longer keeps it around for 8 s
 
 ## v1.23
 
