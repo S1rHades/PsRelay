@@ -1,5 +1,21 @@
 # Changelog
 
+## v1.35
+
+- **New Control Center, inside the stream.** Hold Options (or PS, or press Esc/F1) during a stream. The menu is now part of the stream window itself, not a separate window on top, so it always appears in front, fits the screen it's on and never steals focus. It follows the PS5's layout:
+  - the game keeps running behind it, blurred and dimmed;
+  - a header with the console, the connection, your controller, the Wi-Fi band and the time;
+  - a row of cards: live frame rate, bitrate and latency; **Volume** and **FSR sharpness** (both change at once); **Bitrate** and **Picture** for the next reconnect;
+  - a row of round controls: Resume, Reconnect, Stats, Wi-Fi mode, Recovery, Full screen and End stream.
+- **Using it:**
+  - controller: D-pad or left stick to move, Cross to choose. Cross on a card lets left/right change its value; Cross again when done;
+  - Circle, a tap of Options, Esc or a right-click closes it;
+  - mouse: click anything, click outside the menu to close it, scroll over a card to change it;
+  - keyboard: arrows, Enter and Esc.
+
+  Changes are saved straight away and show in Settings.
+- **Volume** is new: it sets the stream's sound on this PC (the PS5's own volume is unchanged)
+
 ## v1.34
 
 - **Sound no longer lags the picture.** v1.33's sound buffer refilled after a late packet but never shrank again. After a burst of late packets it stayed around 110 ms for the whole stream (aimed at 40 ms), so sound ran about 70 ms behind the picture. When it has grown, sound now plays 2% faster (a third of a semitone, for a few seconds) until it is back to 40 ms. Nothing is cut, so there's no click
