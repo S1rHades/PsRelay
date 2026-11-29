@@ -97,6 +97,36 @@ def patch(src: Path) -> int:
     return replaced
 
 
+DECODER_OLD = "	if(avcodec_open2(decoder->codec_context, decoder->av_codec, NULL) < 0)"
+DECODER_NEW = """	/* PSRelay: open the decoder for lowest latency. FFmpeg's defaults can
+	   use frame threading, which holds frames back to decode several in
+	   parallel (up to a frame of delay per thread). Slice threading keeps
+	   software decoding parallel within each frame (the PS5 sends many
+	   slices) with no added delay; hardware decoding needs one thread. Two
+	   extra hardware frames cover the newest picture waiting while the
+	   previous one is still on screen. */
+	decoder->codec_context->flags |= AV_CODEC_FLAG_LOW_DELAY;
+	decoder->codec_context->thread_type = FF_THREAD_SLICE;
+	if(decoder->hw_device_ctx)
+	{
+		decoder->codec_context->thread_count = 1;
+		decoder->codec_context->extra_hw_frames = 2;
+	}
+	if(avcodec_open2(decoder->codec_context, decoder->av_codec, NULL) < 0)"""
+
+
+def patch_decoder(src: Path) -> None:
+    p = src / "lib" / "src" / "ffmpegdecoder.c"
+    text = p.read_text(encoding="utf-8")
+    if "PSRelay: open the decoder for lowest latency" in text:
+        print("decoder already patched")
+        return
+    if text.count(DECODER_OLD) != 1:
+        sys.exit("patch_libchiaki: avcodec_open2 not found in ffmpegdecoder.c")
+    p.write_text(text.replace(DECODER_OLD, DECODER_NEW), encoding="utf-8")
+    print("libchiaki: decoder opened for low latency (no frame threading)")
+
+
 LOST_OLD = "		int32_t lost = video_receiver->frame_index_cur - next_frame_expected + 1;"
 LOST_NEW = ("		/* PSRelay: count only frames not counted before. Measured from the last\n"
             "		   complete frame, every further failure while waiting for a keyframe\n"
@@ -178,3 +208,4 @@ if __name__ == "__main__":
     patch_takion(Path(sys.argv[1]))
     patch_upnp(Path(sys.argv[1]))
     patch_lost(Path(sys.argv[1]))
+    patch_decoder(Path(sys.argv[1]))

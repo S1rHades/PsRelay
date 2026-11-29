@@ -39,6 +39,7 @@
 #include <libavcodec/avcodec.h>
 #include <libavutil/hwcontext.h>
 #include <libavutil/hwcontext_vulkan.h>
+#include <libavutil/pixdesc.h>
 
 #include <libplacebo/log.h>
 #include <libplacebo/renderer.h>
@@ -214,7 +215,7 @@ static struct pl_render_params render_params;
 static void set_upscale(int level);
 static int total_lost;
 #define DECODE_QUEUE 128 // ~2 s at 60 fps; it's normally 0-1 deep
-typedef struct { uint8_t *data; size_t size; int32_t lost; bool recovered; } QueuedFrame;
+typedef struct { uint8_t *data; size_t size; int32_t lost; bool recovered; double arrived_ms; } QueuedFrame;
 static QueuedFrame dq[DECODE_QUEUE];
 static int dq_head, dq_len;
 static SRWLOCK dq_lock = SRWLOCK_INIT;
@@ -225,6 +226,9 @@ static atomic_int net_lost, local_dropped; // frames lost on the network / dropp
 // the display waits for vsync (FIFO: some drivers, e.g. AMD laptops, have no
 // mailbox mode) and the screen always gets the latest picture.
 static ChiakiFfmpegFrame latest;
+static double latest_arrived_ms; // when the newest picture's data arrived from the network
+// Latency on this PC, smoothed: network arrival -> decoded, and -> handed to the display.
+static double decode_ms_avg, pc_ms_avg;
 static SRWLOCK latest_lock = SRWLOCK_INIT;
 static atomic_int superseded; // decoded, then replaced by a newer one before it was shown
 // Freeze guard: if no picture has reached the screen for this long while the
@@ -511,8 +515,8 @@ static void strip_set(double fps, double mbps, double rtt, int net, int local, d
 		return;
 	const wchar_t *sep = strip_mode == 2 ? L"\n" : L"   ";
 	AcquireSRWLockExclusive(&strip_lock);
-	_snwprintf(strip_text, 255, L"%.0f fps%ls%.1f Mbps%ls%.0f ms%lslost %d \u00B7 dropped %d%lsdraw %.1f ms%ls%ls",
-			fps, sep, mbps, sep, rtt, sep, net, local, sep, draw, sep, hw ? L"HW decode" : L"SW decode");
+	_snwprintf(strip_text, 255, L"%.0f fps%ls%.1f Mbps%ls%.0f ms net%lsPC %.0f ms (decode %.0f)%lslost %d \u00B7 dropped %d%lsdraw %.1f ms%ls%ls",
+			fps, sep, mbps, sep, rtt, sep, pc_ms_avg, decode_ms_avg, sep, net, local, sep, draw, sep, hw ? L"HW decode" : L"SW decode");
 	strip_text[255] = 0;
 	ReleaseSRWLockExclusive(&strip_lock);
 	PostMessageW(hwnd, WM_STRIP_UPDATE, 0, 0);
@@ -896,10 +900,14 @@ static void boost_thread(const char *what)
 	}
 }
 
+static double taken_arrived_ms; // render thread: arrival time of the picture it holds
+
 static ChiakiFfmpegFrame take_latest(void)
 {
 	AcquireSRWLockExclusive(&latest_lock);
 	ChiakiFfmpegFrame fr = latest;
+	if(fr.frame)
+		taken_arrived_ms = latest_arrived_ms;
 	latest.frame = NULL;
 	ReleaseSRWLockExclusive(&latest_lock);
 	return fr;
@@ -1016,6 +1024,9 @@ static DWORD WINAPI render_thread(LPVOID arg)
 		{
 			rebuilt = false;
 			last_shown_ms = (long long)last_present;
+			double pc = last_present - taken_arrived_ms;
+			if(taken_arrived_ms > 0 && pc >= 0 && pc < 1000)
+				pc_ms_avg = pc_ms_avg ? pc_ms_avg * 0.95 + pc * 0.05 : pc;
 		}
 		else
 			unshown++;
@@ -1044,6 +1055,14 @@ static DWORD WINAPI render_thread(LPVOID arg)
 			{
 				say("FIRST_FRAME %dx%d decode=%s", fr.frame->width, fr.frame->height, hw_decode ? "hw" : "sw");
 				log_sizes("first frame", win_w, win_h);
+				// How the stream tags its colours (untagged or mis-tagged
+				// video looks washed out or crushed).
+				fprintf(stderr, "[psrelay] picture: %s, range %s, matrix %s, primaries %s, transfer %s\n",
+						av_get_pix_fmt_name((enum AVPixelFormat)fr.frame->format),
+						av_color_range_name(fr.frame->color_range) ? av_color_range_name(fr.frame->color_range) : "?",
+						av_color_space_name(fr.frame->colorspace) ? av_color_space_name(fr.frame->colorspace) : "?",
+						av_color_primaries_name(fr.frame->color_primaries) ? av_color_primaries_name(fr.frame->color_primaries) : "?",
+						av_color_transfer_name(fr.frame->color_trc) ? av_color_transfer_name(fr.frame->color_trc) : "?");
 			}
 			count++;
 			count1++;
@@ -1071,9 +1090,9 @@ static DWORD WINAPI render_thread(LPVOID arg)
 				loss = session.stream_connection.congestion_control.packet_loss;
 				rtt = session.rtt_us / 1000.0;
 			}
-			say("STATS fps=%.1f mbps=%.1f loss=%.4f lost=%d net_lost=%d local_drop=%d rtt_ms=%.1f decode=%s res=%dx%d jitter_ms=%.1f pacing_ms=%.1f fec_fail=%d hidden=%d draw_ms=%.1f upscale=%d skipped=%d superseded=%d unshown=%d",
+			say("STATS fps=%.1f mbps=%.1f loss=%.4f lost=%d net_lost=%d local_drop=%d rtt_ms=%.1f decode=%s res=%dx%d jitter_ms=%.1f pacing_ms=%.1f fec_fail=%d hidden=%d draw_ms=%.1f upscale=%d skipped=%d superseded=%d unshown=%d decode_ms=%.1f pc_ms=%.1f",
 					count / secs, mbps, loss, (int)net_lost + (int)local_dropped, (int)net_lost, (int)local_dropped, rtt, hw_decode ? "hw" : "sw", fr.frame->width, fr.frame->height,
-					jitter, waits ? wait_sum / waits : 0.0, (int)fec_failures, (int)frames_hidden, draw_ms, upscale_level, map_failures + render_failures, (int)superseded, unshown);
+					jitter, waits ? wait_sum / waits : 0.0, (int)fec_failures, (int)frames_hidden, draw_ms, upscale_level, map_failures + render_failures, (int)superseded, unshown, decode_ms_avg, pc_ms_avg);
 			count = 0;
 			waits = 0;
 			wait_sum = 0;
@@ -1678,7 +1697,7 @@ static bool video_sample_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost, 
 		local_dropped++;
 		frames_lost++;
 	}
-	dq[(dq_head + dq_len) % DECODE_QUEUE] = (QueuedFrame){ copy, buf_size, frames_lost, frame_recovered };
+	dq[(dq_head + dq_len) % DECODE_QUEUE] = (QueuedFrame){ copy, buf_size, frames_lost, frame_recovered, now_ms() };
 	dq_len++;
 	ReleaseSRWLockExclusive(&dq_lock);
 	WakeConditionVariable(&dq_cond);
@@ -1720,6 +1739,8 @@ static DWORD WINAPI decode_thread(LPVOID arg)
 			local_dropped += dropped - (f.lost > 0 ? f.lost : 0);
 		if(fr.frame)
 		{
+			double decoded = now_ms() - f.arrived_ms;
+			decode_ms_avg = decode_ms_avg ? decode_ms_avg * 0.95 + decoded * 0.05 : decoded;
 			AcquireSRWLockExclusive(&latest_lock);
 			if(latest.frame)
 			{
@@ -1727,6 +1748,7 @@ static DWORD WINAPI decode_thread(LPVOID arg)
 				superseded++;
 			}
 			latest = fr;
+			latest_arrived_ms = f.arrived_ms;
 			ReleaseSRWLockExclusive(&latest_lock);
 			SetEvent(frame_event);
 		}
