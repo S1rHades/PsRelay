@@ -80,7 +80,7 @@
         const f = c.host ? S.found[c.host] : null;
         const status = f ? (f.awake ? ["good", "On"] : ["warn", "Rest mode"]) : S.psn.signed_in ? ["away", c.host ? "Away · via PSN" : "Via PSN"] : ["", c.host ? "Not found yet" : "Sign in to PSN"];
         return `<div class="card" id="card-${i}" data-focus data-index="${i}" data-down="#btn-connect">
-          <div class="console-art">${GLYPH.console}</div>
+          <div class="console-art"><img class="ps5-art" src="console.png" alt=""></div>
           <div><div class="name">${esc(c.name)}</div><div class="sub"><span class="dot ${status[0]}"></span>${status[1]}</div></div>
         </div>`;
       }).join("") +

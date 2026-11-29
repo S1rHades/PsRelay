@@ -145,6 +145,7 @@ body.streaming #ambient { display: none; }
 .card.focused { transform: scale(1.06); }
 .card .console-art { width: 100%; flex: 1; display: grid; place-items: center; }
 .card .console-art svg { width: 104px; height: 104px; filter: drop-shadow(0 10px 18px rgba(0,0,0,0.45)); }
+.card .console-art .ps5-art { width: 118px; height: 118px; object-fit: contain; filter: drop-shadow(0 10px 18px rgba(0,0,0,0.45)); }
 .card .name { font-size: 17px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .card .sub { font-size: 13px; color: var(--text-2); display: flex; align-items: center; gap: 7px; margin-top: 5px; }
 .card.add { background: rgba(255,255,255,0.035); border-style: dashed; align-items: center; justify-content: center; text-align: center; gap: 10px; }

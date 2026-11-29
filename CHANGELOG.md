@@ -2,7 +2,7 @@
 
 ## v1.30
 
-- **New icon:** a PS5 on a graffiti background. It's on the program, the taskbar and the window, and in the top-left logo and on the Settings page
+- **New console art** on the home screen's console cards: a PS5 and DualSense silhouette. The app icon and logo are unchanged
 
 ## v1.29
 
