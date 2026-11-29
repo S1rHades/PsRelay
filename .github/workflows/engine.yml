@@ -17,3 +17,10 @@ jobs:
         run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
       - uses: ./.github/actions/build-engine
+      # What the in-stream Control Center looked like when drawn on Windows.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: control-center
+          path: control-center.ppm
+          if-no-files-found: ignore

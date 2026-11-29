@@ -29,6 +29,28 @@ def avg(px, w, x0, x1, y0, y1):
     return [v / n for v in s]
 
 
+def check_control_center(path):
+    """The in-stream Control Center was drawn: cards, round controls and text."""
+    w, h, px = read_ppm(Path(path))
+
+    def bright(x0, x1, y0, y1):  # share of near-white pixels (text, icons, focus ring)
+        n = b = 0
+        for y in range(int(y0 * h), int(y1 * h)):
+            for x in range(int(x0 * w), int(x1 * w)):
+                i = (y * w + x) * 3
+                n += 1
+                b += px[i] > 200 and px[i + 1] > 200 and px[i + 2] > 200
+        return b / max(1, n)
+
+    header = bright(0.08, 0.30, 0.07, 0.13)   # console name
+    cards = bright(0.06, 0.94, 0.53, 0.74)    # card text and slider fills
+    middle = bright(0.10, 0.90, 0.25, 0.45)   # empty: the game shows through here
+    print(f"control center {w}x{h}: header {header:.3f} cards {cards:.3f} middle {middle:.3f}")
+    assert header > 0.01, "the header text wasn't drawn (fonts?)"
+    assert cards > 0.02, "the cards weren't drawn"
+    assert middle < 0.001, "the middle of the screen should be left clear"
+
+
 def main():
     engine, video, codec = sys.argv[1], sys.argv[2], sys.argv[3]
     extra = sys.argv[4:]  # e.g. --test-window 960x540 --upscale enhanced --pacing adaptive
@@ -44,6 +66,8 @@ def main():
         # libplacebo must accept and run the FSR 1.0 (RCAS) shader, not fall back.
         assert "FSR sharpening couldn't be set up" not in p.stderr, "FSR shader was rejected"
         assert "upscaling: FSR 1.0" in p.stderr, "FSR wasn't active at the first frame"
+    if "--test-cc" in extra:
+        check_control_center(extra[extra.index("--test-cc") + 1])
     w, h, px = read_ppm(out)
     left = avg(px, w, 0, w // 2 - 8, 0, h)
     right = avg(px, w, w // 2 + 8, w, 0, h)

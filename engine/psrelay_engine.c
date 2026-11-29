@@ -103,6 +103,7 @@ typedef struct {
 	enum AVCodecID test_codec;
 	int test_frames;
 	const char *test_dump;
+	const char *test_cc; // open the Control Center and save what it drew (PPM)
 } Config;
 
 static Config cfg = {
@@ -1391,6 +1392,28 @@ static void cc_refresh(pl_gpu g, int w, int h)
 		pl_tex_upload(g, pl_tex_transfer_params(.tex = cc_tex, .ptr = cc_px, .row_pitch = (size_t)w * 4));
 }
 
+// Test mode: the menu as drawn, over mid grey (PPM).
+static bool cc_dump(const char *path)
+{
+	if(!cc_px)
+		return false;
+	FILE *fp = fopen(path, "wb");
+	if(!fp)
+		return false;
+	fprintf(fp, "P6\n%d %d\n255\n", cc_pw, cc_ph);
+	for(int i = 0; i < cc_pw * cc_ph; i++)
+	{
+		const uint8_t *p = cc_px + (size_t)i * 4;
+		uint8_t rgb[3];
+		for(int c = 0; c < 3; c++)
+			rgb[c] = (uint8_t)((p[c] * p[3] + 60 * (255 - p[3])) / 255);
+		fwrite(rgb, 1, 3, fp);
+	}
+	fclose(fp);
+	fprintf(stderr, "[psrelay] Control Center drawn at %dx%d (scale %.2f)\n", cc_pw, cc_ph, cc_list.scale);
+	return true;
+}
+
 // How far the menu is slid down (pixels): it rises into place when it
 // opens and sinks away when it closes, over 180 ms. Returns false once it has
 // finished closing (render thread).
@@ -1809,9 +1832,13 @@ static DWORD WINAPI render_thread(LPVOID arg)
 			wait_sum = 0;
 			last_stats = last_present;
 		}
+		if(cfg.test_cc && n == 1)
+			cc_set_open(true);
 		if(cfg.test_frames && n >= cfg.test_frames)
 		{
 			bool ok = !cfg.test_dump || dump_frame(fr.frame, cfg.test_dump);
+			if(cfg.test_cc)
+				ok = ok && cc_dump(cfg.test_cc);
 			say("TEST_%s frames=%d decode=%s", ok ? "OK" : "DUMP_FAILED", n, hw_decode ? "hw" : "sw");
 			av_frame_free(&fr.frame);
 			engine_quit(ok ? 0 : 3, "test finished");
@@ -2871,6 +2898,7 @@ int main(int argc, char **argv)
 		else if(!strcmp(a, "--test-codec") && v) { cfg.test_codec = !strcmp(v, "h264") ? AV_CODEC_ID_H264 : AV_CODEC_ID_HEVC; i++; }
 		else if(!strcmp(a, "--test-frames") && v) { cfg.test_frames = atoi(v); i++; }
 		else if(!strcmp(a, "--test-dump") && v) { cfg.test_dump = v; i++; }
+		else if(!strcmp(a, "--test-cc") && v) { cfg.test_cc = v; i++; }
 		else if(!strcmp(a, "--upscale") && v) { cfg.upscale = !strcmp(v, "off") ? 0 : !strcmp(v, "enhanced") ? 2 : !strcmp(v, "fsr") ? 3 : 1; i++; }
 		else if(!strcmp(a, "--pacing") && v) { cfg.pacing_adaptive = strcmp(v, "low_latency") != 0; i++; }
 		else if(!strcmp(a, "--test-window") && v) { sscanf(v, "%dx%d", &test_w, &test_h); i++; }
