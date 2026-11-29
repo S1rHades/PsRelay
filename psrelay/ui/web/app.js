@@ -269,6 +269,9 @@
         } else if (row.kind === "mapping") {
           openMapping();
         } else if (row.kind === "update") {
+          // Always look again: the result from PSRelay's start can be hours
+          // old (a release published since then showed as "latest").
+          if (!["checking", "available", "downloading", "installing", "restarting"].includes(S.update.status)) api.check_update();
           openUpdate();
         } else if (row.kind === "token") {
           openToken();

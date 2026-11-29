@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.27
+
+- **Software update always checks again when you open it.** It showed the result of the check PSRelay made when it started, so a release published after that read "You're on the latest version" until Check Now was pressed
+- **The Control Center is placed properly** at the bottom of the screen. It was shown but never positioned: the screen list was read as a function ("'list' object is not callable")
+
 ## v1.26
 
 ### A sharper picture on scaled displays
