@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.22
+
+### Smooth on laptops without "mailbox" display mode
+- A test stream on an AMD laptop GPU showed its driver has no mailbox present mode, so the picture falls back to vsync (FIFO), where each frame waits for the screen's refresh. That backed up the decoder: 130 decoded frames dropped in a few minutes, counted as "lost" though the network lost none
+- The decode thread now keeps only the newest decoded picture, and the screen takes it when it's ready for one. The decoder never backs up, the newest picture is always shown, and pictures replaced before they could be shown are counted separately ("superseded"), not as lost
+- **Draw time is measured on the GPU** (libplacebo's per-pass timers), so waiting for vsync no longer looks like slow drawing. In v1.21 that wait could make upscaling step down for no reason. If a driver gives no GPU timings, upscaling is left as chosen
+
+### Stream summary
+- When streaming in H.264, a tip suggests HEVC: the PS5's H.264 comes in more slices than FFmpeg's decoder is built for (it warns "too many slices"), which can show as artifacts
+
 ## v1.21
 
 ### PSRelay's engine streams everything; chiaki-ng only pairs
