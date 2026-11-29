@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.28
+
+- **The sharper-picture fix from v1.26 now actually runs.** The DPI awareness call was placed in WinMain, but the engine's toolchain (MinGW) starts the program at main(), so it never ran: on a 125% display the engine still drew at 1536 x 960 and Windows stretched it. It now runs first thing in main(), and the engine log says which DPI mode it got ("DPI aware: per-monitor v2")
+
 ## v1.27
 
 - **Software update always checks again when you open it.** It showed the result of the check PSRelay made when it started, so a release published after that read "You're on the latest version" until Check Now was pressed

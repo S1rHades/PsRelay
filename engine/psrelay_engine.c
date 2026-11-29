@@ -1955,13 +1955,21 @@ static void make_dpi_aware(void)
 	typedef BOOL (WINAPI *SetCtx)(HANDLE);
 	SetCtx set_ctx = u ? (SetCtx)(void *)GetProcAddress(u, "SetProcessDpiAwarenessContext") : NULL;
 	if(set_ctx && set_ctx((HANDLE)(INT_PTR)-4)) // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
+	{
+		fprintf(stderr, "[psrelay] DPI aware: per-monitor v2\n");
 		return;
+	}
+	if(set_ctx)
+		fprintf(stderr, "[psrelay] SetProcessDpiAwarenessContext failed (error %lu)\n", GetLastError());
 	HMODULE shcore = LoadLibraryW(L"shcore.dll");
 	typedef HRESULT (WINAPI *SetAw)(int);
 	SetAw set_aw = shcore ? (SetAw)(void *)GetProcAddress(shcore, "SetProcessDpiAwareness") : NULL;
 	if(set_aw && set_aw(2) == S_OK) // PROCESS_PER_MONITOR_DPI_AWARE
+	{
+		fprintf(stderr, "[psrelay] DPI aware: per-monitor (v1)\n");
 		return;
-	SetProcessDPIAware();
+	}
+	fprintf(stderr, "[psrelay] DPI aware: system only (%s)\n", SetProcessDPIAware() ? "ok" : "failed");
 }
 
 static void log_sizes(const char *when, int sw, int sh)
@@ -1981,7 +1989,6 @@ static void log_sizes(const char *when, int sw, int sh)
 int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
 {
 	(void)inst; (void)prev; (void)cmd; (void)show;
-	make_dpi_aware(); // before any window exists
 	return main(__argc, __argv);
 }
 
@@ -1989,6 +1996,9 @@ static int test_w = 640, test_h = 360;
 
 int main(int argc, char **argv)
 {
+	// Here, not in WinMain: MinGW's startup calls main() directly when the
+	// program defines one, so WinMain never ran (v1.26's DPI fix had no effect).
+	make_dpi_aware(); // before any window exists
 	bool test = false;
 	for(int i = 1; i < argc; i++)
 	{
