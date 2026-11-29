@@ -868,7 +868,9 @@ class Shell:
         # Placing it can fail (screen info not available) without stopping it
         # from being shown: v1.23 logged "opened" while nothing appeared.
         try:
-            screens = webview.screens() if callable(webview.screens) else webview.screens
+            # A list behind a proxy: the proxy looks callable but calling it
+            # fails ("'list' object is not callable"), so read it as a list.
+            screens = list(webview.screens)
             if screens:
                 sc = screens[0]
                 w, h = self.overlay.width or 1100, self.overlay.height or 340
