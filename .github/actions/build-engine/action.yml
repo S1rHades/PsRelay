@@ -9,7 +9,7 @@ runs:
       id: engine-cache
       with:
         path: dist/engine
-        key: engine-${{ hashFiles('engine/**', 'scripts/build_engine.sh', 'scripts/engine_selftest.py', '.github/actions/build-engine/action.yml') }}
+        key: engine-${{ hashFiles('engine/**', 'scripts/build_engine.sh', 'scripts/patch_libchiaki.py', 'scripts/engine_selftest.py', '.github/actions/build-engine/action.yml') }}
     - uses: msys2/setup-msys2@v2
       if: steps.engine-cache.outputs.cache-hit != 'true'
       with:

@@ -20,6 +20,13 @@ session thread overwrote "PSN regist failed" with "stopped" (CHECK_STOP),
 so a one-off RUDP init failure looked like the user ending the stream and
 was never retried. As an error, PSRelay's watchdog reconnects by itself.
 
+And it gives the stream socket a 2 MB receive buffer instead of libchiaki's
+100 KB (the Takion window it advertises to the console is unchanged). At
+20-40 Mbps, 100 KB is about 20-40 ms of video: a keyframe burst arriving
+while the receive thread is briefly descheduled overflows it, Windows drops
+the packets, and the frame fails FEC and needs a new keyframe. A bigger
+buffer only holds packets when the reader is behind, so it adds no latency.
+
     python scripts/patch_libchiaki.py <chiaki-ng source>
 """
 
@@ -108,6 +115,23 @@ def patch_session(src: Path) -> None:
     print("libchiaki: a failed PSN registration is reported as an error")
 
 
+RCVBUF_OLD = "const int rcvbuf_val = takion->a_rwnd;"
+RCVBUF_NEW = "const int rcvbuf_val = 2 * 1024 * 1024; /* PSRelay: OS buffer, not the advertised a_rwnd */"
+
+
+def patch_takion(src: Path) -> None:
+    p = src / "lib" / "src" / "takion.c"
+    text = p.read_text(encoding="utf-8")
+    if RCVBUF_NEW in text:
+        print("takion.c already patched")
+        return
+    if text.count(RCVBUF_OLD) != 2:
+        sys.exit("patch_libchiaki: expected 2 SO_RCVBUF settings in takion.c")
+    p.write_text(text.replace(RCVBUF_OLD, RCVBUF_NEW), encoding="utf-8")
+    print("libchiaki: 2 MB stream receive buffer")
+
+
 if __name__ == "__main__":
     patch(Path(sys.argv[1]))
     patch_session(Path(sys.argv[1]))
+    patch_takion(Path(sys.argv[1]))
