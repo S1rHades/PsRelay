@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.24
+
+### The Control Center appears over the stream, and the controller drives it
+- On v1.23 holding Options did open the Control Center (the logs show every request), but it opened behind the stream window: the stream holds the foreground, and Windows only lets the foreground program hand it over. The engine now allows PSRelay to come to the front when you ask for the menu, and PSRelay puts the Control Center on top with the keyboard
+- While the Control Center is open, the engine forwards the controller to it (D-pad, left stick, Cross, Circle, and the other face and shoulder buttons) and gives the PS5 an idle pad, so the game doesn't move behind the menu. PSRelay's own controller reader isn't needed for this, which matters because the engine holds the DualSense while streaming
+- Closing the Control Center gives the stream window the keyboard back (Alt+F4, Esc)
+
 ## v1.23
 
 ### No more long freezes after a lost frame

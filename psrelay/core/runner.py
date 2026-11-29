@@ -409,6 +409,13 @@ class StreamSession:
                 "menu_hold_ms": int(self.cfg.ps_long_press_ms or 600),
                 "overlay": OVERLAY_MODES.index(self.cfg.stream.normalised().overlay)}
 
+    def set_nav(self, on: bool) -> None:
+        """Control Center open: the engine forwards the controller to it as
+        menu navigation (and gives the PS5 an idle pad) instead of playing."""
+        h = self.watchdog.handle if self.watchdog else None
+        if h is not None and hasattr(h, "send"):
+            h.send(f"NAV {1 if on else 0}")
+
     def set_overlay(self, mode: str) -> None:
         """Show or hide the performance strip during the stream."""
         h = self.watchdog.handle if self.watchdog else None
@@ -416,6 +423,9 @@ class StreamSession:
             h.send(f"OVERLAY {OVERLAY_MODES.index(mode)}")
 
     def _engine_line(self, line: str) -> None:
+        if line.startswith("NAVKEY "):  # the controller, while the Control Center is open
+            self.on_event({"type": "navkey", "action": line[7:].strip()})
+            return
         if line.strip() == "MENU":  # Options or PS held (or Esc/F1): PSRelay's Control Center
             from .applog import log
 

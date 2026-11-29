@@ -275,6 +275,7 @@ static void engine_quit(int code, const char *text)
 // Window
 // ---------------------------------------------------------------------------
 #define WM_PAD_ACTIVITY (WM_APP + 4)
+static void menu_requested(void);
 static bool cursor_hidden; // window thread only
 #define WM_STRIP_UPDATE (WM_APP + 2)
 #define WM_STRIP_MODE (WM_APP + 3)
@@ -325,7 +326,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 			if((wp == VK_ESCAPE || wp == VK_F1) && !(lp & (1 << 30))) // not auto-repeat
 			{
 				fprintf(stderr, "[psrelay] %s pressed: Control Center\n", wp == VK_ESCAPE ? "Esc" : "F1");
-				say("MENU");
+				menu_requested();
 				return 0;
 			}
 			break;
@@ -1242,6 +1243,19 @@ static int16_t bigger(int16_t a, int16_t b)
 // Hold Options: PSRelay's Control Center ("MENU" on stdout). The PS5 only
 // gets Options when it's released before the hold time, as a short tap, so
 // holding it for the menu never pauses the game behind it.
+// While PSRelay's Control Center is open ("NAV 1" from PSRelay), the
+// controller drives the menu: presses go to PSRelay as "NAVKEY <action>" and
+// the PS5 gets an idle pad, so the game doesn't move behind the menu.
+static atomic_bool nav_mode;
+
+static void menu_requested(void)
+{
+	// Let PSRelay bring its Control Center in front of this window: Windows
+	// only lets the program in the foreground (this one) hand that over.
+	AllowSetForegroundWindow(ASFW_ANY);
+	say("MENU");
+}
+
 static double options_down_at, options_tap_until;
 static bool options_menu_fired;
 
@@ -1269,7 +1283,7 @@ static bool options_gesture(uint32_t *buttons)
 		else if(!options_menu_fired && now - options_down_at >= cfg.menu_hold_ms)
 		{
 			options_menu_fired = true;
-			say("MENU");
+			menu_requested();
 		}
 	}
 	else if(options_down_at != 0)
@@ -1293,7 +1307,7 @@ static bool options_gesture(uint32_t *buttons)
 		else if(!ps_fired && now - ps_down_at >= cfg.menu_hold_ms)
 		{
 			ps_fired = true;
-			say("MENU");
+			menu_requested();
 		}
 	}
 	else
@@ -1391,8 +1405,40 @@ static bool handle_sdl_event(SDL_Event *e)
 			}
 			if(e->type == SDL_CONTROLLERBUTTONDOWN && hwnd)
 				PostMessageW(hwnd, WM_PAD_ACTIVITY, 0, 0);
+			if(nav_mode && e->type == SDL_CONTROLLERBUTTONDOWN)
+			{
+				const char *a = NULL;
+				switch(e->cbutton.button)
+				{
+					case SDL_CONTROLLER_BUTTON_DPAD_UP: a = "up"; break;
+					case SDL_CONTROLLER_BUTTON_DPAD_DOWN: a = "down"; break;
+					case SDL_CONTROLLER_BUTTON_DPAD_LEFT: a = "left"; break;
+					case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: a = "right"; break;
+					case SDL_CONTROLLER_BUTTON_A: a = "cross"; break;
+					case SDL_CONTROLLER_BUTTON_B: a = "circle"; break;
+					case SDL_CONTROLLER_BUTTON_X: a = "square"; break;
+					case SDL_CONTROLLER_BUTTON_Y: a = "triangle"; break;
+					case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: a = "l1"; break;
+					case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: a = "r1"; break;
+				}
+				if(a)
+					say("NAVKEY %s", a);
+			}
 			return true;
 		case SDL_CONTROLLERAXISMOTION:
+			if(nav_mode && (e->caxis.axis == SDL_CONTROLLER_AXIS_LEFTX || e->caxis.axis == SDL_CONTROLLER_AXIS_LEFTY))
+			{
+				// Left stick as a D-pad: one step each time it's pushed past half way.
+				static int8_t dir[2];
+				int k = e->caxis.axis == SDL_CONTROLLER_AXIS_LEFTY;
+				int8_t d = e->caxis.value > 16000 ? 1 : e->caxis.value < -16000 ? -1 : 0;
+				if(d != dir[k])
+				{
+					dir[k] = d;
+					if(d)
+						say("NAVKEY %s", k ? (d > 0 ? "down" : "up") : (d > 0 ? "right" : "left"));
+				}
+			}
 			if((e->caxis.value > 12000 || e->caxis.value < -12000) && hwnd)
 			{
 				static double last_post;
@@ -1460,7 +1506,16 @@ static DWORD WINAPI input_thread(LPVOID arg)
 			rebuild_pad_state();
 			// (when only the hold timer ticked and nothing changed, send nothing)
 			if(session_live && (changed || before != pad_state.buttons))
-				chiaki_session_set_controller_state(&session, &pad_state);
+			{
+				if(nav_mode)
+				{
+					ChiakiControllerState idle;
+					chiaki_controller_state_set_idle(&idle);
+					chiaki_session_set_controller_state(&session, &idle);
+				}
+				else
+					chiaki_session_set_controller_state(&session, &pad_state);
+			}
 		}
 		int l = atomic_exchange(&rumble_left, -1), r = atomic_exchange(&rumble_right, -1);
 		if(l >= 0 || r >= 0)
@@ -1870,6 +1925,8 @@ static DWORD WINAPI command_thread(LPVOID arg)
 			PostMessageW(hwnd, WM_STRIP_MODE, (WPARAM)(v < 0 || v > 2 ? 0 : v), 0);
 		else if(!strcmp(line, "QUIT"))
 			PostMessageW(hwnd, WM_CLOSE, 0, 0);
+		else if(sscanf(line, "NAV %d", &v) == 1)
+			nav_mode = v != 0;
 	}
 	if(running)
 		PostMessageW(hwnd, WM_CLOSE, 0, 0);

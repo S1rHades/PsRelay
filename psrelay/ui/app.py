@@ -653,6 +653,10 @@ class Shell:
         if evt.get("type") == "menu":
             self._menu_gesture()
             return
+        if evt.get("type") == "navkey":  # the controller, via the engine, in the Control Center
+            if self.overlay_open:
+                self._push(self.overlay, {"type": "nav", "action": evt.get("action", "")})
+            return
         if evt.get("type") == "console_moved":  # new address from the router: remember it
             for c in self.cfg.consoles:
                 if c.name == evt.get("name") and not c.psn_only:
@@ -867,6 +871,9 @@ class Shell:
             self.overlay.show()
         except Exception:
             pass
+        threading.Thread(target=_raise_window, args=("PSRelay Control Center",), daemon=True).start()
+        if self.session and self.session.active:
+            self.session.set_nav(True)
         self._push(self.overlay, {"type": "overlay", "open": True, "focus": focus})
 
     def set_fullscreen(self, on: bool) -> dict:
@@ -885,10 +892,52 @@ class Shell:
         self.overlay_open = False
         if self.gamepad and self.session and self.session.active:
             self.gamepad.streaming = True
+        if self.session and self.session.active:
+            self.session.set_nav(False)
         try:
             self.overlay.hide()
         except Exception:
             pass
+        # Back to the stream: its window gets the keyboard again (Alt+F4, Esc).
+        embed = getattr(self, "embed", None)
+        hwnd = embed.hwnd if embed else None
+        if hwnd and _is_windows():
+            try:
+                from ..core.embed import _user32
+
+                _user32().SetForegroundWindow(hwnd)
+            except Exception:
+                pass
+
+
+def _raise_window(title: str) -> None:
+    """Put one of PSRelay's windows on top of everything (the stream window
+    included) and give it the keyboard. The engine, which holds the
+    foreground while streaming, allows this when it asks for the menu."""
+    if not _is_windows():
+        return
+    try:
+        import ctypes
+        import os
+
+        from ..core.embed import _find_window, _user32
+
+        hwnd = None
+        for _ in range(10):  # the window may take a moment to appear after show()
+            hwnd = _find_window(os.getpid(), title)
+            if hwnd:
+                break
+            time.sleep(0.05)
+        if not hwnd:
+            return
+        u = _user32()
+        HWND_TOPMOST, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW = -1, 0x0002, 0x0001, 0x0040
+        u.SetWindowPos(hwnd, ctypes.c_void_p(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW)
+        u.SetForegroundWindow(hwnd)
+    except Exception:
+        from ..core.applog import log
+
+        log.exception("Couldn't bring %s to the front", title)
 
 
 def run(debug: bool = False):
