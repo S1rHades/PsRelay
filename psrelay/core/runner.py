@@ -35,13 +35,45 @@ NORMAL_PRIORITY_CLASS = 0x00000020
 VIDEO_MARKERS = ("FIRST_FRAME", "successfully received streaminfo", "BANG received", "Video Profiles:")
 
 
+class _SharedLog:
+    """One writer per log file, shared by every engine run that day.
+
+    Each run used to open the file itself; when an old engine was still
+    shutting down next to a new one, two handles appended at once and lines
+    were cut or written over. Whole lines are now written under one lock.
+    """
+
+    _open: dict[str, "_SharedLog"] = {}
+    _guard = threading.Lock()
+
+    def __init__(self, path: Path):
+        self.f = open(path, "a", encoding="utf-8", errors="replace", buffering=1)
+        self.lock = threading.Lock()
+
+    @classmethod
+    def get(cls, path: Path) -> "_SharedLog":
+        key = str(path)
+        with cls._guard:
+            log = cls._open.get(key)
+            if log is None or log.f.closed:
+                log = cls._open[key] = cls(path)
+            return log
+
+    def write(self, text: str) -> None:
+        with self.lock:
+            try:
+                self.f.write(text)
+            except (OSError, ValueError):
+                pass
+
+
 class ChiakiProcess:
     """A launched chiaki-ng, adapted to the watchdog's Handle protocol."""
 
     def __init__(self, cmd: list[str], log_path: Path, raise_priority: bool, traffic: Callable[[], int | None],
                  stdin_text: str | None = None, on_line: Callable[[str], None] | None = None):
         log_path.parent.mkdir(parents=True, exist_ok=True)
-        self._log = open(log_path, "a", encoding="utf-8", errors="replace", buffering=1)
+        self._log = _SharedLog.get(log_path)
         self._log.write(f"\n--- {datetime.now():%Y-%m-%d %H:%M:%S} {' '.join(cmd)}\n")
         flags = 0
         if sys.platform == "win32" and raise_priority:
@@ -89,7 +121,7 @@ class ChiakiProcess:
         # and freeze the stream. Lines go to a log file and a small ring buffer.
         assert self.proc.stdout is not None
         for line in self.proc.stdout:
-            self._log.write(line)
+            self._log.write(line if line.endswith("\n") else line + "\n")
             self.saw_output = True
             if not self.video_started and any(m in line for m in VIDEO_MARKERS):
                 self.video_started = True
@@ -100,7 +132,6 @@ class ChiakiProcess:
                     pass
             self.last_lines.append(line.rstrip())
             del self.last_lines[:-40]
-        self._log.close()
 
     def poll(self):
         return self.proc.poll()
