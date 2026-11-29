@@ -3,6 +3,7 @@
 ## v1.30
 
 - **New console art** on the home screen's console cards: a PS5 and DualSense silhouette. The app icon and logo are unchanged
+- **New controller art** in the "DualSense connected" and "Controller disconnected" notifications
 
 ## v1.29
 

@@ -42,7 +42,8 @@
   function notify(title, sub, icon) {
     if (document.body.classList.contains("streaming")) return;
     const n = $("#notify");
-    n.innerHTML = `<div class="n-ico">${icon || GLYPH.pad}</div><div><div class="n-title">${esc(title)}</div>${sub ? `<div class="n-sub">${esc(sub)}</div>` : ""}</div>`;
+    // Controller notifications show the controller drawing on its own (no tile).
+    n.innerHTML = `<div class="n-ico${icon ? "" : " pad"}">${icon || '<img src="pad.png" alt="">'}</div><div><div class="n-title">${esc(title)}</div>${sub ? `<div class="n-sub">${esc(sub)}</div>` : ""}</div>`;
     n.classList.remove("show"); void n.offsetWidth; n.classList.add("show");
     clearTimeout(notifyTimer); notifyTimer = setTimeout(() => n.classList.remove("show"), 4000);
   }

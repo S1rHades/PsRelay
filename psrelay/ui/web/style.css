@@ -353,6 +353,8 @@ body.hide-cursor, body.hide-cursor * { cursor: none !important; }
 .notify.show { opacity: 1; transform: none; }
 .notify .n-ico { width: 54px; height: 54px; flex: none; display: grid; place-items: center; border-radius: 14px; background: radial-gradient(circle at 30% 25%, rgba(var(--accent-rgb, 47,107,255), 0.45), rgba(var(--accent-rgb, 47,107,255), 0.12)); }
 .notify .n-ico svg { width: 40px; height: 28px; }
+.notify .n-ico.pad { background: none; width: 64px; height: 54px; }
+.notify .n-ico.pad img { width: 64px; height: 50px; object-fit: contain; }
 .notify .n-title { font-size: 17px; font-weight: 600; letter-spacing: 0.1px; }
 .notify .n-sub { font-size: 14px; color: var(--text-2); margin-top: 3px; }
 body.streaming .notify { display: none; }
