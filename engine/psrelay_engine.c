@@ -226,6 +226,13 @@ static atomic_int net_lost, local_dropped; // frames lost on the network / dropp
 static ChiakiFfmpegFrame latest;
 static SRWLOCK latest_lock = SRWLOCK_INIT;
 static atomic_int superseded; // decoded, then replaced by a newer one before it was shown
+// A frame FEC couldn't repair: libchiaki asks the PS5 for a keyframe (IDR)
+// and decodes nothing until it arrives. Set at the first failure of an
+// episode, cleared when a keyframe is shown. If the PS5 doesn't answer (seen:
+// its control channel stalled for about a minute, the picture frozen), the
+// engine ends the stream so PSRelay reconnects.
+static atomic_llong idr_wait_since_ms;
+#define IDR_WAIT_LIMIT_MS 6000
 
 static atomic_int exit_code;
 static atomic_bool user_closed; // the stream window was closed (Alt+F4, or PSRelay's Disconnect)
@@ -846,9 +853,20 @@ static DWORD WINAPI render_thread(LPVOID arg)
 	while(running)
 	{
 		WaitForSingleObject(frame_event, 100);
+		long long waiting = idr_wait_since_ms;
+		if(waiting && session_running && now_ms() - (double)waiting > IDR_WAIT_LIMIT_MS)
+		{
+			fprintf(stderr, "[psrelay] no keyframe from the PS5 for %d s after a lost frame: reconnecting\n", IDR_WAIT_LIMIT_MS / 1000);
+			engine_quit(2, "The PS5 stopped sending a fresh picture after a lost frame");
+			break;
+		}
 		ChiakiFfmpegFrame fr = take_latest();
 		if(!fr.frame)
 			continue;
+		// Recovered: a keyframe, or pictures flowing again well after the
+		// failure (libchiaki decodes nothing more until the stream is whole).
+		if(waiting && (is_keyframe(fr.frame) || now_ms() - (double)waiting > 500.0))
+			idr_wait_since_ms = 0;
 
 		// How evenly frames arrive: deviation from the expected interval, smoothed.
 		double arrival = now_ms();
@@ -1009,10 +1027,52 @@ static DWORD WINAPI render_thread(LPVOID arg)
 // ---------------------------------------------------------------------------
 // Session (libchiaki)
 // ---------------------------------------------------------------------------
+// libchiaki can log the same line for every frame (e.g. "reporting corrupt
+// frame(s)" through a freeze: 49,000 lines in one run). Per kind of line (its
+// first 28 characters) at most 3 a second; the rest are counted and summed up.
+#define LOG_KINDS 16
+static struct { char key[29]; double window; int shown, dropped; } log_kinds[LOG_KINDS];
+static SRWLOCK log_lock = SRWLOCK_INIT;
+
 static void log_cb(ChiakiLogLevel level, const char *msg, void *user)
 {
 	(void)user;
-	if(level & (CHIAKI_LOG_ERROR | CHIAKI_LOG_WARNING | CHIAKI_LOG_INFO))
+	if(!(level & (CHIAKI_LOG_ERROR | CHIAKI_LOG_WARNING | CHIAKI_LOG_INFO)))
+		return;
+	char key[29];
+	snprintf(key, sizeof(key), "%s", msg);
+	double t = now_ms();
+	AcquireSRWLockExclusive(&log_lock);
+	int slot = -1, oldest = 0;
+	for(int i = 0; i < LOG_KINDS; i++)
+	{
+		if(!strcmp(log_kinds[i].key, key)) { slot = i; break; }
+		if(log_kinds[i].window < log_kinds[oldest].window)
+			oldest = i;
+	}
+	if(slot < 0)
+	{
+		slot = oldest;
+		snprintf(log_kinds[slot].key, sizeof(log_kinds[slot].key), "%s", key);
+		log_kinds[slot].window = 0;
+		log_kinds[slot].shown = log_kinds[slot].dropped = 0;
+	}
+	int summary = 0;
+	if(t - log_kinds[slot].window >= 1000.0)
+	{
+		summary = log_kinds[slot].dropped;
+		log_kinds[slot].window = t;
+		log_kinds[slot].shown = log_kinds[slot].dropped = 0;
+	}
+	bool show = log_kinds[slot].shown < 3;
+	if(show)
+		log_kinds[slot].shown++;
+	else
+		log_kinds[slot].dropped++;
+	ReleaseSRWLockExclusive(&log_lock);
+	if(summary)
+		fprintf(stderr, "[chiaki] (%d more like \"%s...\" in the last second)\n", summary, key);
+	if(show)
 		fprintf(stderr, "[chiaki] %s\n", msg);
 }
 
@@ -1407,7 +1467,13 @@ static void event_cb(ChiakiEvent *e, void *user)
 			engine_quit(2, "This console asks for a login PIN, which PSRelay's engine doesn't support yet");
 			break;
 		case CHIAKI_EVENT_VIDEO_FEC_FAILURE:
-			fec_failures++;
+			// libchiaki reports every failed frame while it waits for the
+			// keyframe: count the episode once.
+			if(!idr_wait_since_ms)
+			{
+				idr_wait_since_ms = (long long)now_ms();
+				fec_failures++;
+			}
 			if(cfg.hide_broken && !hold_broken)
 			{
 				hold_since = now_ms();
@@ -1492,8 +1558,10 @@ static DWORD WINAPI decode_thread(LPVOID arg)
 			chiaki_session_request_idr(&session); // what libchiaki would do after a failed frame
 		int32_t dropped = 0;
 		ChiakiFfmpegFrame fr = chiaki_ffmpeg_decoder_pull_frame(&decoder, &dropped);
-		if(dropped > 0)
-			local_dropped += dropped;
+		// The decoder's count includes the network losses we handed it with
+		// the frame (f.lost); only the rest were dropped on this PC.
+		if(dropped > f.lost)
+			local_dropped += dropped - (f.lost > 0 ? f.lost : 0);
 		if(fr.frame)
 		{
 			AcquireSRWLockExclusive(&latest_lock);

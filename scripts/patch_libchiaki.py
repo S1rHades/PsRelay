@@ -97,6 +97,27 @@ def patch(src: Path) -> int:
     return replaced
 
 
+LOST_OLD = "		int32_t lost = video_receiver->frame_index_cur - next_frame_expected + 1;"
+LOST_NEW = ("		/* PSRelay: count only frames not counted before. Measured from the last\n"
+            "		   complete frame, every further failure while waiting for a keyframe\n"
+            "		   recounted the whole range (seen: 4 million \"lost\" in one freeze). */\n"
+            "		int32_t lost = (int32_t)(ChiakiSeqNum16)(video_receiver->frame_index_cur - video_receiver->frame_index_prev);\n"
+            "		if(lost < 1 || lost > 1000)\n"
+            "			lost = 1;")
+
+
+def patch_lost(src: Path) -> None:
+    p = src / "lib" / "src" / "videoreceiver.c"
+    text = p.read_text(encoding="utf-8")
+    if "PSRelay: count only frames not counted before" in text:
+        print("lost-frame count already patched")
+        return
+    if text.count(LOST_OLD) != 1:
+        sys.exit("patch_libchiaki: lost-frame count not found in videoreceiver.c")
+    p.write_text(text.replace(LOST_OLD, LOST_NEW), encoding="utf-8")
+    print("libchiaki: each lost frame counted once")
+
+
 UPNP_OLD = "#define UPNP_DISCOVER_TIMEOUT_MS 7000"
 UPNP_NEW = "#define UPNP_DISCOVER_TIMEOUT_MS 2500 /* PSRelay: was 7000; routers answer within 2 s or not at all */"
 
@@ -156,3 +177,4 @@ if __name__ == "__main__":
     patch_session(Path(sys.argv[1]))
     patch_takion(Path(sys.argv[1]))
     patch_upnp(Path(sys.argv[1]))
+    patch_lost(Path(sys.argv[1]))
