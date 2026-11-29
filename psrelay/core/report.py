@@ -38,6 +38,7 @@ class Ending:
 # engine/watchdog, in plain words. First match wins.
 REASONS: list[tuple[str, str, str, str, str]] = [
     # pattern, kind, title, detail, tip
+    (r"you closed the stream", "user", "You ended the stream", "You closed the stream window.", ""),
     (r"registration using psn has failed|psn regist", "network", "The PSN handshake with your PS5 didn't complete",
      "PSN found your PS5, but its first reply over the new connection got lost. That's usually a brief network hiccup.",
      "PSRelay retries this by itself. If it keeps happening, restart the PS5's internet connection or use a cable."),
@@ -97,12 +98,12 @@ def parse_stats(line: str) -> dict | None:
     out = {}
     for part in line.split()[1:]:
         k, _, v = part.partition("=")
-        if k in ("fps", "mbps", "loss", "rtt_ms", "jitter_ms", "pacing_ms"):
+        if k in ("fps", "mbps", "loss", "rtt_ms", "jitter_ms", "pacing_ms", "draw_ms"):
             try:
                 out[k] = float(v)
             except ValueError:
                 pass
-        elif k in ("lost", "fec_fail", "hidden"):
+        elif k in ("lost", "fec_fail", "hidden", "net_lost", "local_drop", "upscale", "skipped"):
             out[k] = int(v) if v.lstrip("-").isdigit() else 0
         elif k in ("decode", "res"):
             out[k] = v
@@ -150,7 +151,7 @@ class StreamReport:
             self.audio = line[6:]
         elif line.startswith("PAD "):
             self.pads.append(line[4:])
-            del self.pads[:-8]
+            del self.pads[:-16]
 
     def on_watchdog(self, state: str, reason: str, kbps: float, recoveries: int) -> None:
         if state == "streaming" and self.first_frame is None:
@@ -194,6 +195,7 @@ class StreamReport:
         fps = [s["fps"] for s in self.stats if "fps" in s]
         mbps = [s["mbps"] for s in self.stats if s.get("mbps")]
         loss = [s["loss"] for s in self.stats if "loss" in s]
+        minutes = max(played_s / 60.0, 1 / 6)
         rtt = [s["rtt_ms"] for s in self.stats if s.get("rtt_ms")]
         last = self.stats[-1] if self.stats else {}
         target_fps = int(self.settings.get("fps") or 60)
@@ -210,9 +212,16 @@ class StreamReport:
             "fps_min": round(min(fps), 1) if fps else None,
             "fps_target": target_fps,
             "mbps_avg": round(avg_mbps, 1) if avg_mbps is not None else None,
+            # Each STATS line carries a 0.2 s snapshot of loss: the average says
+            # how the network was; one bad snapshot isn't a lossy stream.
+            "loss_avg_pct": round(sum(loss) / len(loss) * 100, 2) if loss else None,
             "loss_max_pct": round(max(loss) * 100, 2) if loss else None,
-            "rtt_ms": round(sum(rtt) / len(rtt), 1) if rtt else None,
+            "rtt_ms": round(sum(rtt) / len(rtt), 1) if rtt else None,  # measured when connecting
             "frames_lost": int(last.get("lost", 0)) if last else None,
+            "net_lost": int(last["net_lost"]) if "net_lost" in last else None,
+            "local_dropped": int(last["local_drop"]) if "local_drop" in last else None,
+            "unrepaired_per_min": round(int(last.get("fec_fail", 0)) / minutes, 2) if last and self.first_frame else None,
+            "draw_ms": round(sum(s.get("draw_ms", 0) for s in self.stats) / len(self.stats), 1) if self.stats and "draw_ms" in last else None,
             "jitter_ms": round(max(s.get("jitter_ms", 0) for s in self.stats), 1) if self.stats else None,
             "pacing_ms": round(sum(s.get("pacing_ms", 0) for s in self.stats) / len(self.stats), 1) if self.stats else None,
             "fec_failures": int(last.get("fec_fail", 0)) if last else None,
@@ -222,7 +231,8 @@ class StreamReport:
             "reconnects": self.recoveries,
             "faults": self.faults[-10:],
             "audio": self.audio,
-            "controllers": self.pads,
+            "controllers": list(dict.fromkeys(self.pads)),
+            "controller_reconnects": max(0, len(self.pads) - len(set(self.pads))),
             "quit": {"code": self.quit_code, "text": self.quit_text} if self.quit_code is not None else None,
             "final": {"state": self.final_state, "reason": self.final_reason},
             "played": self.played,
@@ -242,10 +252,22 @@ def grade(s: dict) -> tuple[str, list[str]]:
         score -= max(0.0, (0.98 - ratio)) * 150
         if ratio < 0.9:
             tips.append("Frames were dropped. Try 5 GHz Wi-Fi or a cable, or a lower bitrate.")
-    loss = s.get("loss_max_pct")
+    loss = s.get("loss_avg_pct")
+    if loss is None and s.get("loss_avg_pct", "absent") == "absent":
+        loss = s.get("loss_max_pct")  # summaries from before v1.21
     if loss is not None and loss > 1:
         score -= min(40.0, loss * 4)
-        tips.append(f"Up to {loss:g}% of packets were lost. That's the network: Wi-Fi interference, distance, or a busy connection.")
+        tips.append(f"{loss:g}% of packets were lost on average. That's the network: Wi-Fi interference, distance, or a busy connection.")
+    upm = s.get("unrepaired_per_min")
+    if upm is not None and upm > 0.2:
+        score -= min(25.0, upm * 20)
+        tips.append(f"{upm:g} frames a minute couldn't be repaired and needed a fresh keyframe (a short freeze each). "
+                    "Away from home, a lower bitrate (20-25 Mbps) and HEVC make that rarer.")
+    local, net = s.get("local_dropped") or 0, s.get("net_lost") or 0
+    if local > 30 and local > net:
+        score -= 10
+        tips.append(f"{local} frames were dropped on this PC because drawing fell behind. Set Upscaling to Sharp or Off, "
+                    "and avoid opening other windows over the stream.")
     if s.get("reconnects"):
         score -= 15 * s["reconnects"]
         tips.append("The stream reconnected during play. A steadier connection (cable or 5 GHz) helps most.")
@@ -255,7 +277,7 @@ def grade(s: dict) -> tuple[str, list[str]]:
     rtt = s.get("rtt_ms")
     if rtt is not None and rtt > 40:
         score -= 10
-        tips.append(f"Round trip to the console was {rtt:g} ms. Through PSN that's normal; at home, try a cable.")
+        tips.append(f"Round trip to the console was {rtt:g} ms (measured when connecting). Through PSN that's normal; at home, try a cable.")
     if not s.get("played"):
         return "None", tips
     g = "Excellent" if score >= 90 else "Good" if score >= 75 else "Fair" if score >= 55 else "Poor"

@@ -145,3 +145,39 @@ def test_psn_regist_failure_is_explained():
 
     e = report.explain("The Console Registration using PSN has failed")
     assert "PSN handshake" in e.title
+
+
+def test_one_lossy_snapshot_doesnt_make_a_poor_stream():
+    import time as _t
+    from psrelay.core import report
+
+    r = report.StreamReport("PS5", settings={"fps": 30})
+    r.first_frame = _t.time() - 600
+    for i in range(100):
+        loss = "0.2006" if i == 3 else "0.0000"
+        r.feed_line(f"STATS fps=30.0 mbps=20.0 loss={loss} lost=0 net_lost=0 local_drop=0 rtt_ms=20.0 decode=hw res=1920x1080 jitter_ms=1.0 pacing_ms=2.0 fec_fail=0 hidden=0 draw_ms=3.0 upscale=1 skipped=0")
+    s = r.summary()
+    assert s["loss_avg_pct"] < 1 and s["loss_max_pct"] > 20
+    assert s["grade"] in ("Excellent", "Good")
+
+
+def test_pads_listed_once_and_user_close_is_user():
+    from psrelay.core import report
+
+    r = report.StreamReport("PS5")
+    for _ in range(4):
+        r.feed_line("PAD DualSense Wireless Controller")
+    r.feed_line("QUIT 0 You closed the stream")
+    s = r.summary()
+    assert s["controllers"] == ["DualSense Wireless Controller"] and s["controller_reconnects"] == 3
+    assert s["ending"]["kind"] == "user"
+
+
+def test_local_drops_get_their_own_tip():
+    import time as _t
+    from psrelay.core import report
+
+    r = report.StreamReport("PS5", settings={"fps": 60})
+    r.first_frame = _t.time() - 300
+    r.feed_line("STATS fps=59.0 mbps=20.0 loss=0.0000 lost=120 net_lost=5 local_drop=115 rtt_ms=20.0 decode=hw res=1920x1080 jitter_ms=1.0 pacing_ms=2.0 fec_fail=0 hidden=0 draw_ms=14.0 upscale=2 skipped=0")
+    assert any("dropped on this PC" in t for t in r.summary()["tips"])

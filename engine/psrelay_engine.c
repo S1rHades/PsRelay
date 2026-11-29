@@ -71,6 +71,8 @@ typedef struct {
 	bool pacing_adaptive; // adaptive frame pacing (else: show each frame the moment it's decoded)
 	int upscale; // 0 bilinear (fastest), 1 sharp (EWA Lanczos sharp), 2 enhanced (high-quality + debanding)
 	bool hide_broken; // keep the last good picture after an unrecoverable frame
+	int menu_hold_ms; // hold Options this long: PSRelay's Control Center (0 = off)
+	int overlay; // performance strip: 0 off, 1 top (horizontal), 2 left (vertical)
 	// Through PSN (away from home): set when duid is
 	char psn_token[8192];
 	uint8_t psn_account_id[CHIAKI_PSN_ACCOUNT_ID_SIZE];
@@ -84,7 +86,7 @@ typedef struct {
 } Config;
 
 static Config cfg = {
-	.pacing_adaptive = true, .upscale = 1, .hide_broken = true,
+	.pacing_adaptive = true, .upscale = 1, .hide_broken = true, .menu_hold_ms = 600,
 	.ps5 = true, .width = 1920, .height = 1080, .fps = 60, .bitrate_kbps = 30000,
 	.codec = CHIAKI_CODEC_H265, .decoder = "vulkan",
 };
@@ -139,6 +141,8 @@ static void read_stdin_config(void)
 		else if(!strcmp(k, "pacing")) cfg.pacing_adaptive = strcmp(v, "low_latency") != 0;
 		else if(!strcmp(k, "upscale")) cfg.upscale = !strcmp(v, "off") ? 0 : !strcmp(v, "enhanced") ? 2 : 1;
 		else if(!strcmp(k, "hide_broken")) cfg.hide_broken = atoi(v) != 0;
+		else if(!strcmp(k, "menu_hold_ms")) cfg.menu_hold_ms = atoi(v);
+		else if(!strcmp(k, "overlay")) cfg.overlay = atoi(v);
 		else if(!strcmp(k, "psn_token")) snprintf(cfg.psn_token, sizeof(cfg.psn_token), "%s", v);
 		else if(!strcmp(k, "duid")) snprintf(cfg.duid, sizeof(cfg.duid), "%s", v);
 		else if(!strcmp(k, "psn_account_id"))
@@ -160,6 +164,7 @@ static HANDLE frame_event;
 
 static ChiakiLog engine_log;
 static volatile LONG64 video_bytes; // video bytes received since the last STATS line
+static volatile LONG64 video_bytes_1s; // ... since the last performance strip update
 static ChiakiSession session;
 static bool session_started;
 static atomic_bool session_running;
@@ -179,10 +184,20 @@ static atomic_int frames_rendered;
 static atomic_bool hold_broken;
 static double hold_since;
 static atomic_int fec_failures, frames_hidden;
+static int map_failures, render_failures; // render thread only
 static struct pl_render_params render_params;
+static void set_upscale(int level);
 static int total_lost;
+#define DECODE_QUEUE 128 // ~2 s at 60 fps; it's normally 0-1 deep
+typedef struct { uint8_t *data; size_t size; int32_t lost; bool recovered; } QueuedFrame;
+static QueuedFrame dq[DECODE_QUEUE];
+static int dq_head, dq_len;
+static SRWLOCK dq_lock = SRWLOCK_INIT;
+static CONDITION_VARIABLE dq_cond = CONDITION_VARIABLE_INIT;
+static atomic_int net_lost, local_dropped; // frames lost on the network / dropped on this PC
 
 static atomic_int exit_code;
+static atomic_bool user_closed; // the stream window was closed (Alt+F4, or PSRelay's Disconnect)
 
 // QUIT <code> <reason>: 0 = the stream ended normally, 1 = couldn't start,
 // 2 = dropped or refused. The process exits with the same code, so PSRelay's
@@ -200,6 +215,11 @@ static void engine_quit(int code, const char *text)
 // ---------------------------------------------------------------------------
 // Window
 // ---------------------------------------------------------------------------
+#define WM_STRIP_UPDATE (WM_APP + 2)
+#define WM_STRIP_MODE (WM_APP + 3)
+static atomic_int strip_mode; // performance strip: 0 off, 1 top, 2 side
+static void strip_layout(void);
+
 static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 {
 	switch(msg)
@@ -214,10 +234,20 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 		case WM_APP + 1: // first frame: show the stream
 			ShowWindow(h, SW_SHOW);
 			SetForegroundWindow(h);
+			strip_layout();
 			return 0;
 		case WM_ERASEBKGND:
 			return 1; // Vulkan owns every pixel: no GDI flicker
+		case WM_STRIP_UPDATE:
+		case WM_MOVE:
+			strip_layout();
+			break;
+		case WM_STRIP_MODE:
+			strip_mode = (int)wp;
+			strip_layout();
+			return 0;
 		case WM_CLOSE:
+			user_closed = true; // (also set when PSRelay asks: it's the user's choice there too)
 			running = false;
 			DestroyWindow(h);
 			return 0;
@@ -269,6 +299,106 @@ static bool create_window(int w, int h)
 	// Shown with the first frame, so PSRelay's own progress screen stays
 	// visible while connecting (which takes a while through PSN).
 	return true;
+}
+
+// ---------------------------------------------------------------------------
+// Performance strip: one small line of live numbers over the stream's corner
+// (horizontal at the top, or stacked down the left side). It's a separate
+// see-through, click-through window drawn with GDI once a second, so the
+// Vulkan frames are untouched and it costs nothing per frame.
+// ---------------------------------------------------------------------------
+static HWND strip_hwnd;
+static wchar_t strip_text[256];
+static SRWLOCK strip_lock = SRWLOCK_INIT;
+static HFONT strip_font;
+
+static LRESULT CALLBACK strip_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
+{
+	if(msg == WM_PAINT)
+	{
+		PAINTSTRUCT ps;
+		HDC dc = BeginPaint(h, &ps);
+		RECT r;
+		GetClientRect(h, &r);
+		HBRUSH bg = CreateSolidBrush(RGB(8, 10, 16));
+		FillRect(dc, &r, bg);
+		DeleteObject(bg);
+		SetBkMode(dc, TRANSPARENT);
+		SetTextColor(dc, RGB(236, 240, 248));
+		HGDIOBJ old = SelectObject(dc, strip_font);
+		wchar_t text[256];
+		AcquireSRWLockShared(&strip_lock);
+		wcscpy(text, strip_text);
+		ReleaseSRWLockShared(&strip_lock);
+		InflateRect(&r, -8, -3);
+		DrawTextW(dc, text, -1, &r, DT_LEFT | DT_TOP | DT_NOPREFIX);
+		SelectObject(dc, old);
+		EndPaint(h, &ps);
+		return 0;
+	}
+	if(msg == WM_NCHITTEST)
+		return HTTRANSPARENT;
+	return DefWindowProcW(h, msg, wp, lp);
+}
+
+// Main (window) thread: place and size the strip for its text, or hide it.
+static void strip_layout(void)
+{
+	if(!strip_hwnd)
+		return;
+	if(!strip_mode || !IsWindowVisible(hwnd))
+	{
+		ShowWindow(strip_hwnd, SW_HIDE);
+		return;
+	}
+	wchar_t text[256];
+	AcquireSRWLockShared(&strip_lock);
+	wcscpy(text, strip_text);
+	ReleaseSRWLockShared(&strip_lock);
+	if(!text[0])
+		return;
+	HDC dc = GetDC(strip_hwnd);
+	HGDIOBJ old = SelectObject(dc, strip_font);
+	RECT tr = {0, 0, 0, 0};
+	DrawTextW(dc, text, -1, &tr, DT_CALCRECT | DT_NOPREFIX);
+	SelectObject(dc, old);
+	ReleaseDC(strip_hwnd, dc);
+	POINT p = {0, 0};
+	ClientToScreen(hwnd, &p);
+	SetWindowPos(strip_hwnd, HWND_TOP, p.x + 10, p.y + 10, tr.right + 16, tr.bottom + 6,
+			SWP_NOACTIVATE | SWP_SHOWWINDOW);
+	InvalidateRect(strip_hwnd, NULL, FALSE);
+}
+
+static void create_strip(void)
+{
+	WNDCLASSW wc = {0};
+	wc.lpfnWndProc = strip_proc;
+	wc.hInstance = GetModuleHandleW(NULL);
+	wc.lpszClassName = L"PSRelayStrip";
+	wc.hCursor = LoadCursor(NULL, IDC_ARROW);
+	RegisterClassW(&wc);
+	strip_font = CreateFontW(-13, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+			OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+	// Owned by the stream window: stays just above it, never takes focus or clicks.
+	strip_hwnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+			wc.lpszClassName, L"", WS_POPUP, 0, 0, 10, 10, hwnd, NULL, wc.hInstance, NULL);
+	if(strip_hwnd)
+		SetLayeredWindowAttributes(strip_hwnd, 0, 200, LWA_ALPHA);
+}
+
+// Render thread, once a second.
+static void strip_set(double fps, double mbps, double rtt, int net, int local, double draw, bool hw)
+{
+	if(!strip_mode || !strip_hwnd)
+		return;
+	const wchar_t *sep = strip_mode == 2 ? L"\n" : L"   ";
+	AcquireSRWLockExclusive(&strip_lock);
+	_snwprintf(strip_text, 255, L"%.0f fps%ls%.1f Mbps%ls%.0f ms%lslost %d \u00B7 dropped %d%lsdraw %.1f ms%ls%ls",
+			fps, sep, mbps, sep, rtt, sep, net, local, sep, draw, sep, hw ? L"HW decode" : L"SW decode");
+	strip_text[255] = 0;
+	ReleaseSRWLockExclusive(&strip_lock);
+	PostMessageW(hwnd, WM_STRIP_UPDATE, 0, 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -352,19 +482,7 @@ static bool init_vulkan(void)
 	renderer = pl_renderer_create(plog, vk->gpu);
 	// Upscaling when the stream is smaller than the window (e.g. 1080p on a
 	// 1440p/4K screen, or a 720p stream). Same frame cost when sizes match.
-	if(cfg.upscale == 0)
-		render_params = pl_render_fast_params;
-	else if(cfg.upscale == 2)
-	{
-		render_params = pl_render_high_quality_params; // EWA Lanczos sharp + debanding
-		render_params.peak_detect_params = NULL;        // SDR stream: no HDR analysis needed
-	}
-	else
-	{
-		render_params = pl_render_default_params;
-		render_params.upscaler = &pl_filter_ewa_lanczossharp;
-		render_params.peak_detect_params = NULL;
-	}
+	set_upscale(cfg.upscale);
 	return renderer != NULL;
 }
 
@@ -512,7 +630,28 @@ static bool dump_frame(AVFrame *f, const char *path)
 	return ok;
 }
 
-static void present(AVFrame *f)
+static int upscale_level;
+
+static void set_upscale(int level)
+{
+	upscale_level = level;
+	if(level == 0)
+		render_params = pl_render_fast_params;
+	else if(level == 2)
+	{
+		render_params = pl_render_high_quality_params; // EWA Lanczos sharp + debanding
+		render_params.peak_detect_params = NULL;        // SDR stream: no HDR analysis needed
+	}
+	else
+	{
+		render_params = pl_render_default_params;
+		render_params.upscaler = &pl_filter_ewa_lanczossharp;
+		render_params.peak_detect_params = NULL;
+	}
+}
+
+// Returns false if the frame couldn't be shown (it's skipped, never drawn black).
+static bool present(AVFrame *f)
 {
 	pl_gpu gpu = vk->gpu;
 	if(resized)
@@ -522,24 +661,35 @@ static void present(AVFrame *f)
 		if(w > 0 && h > 0)
 			pl_swapchain_resize(swapchain, &w, &h);
 	}
-	struct pl_swapchain_frame swf;
-	if(!pl_swapchain_start_frame(swapchain, &swf))
-		return; // minimised / not visible: drop the frame, keep decoding
-	struct pl_frame target;
-	pl_frame_from_swapchain(&target, &swf);
+	// Map the decoded picture first: if that fails, skip this frame and keep
+	// the last one on screen. (Before, a swapchain image was taken first and
+	// submitted undrawn, which showed as a black flash across the screen.)
 	struct pl_frame img;
 	if(!pl_map_avframe_ex(gpu, &img, pl_avframe_params(.frame = f, .tex = plane_tex)))
 	{
-		pl_swapchain_submit_frame(swapchain);
-		pl_swapchain_swap_buffers(swapchain);
-		return;
+		map_failures++;
+		return false;
 	}
+	struct pl_swapchain_frame swf;
+	if(!pl_swapchain_start_frame(swapchain, &swf))
+	{
+		pl_unmap_avframe(gpu, &img);
+		return false; // minimised / not visible: drop the frame, keep decoding
+	}
+	struct pl_frame target;
+	pl_frame_from_swapchain(&target, &swf);
 	// Letterbox to the stream's aspect ratio; black around it.
 	pl_rect2df_aspect_copy(&target.crop, &img.crop, 0.0f);
-	pl_render_image(renderer, &img, &target, &render_params);
+	if(!pl_render_image(renderer, &img, &target, &render_params))
+	{
+		// Never present an undrawn image: draw it again the simplest way.
+		render_failures++;
+		pl_render_image(renderer, &img, &target, &pl_render_fast_params);
+	}
 	pl_swapchain_submit_frame(swapchain);
 	pl_swapchain_swap_buffers(swapchain);
 	pl_unmap_avframe(gpu, &img);
+	return true;
 }
 
 static double now_ms(void)
@@ -580,14 +730,15 @@ static DWORD WINAPI render_thread(LPVOID arg)
 	(void)arg;
 	const double frame_ms = 1000.0 / (cfg.fps > 0 ? cfg.fps : 60);
 	double last_stats = now_ms(), last_arrival = 0, last_present = 0;
-	double jitter = 0, wait_sum = 0;
-	int count = 0, waits = 0;
+	double jitter = 0, wait_sum = 0, draw_ms = 0, last_strip = now_ms();
+	int count = 0, waits = 0, slow_draws = 0, count1 = 0;
 	while(running)
 	{
 		WaitForSingleObject(frame_event, 100);
 		int32_t lost = 0;
 		ChiakiFfmpegFrame fr = chiaki_ffmpeg_decoder_pull_frame(&decoder, &lost);
 		total_lost += lost;
+		local_dropped += lost; // decoded but never shown (drawing fell behind)
 		if(!fr.frame)
 			continue;
 
@@ -634,6 +785,7 @@ static DWORD WINAPI render_thread(LPVOID arg)
 				int32_t l2 = 0;
 				ChiakiFfmpegFrame newer = chiaki_ffmpeg_decoder_pull_frame(&decoder, &l2);
 				total_lost += l2;
+				local_dropped += l2;
 				if(newer.frame) // a newer frame arrived meanwhile: never show a stale one
 				{
 					av_frame_free(&fr.frame);
@@ -644,12 +796,37 @@ static DWORD WINAPI render_thread(LPVOID arg)
 
 		if(frames_rendered == 0)
 			SendMessageW(hwnd, WM_APP + 1, 0, 0);
+		double t0 = now_ms();
 		present(fr.frame);
 		last_present = now_ms();
+		// GPU too slow for the chosen upscaler (e.g. "enhanced" at 60 fps on
+		// a laptop's integrated graphics)? Drawing would fall behind and
+		// frames would be dropped: step down one level, once per level.
+		draw_ms = draw_ms * 0.9 + (last_present - t0) * 0.1;
+		if(!cfg.test_file && upscale_level > 0 && draw_ms > frame_ms * 0.8 && ++slow_draws > cfg.fps * 3)
+		{
+			set_upscale(upscale_level - 1);
+			fprintf(stderr, "[psrelay] drawing took %.1f ms of a %.1f ms frame: upscaling lowered to %s\n",
+					draw_ms, frame_ms, upscale_level == 1 ? "sharp" : "off");
+			slow_draws = 0;
+			draw_ms = 0;
+		}
+		else if(draw_ms <= frame_ms * 0.8)
+			slow_draws = 0;
 		int n = ++frames_rendered;
 		if(n == 1)
 			say("FIRST_FRAME %dx%d decode=%s", fr.frame->width, fr.frame->height, hw_decode ? "hw" : "sw");
 		count++;
+		count1++;
+		double secs1 = (last_present - last_strip) / 1000.0;
+		if(secs1 >= 1.0)
+		{
+			uint64_t b1 = (uint64_t)InterlockedExchange64(&video_bytes_1s, 0);
+			strip_set(count1 / secs1, b1 * 8.0 / secs1 / 1e6, session_running ? session.rtt_us / 1000.0 : 0,
+					(int)net_lost, (int)local_dropped, draw_ms, hw_decode);
+			count1 = 0;
+			last_strip = last_present;
+		}
 		double secs = (last_present - last_stats) / 1000.0;
 		if(secs >= 5.0)
 		{
@@ -664,9 +841,9 @@ static DWORD WINAPI render_thread(LPVOID arg)
 				loss = session.stream_connection.congestion_control.packet_loss;
 				rtt = session.rtt_us / 1000.0;
 			}
-			say("STATS fps=%.1f mbps=%.1f loss=%.4f lost=%d rtt_ms=%.1f decode=%s res=%dx%d jitter_ms=%.1f pacing_ms=%.1f fec_fail=%d hidden=%d",
-					count / secs, mbps, loss, total_lost, rtt, hw_decode ? "hw" : "sw", fr.frame->width, fr.frame->height,
-					jitter, waits ? wait_sum / waits : 0.0, (int)fec_failures, (int)frames_hidden);
+			say("STATS fps=%.1f mbps=%.1f loss=%.4f lost=%d net_lost=%d local_drop=%d rtt_ms=%.1f decode=%s res=%dx%d jitter_ms=%.1f pacing_ms=%.1f fec_fail=%d hidden=%d draw_ms=%.1f upscale=%d skipped=%d",
+					count / secs, mbps, loss, (int)net_lost + (int)local_dropped, (int)net_lost, (int)local_dropped, rtt, hw_decode ? "hw" : "sw", fr.frame->width, fr.frame->height,
+					jitter, waits ? wait_sum / waits : 0.0, (int)fec_failures, (int)frames_hidden, draw_ms, upscale_level, map_failures + render_failures);
 			count = 0;
 			waits = 0;
 			wait_sum = 0;
@@ -779,6 +956,70 @@ static int16_t bigger(int16_t a, int16_t b)
 
 // Buttons, sticks and triggers from every connected controller, merged.
 // Touches are kept as they are (they come from touchpad events).
+// Hold Options: PSRelay's Control Center ("MENU" on stdout). The PS5 only
+// gets Options when it's released before the hold time, as a short tap, so
+// holding it for the menu never pauses the game behind it.
+static double options_down_at, options_tap_until;
+static bool options_menu_fired;
+
+static double input_now_ms(void)
+{
+	return (double)SDL_GetPerformanceCounter() * 1000.0 / (double)SDL_GetPerformanceFrequency();
+}
+
+// Applies the hold gesture to the raw buttons. Returns true while it needs
+// polling (Options held, or a tap still being sent).
+static bool options_gesture(uint32_t *buttons)
+{
+	if(cfg.menu_hold_ms <= 0)
+		return false;
+	double now = input_now_ms();
+	bool held = (*buttons & CHIAKI_CONTROLLER_BUTTON_OPTIONS) != 0;
+	*buttons &= ~(uint32_t)CHIAKI_CONTROLLER_BUTTON_OPTIONS;
+	if(held)
+	{
+		if(options_down_at == 0)
+		{
+			options_down_at = now;
+			options_menu_fired = false;
+		}
+		else if(!options_menu_fired && now - options_down_at >= cfg.menu_hold_ms)
+		{
+			options_menu_fired = true;
+			say("MENU");
+		}
+	}
+	else if(options_down_at != 0)
+	{
+		if(!options_menu_fired)
+			options_tap_until = now + 80.0; // a normal press: pass it on
+		options_down_at = 0;
+	}
+	if(options_tap_until > now)
+		*buttons |= CHIAKI_CONTROLLER_BUTTON_OPTIONS;
+	// Holding PS works too (the PS5 still gets the PS button as usual).
+	static double ps_down_at;
+	static bool ps_fired;
+	if(*buttons & CHIAKI_CONTROLLER_BUTTON_PS)
+	{
+		if(ps_down_at == 0)
+		{
+			ps_down_at = now;
+			ps_fired = false;
+		}
+		else if(!ps_fired && now - ps_down_at >= cfg.menu_hold_ms)
+		{
+			ps_fired = true;
+			say("MENU");
+		}
+	}
+	else
+		ps_down_at = 0;
+	return options_down_at != 0 || options_tap_until > now || ps_down_at != 0;
+}
+
+static bool options_polling;
+
 static void rebuild_pad_state(void)
 {
 	static const struct { SDL_GameControllerButton sdl; uint32_t ps; } map[] = {
@@ -819,6 +1060,7 @@ static void rebuild_pad_state(void)
 		rx = bigger(rx, SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_RIGHTX));
 		ry = bigger(ry, SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_RIGHTY));
 	}
+	options_polling = options_gesture(&buttons);
 	pad_state.buttons = buttons;
 	pad_state.l2_state = (uint8_t)(l2 > 255 ? 255 : l2);
 	pad_state.r2_state = (uint8_t)(r2 > 255 ? 255 : r2);
@@ -903,10 +1145,12 @@ static DWORD WINAPI input_thread(LPVOID arg)
 				changed |= handle_sdl_event(&e);
 			while(SDL_PollEvent(&e));
 		}
-		if(changed)
+		if(changed || options_polling)
 		{
+			uint32_t before = pad_state.buttons;
 			rebuild_pad_state();
-			if(session_live)
+			// (when only the hold timer ticked and nothing changed, send nothing)
+			if(session_live && (changed || before != pad_state.buttons))
 				chiaki_session_set_controller_state(&session, &pad_state);
 		}
 		int l = atomic_exchange(&rumble_left, -1), r = atomic_exchange(&rumble_right, -1);
@@ -953,6 +1197,7 @@ static int test_input(void)
 	SDL_Joystick *j = SDL_GameControllerGetJoystick(pads[0]);
 	SDL_JoystickSetVirtualButton(j, SDL_CONTROLLER_BUTTON_A, 1);
 	SDL_JoystickSetVirtualButton(j, SDL_CONTROLLER_BUTTON_GUIDE, 1);
+	SDL_JoystickSetVirtualButton(j, SDL_CONTROLLER_BUTTON_START, 1); // held: kept for the menu gesture
 	SDL_JoystickSetVirtualAxis(j, SDL_CONTROLLER_AXIS_TRIGGERLEFT, 32767);
 	SDL_JoystickSetVirtualAxis(j, SDL_CONTROLLER_AXIS_LEFTX, -32768);
 	SDL_GameControllerUpdate();
@@ -960,7 +1205,7 @@ static int test_input(void)
 		handle_sdl_event(&e);
 	rebuild_pad_state();
 	bool ok = (pad_state.buttons & CHIAKI_CONTROLLER_BUTTON_CROSS) && (pad_state.buttons & CHIAKI_CONTROLLER_BUTTON_PS)
-		&& !(pad_state.buttons & CHIAKI_CONTROLLER_BUTTON_MOON) && pad_state.l2_state >= 250 && pad_state.r2_state == 0
+		&& !(pad_state.buttons & CHIAKI_CONTROLLER_BUTTON_MOON) && !(pad_state.buttons & CHIAKI_CONTROLLER_BUTTON_OPTIONS) && pad_state.l2_state >= 250 && pad_state.r2_state == 0
 		&& pad_state.left_x <= -32000 && pad_state.right_x == 0;
 	say("%s buttons=0x%x l2=%u r2=%u lx=%d rx=%d", ok ? "INPUT_OK" : "INPUT_FAILED", pad_state.buttons,
 			pad_state.l2_state, pad_state.r2_state, pad_state.left_x, pad_state.right_x);
@@ -986,8 +1231,11 @@ static void event_cb(ChiakiEvent *e, void *user)
 			break;
 		case CHIAKI_EVENT_QUIT:
 			session_live = false;
-			engine_quit(chiaki_quit_reason_is_error(e->quit.reason) ? 2 : 0,
-					e->quit.reason_str ? e->quit.reason_str : chiaki_quit_reason_string(e->quit.reason));
+			if(!chiaki_quit_reason_is_error(e->quit.reason) && user_closed)
+				engine_quit(0, "You closed the stream");
+			else
+				engine_quit(chiaki_quit_reason_is_error(e->quit.reason) ? 2 : 0,
+						e->quit.reason_str ? e->quit.reason_str : chiaki_quit_reason_string(e->quit.reason));
 			break;
 		case CHIAKI_EVENT_LOGIN_PIN_REQUEST:
 			engine_quit(2, "This console asks for a login PIN, which PSRelay's engine doesn't support yet");
@@ -1009,11 +1257,74 @@ static void event_cb(ChiakiEvent *e, void *user)
 	}
 }
 
-// Counts the video that arrives (for the STATS bitrate), then decodes it.
+// ---------------------------------------------------------------------------
+// Decode thread. libchiaki hands over each frame on its network thread. If
+// that thread also decoded (FFmpeg's send_packet), any hold-up in decoding or
+// drawing (a slow GPU, a window over the stream) stalled packet reception:
+// Windows then dropped packets and frames had to be recovered with a new
+// keyframe. Now the network thread only copies the frame into a queue and
+// goes straight back to receiving; this thread feeds the decoder.
+// ---------------------------------------------------------------------------
+
+// Counts the video that arrives (for the STATS bitrate) and queues it.
 static bool video_sample_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost, bool frame_recovered, void *user)
 {
+	(void)user;
 	InterlockedExchangeAdd64(&video_bytes, (LONG64)buf_size);
-	return chiaki_ffmpeg_decoder_video_sample_cb(buf, buf_size, frames_lost, frame_recovered, user);
+	InterlockedExchangeAdd64(&video_bytes_1s, (LONG64)buf_size);
+	if(frames_lost > 0)
+		net_lost += frames_lost;
+	uint8_t *copy = malloc(buf_size + AV_INPUT_BUFFER_PADDING_SIZE);
+	if(!copy)
+		return false;
+	memcpy(copy, buf, buf_size);
+	memset(copy + buf_size, 0, AV_INPUT_BUFFER_PADDING_SIZE);
+	AcquireSRWLockExclusive(&dq_lock);
+	if(dq_len == DECODE_QUEUE)
+	{
+		// Decoding is 2 s behind: drop the oldest frame (the console is told
+		// through the lost count and recovers with a keyframe).
+		free(dq[dq_head].data);
+		dq_head = (dq_head + 1) % DECODE_QUEUE;
+		dq_len--;
+		local_dropped++;
+		frames_lost++;
+	}
+	dq[(dq_head + dq_len) % DECODE_QUEUE] = (QueuedFrame){ copy, buf_size, frames_lost, frame_recovered };
+	dq_len++;
+	ReleaseSRWLockExclusive(&dq_lock);
+	WakeConditionVariable(&dq_cond);
+	return true;
+}
+
+static DWORD WINAPI decode_thread(LPVOID arg)
+{
+	(void)arg;
+	while(true)
+	{
+		AcquireSRWLockExclusive(&dq_lock);
+		while(running && dq_len == 0)
+			SleepConditionVariableSRW(&dq_cond, &dq_lock, 100, 0);
+		if(!running && dq_len == 0)
+		{
+			ReleaseSRWLockExclusive(&dq_lock);
+			break;
+		}
+		QueuedFrame f = dq[dq_head];
+		dq_head = (dq_head + 1) % DECODE_QUEUE;
+		dq_len--;
+		ReleaseSRWLockExclusive(&dq_lock);
+		if(!running)
+		{
+			free(f.data);
+			continue;
+		}
+		bool ok = chiaki_ffmpeg_decoder_video_sample_cb(f.data, f.size, f.lost, f.recovered, &decoder);
+		free(f.data);
+		if(!ok && session_running)
+			chiaki_session_request_idr(&session); // what libchiaki would do after a failed frame
+	}
+	return 0;
 }
 
 static const char *psn_error_text(ChiakiErrorCode err)
@@ -1084,26 +1395,37 @@ static DWORD WINAPI session_thread(LPVOID arg)
 	if(psn)
 	{
 		connecting_psn = true;
+		double t_phase = now_ms(), t_start = t_phase;
+#define PHASE(name) do { double t_ = now_ms(); fprintf(stderr, "[psrelay] %s took %.0f ms\n", name, t_ - t_phase); t_phase = t_; } while(0)
 		uint8_t duid[128];
 		size_t duid_len = hex_to_bytes(cfg.duid, duid, sizeof(duid));
 		ChiakiErrorCode err = chiaki_holepunch_upnp_discover(holepunch);
+		PHASE("router discovery (UPnP)");
 		if(err == CHIAKI_ERR_SUCCESS)
 		{
 			say("STATUS Asking PSN for your PS5");
 			err = chiaki_holepunch_session_create(holepunch);
+			PHASE("PSN session create");
 		}
 		if(err == CHIAKI_ERR_SUCCESS)
+		{
 			err = holepunch_session_create_offer(holepunch);
+			PHASE("connection offer");
+		}
 		if(err == CHIAKI_ERR_SUCCESS)
 		{
 			say("STATUS Waiting for your PS5 to answer");
 			err = chiaki_holepunch_session_start(holepunch, duid, cfg.ps5 ? CHIAKI_HOLEPUNCH_CONSOLE_TYPE_PS5 : CHIAKI_HOLEPUNCH_CONSOLE_TYPE_PS4);
+			PHASE("PS5 answer");
 		}
 		if(err == CHIAKI_ERR_SUCCESS)
 		{
 			say("STATUS Opening a connection to your PS5. Through PSN this can take up to a minute");
 			err = chiaki_holepunch_session_punch_hole(holepunch, CHIAKI_HOLEPUNCH_PORT_TYPE_CTRL);
+			PHASE("direct connection (hole punch)");
 		}
+		fprintf(stderr, "[psrelay] PSN connection took %.0f ms in all\n", now_ms() - t_start);
+#undef PHASE
 		connecting_psn = false;
 		(void)duid_len;
 		if(err != CHIAKI_ERR_SUCCESS)
@@ -1166,6 +1488,8 @@ static DWORD WINAPI test_feed_thread(LPVOID arg)
 		{
 			video_sample_cb(out, (size_t)out_size, 0, false, &decoder);
 			Sleep(1000 / (cfg.fps > 0 ? cfg.fps : 60));
+			while(running && dq_len > 4) // a slow (software) GPU: never drop test frames
+				Sleep(2);
 		}
 	}
 	uint8_t *out;
@@ -1180,6 +1504,26 @@ static DWORD WINAPI test_feed_thread(LPVOID arg)
 }
 
 // ---------------------------------------------------------------------------
+// Commands from PSRelay after the configuration (one per line on stdin).
+// stdin closing means PSRelay itself has gone: end the stream with it.
+static DWORD WINAPI command_thread(LPVOID arg)
+{
+	(void)arg;
+	char line[256];
+	while(fgets(line, sizeof(line), stdin))
+	{
+		line[strcspn(line, "\r\n")] = 0;
+		int v;
+		if(sscanf(line, "OVERLAY %d", &v) == 1)
+			PostMessageW(hwnd, WM_STRIP_MODE, (WPARAM)(v < 0 || v > 2 ? 0 : v), 0);
+		else if(!strcmp(line, "QUIT"))
+			PostMessageW(hwnd, WM_CLOSE, 0, 0);
+	}
+	if(running)
+		PostMessageW(hwnd, WM_CLOSE, 0, 0);
+	return 0;
+}
+
 int main(int argc, char **argv);
 
 // A GUI-subsystem program (no console window pops up); stdout still reaches
@@ -1228,6 +1572,10 @@ int main(int argc, char **argv)
 		say("QUIT 1 couldn't create the stream window");
 		return 1;
 	}
+	create_strip();
+	strip_mode = cfg.overlay;
+	if(!test)
+		CreateThread(NULL, 0, command_thread, NULL, 0, NULL);
 	if(!init_vulkan())
 	{
 		say("QUIT 1 Vulkan isn't available on this PC (update the graphics driver, or use the chiaki-ng engine)");
@@ -1242,6 +1590,7 @@ int main(int argc, char **argv)
 	say("READY decode=%s", hw_decode ? "hw" : "sw");
 
 	HANDLE rt = CreateThread(NULL, 0, render_thread, NULL, 0, NULL);
+	HANDLE dt = CreateThread(NULL, 0, decode_thread, NULL, 0, NULL);
 	SetThreadPriority(rt, THREAD_PRIORITY_HIGHEST);
 	HANDLE it = NULL, st = NULL;
 	if(test)
@@ -1279,6 +1628,8 @@ int main(int argc, char **argv)
 	}
 	if(it)
 		WaitForSingleObject(it, 2000);
+	WakeAllConditionVariable(&dq_cond);
+	WaitForSingleObject(dt, 3000);
 	WaitForSingleObject(rt, 3000);
 	chiaki_ffmpeg_decoder_fini(&decoder);
 	for(int i = 0; i < 4; i++)

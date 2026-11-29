@@ -79,7 +79,7 @@ def _text(lines: dict) -> str:
     return "".join(f"{k}={v}\n" for k, v in lines.items()) + "END\n"
 
 
-def connect_config(console: Console, host: dict, s: StreamSettings) -> str:
+def connect_config(console: Console, host: dict, s: StreamSettings, extra: dict | None = None) -> str:
     """The engine's stdin for a direct stream on the home network."""
     regist_key = bytes(host["regist_key"])[:16].ljust(16, b"\0")
     return _text({
@@ -88,10 +88,11 @@ def connect_config(console: Console, host: dict, s: StreamSettings) -> str:
         "morning": bytes(host["rp_key"]).hex(),
         "ps5": "1" if int(host.get("target", 1000100)) >= 1000000 else "0",
         **_stream_lines(s),
+        **(extra or {}),
     })
 
 
-def psn_config(account, duid: str, s: StreamSettings) -> str:
+def psn_config(account, duid: str, s: StreamSettings, extra: dict | None = None) -> str:
     """The engine's stdin for a stream through PSN (from anywhere).
 
     No console keys: the console pairs with this PC over the PSN tunnel as the
@@ -103,4 +104,5 @@ def psn_config(account, duid: str, s: StreamSettings) -> str:
         "psn_account_id": account.account_id,
         "duid": duid,
         **_stream_lines(s),
+        **(extra or {}),
     })

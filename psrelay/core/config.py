@@ -39,6 +39,9 @@ def app_dir() -> Path:
     return base / "PSRelay"
 
 
+OVERLAY_MODES = ("off", "top", "side")
+
+
 @dataclass
 class StreamSettings:
     bitrate_mbps: int = 30
@@ -54,6 +57,7 @@ class StreamSettings:
     pacing: str = "adaptive"  # "adaptive" (steady rhythm when the network is jittery) or "low_latency"
     upscale: str = "sharp"  # "off" (bilinear), "sharp" (EWA Lanczos sharp), "enhanced" (+ debanding)
     hide_broken: bool = True  # keep the last good picture after a frame FEC couldn't repair
+    overlay: str = "off"  # performance strip: "off", "top" (one line) or "side" (stacked, left)
 
     def normalised(self) -> "StreamSettings":
         s = StreamSettings()
@@ -69,6 +73,7 @@ class StreamSettings:
         s.pacing = self.pacing if self.pacing in ("adaptive", "low_latency") else "adaptive"
         s.upscale = self.upscale if self.upscale in ("off", "sharp", "enhanced") else "sharp"
         s.hide_broken = bool(self.hide_broken)
+        s.overlay = self.overlay if self.overlay in OVERLAY_MODES else "off"
         return s
 
 

@@ -30,8 +30,12 @@
     if (layer.focused && layer.focused !== el) layer.focused.classList.remove("focused");
     layer.focused = el;
     el.classList.add("focused");
-    const row = el.closest("[data-scroll-row]");
-    if (row) {
+    // Focus that follows the mouse never scrolls: scrolling would slide the
+    // next item under the pointer and the focus would chase it.
+    const row = opts.mouse ? null : el.closest("[data-scroll-row]");
+    if (opts.mouse) {
+      // nothing to scroll
+    } else if (row) {
       // Keep the focused card in view without a layout-thrashing scrollIntoView.
       const left = el.offsetLeft - row.clientWidth / 2 + el.clientWidth / 2;
       row.scrollTo({ left: Math.max(0, left), behavior: opts.instant ? "auto" : "smooth" });
@@ -132,13 +136,13 @@
   document.addEventListener("mouseover", (ev) => {
     const el = ev.target.closest && ev.target.closest("[data-focus]");
     const layer = top();
-    if (el && layer && layer.root.contains(el) && el !== layer.focused) setFocus(el, { silent: false });
+    if (el && layer && layer.root.contains(el) && el !== layer.focused) setFocus(el, { silent: false, mouse: true });
   });
   document.addEventListener("click", (ev) => {
     const el = ev.target.closest && ev.target.closest("[data-focus]");
     const layer = top();
     if (el && layer && layer.root.contains(el)) {
-      setFocus(el);
+      setFocus(el, { mouse: true });
       el.dispatchEvent(new CustomEvent("confirm", { bubbles: true }));
     }
   });
@@ -155,6 +159,15 @@
       const p = typeof layer.prompts === "function" ? layer.prompts(layer.focused) : layer.prompts || [];
       // Each prompt is also a button: with a mouse (or no controller at all)
       // clicking it does exactly what pressing that button would.
+      // Without a controller the bar is for the mouse: plain buttons, no
+      // key hints. "Select" and D-pad hints are left out (click the item
+      // itself), and Back comes first, on the left, where people look for it.
+      if (document.body.classList.contains("no-pad")) {
+        const shown = p.filter(([g]) => g !== "cross" && g !== "dpad");
+        shown.sort((a, b) => (b[0] === "circle") - (a[0] === "circle"));
+        el.innerHTML = shown.map(([g, label]) => `<span class="prompt mouse${g === "circle" ? " back" : ""}" role="button" data-act="${g}">${g === "circle" ? '<span class="back-arrow">‹</span>' : ""}<span>${label}</span></span>`).join("");
+        return;
+      }
       el.innerHTML = p.map(([g, label]) => `<span class="prompt" role="button" data-act="${g}">${GLYPH[g] || ""}<span>${label}</span></span>`).join("");
     },
   };
@@ -162,6 +175,7 @@
     const p = ev.target.closest && ev.target.closest(".prompt[data-act]");
     if (p) { ev.stopPropagation(); action(p.dataset.act); document.body.classList.remove("hide-cursor"); }
   }, true);
-  // The mouse's Back side button works as Circle.
+  // The mouse's Back side button and a right-click work as Circle (Back).
   document.addEventListener("mouseup", (ev) => { if (ev.button === 3) { ev.preventDefault(); action("circle"); } });
+  document.addEventListener("contextmenu", (ev) => { ev.preventDefault(); if (top() && top().onBack) top().onBack(); });
 })();

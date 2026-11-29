@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from dataclasses import asdict
 from pathlib import Path
 
@@ -222,6 +223,7 @@ class Api:
             pacing=st.get("pacing", cfg.stream.pacing),
             upscale=st.get("upscale", cfg.stream.upscale),
             hide_broken=st.get("hide_broken", cfg.stream.hide_broken),
+            overlay=st.get("overlay", cfg.stream.overlay),
         ).normalised()
         wd = data.get("watchdog")
         if isinstance(wd, dict):
@@ -303,6 +305,19 @@ class Api:
     def disconnect(self):
         self._shell.disconnect()
         return True
+
+    def set_overlay(self, mode):
+        """The performance strip (off / top / side): saved, and applied to a running stream."""
+        from ..core.config import OVERLAY_MODES
+
+        sh = self._shell
+        if mode not in OVERLAY_MODES:
+            return {"ok": False}
+        sh.cfg.stream.overlay = mode
+        sh.cfg.save()
+        if sh.session and sh.session.active:
+            sh.session.set_overlay(mode)
+        return {"ok": True, "mode": mode}
 
     def reconnect(self):
         sh = self._shell
@@ -603,7 +618,7 @@ class Shell:
     def _on_action(self, action: str):
         streaming = bool(self.session and self.session.active)
         if action == "ps_long" and streaming:
-            self.toggle_overlay()
+            self._menu_gesture()
             return
         if self.overlay_open:
             self._push(self.overlay, {"type": "nav", "action": action})
@@ -635,6 +650,9 @@ class Shell:
         return {"ok": True}
 
     def _on_stream_event(self, evt: dict):
+        if evt.get("type") == "menu":
+            self._menu_gesture()
+            return
         if evt.get("type") == "console_moved":  # new address from the router: remember it
             for c in self.cfg.consoles:
                 if c.name == evt.get("name") and not c.psn_only:
@@ -816,6 +834,15 @@ class Shell:
             pass
 
     # ---- overlay -----------------------------------------------------------
+    def _menu_gesture(self):
+        """The Control Center from a held button. The engine and PSRelay's own
+        controller reader can both report the same hold: act on it once."""
+        now = time.monotonic()
+        if now - getattr(self, "_last_menu", 0.0) < 1.0:
+            return
+        self._last_menu = now
+        self.toggle_overlay()
+
     def toggle_overlay(self):
         if self.overlay_open:
             self.hide_overlay()

@@ -118,3 +118,19 @@ def test_old_sign_in_asks_to_sign_in_again(monkeypatch):
 def test_console_missing_from_psn_account(monkeypatch):
     s, launched, events = away(monkeypatch, Console("Living Room", "192.168.1.20", "PS5-1"), consoles=[])
     assert not launched and "isn't on your PSN account" in events[-1]["reason"]
+
+
+def test_engine_extra_lines_reach_the_engine():
+    from psrelay.core import engine
+    from psrelay.core.config import Console, StreamSettings
+
+    s = StreamSettings(overlay="side")
+    c = parse(engine.connect_config(Console("PS5", "192.168.1.20", "PS5-1"), HOST, s, {"menu_hold_ms": 600, "overlay": 2}))
+    assert c["menu_hold_ms"] == "600" and c["overlay"] == "2"
+
+
+def test_overlay_setting_is_normalised():
+    from psrelay.core.config import StreamSettings
+
+    assert StreamSettings(overlay="bogus").normalised().overlay == "off"
+    assert StreamSettings(overlay="top").normalised().overlay == "top"

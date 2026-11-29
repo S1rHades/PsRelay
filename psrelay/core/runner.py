@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Callable
 
 from . import chiaki
-from .config import AppConfig, Console, app_dir
+from .config import OVERLAY_MODES, AppConfig, Console, app_dir
 from .probes import AdapterTraffic, ProcessProbe, psutil
 from .watchdog import State, Status, Watchdog
 
@@ -53,14 +53,18 @@ class ChiakiProcess:
             stdin=subprocess.PIPE if stdin_text is not None else subprocess.DEVNULL,
             creationflags=flags,
             text=True,
+            encoding="utf-8",  # chiaki-ng and the engine write UTF-8 (device names in any language)
             errors="replace",
         )
         if stdin_text is not None:
             # Connection details (including the console's keys) go over a
             # pipe, never on the command line where other programs can read them.
+            # PSRelay's engine keeps reading stdin for commands (OVERLAY n) and
+            # ends the stream if it closes, so it's kept open; chiaki-ng
+            # gets no stdin text and isn't affected.
             try:
                 self.proc.stdin.write(stdin_text)
-                self.proc.stdin.close()
+                self.proc.stdin.flush()
             except OSError:
                 pass
         self.probe = ProcessProbe(self.proc.pid)
@@ -70,6 +74,15 @@ class ChiakiProcess:
         self.video_started = False  # set from the engine's log, see VIDEO_MARKERS
         self.last_lines: list[str] = []
         threading.Thread(target=self._pump, name="chiaki-log", daemon=True).start()
+
+    def send(self, command: str) -> None:
+        """A command line for PSRelay's engine (e.g. "OVERLAY 1")."""
+        try:
+            if self.proc.stdin and not self.proc.stdin.closed:
+                self.proc.stdin.write(command + "\n")
+                self.proc.stdin.flush()
+        except (OSError, ValueError):
+            pass
 
     def _pump(self):
         # Draining the pipe matters: a full pipe would block chiaki-ng's logger
@@ -149,6 +162,8 @@ class StreamSession:
         s = cfg.stream.normalised()
         self.report = StreamReport(console.name, settings={"resolution": s.resolution, "fps": s.fps,
                                                            "bitrate_mbps": s.bitrate_mbps, "codec": s.codec})
+        if console.psn_only:
+            self.report.route = "away"  # even if it fails before a route is chosen
         self._away_restore: dict | None = None
         self._store = None
 
@@ -246,7 +261,7 @@ class StreamSession:
             return False
         self.engine = "psrelay"
         self._launch(engine.build_command(exe), self.cfg.watchdog,
-                     stdin_text=engine.connect_config(self.console, host, self.cfg.stream))
+                     stdin_text=engine.connect_config(self.console, host, self.cfg.stream, self._engine_extra()))
         return True
 
     RESIGN = ("To play through PSN, sign in to PSN once more in Settings → Consoles & Pairing. "
@@ -298,7 +313,7 @@ class StreamSession:
         wd.handshake_timeout_s = max(wd.handshake_timeout_s, self.AWAY_HANDSHAKE_S)
 
         def details():  # fresh PSN token for every (re)start
-            return engine.psn_config(psn.ensure_fresh(self.psn_account), duid, self.cfg.stream)
+            return engine.psn_config(psn.ensure_fresh(self.psn_account), duid, self.cfg.stream, self._engine_extra())
 
         self._launch(engine.build_command(self._own_engine_exe()), wd, stdin_text=details)
 
@@ -415,7 +430,21 @@ class StreamSession:
             time.sleep(1.0)
         self.on_event({"type": "notice", "level": "warn", "text": "Your PS5 didn't wake within 30 s. Trying to connect anyway."})
 
+    def _engine_extra(self) -> dict:
+        """Engine settings that aren't stream settings."""
+        return {"menu_hold_ms": int(self.cfg.ps_long_press_ms or 600),
+                "overlay": OVERLAY_MODES.index(self.cfg.stream.normalised().overlay)}
+
+    def set_overlay(self, mode: str) -> None:
+        """Show or hide the performance strip during the stream."""
+        h = self.watchdog.handle if self.watchdog else None
+        if h is not None and hasattr(h, "send") and mode in OVERLAY_MODES:
+            h.send(f"OVERLAY {OVERLAY_MODES.index(mode)}")
+
     def _engine_line(self, line: str) -> None:
+        if line.strip() == "MENU":  # Options or PS held: PSRelay's Control Center
+            self.on_event({"type": "menu"})
+            return
         self.report.feed_line(line)
         # PSRelay's engine says what it's doing while connecting through PSN.
         if line.startswith("STATUS ") and self.watchdog and self.watchdog.status.state == State.STARTING:

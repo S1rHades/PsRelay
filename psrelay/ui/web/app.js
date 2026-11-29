@@ -49,9 +49,10 @@
   function setController(info) {
     if (!info) return;
     const fam = info.family || "generic";
-    // No controller: prompts show keyboard keys, and can be clicked.
+    // No controller: the prompt bar turns into mouse buttons (Back on the left).
     GLYPH.setFamily(info.connected ? fam : "keyboard");
     document.body.classList.toggle("no-pad", !info.connected);
+    NAV.renderPrompts(); // mouse buttons without a controller, button hints with one
     $("#battery").title = info.connected ? `${info.name || FAMILY_LABEL[fam]} connected` : "No controller";
     const key = info.connected ? info.name || fam : null;
     if (key !== lastPad) {
@@ -145,18 +146,24 @@
 
   // ------------------------------------------------------- stream settings
   const codecLabel = (c) => ({ h264: "H.264", h265: "HEVC", h265_hdr: "HEVC HDR" })[c] || c;
+  // Sections, and only the rows that apply to the chosen streaming engine.
   const STREAM_ROWS = [
+    { kind: "header", label: "Picture" },
     { key: "bitrate_mbps", label: "Bitrate", help: "Locked rate. Lower it if you see blocky frames or drop-outs on Wi-Fi.", kind: "range", min: 15, max: 50, step: 5, fmt: (v) => `${v} Mbps` },
     { key: "resolution", label: "Resolution", help: "1080p needs a PS5. 720p is steadier on weak Wi-Fi.", kind: "seg", options: [[720, "720p"], [1080, "1080p"]] },
     { key: "fps", label: "Frame rate", help: "60 fps for smooth motion; 30 fps halves the bandwidth.", kind: "seg", options: [[30, "30"], [60, "60"]] },
-    { group: "root", key: "dualsense_haptics", label: "DualSense haptics", help: "Haptic feedback and adaptive triggers in games. Needs the DualSense plugged in by USB.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
-    { key: "engine", label: "Streaming engine", help: "PSRelay's own engine: picture, sound and controller, at home or through PSN from anywhere. New, so chiaki-ng is still there if anything misbehaves.", kind: "seg", options: [["chiaki", "chiaki-ng"], ["psrelay", "PSRelay"]] },
-    { key: "pacing", label: "Frame pacing", help: "PSRelay engine. Adaptive shows frames on a steady rhythm when the network is uneven (up to 3/4 of a frame of buffer, none on a steady network). Lowest latency shows every frame the moment it's decoded.", kind: "seg", options: [["adaptive", "Adaptive"], ["low_latency", "Lowest latency"]] },
-    { key: "upscale", label: "Upscaling", help: "PSRelay engine. When the stream is smaller than your screen: Sharp and Enhanced use high-quality GPU scalers (Enhanced also removes banding in dark areas) instead of plain bilinear. Turn off on a weak graphics chip if frames drop.", kind: "seg", options: [["off", "Off"], ["sharp", "Sharp"], ["enhanced", "Enhanced"]] },
-    { key: "hide_broken", label: "Hide broken frames", help: "PSRelay engine. When a frame is lost beyond repair, keep the last good picture (up to 1/4 s) until the console sends a fresh one, instead of showing smears.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
-    { key: "window", label: "Stream window", help: "In PSRelay: the stream plays inside this window, like PXPlay. Separate: its own full-screen window.", kind: "seg", options: [["app", "In PSRelay"], ["fullscreen", "Separate"]] },
-    { key: "renderer", label: "Renderer", help: "Vulkan is fastest. OpenGL is a fallback if Vulkan shows a black picture (no HDR).", kind: "seg", options: [["vulkan", "Vulkan"], ["opengl", "OpenGL"]] },
     { key: "codec", label: "Video codec", help: "HEVC gives a sharper picture at the same bitrate. HDR needs an HDR display.", kind: "seg", options: [["h264", "H.264"], ["h265", "HEVC"], ["h265_hdr", "HEVC HDR"]] },
+    { kind: "header", label: "Streaming engine" },
+    { key: "engine", label: "Streaming engine", help: "PSRelay's own engine: picture, sound and controller, at home or through PSN from anywhere. New, so chiaki-ng is still there if anything misbehaves.", kind: "seg", options: [["chiaki", "chiaki-ng"], ["psrelay", "PSRelay"]] },
+    { kind: "header", label: "PSRelay engine", engine: "psrelay" },
+    { engine: "psrelay", key: "upscale", label: "Upscaling", help: "When the stream is smaller than your screen: Sharp and Enhanced use high-quality GPU scalers (Enhanced also removes banding in dark areas) instead of plain bilinear. If the graphics chip can't keep up, PSRelay steps it down by itself during the stream.", kind: "seg", options: [["off", "Off"], ["sharp", "Sharp"], ["enhanced", "Enhanced"]] },
+    { engine: "psrelay", key: "pacing", label: "Frame pacing", help: "Adaptive shows frames on a steady rhythm when the network is uneven (up to 3/4 of a frame of buffer, none on a steady network). Lowest latency shows every frame the moment it's decoded.", kind: "seg", options: [["adaptive", "Adaptive"], ["low_latency", "Lowest latency"]] },
+    { engine: "psrelay", key: "hide_broken", label: "Hide broken frames", help: "When a frame is lost beyond repair, keep the last good picture (up to 1/4 s) until the console sends a fresh one, instead of showing smears.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
+    { engine: "psrelay", key: "overlay", label: "Performance overlay", help: "A small line of live numbers in the corner of the stream: frame rate, bitrate, latency, lost and dropped frames, draw time. Also from the Control Center (hold Options).", kind: "seg", options: [["off", "Off"], ["top", "Top line"], ["side", "Side"]] },
+    { kind: "header", label: "chiaki-ng", engine: "chiaki" },
+    { engine: "chiaki", key: "window", label: "Stream window", help: "In PSRelay: the stream plays inside this window, like PXPlay. Separate: its own full-screen window.", kind: "seg", options: [["app", "In PSRelay"], ["fullscreen", "Separate"]] },
+    { engine: "chiaki", key: "renderer", label: "Renderer", help: "Vulkan is fastest. OpenGL is a fallback if Vulkan shows a black picture (no HDR).", kind: "seg", options: [["vulkan", "Vulkan"], ["opengl", "OpenGL"]] },
+    { engine: "chiaki", group: "root", key: "dualsense_haptics", label: "DualSense haptics", help: "Haptic feedback and adaptive triggers in games. Needs the DualSense plugged in by USB.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
   ];
   const ADV_ROWS = [
     { group: "stream", key: "hw_decoder", label: "Video decoder", help: "Auto picks the fastest path, usually Vulkan, which hands frames straight to the renderer with no extra copy. Software is a last resort for driver problems.", kind: "seg", options: [["auto", "Auto"], ["vulkan", "Vulkan"], ["d3d11va", "D3D11VA"], ["cuda", "CUDA"], ["none", "Software"]] },
@@ -193,6 +200,7 @@
   }
 
   function rowHtml(row, i, prefix) {
+    if (row.kind === "header") return `<div class="row-head">${esc(row.label)}</div>`;
     const v = getVal(row);
     let value = "";
     if (row.kind === "range") {
@@ -240,12 +248,15 @@
     return false;
   }
 
+  const rowShown = (r) => !r.engine || r.engine === ((S.cfg.stream || {}).engine || "chiaki");
   function renderList(container, rows, prefix) {
+    rows = rows.filter(rowShown);
     const focusedId = NAV.top() && NAV.top().focused && NAV.top().focused.id;
     container.innerHTML = rows.map((r, i) => rowHtml(r, i, prefix)).join("") +
       (prefix === "st" ? `<div class="row" data-focus id="st-check"><div><div class="label">Check hardware & Wi-Fi</div><div class="help">Tests your GPU and your connection to the console, then recommends settings. You choose whether to apply them.</div></div><div class="value"><span class="chev" style="opacity:.8">›</span></div></div>` : "");
     rows.forEach((row, i) => {
       const el = container.querySelector(`#${prefix}-${i}`);
+      if (!el) return; // a section header
       el.addEventListener("step", (e) => { if (step(row, e.detail)) rerender(prefix); });
       el.addEventListener("confirm", async () => {
         if (row.kind === "text") {
@@ -274,7 +285,7 @@
     if (focusedId) { const el = container.querySelector(`#${focusedId}`); if (el) NAV.setFocus(el, { instant: true, silent: true }); }
   }
   const CTRL_ROWS = [
-    { group: "controls", key: "control_center", label: "Open the Control Center", help: "While streaming. Xbox controllers: Windows keeps the Xbox button for Game Bar, so use View + Menu.", kind: "seg", options: [["ps_hold", "Hold PS"], ["view_menu_hold", "Hold View + Menu"]] },
+    { group: "controls", key: "control_center", label: "Open the Control Center", help: "While streaming, hold for about a second. With PSRelay's engine, holding Options or PS both work (a short Options press still reaches the game). Xbox controllers: Windows keeps the Xbox button for Game Bar, so use View + Menu.", kind: "seg", options: [["ps_hold", "Hold Options / PS"], ["view_menu_hold", "Hold View + Menu"]] },
     { group: "action", key: "mapping", label: "Button mapping", help: "Choose a button, then press the one you want for it. Saved per controller.", kind: "mapping" },
     { group: "controls", key: "touchpad_enabled", label: "Touchpad from D-pad", help: "For controllers without a touchpad: hold the combination below, then the D-pad moves your finger on the touchpad.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
     { group: "controls", key: "touchpad_combo", label: "Touchpad combination", help: "Hold these together to switch the D-pad into touchpad mode.", kind: "seg", options: [["l1_r1_up", "L1 + R1 + Up"], ["l1_r1_l3", "L1 + R1 + L3"], ["share_up", "Create + Up"]] },
@@ -317,7 +328,7 @@
     }, 350);
   }
   function resetDefaults() {
-    S.cfg.stream = { bitrate_mbps: 30, resolution: 1080, fps: 60, codec: "h265", hw_decoder: "auto", mtu: null, renderer: "vulkan", window: "app", engine: S.cfg.stream.engine || "chiaki", pacing: "adaptive", upscale: "sharp", hide_broken: true };
+    S.cfg.stream = { bitrate_mbps: 30, resolution: 1080, fps: 60, codec: "h265", hw_decoder: "auto", mtu: null, renderer: "vulkan", window: "app", engine: S.cfg.stream.engine || "chiaki", pacing: "adaptive", upscale: "sharp", hide_broken: true, overlay: "off" };
     S.cfg.watchdog = { ...S.cfg.watchdog, stall_timeout_s: 4, handshake_timeout_s: 25, max_recoveries: 3 };
     save(); rerender("st"); rerender("adv");
   }
@@ -353,7 +364,7 @@
   }
 
   function openSettings(cat) {
-    if (NAV.top().root === $("#settings")) return;
+    if (!S.cfg || NAV.top().root === $("#settings")) return; // (config not loaded yet: ignore)
     ["ctrl", "st", "net", "sys", "look"].forEach(rerender); renderConsolesPanel();
     showCat(cat || curCat);
     $("#settings").classList.add("show");
@@ -808,6 +819,11 @@
     S.playedThis = false;
     conn.step = -1;
     $("#conn-title").textContent = `Connecting to ${S.cfg.consoles[index].name}`;
+    $("#conn-kicker").textContent = S.cfg.consoles[index].duid ? "Remote Play · through PSN" : "Remote Play";
+    const t0 = Date.now();
+    clearInterval(conn.timer);
+    const tick = () => { if (!S.connecting && !conn.el.classList.contains("show")) return clearInterval(conn.timer); const s = Math.floor((Date.now() - t0) / 1000); $("#conn-elapsed").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+    tick(); conn.timer = setInterval(tick, 1000);
     $("#conn-detail").textContent = ""; $("#conn-detail").className = "conn-detail";
     $("#conn-actions").innerHTML = `<span class="btn" data-focus id="conn-cancel">Cancel</span>`;
     $("#conn-cancel").addEventListener("confirm", cancelConnect);
@@ -820,9 +836,10 @@
     $("#conn-steps").innerHTML = steps.map((s, i) => `<li class="${i < current ? "done" : i === current ? "now" : ""}"><span class="n">${i < current ? "✓" : i + 1}</span>${s}</li>`).join("");
     $("#conn-bar").style.transform = `scaleX(${Math.min(1, (current + (current < steps.length - 1 ? 0.5 : 1)) / steps.length)})`;
   }
-  function cancelConnect() { api.disconnect(); S.connecting = false; closeModal(conn.el); }
+  function cancelConnect() { api.disconnect(); S.connecting = false; clearInterval(conn.timer); closeModal(conn.el); }
   function failConnect(text, ending) {
     S.connecting = false;
+    clearInterval(conn.timer);
     $("#conn-title").textContent = ending && ending.title ? ending.title : "Couldn't connect";
     const d = $("#conn-detail");
     d.className = "conn-detail bad";
@@ -853,7 +870,11 @@
     const e = sm.ending || { kind: "normal", title: "The stream ended" };
     const tile = (label, value, sub, cls = "") => `<div class="db-tile ${cls}"><div class="db-label">${label}</div><div class="db-value">${value ?? "—"}</div>${sub ? `<div class="db-sub">${sub}</div>` : ""}</div>`;
     const fpsCls = sm.fps_avg == null ? "" : sm.fps_avg >= sm.fps_target * 0.95 ? "good" : sm.fps_avg >= sm.fps_target * 0.8 ? "warn" : "bad";
-    const lossCls = sm.loss_max_pct == null ? "" : sm.loss_max_pct <= 0.5 ? "good" : sm.loss_max_pct <= 2 ? "warn" : "bad";
+    const loss = sm.loss_avg_pct ?? sm.loss_max_pct;
+    const lossCls = loss == null ? "" : loss <= 0.5 ? "good" : loss <= 2 ? "warn" : "bad";
+    const upm = sm.unrepaired_per_min;
+    const upmCls = upm == null ? "" : upm <= 0.2 ? "good" : upm <= 1 ? "warn" : "bad";
+    const lostSub = sm.net_lost != null ? `${sm.net_lost} network · ${sm.local_dropped} on this PC` : "recovered by the engine";
     const st = sm.settings || {};
     m.innerHTML = `
       <div class="db-head">
@@ -866,9 +887,9 @@
       <div class="db-grid">
         ${tile("Frame rate", sm.fps_avg != null ? `${sm.fps_avg} fps` : null, sm.fps_avg != null ? `target ${sm.fps_target} · lowest ${sm.fps_min}` : "not measured", fpsCls)}
         ${tile("Bitrate", sm.mbps_avg != null ? `${sm.mbps_avg} Mbps` : null, `set to ${st.bitrate_mbps || "?"} Mbps`)}
-        ${tile("Round trip", sm.rtt_ms != null ? `${sm.rtt_ms} ms` : null, "to the console")}
-        ${tile("Packet loss", sm.loss_max_pct != null ? `${sm.loss_max_pct}%` : null, "highest", lossCls)}
-        ${tile("Frames lost", sm.frames_lost, "recovered by the engine")}
+        ${tile("Round trip", sm.rtt_ms != null ? `${sm.rtt_ms} ms` : null, "measured when connecting")}
+        ${tile("Packet loss", loss != null ? `${loss}%` : null, sm.loss_avg_pct != null ? "average" : "highest", lossCls)}
+        ${upm != null ? tile("Freezes", `${upm} / min`, "frames that needed a keyframe", upmCls) : tile("Frames lost", sm.frames_lost, lostSub)}
         ${tile("Reconnects", sm.reconnects ?? 0, sm.reconnects ? "automatic" : "none needed", sm.reconnects ? "warn" : "good")}
         ${tile("Picture", sm.resolution ? sm.resolution.replace("x", " × ") : `${st.resolution || "?"}p`, `${codecLabel(st.codec || "")}${sm.decode ? ` · ${sm.decode === "hw" ? "hardware" : "software"} decode` : ""}`)}
         ${tile("Connect time", sm.connect_s != null ? `${sm.connect_s} s` : null, "until the first frame")}

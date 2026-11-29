@@ -9,8 +9,8 @@ request hang until it times out, and libchiaki never retries.
 
 So every request to Sony (not the push-notification websocket) now:
   - is retried up to 3 times, and a retry always uses a fresh connection
-  - gives up on a stalled attempt after 12 s (10 s to connect) instead of
-    waiting out one long timeout
+  - gives up on a stalled attempt after 6 s, then 9 s, then 12 s, instead of
+    waiting out one long timeout (Sony normally answers in under a second)
   - uses IPv4 (a half-working IPv6 route can stall connections)
   - doesn't hang on certificate revocation checks Windows can't complete
     (best effort; the certificate itself is still fully verified)
@@ -38,14 +38,18 @@ HELPER = r'''
 static CURLcode psrelay_perform(CURL *curl)
 {
     curl_easy_setopt(curl, CURLOPT_IPRESOLVE, (long)CURL_IPRESOLVE_V4);
-    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 10L);
-    curl_easy_setopt(curl, CURLOPT_TIMEOUT, 12L);
 #ifdef CURLSSLOPT_REVOKE_BEST_EFFORT
     curl_easy_setopt(curl, CURLOPT_SSL_OPTIONS, (long)CURLSSLOPT_REVOKE_BEST_EFFORT);
 #endif
     CURLcode res = CURLE_OK;
     for(int attempt = 1; attempt <= 3; attempt++)
     {
+        /* Sony answers in well under a second, so a first attempt that takes
+           longer is almost always a dead connection: give up on it early,
+           and allow more time on each retry. */
+        static const long connect_s[] = {0, 4L, 6L, 10L}, total_s[] = {0, 6L, 9L, 12L};
+        curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, connect_s[attempt]);
+        curl_easy_setopt(curl, CURLOPT_TIMEOUT, total_s[attempt]);
         if(attempt > 1)
         {
             /* never reuse a connection that may be the stalled one */
@@ -89,8 +93,24 @@ def patch(src: Path) -> int:
     if replaced != 11:
         sys.exit(f"patch_libchiaki: expected 11 PSN requests, found {replaced}")
     p.write_text("\n".join(lines), encoding="utf-8")
-    print(f"libchiaki: {replaced} PSN requests now retry on a fresh connection (IPv4, 12 s per attempt)")
+    print(f"libchiaki: {replaced} PSN requests now retry on a fresh connection (IPv4, 6/9/12 s per attempt)")
     return replaced
+
+
+UPNP_OLD = "#define UPNP_DISCOVER_TIMEOUT_MS 7000"
+UPNP_NEW = "#define UPNP_DISCOVER_TIMEOUT_MS 2500 /* PSRelay: was 7000; routers answer within 2 s or not at all */"
+
+
+def patch_upnp(src: Path) -> None:
+    p = src / "lib" / "src" / "remote" / "holepunch.c"
+    text = p.read_text(encoding="utf-8")
+    if UPNP_NEW in text:
+        print("UPnP wait already shortened")
+        return
+    if text.count(UPNP_OLD) != 1:
+        sys.exit("patch_libchiaki: UPnP timeout not found")
+    p.write_text(text.replace(UPNP_OLD, UPNP_NEW), encoding="utf-8")
+    print("libchiaki: UPnP router discovery waits 2.5 s at most")
 
 
 REGIST_OLD = """		chiaki_regist_stop(&regist);
@@ -135,3 +155,4 @@ if __name__ == "__main__":
     patch(Path(sys.argv[1]))
     patch_session(Path(sys.argv[1]))
     patch_takion(Path(sys.argv[1]))
+    patch_upnp(Path(sys.argv[1]))

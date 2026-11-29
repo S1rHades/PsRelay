@@ -91,12 +91,19 @@
 
 <!-- Modals -->
 <div class="scrim modal-scrim" id="modal-scrim"></div>
-<div class="modal" id="modal-connect" role="dialog" aria-label="Connecting">
-  <h2 id="conn-title">Connecting</h2>
-  <ol class="steps" id="conn-steps"></ol>
-  <div class="progress"><i id="conn-bar"></i></div>
-  <div class="conn-detail" id="conn-detail"></div>
-  <div class="actions" id="conn-actions"></div>
+<!-- Launching a stream: full screen, like a PS5 game launch -->
+<div class="modal launch" id="modal-connect" role="dialog" aria-label="Connecting">
+  <div class="launch-body">
+    <div class="launch-kicker" id="conn-kicker">Remote Play</div>
+    <h2 id="conn-title">Connecting</h2>
+    <ol class="steps" id="conn-steps"></ol>
+    <div class="conn-detail" id="conn-detail"></div>
+    <div class="actions" id="conn-actions"></div>
+  </div>
+  <div class="launch-foot">
+    <div class="progress"><i id="conn-bar"></i></div>
+    <div class="launch-time" id="conn-elapsed"></div>
+  </div>
 </div>
 <div class="modal" id="modal-add" role="dialog" aria-label="Add a console"></div>
 <div class="modal" id="modal-options" role="dialog" aria-label="Console options"></div>

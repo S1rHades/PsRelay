@@ -32,12 +32,13 @@
     <div class="cc-title" id="cc-title">Control Center</div>
     <div class="telemetry" id="telemetry"></div>
   </div>
-  <!-- Miller's Law: five tiles. Serial position: Resume first, Disconnect last. -->
+  <!-- Serial position: Resume first, Disconnect last. -->
   <div class="tiles" id="tiles">
     <div class="tile primary" data-focus id="t-resume"><div class="t-icon">▶</div><div><div class="t-label">Resume</div><div class="t-sub">Back to the game</div></div></div>
     <div class="tile" data-focus id="t-reconnect"><div class="t-icon">↻</div><div><div class="t-label" id="rc-label">Reconnect</div><div class="t-sub" id="rc-sub">Fresh stream, new settings</div></div></div>
     <div class="tile" data-focus data-adjust id="t-bitrate"><div class="t-icon">≋</div><div><div class="t-label" id="bitrate-label">30 Mbps</div><div class="t-sub">▲▼ adjust · on reconnect</div></div></div>
     <div class="tile" data-focus data-adjust id="t-quality"><div class="t-icon">▣</div><div><div class="t-label" id="quality-label">1080p 60</div><div class="t-sub">▲▼ adjust · on reconnect</div></div></div>
+    <div class="tile" data-focus id="t-stats"><div class="t-icon">▤</div><div><div class="t-label" id="stats-label">Stats: Off</div><div class="t-sub">Performance strip · PSRelay engine</div></div></div>
     <div class="tile danger" data-focus id="t-disconnect"><div class="t-icon">⏻</div><div><div class="t-label">Disconnect</div><div class="t-sub">End the stream</div></div></div>
   </div>
   <footer class="prompts" id="prompts"></footer>
@@ -56,7 +57,15 @@
   function labels() {
     $("#bitrate-label").textContent = `${cfg.stream.bitrate_mbps} Mbps`;
     $("#quality-label").textContent = `${cfg.stream.resolution}p ${cfg.stream.fps}`;
+    $("#stats-label").textContent = `Stats: ${({ off: "Off", top: "Top line", side: "Side" })[cfg.stream.overlay || "off"]}`;
   }
+  const OVERLAYS = ["off", "top", "side"];
+  $("#t-stats").addEventListener("confirm", async () => {
+    const next = OVERLAYS[(OVERLAYS.indexOf(cfg.stream.overlay || "off") + 1) % OVERLAYS.length];
+    const r = await api.set_overlay(next);
+    if (r && r.ok) cfg.stream.overlay = next;
+    labels();
+  });
   async function save() {
     const r = await api.save_settings({ stream: cfg.stream });
     if (r.ok) cfg = r.config;
@@ -119,7 +128,7 @@
   NAV.push({
     root: $("#cc"),
     initial: "#t-resume",
-    prompts: (el) => [["cross", "Select"], ...(el && el.dataset.adjust !== undefined ? [["dpad", "Up/Down adjust"]] : []), ["circle", "Back to game"], ["ps", "Hold to close"]],
+    prompts: (el) => [["cross", "Select"], ...(el && el.dataset.adjust !== undefined ? [["dpad", "Up/Down adjust"]] : []), ["circle", "Back to game"], ["options", "Hold to close"]],
     onBack: close,
     onAction: (a, el) => {
       if ((a === "up" || a === "down") && el && el.dataset.adjust !== undefined) {
