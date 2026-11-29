@@ -529,8 +529,14 @@ static void strip_set(double fps, double mbps, double rtt, int net, int local, d
 		return;
 	const wchar_t *sep = strip_mode == 2 ? L"\n" : L"   ";
 	AcquireSRWLockExclusive(&strip_lock);
-	_snwprintf(strip_text, 255, L"%.0f fps%ls%.1f Mbps%ls%.0f ms net%lsPC %.0f ms (decode %.0f)%lslost %d \u00B7 dropped %d%lsdraw %.1f ms%ls%ls",
-			fps, sep, mbps, sep, rtt, sep, pc_ms_avg, decode_ms_avg, sep, net, local, sep, draw, sep, hw ? L"HW decode" : L"SW decode");
+	// With hardware decoding FFmpeg returns the frame once the GPU decode is
+	// queued, so decode_ms is only the CPU part; PC latency (arrival to screen)
+	// includes the real decode. Show the decode figure only when it is whole.
+	wchar_t dec[32] = L"";
+	if(!hw)
+		_snwprintf(dec, 31, L" (decode %.0f)", decode_ms_avg);
+	_snwprintf(strip_text, 255, L"%.0f fps%ls%.1f Mbps%ls%.0f ms net%lsPC %.0f ms%ls%lslost %d \u00B7 dropped %d%lsdraw %.1f ms%ls%ls",
+			fps, sep, mbps, sep, rtt, sep, pc_ms_avg, dec, sep, net, local, sep, draw, sep, hw ? L"HW decode" : L"SW decode");
 	strip_text[255] = 0;
 	ReleaseSRWLockExclusive(&strip_lock);
 	PostMessageW(hwnd, WM_STRIP_UPDATE, 0, 0);
@@ -976,6 +982,10 @@ static DWORD WINAPI render_thread(LPVOID arg)
 	int count = 0, waits = 0, slow_draws = 0, count1 = 0, unshown = 0;
 	double no_image_since = 0;
 	bool rebuilt = false;
+	// The first frames after a start or a swapchain rebuild wait for the
+	// console's keyframe and the swapchain: hundreds of ms that say nothing
+	// about steady latency (v1.29 showed pc_ms=432 before the first picture).
+	int settle = 30;
 	while(running)
 	{
 		WaitForSingleObject(frame_event, 100);
@@ -1066,6 +1076,7 @@ static DWORD WINAPI render_thread(LPVOID arg)
 				break;
 			}
 			rebuilt = true;
+			settle = 30;
 			no_image_since = 0;
 		}
 		else if(last_present - no_image_since > 1000 && !resized)
@@ -1080,7 +1091,9 @@ static DWORD WINAPI render_thread(LPVOID arg)
 		{
 			rebuilt = false;
 			double pc = last_present - taken_arrived_ms;
-			if(taken_arrived_ms > 0 && pc >= 0 && pc < 1000)
+			if(settle > 0)
+				settle--;
+			else if(taken_arrived_ms > 0 && pc >= 0 && pc < 1000)
 				pc_ms_avg = pc_ms_avg ? pc_ms_avg * 0.95 + pc * 0.05 : pc;
 		}
 		else

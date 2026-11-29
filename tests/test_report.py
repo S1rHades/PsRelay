@@ -202,3 +202,13 @@ def test_ps5_shutting_down_is_the_console_not_an_error():
     r = report.StreamReport("PS5")
     r.feed_line("QUIT 0 Server shutting down")
     assert r.ending().kind == "console" and "PS5" in r.ending().title
+
+
+def test_latency_ignores_samples_before_the_first_picture():
+    from psrelay.core.report import StreamReport
+    r = StreamReport("PS5")
+    r.feed_line("STATS fps=0.0 mbps=0.1 loss=0 lost=0 rtt_ms=90 decode=hw res=1920x1080 decode_ms=0.0 pc_ms=432.1")
+    for _ in range(4):
+        r.feed_line("STATS fps=57.0 mbps=8.5 loss=0 lost=0 rtt_ms=94 decode=hw res=1920x1080 decode_ms=0.2 pc_ms=19.0")
+    s = r.summary()
+    assert s["pc_ms"] == 19.0

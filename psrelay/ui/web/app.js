@@ -930,7 +930,7 @@
         ${upm != null ? tile("Freezes", `${upm} / min`, "frames that needed a keyframe", upmCls) : tile("Frames lost", sm.frames_lost, lostSub)}
         ${tile("Reconnects", sm.reconnects ?? 0, sm.reconnects ? "automatic" : "none needed", sm.reconnects ? "warn" : "good")}
         ${tile("Picture", sm.resolution ? sm.resolution.replace("x", " × ") : `${st.resolution || "?"}p`, `${codecLabel(st.codec || "")}${sm.decode ? ` · ${sm.decode === "hw" ? "hardware" : "software"} decode` : ""}`)}
-        ${sm.pc_ms != null ? tile("PC latency", `${sm.pc_ms} ms`, `decode ${sm.decode_ms ?? "?"} ms · after the network`) : tile("Connect time", sm.connect_s != null ? `${sm.connect_s} s` : null, "until the first frame")}
+        ${sm.pc_ms != null ? tile("PC latency", `${sm.pc_ms} ms`, sm.decode === "sw" && sm.decode_ms != null ? `decode ${sm.decode_ms} ms · after the network` : "arrival to screen, decoding included") : tile("Connect time", sm.connect_s != null ? `${sm.connect_s} s` : null, "until the first frame")}
       </div>
       ${(sm.tips || []).length ? `<ul class="db-tips">${sm.tips.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>` : ""}
       <div class="actions"><span class="btn primary" data-focus id="db-done">Done</span><span class="btn" data-focus id="db-again">Play Again</span><span class="btn" data-focus id="db-report">Save Report</span></div>`;

@@ -91,6 +91,13 @@ def explain(text: str) -> Ending:
     return Ending("error", "The stream ended with an error", t, "Save a diagnostics report (Settings → System) and share it.")
 
 
+def _avg_playing(stats: list[dict], key: str) -> float | None:
+    """Average over samples with a picture: before the first frame (fps 0) the
+    engine has no latency to report, only connection set-up."""
+    vals = [s[key] for s in stats if key in s and s.get("fps", 0) > 0 and s[key] > 0]
+    return round(sum(vals) / len(vals), 1) if vals else None
+
+
 def parse_stats(line: str) -> dict | None:
     """'STATS fps=59.8 mbps=28.1 loss=0.0010 lost=3 rtt_ms=4.2 decode=hw res=1920x1080'."""
     if not line.startswith("STATS "):
@@ -248,8 +255,8 @@ class StreamReport:
             "unrepaired_per_min": round(int(last.get("fec_fail", 0)) / minutes, 2) if last and self.first_frame else None,
             "draw_ms": round(sum(s.get("draw_ms", 0) for s in self.stats) / len(self.stats), 1) if self.stats and "draw_ms" in last else None,
             # Latency on this PC: network arrival -> decoded, and -> on its way to the display.
-            "decode_ms": round(sum(s.get("decode_ms", 0) for s in self.stats) / len(self.stats), 1) if self.stats and "decode_ms" in last else None,
-            "pc_ms": round(sum(s.get("pc_ms", 0) for s in self.stats) / len(self.stats), 1) if self.stats and "pc_ms" in last else None,
+            "decode_ms": _avg_playing(self.stats, "decode_ms") if "decode_ms" in last else None,
+            "pc_ms": _avg_playing(self.stats, "pc_ms") if "pc_ms" in last else None,
             "jitter_ms": round(max(s.get("jitter_ms", 0) for s in self.stats), 1) if self.stats else None,
             "pacing_ms": round(sum(s.get("pacing_ms", 0) for s in self.stats) / len(self.stats), 1) if self.stats else None,
             "fec_failures": int(last.get("fec_fail", 0)) if last else None,
