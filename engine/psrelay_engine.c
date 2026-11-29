@@ -237,6 +237,8 @@ static ChiakiFfmpegFrame latest;
 static double latest_arrived_ms; // when the newest picture's data arrived from the network
 // Latency on this PC, smoothed: network arrival -> decoded, and -> handed to the display.
 static double decode_ms_avg, pc_ms_avg;
+static volatile LONG audio_underruns, audio_dropped; // audio jitter buffer (see audio_frame_cb)
+static double audio_queue_ms_avg;
 static SRWLOCK latest_lock = SRWLOCK_INIT;
 static atomic_int superseded; // decoded, then replaced by a newer one before it was shown
 // Freeze guard: if no picture has reached the screen for this long while the
@@ -1357,8 +1359,6 @@ static SDL_AudioDeviceID audio_dev;
 static uint32_t audio_rate, audio_channels;
 #define AUDIO_TARGET_MS 40
 #define AUDIO_MAX_MS 120
-static volatile LONG audio_underruns, audio_dropped;
-static double audio_queue_ms_avg;
 static bool audio_filling = true;
 
 static void audio_settings_cb(uint32_t channels, uint32_t rate, void *user)
