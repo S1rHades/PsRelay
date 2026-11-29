@@ -138,3 +138,10 @@ def test_psn_requests_retry_then_explain(monkeypatch):
         assert False
     except psn.PSNError as e:
         assert len(calls) == 3 and "after 3 tries" in str(e) and "timed out" in str(e)
+
+
+def test_psn_regist_failure_is_explained():
+    from psrelay.core import report
+
+    e = report.explain("The Console Registration using PSN has failed")
+    assert "PSN handshake" in e.title

@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.20
+
+### Playing through PSN
+- Confirmed on real hardware with v1.19: PSRelay's own engine streamed 1080p from a PS5 in another house through PSN (laptop on home Wi-Fi). It took two attempts, which this release addresses
+- **A failed PSN handshake now reconnects by itself.** When the PS5's first reply over the new connection got lost ("Could not receive correct RUDP message", "PSN regist failed"), libchiaki reported it as "Stopped", so PSRelay treated it as you ending the stream. It's now reported as an error, so PSRelay retries automatically, and the debrief explains what happened (change to the libchiaki PSRelay builds, `scripts/patch_libchiaki.py`)
+- The connecting screen says the PSN step can take up to a minute, so it doesn't look frozen while PSN sets up the direct connection
+- **Bitrate in the stream stats and debrief is now what actually arrived.** libchiaki's own figure only updates when the PS5 sends a quality report, and read 0.1 to 0.2 Mbps during a 1080p stream
+
+### Logs
+- PSRelay's own log is now one file per day (`logs\psrelay-YYYYMMDD.log`, 14 days kept) and is never renamed. Renaming the 1 MB log could fail on Windows while another PSRelay process had it open, which silently stopped all logging
+- Stream summaries and the diagnostics report are written as plain ASCII JSON, so arrows no longer show up as "â†’" in other programs
+
 ## v1.19
 
 ### When Sony's servers can't be reached

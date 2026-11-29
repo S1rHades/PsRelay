@@ -159,6 +159,7 @@ static atomic_bool resized;
 static HANDLE frame_event;
 
 static ChiakiLog engine_log;
+static volatile LONG64 video_bytes; // video bytes received since the last STATS line
 static ChiakiSession session;
 static bool session_started;
 static atomic_bool session_running;
@@ -656,7 +657,10 @@ static DWORD WINAPI render_thread(LPVOID arg)
 			double mbps = 0, loss = 0, rtt = 0;
 			if(session_running)
 			{
-				mbps = session.stream_connection.measured_bitrate;
+				// What actually arrived since the last line (libchiaki's own
+				// figure only updates when the PS5 sends a quality report).
+				uint64_t bytes = (uint64_t)InterlockedExchange64(&video_bytes, 0);
+				mbps = secs > 0 ? bytes * 8.0 / secs / 1e6 : 0;
 				loss = session.stream_connection.congestion_control.packet_loss;
 				rtt = session.rtt_us / 1000.0;
 			}
@@ -1005,6 +1009,13 @@ static void event_cb(ChiakiEvent *e, void *user)
 	}
 }
 
+// Counts the video that arrives (for the STATS bitrate), then decodes it.
+static bool video_sample_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost, bool frame_recovered, void *user)
+{
+	InterlockedExchangeAdd64(&video_bytes, (LONG64)buf_size);
+	return chiaki_ffmpeg_decoder_video_sample_cb(buf, buf_size, frames_lost, frame_recovered, user);
+}
+
 static const char *psn_error_text(ChiakiErrorCode err)
 {
 	switch(err)
@@ -1067,7 +1078,7 @@ static DWORD WINAPI session_thread(LPVOID arg)
 	chiaki_opus_decoder_set_cb(&opus, audio_settings_cb, audio_frame_cb, NULL);
 	chiaki_opus_decoder_get_sink(&opus, &sink);
 	chiaki_session_set_audio_sink(&session, &sink);
-	chiaki_session_set_video_sample_cb(&session, chiaki_ffmpeg_decoder_video_sample_cb, &decoder);
+	chiaki_session_set_video_sample_cb(&session, video_sample_cb, &decoder);
 	chiaki_session_set_event_cb(&session, event_cb, NULL);
 
 	if(psn)
@@ -1153,7 +1164,7 @@ static DWORD WINAPI test_feed_thread(LPVOID arg)
 		left -= used;
 		if(out_size > 0)
 		{
-			chiaki_ffmpeg_decoder_video_sample_cb(out, (size_t)out_size, 0, false, &decoder);
+			video_sample_cb(out, (size_t)out_size, 0, false, &decoder);
 			Sleep(1000 / (cfg.fps > 0 ? cfg.fps : 60));
 		}
 	}
@@ -1161,7 +1172,7 @@ static DWORD WINAPI test_feed_thread(LPVOID arg)
 	int out_size;
 	av_parser_parse2(parser, pctx, &out, &out_size, NULL, 0, AV_NOPTS_VALUE, AV_NOPTS_VALUE, 0);
 	if(out_size > 0)
-		chiaki_ffmpeg_decoder_video_sample_cb(out, (size_t)out_size, 0, false, &decoder);
+		video_sample_cb(out, (size_t)out_size, 0, false, &decoder);
 	av_parser_close(parser);
 	avcodec_free_context(&pctx);
 	free(data);

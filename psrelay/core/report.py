@@ -38,6 +38,9 @@ class Ending:
 # engine/watchdog, in plain words. First match wins.
 REASONS: list[tuple[str, str, str, str, str]] = [
     # pattern, kind, title, detail, tip
+    (r"registration using psn has failed|psn regist", "network", "The PSN handshake with your PS5 didn't complete",
+     "PSN found your PS5, but its first reply over the new connection got lost. That's usually a brief network hiccup.",
+     "PSRelay retries this by itself. If it keeps happening, restart the PS5's internet connection or use a cable."),
     (r"already in use", "error", "Remote Play is busy on your PS5",
      "Another device is already using Remote Play on this console.", "Close Remote Play on the other device, then connect again."),
     (r"remote play on console has crashed|rp_crash", "error", "Remote Play crashed on your PS5",

@@ -15,6 +15,11 @@ So every request to Sony (not the push-notification websocket) now:
   - doesn't hang on certificate revocation checks Windows can't complete
     (best effort; the certificate itself is still fully verified)
 
+It also keeps a failed PSN registration reported as a failure: libchiaki's
+session thread overwrote "PSN regist failed" with "stopped" (CHECK_STOP),
+so a one-off RUDP init failure looked like the user ending the stream and
+was never retried. As an error, PSRelay's watchdog reconnects by itself.
+
     python scripts/patch_libchiaki.py <chiaki-ng source>
 """
 
@@ -81,5 +86,28 @@ def patch(src: Path) -> int:
     return replaced
 
 
+REGIST_OLD = """		chiaki_regist_stop(&regist);
+		chiaki_regist_fini(&regist);
+		CHECK_STOP(quit);"""
+REGIST_NEW = """		chiaki_regist_stop(&regist);
+		chiaki_regist_fini(&regist);
+		if(session->quit_reason == CHIAKI_QUIT_REASON_PSN_REGIST_FAILED) /* PSRelay: keep the real reason */
+			QUIT(quit);
+		CHECK_STOP(quit);"""
+
+
+def patch_session(src: Path) -> None:
+    p = src / "lib" / "src" / "session.c"
+    text = p.read_text(encoding="utf-8")
+    if REGIST_NEW in text:
+        print("session.c already patched")
+        return
+    if text.count(REGIST_OLD) != 1:
+        sys.exit("patch_libchiaki: PSN regist block not found in session.c")
+    p.write_text(text.replace(REGIST_OLD, REGIST_NEW), encoding="utf-8")
+    print("libchiaki: a failed PSN registration is reported as an error")
+
+
 if __name__ == "__main__":
     patch(Path(sys.argv[1]))
+    patch_session(Path(sys.argv[1]))
