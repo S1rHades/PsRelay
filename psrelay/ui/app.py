@@ -863,14 +863,26 @@ class Shell:
         self.overlay_open = True
         if self.gamepad:
             self.gamepad.streaming = False  # overlay needs full navigation
+        from ..core.applog import log
+
+        # Placing it can fail (screen info not available) without stopping it
+        # from being shown: v1.23 logged "opened" while nothing appeared.
         try:
             screens = webview.screens() if callable(webview.screens) else webview.screens
             if screens:
                 sc = screens[0]
-                self.overlay.move(sc.x + (sc.width - self.overlay.width) // 2, sc.y + sc.height - self.overlay.height - 40)
-            self.overlay.show()
+                w, h = self.overlay.width or 1100, self.overlay.height or 340
+                self.overlay.move(sc.x + (sc.width - w) // 2, sc.y + sc.height - h - 40)
+        except Exception:
+            log.exception("Couldn't place the Control Center (showing it anyway)")
+        try:
+            self.overlay.restore()  # in case Windows minimised it
         except Exception:
             pass
+        try:
+            self.overlay.show()
+        except Exception:
+            log.exception("Couldn't show the Control Center")
         threading.Thread(target=_raise_window, args=("PSRelay Control Center",), daemon=True).start()
         if self.session and self.session.active:
             self.session.set_nav(True)
@@ -923,13 +935,17 @@ def _raise_window(title: str) -> None:
         from ..core.embed import _find_window, _user32
 
         hwnd = None
-        for _ in range(10):  # the window may take a moment to appear after show()
+        for _ in range(20):  # the window may take a moment to appear after show()
             hwnd = _find_window(os.getpid(), title)
             if hwnd:
                 break
             time.sleep(0.05)
+        from ..core.applog import log
+
         if not hwnd:
+            log.warning("%s isn't on screen after being shown", title)
             return
+        log.info("%s is on screen, raised to the front", title)
         u = _user32()
         HWND_TOPMOST, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW = -1, 0x0002, 0x0001, 0x0040
         u.SetWindowPos(hwnd, ctypes.c_void_p(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW)
