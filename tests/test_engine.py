@@ -134,3 +134,27 @@ def test_overlay_setting_is_normalised():
 
     assert StreamSettings(overlay="bogus").normalised().overlay == "off"
     assert StreamSettings(overlay="top").normalised().overlay == "top"
+
+
+def test_engine_is_asked_to_quit_before_being_killed():
+    """A graceful QUIT lets the engine tell the PS5 the session is over."""
+    import subprocess
+    import sys
+
+    from psrelay.core import runner
+
+    script = "import sys\nfor line in sys.stdin:\n    if line.strip() == 'QUIT':\n        print('bye', flush=True)\n        sys.exit(0)\n"
+    proc = subprocess.Popen([sys.executable, "-c", script], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+
+    class H:
+        def __init__(self, p):
+            self.proc = p
+
+        def send(self, c):
+            self.proc.stdin.write(c + "\n")
+            self.proc.stdin.flush()
+
+    t = time.monotonic()
+    runner.kill_tree(H(proc))
+    assert proc.returncode == 0 and proc.stdout.read().strip() == "bye"
+    assert time.monotonic() - t < runner.GRACEFUL_QUIT_S

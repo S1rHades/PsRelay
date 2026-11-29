@@ -112,10 +112,24 @@ class ChiakiProcess:
         return self.probe.is_hung()
 
 
+GRACEFUL_QUIT_S = 5.0
+
+
 def kill_tree(handle) -> None:
     proc = getattr(handle, "proc", None)
     if proc is None or proc.poll() is not None:
         return
+    # PSRelay's engine first gets the chance to end the stream properly: it
+    # tells the PS5 and PSN the session is over. Killed outright, the PS5
+    # keeps holding the old session, and the next connection gets no answer
+    # (seen: "Your PS5 didn't answer through PSN" right after Reconnect).
+    if hasattr(handle, "send") and getattr(proc, "stdin", None) is not None and not proc.stdin.closed:
+        handle.send("QUIT")
+        try:
+            proc.wait(timeout=GRACEFUL_QUIT_S)
+            return
+        except subprocess.TimeoutExpired:
+            pass  # stuck: end it below
     if psutil is not None:
         try:
             parent = psutil.Process(proc.pid)

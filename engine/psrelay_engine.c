@@ -233,14 +233,31 @@ static atomic_bool user_closed; // the stream window was closed (Alt+F4, or PSRe
 // QUIT <code> <reason>: 0 = the stream ended normally, 1 = couldn't start,
 // 2 = dropped or refused. The process exits with the same code, so PSRelay's
 // watchdog reconnects after a drop but not after a normal end.
+// After QUIT the process must end even if a library shutdown step hangs
+// (seen: an engine still running minutes after "QUIT 2", so PSRelay waited
+// on it). 8 s is ample for a clean shutdown, including telling the PS5.
+static DWORD WINAPI reaper_thread(LPVOID arg)
+{
+	(void)arg;
+	Sleep(8000);
+	fprintf(stderr, "[psrelay] shutdown took more than 8 s: exiting anyway\n");
+	fflush(stdout);
+	fflush(stderr);
+	ExitProcess((UINT)exit_code);
+	return 0;
+}
+
 static void engine_quit(int code, const char *text)
 {
+	static atomic_bool quitting;
 	if(!exit_code)
 		exit_code = code;
 	say("QUIT %d %s", code, text ? text : "");
 	running = false;
 	if(hwnd)
 		PostMessageW(hwnd, WM_CLOSE, 0, 0);
+	if(!atomic_exchange(&quitting, true))
+		CloseHandle(CreateThread(NULL, 0, reaper_thread, NULL, 0, NULL));
 }
 
 // ---------------------------------------------------------------------------
@@ -432,6 +449,23 @@ static void strip_set(double fps, double mbps, double rtt, int net, int local, d
 	PostMessageW(hwnd, WM_STRIP_UPDATE, 0, 0);
 }
 
+// Mailbox: the newest frame is shown at the next refresh, never queued behind
+// older ones, no tearing. Immediate shows a frame the moment it's drawn (may
+// tear). libplacebo falls back to what the driver supports (often FIFO/vsync).
+static bool create_swapchain(void)
+{
+	swapchain = pl_vulkan_create_swapchain(vk, pl_vulkan_swapchain_params(
+		.surface = surface,
+		.present_mode = cfg.present_immediate ? VK_PRESENT_MODE_IMMEDIATE_KHR : VK_PRESENT_MODE_MAILBOX_KHR,
+		.swapchain_depth = 1,
+	));
+	if(!swapchain)
+		return false;
+	int w = win_w, h = win_h;
+	pl_swapchain_resize(swapchain, &w, &h);
+	return true;
+}
+
 // ---------------------------------------------------------------------------
 // Vulkan (libplacebo) + FFmpeg's Vulkan device on the same VkDevice
 // ---------------------------------------------------------------------------
@@ -499,19 +533,8 @@ static bool init_vulkan(void)
 	if(!vk)
 		return false;
 
-	// Mailbox: the newest frame is shown at the next refresh, never queued
-	// behind older ones, and there is no tearing. Depth 1: no frames buffered.
-	swapchain = pl_vulkan_create_swapchain(vk, pl_vulkan_swapchain_params(
-		.surface = surface,
-		// Immediate shows a frame the moment it's drawn (may tear); libplacebo
-		// falls back to what the driver supports.
-		.present_mode = cfg.present_immediate ? VK_PRESENT_MODE_IMMEDIATE_KHR : VK_PRESENT_MODE_MAILBOX_KHR,
-		.swapchain_depth = 1,
-	));
-	if(!swapchain)
+	if(!create_swapchain()) // depth 1: no frames buffered
 		return false;
-	int w = win_w, h = win_h;
-	pl_swapchain_resize(swapchain, &w, &h);
 	renderer = pl_renderer_create(plog, vk->gpu);
 	// Upscaling when the stream is smaller than the window (e.g. 1080p on a
 	// 1440p/4K screen, or a 720p stream). Same frame cost when sizes match.
@@ -697,9 +720,12 @@ static void set_upscale(int level)
 }
 
 // Returns false if the frame couldn't be shown (it's skipped, never drawn black).
+static bool no_image; // set by present(): the swapchain gave no image to draw into
+
 static bool present(AVFrame *f)
 {
 	pl_gpu gpu = vk->gpu;
+	no_image = false;
 	if(resized)
 	{
 		resized = false;
@@ -720,7 +746,8 @@ static bool present(AVFrame *f)
 	if(!pl_swapchain_start_frame(swapchain, &swf))
 	{
 		pl_unmap_avframe(gpu, &img);
-		return false; // minimised / not visible: drop the frame, keep decoding
+		no_image = true; // minimised, or the swapchain needs rebuilding
+		return false;
 	}
 	struct pl_frame target;
 	pl_frame_from_swapchain(&target, &swf);
@@ -813,7 +840,9 @@ static DWORD WINAPI render_thread(LPVOID arg)
 	const double frame_ms = 1000.0 / (cfg.fps > 0 ? cfg.fps : 60);
 	double last_stats = now_ms(), last_arrival = 0, last_present = 0;
 	double jitter = 0, wait_sum = 0, draw_ms = 0, last_strip = now_ms();
-	int count = 0, waits = 0, slow_draws = 0, count1 = 0;
+	int count = 0, waits = 0, slow_draws = 0, count1 = 0, unshown = 0;
+	double no_image_since = 0;
+	bool rebuilt = false;
 	while(running)
 	{
 		WaitForSingleObject(frame_event, 100);
@@ -873,8 +902,40 @@ static DWORD WINAPI render_thread(LPVOID arg)
 
 		if(frames_rendered == 0)
 			SendMessageW(hwnd, WM_APP + 1, 0, 0);
-		present(fr.frame);
+		bool shown = present(fr.frame);
 		last_present = now_ms();
+		// The swapchain keeps giving no image while the window is on screen:
+		// nothing reaches the display (a black or frozen stream while frames
+		// still arrive). Resize it after 1 s, rebuild it after 3 s.
+		if(shown || !no_image || !IsWindowVisible(hwnd) || IsIconic(hwnd))
+			no_image_since = 0;
+		else if(!no_image_since)
+			no_image_since = last_present;
+		else if(last_present - no_image_since > 3000 && !rebuilt)
+		{
+			fprintf(stderr, "[psrelay] nothing could be shown for 3 s: rebuilding the swapchain\n");
+			pl_swapchain_destroy(&swapchain);
+			if(!create_swapchain())
+			{
+				engine_quit(3, "The stream window stopped accepting pictures (graphics driver)");
+				av_frame_free(&fr.frame);
+				break;
+			}
+			rebuilt = true;
+			no_image_since = 0;
+		}
+		else if(last_present - no_image_since > 1000 && !resized)
+		{
+			RECT cr;
+			GetClientRect(hwnd, &cr);
+			win_w = cr.right - cr.left;
+			win_h = cr.bottom - cr.top;
+			resized = true;
+		}
+		if(shown)
+			rebuilt = false;
+		else
+			unshown++;
 		// GPU too slow for the chosen upscaler (e.g. "enhanced" at 60 fps on
 		// a laptop's integrated graphics)? Drawing would fall behind: step
 		// down one level, once per level. Only on real GPU timings: the time
@@ -891,11 +952,16 @@ static DWORD WINAPI render_thread(LPVOID arg)
 		}
 		else if(draw_ms <= frame_ms * 0.8)
 			slow_draws = 0;
-		int n = ++frames_rendered;
-		if(n == 1)
-			say("FIRST_FRAME %dx%d decode=%s", fr.frame->width, fr.frame->height, hw_decode ? "hw" : "sw");
-		count++;
-		count1++;
+		// Only frames that reached the screen count (fps, first frame, tests).
+		int n = frames_rendered;
+		if(shown)
+		{
+			n = ++frames_rendered;
+			if(n == 1)
+				say("FIRST_FRAME %dx%d decode=%s", fr.frame->width, fr.frame->height, hw_decode ? "hw" : "sw");
+			count++;
+			count1++;
+		}
 		double secs1 = (last_present - last_strip) / 1000.0;
 		if(secs1 >= 1.0)
 		{
@@ -919,9 +985,9 @@ static DWORD WINAPI render_thread(LPVOID arg)
 				loss = session.stream_connection.congestion_control.packet_loss;
 				rtt = session.rtt_us / 1000.0;
 			}
-			say("STATS fps=%.1f mbps=%.1f loss=%.4f lost=%d net_lost=%d local_drop=%d rtt_ms=%.1f decode=%s res=%dx%d jitter_ms=%.1f pacing_ms=%.1f fec_fail=%d hidden=%d draw_ms=%.1f upscale=%d skipped=%d superseded=%d",
+			say("STATS fps=%.1f mbps=%.1f loss=%.4f lost=%d net_lost=%d local_drop=%d rtt_ms=%.1f decode=%s res=%dx%d jitter_ms=%.1f pacing_ms=%.1f fec_fail=%d hidden=%d draw_ms=%.1f upscale=%d skipped=%d superseded=%d unshown=%d",
 					count / secs, mbps, loss, (int)net_lost + (int)local_dropped, (int)net_lost, (int)local_dropped, rtt, hw_decode ? "hw" : "sw", fr.frame->width, fr.frame->height,
-					jitter, waits ? wait_sum / waits : 0.0, (int)fec_failures, (int)frames_hidden, draw_ms, upscale_level, map_failures + render_failures, (int)superseded);
+					jitter, waits ? wait_sum / waits : 0.0, (int)fec_failures, (int)frames_hidden, draw_ms, upscale_level, map_failures + render_failures, (int)superseded, unshown);
 			count = 0;
 			waits = 0;
 			wait_sum = 0;
