@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.34
+
+- **Sound no longer lags the picture.** v1.33's sound buffer refilled after a late packet but never shrank again. After a burst of late packets it stayed around 110 ms for the whole stream (aimed at 40 ms), so sound ran about 70 ms behind the picture. When it has grown, sound now plays 2% faster (a third of a semitone, for a few seconds) until it is back to 40 ms. Nothing is cut, so there's no click
+
 ## v1.33
 
 From a real stream's logs (1080p60 HEVC through PSN, 94 ms round trip):
