@@ -40,6 +40,7 @@ def app_dir() -> Path:
 
 
 OVERLAY_MODES = ("off", "top", "side")
+RECOVERY_MODES = ("off", "smart", "strong")
 
 
 @dataclass
@@ -58,6 +59,10 @@ class StreamSettings:
     upscale: str = "sharp"  # "off" (bilinear), "sharp" (EWA Lanczos sharp), "enhanced" (+ debanding)
     hide_broken: bool = True  # keep the last good picture after a frame FEC couldn't repair
     overlay: str = "off"  # performance strip: "off", "top" (one line) or "side" (stacked, left)
+    recovery: str = "smart"  # smart frame recovery: "off", "smart" or "strong" (see engine)
+    present: str = "smooth"  # latency: "smooth" (no tearing) or "immediate" (may tear, a little sooner)
+    boost: bool = True  # latency: Windows' game scheduling for the engine's threads
+    wifi_mode: bool = True  # Wi-Fi performance mode while streaming (core/wifi.py)
 
     def normalised(self) -> "StreamSettings":
         s = StreamSettings()
@@ -76,6 +81,11 @@ class StreamSettings:
         s.upscale = self.upscale if self.upscale in ("off", "sharp", "enhanced") else "sharp"
         s.hide_broken = bool(self.hide_broken)
         s.overlay = self.overlay if self.overlay in OVERLAY_MODES else "off"
+        s.recovery = self.recovery if self.recovery in RECOVERY_MODES else "smart"
+        s.hide_broken = s.recovery != "off"  # older name for the same thing
+        s.present = self.present if self.present in ("smooth", "immediate") else "smooth"
+        s.boost = bool(self.boost)
+        s.wifi_mode = bool(self.wifi_mode)
         return s
 
 
@@ -167,7 +177,10 @@ class AppConfig:
         cfg.fullscreen = bool(raw.get("fullscreen", False))
         cfg.accent = raw.get("accent") if raw.get("accent") in ACCENTS else "blue"
         cfg.background = raw.get("background") if raw.get("background") in BACKGROUNDS else "animated"
-        cfg.stream = _load_dc(StreamSettings, raw.get("stream")).normalised()
+        st = raw.get("stream") if isinstance(raw.get("stream"), dict) else {}
+        if "recovery" not in st and st.get("hide_broken") is False:
+            st = {**st, "recovery": "off"}  # "Hide broken frames: Off" from before v1.22
+        cfg.stream = _load_dc(StreamSettings, st).normalised()
         if int(raw.get("config_version", 1) or 1) < 2 and cfg.stream.hw_decoder == "d3d11va":
             cfg.stream.hw_decoder = "auto"  # v1 default, not a user choice
         cfg.watchdog = _load_dc(WatchdogSettings, raw.get("watchdog")).normalised()

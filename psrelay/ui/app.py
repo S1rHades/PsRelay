@@ -220,6 +220,10 @@ class Api:
             upscale=st.get("upscale", cfg.stream.upscale),
             hide_broken=st.get("hide_broken", cfg.stream.hide_broken),
             overlay=st.get("overlay", cfg.stream.overlay),
+            recovery=st.get("recovery", cfg.stream.recovery),
+            present=st.get("present", cfg.stream.present),
+            boost=st.get("boost", cfg.stream.boost),
+            wifi_mode=st.get("wifi_mode", cfg.stream.wifi_mode),
         ).normalised()
         wd = data.get("watchdog")
         if isinstance(wd, dict):

@@ -166,6 +166,7 @@ class StreamSession:
         if console.psn_only:
             self.report.route = "away"  # even if it fails before a route is chosen
         self._away_restore: dict | None = None
+        self.wifi = None  # Wi-Fi performance mode while the stream runs
         self._store = None
 
     @property
@@ -304,6 +305,13 @@ class StreamSession:
 
         log.info("Starting %s for %s (%s)", "PSRelay's engine" if self.engine == "psrelay" else "chiaki-ng", self.console.name,
                  "through PSN" if self.mode == "away" else "home network")
+        if self.cfg.stream.normalised().wifi_mode and self.wifi is None:
+            from .wifi import WifiPerformanceMode
+
+            self.wifi = WifiPerformanceMode().start()
+            self.report.wifi = self.wifi.describe()
+            self.report.wifi_band = self.wifi.band
+            log.info("%s", self.report.wifi)
         log_path = app_dir() / "logs" / f"{name}-{datetime.now():%Y%m%d}.log"
         traffic = AdapterTraffic(self.console.host)
         self.watchdog = Watchdog(
@@ -384,6 +392,7 @@ class StreamSession:
         elif st.state in (State.STOPPED, State.FAILED):
             set_own_priority(background=False)
             self._restore_away()
+            self._stop_wifi()
         evt = {"type": "watchdog", **st.as_dict()}
         if st.state in (State.STOPPED, State.FAILED):
             evt["ending"] = self.report.ending().as_dict()
@@ -411,6 +420,11 @@ class StreamSession:
         if wd._thread is None or not wd._thread.is_alive():
             wd.run_in_background()
 
+    def _stop_wifi(self) -> None:
+        w, self.wifi = self.wifi, None
+        if w is not None:
+            w.stop()
+
     def _restore_away(self) -> None:
         if self._away_restore is not None and self._store is not None:
             try:
@@ -426,6 +440,7 @@ class StreamSession:
             self.watchdog.shutdown()
         set_own_priority(background=False)
         self._restore_away()
+        self._stop_wifi()
 
     @property
     def active(self) -> bool:

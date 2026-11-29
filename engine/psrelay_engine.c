@@ -72,6 +72,12 @@ typedef struct {
 	int upscale; // 0 bilinear (fastest), 1 sharp (EWA Lanczos sharp), 2 enhanced (high-quality + debanding)
 	bool hide_broken; // keep the last good picture after an unrecoverable frame
 	int menu_hold_ms; // hold Options this long: PSRelay's Control Center (0 = off)
+	// Smart frame recovery: 0 off (show every frame), 1 smart (hold the last
+	// good picture up to 250 ms), 2 strong (up to 500 ms, and the console is
+	// told more of the real packet loss so it lowers its bitrate sooner).
+	int recovery;
+	bool present_immediate; // latency: present at once (may tear) instead of mailbox
+	bool boost; // latency: Windows' "Games" scheduling (MMCSS) for the engine's threads
 	int overlay; // performance strip: 0 off, 1 top (horizontal), 2 left (vertical)
 	// Saved button mappings: vid/pid ("0x054c:0x0ce6") and an SDL mapping
 	// without the GUID ("name,a:b0,..."), applied before a matching pad opens.
@@ -91,7 +97,7 @@ typedef struct {
 } Config;
 
 static Config cfg = {
-	.pacing_adaptive = true, .upscale = 1, .hide_broken = true, .menu_hold_ms = 600,
+	.pacing_adaptive = true, .upscale = 1, .hide_broken = true, .menu_hold_ms = 600, .recovery = 1, .boost = true,
 	.ps5 = true, .width = 1920, .height = 1080, .fps = 60, .bitrate_kbps = 30000,
 	.codec = CHIAKI_CODEC_H265, .decoder = "vulkan",
 };
@@ -146,6 +152,9 @@ static void read_stdin_config(void)
 		else if(!strcmp(k, "pacing")) cfg.pacing_adaptive = strcmp(v, "low_latency") != 0;
 		else if(!strcmp(k, "upscale")) cfg.upscale = !strcmp(v, "off") ? 0 : !strcmp(v, "enhanced") ? 2 : 1;
 		else if(!strcmp(k, "hide_broken")) cfg.hide_broken = atoi(v) != 0;
+		else if(!strcmp(k, "recovery")) { cfg.recovery = atoi(v); cfg.hide_broken = cfg.recovery > 0; }
+		else if(!strcmp(k, "present")) cfg.present_immediate = !strcmp(v, "immediate");
+		else if(!strcmp(k, "boost")) cfg.boost = atoi(v) != 0;
 		else if(!strcmp(k, "menu_hold_ms")) cfg.menu_hold_ms = atoi(v);
 		else if(!strcmp(k, "overlay")) cfg.overlay = atoi(v);
 		else if(!strcmp(k, "pad_map") && cfg.pad_maps < 8)
@@ -487,7 +496,9 @@ static bool init_vulkan(void)
 	// behind older ones, and there is no tearing. Depth 1: no frames buffered.
 	swapchain = pl_vulkan_create_swapchain(vk, pl_vulkan_swapchain_params(
 		.surface = surface,
-		.present_mode = VK_PRESENT_MODE_MAILBOX_KHR,
+		// Immediate shows a frame the moment it's drawn (may tear); libplacebo
+		// falls back to what the driver supports.
+		.present_mode = cfg.present_immediate ? VK_PRESENT_MODE_IMMEDIATE_KHR : VK_PRESENT_MODE_MAILBOX_KHR,
 		.swapchain_depth = 1,
 	));
 	if(!swapchain)
@@ -740,8 +751,31 @@ static bool is_keyframe(const AVFrame *f)
 	return (f->flags & AV_FRAME_FLAG_KEY) || f->pict_type == AV_PICTURE_TYPE_I;
 }
 
+// Latency boost: Windows' multimedia scheduler (MMCSS, "Games" task) runs
+// this thread ahead of ordinary work, so it isn't held up when the PC is busy.
+// avrt.dll is loaded on demand: nothing to link.
+static void boost_thread(const char *what)
+{
+	if(!cfg.boost)
+		return;
+	typedef HANDLE (WINAPI *AvSet)(LPCWSTR, LPDWORD);
+	static AvSet set;
+	if(!set)
+	{
+		HMODULE m = LoadLibraryW(L"avrt.dll");
+		set = m ? (AvSet)(void *)GetProcAddress(m, "AvSetMmThreadCharacteristicsW") : NULL;
+	}
+	DWORD idx = 0;
+	if(!set || !set(L"Games", &idx))
+	{
+		SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+		fprintf(stderr, "[psrelay] %s thread: above-normal priority (no MMCSS)\n", what);
+	}
+}
+
 static DWORD WINAPI render_thread(LPVOID arg)
 {
+	boost_thread("render");
 	(void)arg;
 	const double frame_ms = 1000.0 / (cfg.fps > 0 ? cfg.fps : 60);
 	double last_stats = now_ms(), last_arrival = 0, last_present = 0;
@@ -773,7 +807,7 @@ static DWORD WINAPI render_thread(LPVOID arg)
 		// instead, for at most 250 ms.
 		if(hold_broken)
 		{
-			if(is_keyframe(fr.frame) || arrival - hold_since >= 250.0)
+			if(is_keyframe(fr.frame) || arrival - hold_since >= (cfg.recovery >= 2 ? 500.0 : 250.0))
 				hold_broken = false;
 			else
 			{
@@ -1163,6 +1197,7 @@ static bool handle_sdl_event(SDL_Event *e)
 static DWORD WINAPI input_thread(LPVOID arg)
 {
 	(void)arg;
+	boost_thread("input");
 	SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
 	SDL_SetHint(SDL_HINT_GAMECONTROLLER_USE_BUTTON_LABELS, "0"); // by position, like PSRelay's menus
 	SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_PS4_RUMBLE, "1");
@@ -1336,6 +1371,7 @@ static bool video_sample_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost, 
 static DWORD WINAPI decode_thread(LPVOID arg)
 {
 	(void)arg;
+	boost_thread("decode");
 	while(true)
 	{
 		AcquireSRWLockExclusive(&dq_lock);
@@ -1398,7 +1434,10 @@ static DWORD WINAPI session_thread(LPVOID arg)
 	ci.enable_keyboard = false;
 	ci.enable_dualsense = false;
 	ci.audio_video_disabled = CHIAKI_NONE_DISABLED;
-	ci.packet_loss_max = 0.05;
+	// What the console is told about packet loss is capped (libchiaki's
+	// congestion control); the console lowers its bitrate as reported loss
+	// rises. Strong recovery reports more of it, so it backs off sooner.
+	ci.packet_loss_max = cfg.recovery >= 2 ? 0.12 : 0.05;
 	ci.enable_idr_on_fec_failure = true;
 	if(psn)
 	{

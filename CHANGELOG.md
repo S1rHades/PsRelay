@@ -13,6 +13,11 @@
 - **Upscaling steps down by itself** (Enhanced → Sharp → Off) if the graphics chip can't draw frames in time, and says so in the log
 - Lost frames are now counted separately: on the network, and dropped on this PC
 
+### Performance settings
+- **Smart frame recovery** (Settings → Streaming; Off / Smart / Strong), replacing "Hide broken frames". Smart keeps the last good picture for up to 1/4 s after a frame that can't be repaired, until the PS5 sends a fresh one. Strong holds up to 1/2 s and reports more of the real packet loss to the PS5 (up to 12% instead of 5%), so the console lowers its bitrate sooner on a bad connection
+- **Wi-Fi performance mode** (Settings → Network & Recovery, on by default): while streaming, Windows' background Wi-Fi scanning is turned off and the adapter is put in media-streaming mode (Windows WLAN API). Each background scan briefly takes the adapter off your network, which shows up as a regular hitch. Windows undoes both by itself when the stream ends, even if PSRelay closes unexpectedly. The stream summary also says which Wi-Fi band you were on, with a tip on 2.4 GHz
+- **Latency** section: Frame pacing moved here, plus **Present mode** (Smooth, or Immediate: a few ms sooner but can tear) and **Priority boost** (on by default: the engine's picture, decode and controller threads use Windows' game scheduling, MMCSS, so other programs can't hold them up)
+
 ### In the stream
 - **Hold Options (or PS) for the Control Center.** The engine sees the controller directly, so it works whichever window is in front. A short Options press still reaches the game
 - **Performance overlay:** a small line of live numbers in the corner of the stream (fps, Mbps, latency, lost/dropped frames, draw time), along the top or down the side. From the Control Center's new Stats tile, or Settings → Streaming. It's a separate click-through window, so the video frames are untouched

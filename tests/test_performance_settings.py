@@ -1,0 +1,55 @@
+"""Smart frame recovery, latency settings and Wi-Fi performance mode."""
+
+import json
+
+from psrelay.core import engine, report, wifi
+from psrelay.core.config import AppConfig, Console, StreamSettings
+
+HOST = {"nickname": "PS5-1", "regist_key": bytes(16), "rp_key": bytes(range(16)), "target": 1000100}
+
+
+def lines(s: StreamSettings) -> dict:
+    text = engine.connect_config(Console("PS5", "192.168.1.20", "PS5-1"), HOST, s)
+    return dict(l.split("=", 1) for l in text.splitlines()[:-1])
+
+
+def test_engine_gets_recovery_and_latency_settings():
+    c = lines(StreamSettings(recovery="strong", present="immediate", boost=False))
+    assert (c["recovery"], c["present"], c["boost"], c["hide_broken"]) == ("2", "immediate", "0", "1")
+    c = lines(StreamSettings(recovery="off"))
+    assert (c["recovery"], c["hide_broken"], c["present"], c["boost"]) == ("0", "0", "smooth", "1")
+
+
+def test_bad_values_fall_back_to_defaults():
+    s = StreamSettings(recovery="max", present="vsync", wifi_mode=1).normalised()
+    assert (s.recovery, s.present, s.wifi_mode) == ("smart", "smooth", True)
+
+
+def test_hide_broken_off_from_older_configs_becomes_recovery_off(tmp_path):
+    p = tmp_path / "c.json"
+    p.write_text(json.dumps({"config_version": 2, "stream": {"hide_broken": False}}))
+    assert AppConfig.load(p).stream.recovery == "off"
+    p.write_text(json.dumps({"config_version": 2, "stream": {"hide_broken": True}}))
+    assert AppConfig.load(p).stream.recovery == "smart"
+
+
+def test_wifi_band_from_channel():
+    assert wifi.band_for_channel(6) == "2.4 GHz"
+    assert wifi.band_for_channel(36) == "5 GHz" and wifi.band_for_channel(149) == "5 GHz"
+    assert wifi.band_for_channel(0) is None and wifi.band_for_channel(None) is None
+
+
+def test_wifi_mode_is_harmless_off_windows():
+    w = wifi.WifiPerformanceMode().start()
+    assert w.adapters == 0 and "not applied" in w.describe()
+    w.stop()
+
+
+def test_24ghz_gets_a_tip():
+    import time as _t
+
+    r = report.StreamReport("PS5", settings={"fps": 60})
+    r.first_frame = _t.time() - 60
+    r.wifi_band = "2.4 GHz"
+    r.feed_line("STATS fps=60.0 mbps=20.0 loss=0.0000 lost=0 rtt_ms=5.0 decode=hw res=1920x1080 jitter_ms=1.0 pacing_ms=1.0 fec_fail=0 hidden=0")
+    assert any("5 GHz" in t for t in r.summary()["tips"])

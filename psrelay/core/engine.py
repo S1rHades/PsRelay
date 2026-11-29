@@ -72,6 +72,9 @@ def _stream_lines(s: StreamSettings) -> dict:
         "pacing": s.pacing,
         "upscale": s.upscale,
         "hide_broken": int(s.hide_broken),
+        "recovery": {"off": 0, "smart": 1, "strong": 2}[s.recovery],
+        "present": s.present,
+        "boost": int(s.boost),
     }
 
 

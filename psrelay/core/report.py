@@ -130,6 +130,8 @@ class StreamReport:
     final_reason: str = ""
     audio: str = ""
     pads: list[str] = field(default_factory=list)
+    wifi: str = ""  # Wi-Fi performance mode, as applied
+    wifi_band: str | None = None  # "2.4 GHz" / "5 GHz" / ..., when on Wi-Fi
 
     # ---- feeding -----------------------------------------------------------
     def feed_line(self, line: str) -> None:
@@ -231,6 +233,8 @@ class StreamReport:
             "reconnects": self.recoveries,
             "faults": self.faults[-10:],
             "audio": self.audio,
+            "wifi": self.wifi,
+            "wifi_band": self.wifi_band,
             "controllers": list(dict.fromkeys(self.pads)),
             "controller_reconnects": max(0, len(self.pads) - len(set(self.pads))),
             "quit": {"code": self.quit_code, "text": self.quit_text} if self.quit_code is not None else None,
@@ -268,6 +272,10 @@ def grade(s: dict) -> tuple[str, list[str]]:
         score -= 10
         tips.append(f"{local} frames were dropped on this PC because drawing fell behind. Set Upscaling to Sharp or Off, "
                     "and avoid opening other windows over the stream.")
+    if s.get("wifi_band") == "2.4 GHz":
+        score -= 5
+        tips.append("This PC was on 2.4 GHz Wi-Fi, which is slower and more crowded than 5 GHz. "
+                    "Connect to your router's 5 GHz network (often the same name with 5G), or use a cable.")
     if s.get("reconnects"):
         score -= 15 * s["reconnects"]
         tips.append("The stream reconnected during play. A steadier connection (cable or 5 GHz) helps most.")

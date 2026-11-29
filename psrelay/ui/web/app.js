@@ -155,11 +155,15 @@
     { key: "codec", label: "Video codec", help: "HEVC gives a sharper picture at the same bitrate. HDR needs an HDR display.", kind: "seg", options: [["h264", "H.264"], ["h265", "HEVC"], ["h265_hdr", "HEVC HDR"]] },
     { kind: "header", label: "Smoothness & sharpness" },
     { key: "upscale", label: "Upscaling", help: "When the stream is smaller than your screen: Sharp and Enhanced use high-quality GPU scalers (Enhanced also removes banding in dark areas) instead of plain bilinear. If the graphics chip can't keep up, PSRelay steps it down by itself during the stream.", kind: "seg", options: [["off", "Off"], ["sharp", "Sharp"], ["enhanced", "Enhanced"]] },
-    { key: "pacing", label: "Frame pacing", help: "Adaptive shows frames on a steady rhythm when the network is uneven (up to 3/4 of a frame of buffer, none on a steady network). Lowest latency shows every frame the moment it's decoded.", kind: "seg", options: [["adaptive", "Adaptive"], ["low_latency", "Lowest latency"]] },
-    { key: "hide_broken", label: "Hide broken frames", help: "When a frame is lost beyond repair, keep the last good picture (up to 1/4 s) until the console sends a fresh one, instead of showing smears.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
+    { key: "recovery", label: "Smart frame recovery", help: "When a frame is lost beyond repair: Smart keeps the last good picture (up to 1/4 s) until the console sends a fresh one, instead of showing smears. Strong holds up to 1/2 s and tells the PS5 more of the real packet loss, so it lowers the bitrate sooner on a bad connection. Off shows every frame as it arrives.", kind: "seg", options: [["off", "Off"], ["smart", "Smart"], ["strong", "Strong"]] },
     { key: "overlay", label: "Performance overlay", help: "A small line of live numbers in the corner of the stream: frame rate, bitrate, latency, lost and dropped frames, draw time. Also from the Control Center (hold Options).", kind: "seg", options: [["off", "Off"], ["top", "Top line"], ["side", "Side"]] },
+    { kind: "header", label: "Latency" },
+    { key: "pacing", label: "Frame pacing", help: "Adaptive shows frames on a steady rhythm when the network is uneven (up to 3/4 of a frame of buffer, none on a steady network). Lowest latency shows every frame the moment it's decoded.", kind: "seg", options: [["adaptive", "Adaptive"], ["low_latency", "Lowest latency"]] },
+    { key: "present", label: "Present mode", help: "Smooth never tears. Immediate shows each frame the moment it's drawn, a few milliseconds sooner, but can tear on moving scenes.", kind: "seg", options: [["smooth", "Smooth"], ["immediate", "Immediate"]] },
+    { key: "boost", label: "Priority boost", help: "Runs the engine's picture, decode and controller threads with Windows' game scheduling, so other programs can't hold them up. Keep it on unless something else on the PC misbehaves.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
   ];
   const ADV_ROWS = [
+    { group: "stream", key: "wifi_mode", label: "Wi-Fi performance mode", help: "While you stream, Windows stops scanning for other networks in the background (each scan briefly takes the adapter off your network: a hitch about once a minute) and puts the adapter in media-streaming mode. Undone automatically when the stream ends. No effect on a cable.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
     { group: "stream", key: "hw_decoder", label: "Video decoder", help: "Hardware decodes on the graphics chip with Vulkan Video, straight into the picture with no extra copy. Software is a last resort for driver problems.", kind: "seg", options: [["auto", "Hardware"], ["none", "Software"]] },
     { group: "stream", key: "mtu", label: "Network MTU", help: "Lower (e.g. 1450) stops packet fragmentation on some routers or VPNs. Needs admin; resets on reboot.", kind: "range", values: [null, 1400, 1410, 1420, 1430, 1440, 1450, 1460, 1470, 1480, 1490, 1500], fmt: (v) => (v == null ? "Auto" : String(v)) },
     { group: "watchdog", key: "stall_timeout_s", label: "Stall detection", help: "Reconnect when no video arrives for this long.", kind: "range", min: 2, max: 10, step: 1, fmt: (v) => `${v} s` },
@@ -282,7 +286,7 @@
     { group: "action", key: "mapping", label: "Button mapping", help: "Choose a button, then press the one you want for it. Saved per controller.", kind: "mapping" },
   ];
   const pick = (keys) => keys.map((k) => ADV_ROWS.find((r) => r.key === k));
-  const NET_ROWS = pick(["hw_decoder", "mtu", "stall_timeout_s", "handshake_timeout_s", "max_recoveries"]);
+  const NET_ROWS = pick(["wifi_mode", "hw_decoder", "mtu", "stall_timeout_s", "handshake_timeout_s", "max_recoveries"]);
   const LOOK_ROWS = pick(["accent", "background"]);
   const SYS_ROWS = pick(["diagnostics", "software_update", "update_access", "reset"]);
   const ENG_ROWS = pick(["chiaki_path"]);
@@ -317,7 +321,7 @@
     }, 350);
   }
   function resetDefaults() {
-    S.cfg.stream = { bitrate_mbps: 30, resolution: 1080, fps: 60, codec: "h265", hw_decoder: "auto", mtu: null, engine: "psrelay", pacing: "adaptive", upscale: "sharp", hide_broken: true, overlay: "off" };
+    S.cfg.stream = { bitrate_mbps: 30, resolution: 1080, fps: 60, codec: "h265", hw_decoder: "auto", mtu: null, engine: "psrelay", pacing: "adaptive", upscale: "sharp", hide_broken: true, overlay: "off", recovery: "smart", present: "smooth", boost: true, wifi_mode: true };
     S.cfg.watchdog = { ...S.cfg.watchdog, stall_timeout_s: 4, handshake_timeout_s: 25, max_recoveries: 3 };
     save(); rerender("st"); rerender("adv");
   }
