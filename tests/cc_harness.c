@@ -1,0 +1,67 @@
+// Test harness for engine/cc_layout.h (compiled by tests/test_control_center.py).
+//   cc_harness layout W H [focus] [adjusting]  -> the display list as JSON lines
+//   cc_harness keys "down right cross ..."      -> state after each key
+//   cc_harness click W H x y                    -> the action a click gives
+#include "../engine/cc_layout.h"
+#include <stdlib.h>
+
+static void init(CcState *s)
+{
+	memset(s, 0, sizeof(*s));
+	s->focus = CC_RESUME;
+	s->volume = 60; s->fsr = 1; s->fsr_on = true; s->bitrate = 30; s->picture = 3;
+	s->stats = 1; s->wifi = true; s->recovery = 1; s->fps = 59.8; s->mbps = 13.2; s->rtt = 94;
+	wcscpy(s->console, L"Living Room PS5"); wcscpy(s->route, L"Streaming through PSN · 1080p 60 · HEVC");
+	wcscpy(s->pad, L"DualSense"); wcscpy(s->band, L"5 GHz"); wcscpy(s->clock, L"21:47");
+}
+
+static void json_text(const wchar_t *t)
+{
+	putchar('"');
+	for(; *t; t++)
+		if(*t == '"' || *t == '\\') printf("\\%c", (char)*t);
+		else if(*t < 128) putchar((char)*t);
+		else printf("\\u%04x", (unsigned)*t);
+	putchar('"');
+}
+
+int main(int argc, char **argv)
+{
+	CcState s; CcList l; init(&s);
+	if(argc >= 4 && !strcmp(argv[1], "layout"))
+	{
+		if(argc > 4) s.focus = atoi(argv[4]);
+		if(argc > 5) s.adjusting = atoi(argv[5]);
+		cc_build(&s, atoi(argv[2]), atoi(argv[3]), &l);
+		for(int i = 0; i < l.n; i++)
+		{
+			CcDraw *d = &l.d[i];
+			printf("{\"kind\":%d,\"x\":%.2f,\"y\":%.2f,\"w\":%.2f,\"h\":%.2f,\"r\":%.2f,\"stroke\":%.2f,\"rgba\":%u,\"size\":%.2f,\"bold\":%d,\"align\":%d,\"text\":",
+					d->kind, d->x, d->y, d->w, d->h, d->r, d->stroke, d->rgba, d->size, d->bold, d->align);
+			json_text(d->text); printf("}\n");
+		}
+		for(int i = 0; i < l.nhit; i++)
+			printf("{\"hit\":%d,\"part\":%d,\"x\":%.2f,\"y\":%.2f,\"w\":%.2f,\"h\":%.2f}\n", l.hit[i].item, l.hit[i].part, l.hit[i].x, l.hit[i].y, l.hit[i].w, l.hit[i].h);
+		return 0;
+	}
+	if(argc >= 3 && !strcmp(argv[1], "keys"))
+	{
+		char *k = strtok(argv[2], " ");
+		while(k)
+		{
+			CcAction a = cc_key(&s, k);
+			printf("%s focus=%d adjusting=%d what=%d item=%d volume=%d fsr=%d bitrate=%d picture=%d stats=%d wifi=%d recovery=%d fullscreen=%d\n",
+					k, s.focus, s.adjusting, a.what, a.item, s.volume, s.fsr, s.bitrate, s.picture, s.stats, s.wifi, s.recovery, s.fullscreen);
+			k = strtok(NULL, " ");
+		}
+		return 0;
+	}
+	if(argc >= 6 && !strcmp(argv[1], "click"))
+	{
+		cc_build(&s, atoi(argv[2]), atoi(argv[3]), &l);
+		CcAction a = cc_click(&s, &l, (float)atof(argv[4]), (float)atof(argv[5]));
+		printf("what=%d item=%d focus=%d volume=%d bitrate=%d\n", a.what, a.item, s.focus, s.volume, s.bitrate);
+		return 0;
+	}
+	return 2;
+}

@@ -68,6 +68,7 @@ class StreamSettings:
     present: str = "smooth"  # latency: "smooth" (no tearing) or "immediate" (may tear, a little sooner)
     boost: bool = True  # latency: Windows' game scheduling for the engine's threads
     wifi_mode: bool = True  # Wi-Fi performance mode while streaming (core/wifi.py)
+    volume: int = 100  # stream sound on this PC, 0..100 (Control Center)
 
     def normalised(self) -> "StreamSettings":
         s = StreamSettings()
@@ -96,6 +97,10 @@ class StreamSettings:
         s.present = self.present if self.present in ("smooth", "immediate") else "smooth"
         s.boost = bool(self.boost)
         s.wifi_mode = bool(self.wifi_mode)
+        try:
+            s.volume = max(0, min(100, int(self.volume)))
+        except (TypeError, ValueError):
+            s.volume = 100
         return s
 
 

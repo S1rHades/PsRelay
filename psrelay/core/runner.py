@@ -350,13 +350,7 @@ class StreamSession:
 
         log.info("Starting %s for %s (%s)", "PSRelay's engine" if self.engine == "psrelay" else "chiaki-ng", self.console.name,
                  "through PSN" if self.mode == "away" else "home network")
-        if self.cfg.stream.normalised().wifi_mode and self.wifi is None:
-            from .wifi import WifiPerformanceMode
-
-            self.wifi = WifiPerformanceMode().start()
-            self.report.wifi = self.wifi.describe()
-            self.report.wifi_band = self.wifi.band
-            log.info("%s", self.report.wifi)
+        self._start_wifi()
         log_path = app_dir() / "logs" / f"{name}-{datetime.now():%Y%m%d}.log"
         traffic = AdapterTraffic(self.console.host)
         self.watchdog = Watchdog(
@@ -405,9 +399,42 @@ class StreamSession:
 
         # Button mappings saved in Settings → Controls: "0xVVVV:0xPPPP|name,a:b0,..."
         maps = [f"{vp}|{m}" for vp, m in controls.all_mappings() if "|" not in vp and "\n" not in m]
+        s = self.cfg.stream.normalised()
+        self._start_wifi()  # so the Control Center can show the band from the start
+        codec = {"h264": "H.264", "h265": "HEVC", "h265_hdr": "HEVC HDR"}.get(s.codec, s.codec)
+        where = "Streaming through PSN" if self.mode == "away" else "Streaming on your home network"
         return {"pad_map": maps,
                 "menu_hold_ms": int(self.cfg.ps_long_press_ms or 600),
-                "overlay": OVERLAY_MODES.index(self.cfg.stream.normalised().overlay)}
+                "overlay": OVERLAY_MODES.index(s.overlay),
+                # The in-stream Control Center's header and switches.
+                "cc_console": self.console.name,
+                "cc_route": f"{where} \u00b7 {s.resolution}p {s.fps} \u00b7 {codec}",
+                "cc_band": (self.wifi.band if self.wifi and self.wifi.band else ""),
+                "cc_wifi": int(s.wifi_mode),
+                "cc_fullscreen": int(bool(self.cfg.fullscreen))}
+
+    def _start_wifi(self) -> None:
+        if self.cfg.stream.normalised().wifi_mode and self.wifi is None:
+            from .applog import log
+            from .wifi import WifiPerformanceMode
+
+            self.wifi = WifiPerformanceMode().start()
+            self.report.wifi = self.wifi.describe()
+            self.report.wifi_band = self.wifi.band
+            log.info("%s", self.report.wifi)
+
+    def set_wifi_mode(self, on: bool) -> None:
+        """Switched in the Control Center: takes effect at once."""
+        if on:
+            self._start_wifi()
+        else:
+            self._stop_wifi()
+
+    def send(self, command: str) -> None:
+        """A command for the running engine (e.g. "CC OPEN")."""
+        h = self.watchdog.handle if self.watchdog else None
+        if h is not None and hasattr(h, "send"):
+            h.send(command)
 
     def set_nav(self, on: bool) -> None:
         """Control Center open: the engine forwards the controller to it as
@@ -430,6 +457,10 @@ class StreamSession:
             # stopping waits for the engine, which needs its output read.)
             self.report.feed_line(line)
             threading.Thread(target=self.stop, name="psrelay-user-close", daemon=True).start()
+            return
+        if line.startswith(("CC ", "CCACT ", "CCSET ")):  # the in-stream Control Center
+            parts = line.split()
+            self.on_event({"type": "cc", "kind": parts[0], "args": parts[1:]})
             return
         if line.startswith("NAVKEY "):  # the controller, while the Control Center is open
             self.on_event({"type": "navkey", "action": line[7:].strip()})

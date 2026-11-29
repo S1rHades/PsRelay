@@ -58,6 +58,7 @@
 
 #define SDL_MAIN_HANDLED
 #include <SDL.h>
+#include "cc_layout.h"
 
 // ---------------------------------------------------------------------------
 // Configuration (key=value lines on stdin; test mode uses the command line)
@@ -82,6 +83,11 @@ typedef struct {
 	bool present_immediate; // latency: present at once (may tear) instead of mailbox
 	bool boost; // latency: Windows' "Games" scheduling (MMCSS) for the engine's threads
 	int overlay; // performance strip: 0 off, 1 top (horizontal), 2 left (vertical)
+	// Control Center: what PSRelay knows that the engine doesn't (UTF-8), and
+	// settings shown there.
+	char cc_console[128], cc_route[192], cc_band[32];
+	bool cc_wifi, cc_fullscreen;
+	int cc_volume; // 0..100
 	// Saved button mappings: vid/pid ("0x054c:0x0ce6") and an SDL mapping
 	// without the GUID ("name,a:b0,..."), applied before a matching pad opens.
 	int pad_maps;
@@ -100,7 +106,7 @@ typedef struct {
 } Config;
 
 static Config cfg = {
-	.pacing_adaptive = true, .upscale = 1, .fsr_sharpness = 0.2f, .hide_broken = true, .menu_hold_ms = 600, .recovery = 1, .boost = true,
+	.pacing_adaptive = true, .upscale = 1, .fsr_sharpness = 0.2f, .hide_broken = true, .menu_hold_ms = 600, .recovery = 1, .boost = true, .cc_volume = 100,
 	.ps5 = true, .width = 1920, .height = 1080, .fps = 60, .bitrate_kbps = 30000,
 	.codec = CHIAKI_CODEC_H265, .decoder = "vulkan",
 };
@@ -161,6 +167,12 @@ static void read_stdin_config(void)
 		else if(!strcmp(k, "boost")) cfg.boost = atoi(v) != 0;
 		else if(!strcmp(k, "menu_hold_ms")) cfg.menu_hold_ms = atoi(v);
 		else if(!strcmp(k, "overlay")) cfg.overlay = atoi(v);
+		else if(!strcmp(k, "cc_console")) snprintf(cfg.cc_console, sizeof(cfg.cc_console), "%s", v);
+		else if(!strcmp(k, "cc_route")) snprintf(cfg.cc_route, sizeof(cfg.cc_route), "%s", v);
+		else if(!strcmp(k, "cc_band")) snprintf(cfg.cc_band, sizeof(cfg.cc_band), "%s", v);
+		else if(!strcmp(k, "cc_wifi")) cfg.cc_wifi = atoi(v) != 0;
+		else if(!strcmp(k, "cc_fullscreen")) cfg.cc_fullscreen = atoi(v) != 0;
+		else if(!strcmp(k, "volume")) { cfg.cc_volume = atoi(v); if(cfg.cc_volume < 0) cfg.cc_volume = 0; if(cfg.cc_volume > 100) cfg.cc_volume = 100; }
 		else if(!strcmp(k, "pad_map") && cfg.pad_maps < 8)
 		{
 			const char *bar = strchr(v, '|');
@@ -302,6 +314,10 @@ static void engine_quit(int code, const char *text)
 #define WM_PAD_ACTIVITY (WM_APP + 4)
 static void menu_requested(void);
 static bool cursor_hidden; // window thread only
+static bool cc_is_open(void);
+static void cc_key_input(const char *key);
+static void cc_mouse_input(int what, float x, float y, int wheel);
+static void cc_set_open(bool open);
 #define WM_STRIP_UPDATE (WM_APP + 2)
 #define WM_STRIP_MODE (WM_APP + 3)
 static atomic_int strip_mode; // performance strip: 0 off, 1 top, 2 side
@@ -351,6 +367,19 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 				PostMessageW(h, WM_CLOSE, 0, 0);
 				return 0;
 			}
+			if(cc_is_open())
+			{
+				// The Control Center by keyboard: arrows, Enter/Space, Esc/Backspace.
+				const char *k = wp == VK_UP ? "up" : wp == VK_DOWN ? "down" : wp == VK_LEFT ? "left" : wp == VK_RIGHT ? "right"
+						: (wp == VK_RETURN || wp == VK_SPACE) ? "cross" : (wp == VK_ESCAPE || wp == VK_BACK) ? "circle"
+						: wp == VK_F1 ? "options" : NULL;
+				if(k)
+				{
+					cc_key_input(k);
+					return 0;
+				}
+				break;
+			}
 			if((wp == VK_ESCAPE || wp == VK_F1) && !(lp & (1 << 30))) // not auto-repeat
 			{
 				fprintf(stderr, "[psrelay] %s pressed: Control Center\n", wp == VK_ESCAPE ? "Esc" : "F1");
@@ -374,6 +403,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 			{
 				last = lp;
 				cursor_hidden = false;
+				cc_mouse_input(0, (float)(short)LOWORD(lp), (float)(short)HIWORD(lp), 0);
 			}
 			break;
 		}
@@ -392,6 +422,35 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 				if(GetCursorPos(&pt) && WindowFromPoint(pt) == h)
 					SetCursor(NULL);
 			}
+			return 0;
+		// The mouse in the Control Center: click to choose, click outside (or
+		// right-click) to close, the wheel changes the card under the pointer.
+		case WM_LBUTTONDOWN:
+			if(cc_is_open())
+			{
+				cc_mouse_input(1, (float)(short)LOWORD(lp), (float)(short)HIWORD(lp), 0);
+				return 0;
+			}
+			break;
+		case WM_RBUTTONDOWN:
+			if(cc_is_open())
+			{
+				cc_key_input("circle");
+				return 0;
+			}
+			break;
+		case WM_MOUSEWHEEL:
+			if(cc_is_open())
+			{
+				POINT pt = {(short)LOWORD(lp), (short)HIWORD(lp)};
+				ScreenToClient(h, &pt);
+				cc_mouse_input(2, (float)pt.x, (float)pt.y, GET_WHEEL_DELTA_WPARAM(wp) > 0 ? 1 : -1);
+				return 0;
+			}
+			break;
+		case WM_APP + 5: // the Control Center opened (1) or closed (0)
+			if(wp)
+				SetForegroundWindow(h); // keyboard and wheel come here
 			return 0;
 		case WM_DESTROY:
 			PostQuitMessage(0);
@@ -931,6 +990,435 @@ static bool render_blurred(const struct pl_frame *img, struct pl_frame *target)
 	return pl_render_image(renderer, &small, target, &bp);
 }
 
+// ---------------------------------------------------------------------------
+// Control Center (v1.35): PSRelay's in-stream menu, drawn by the engine into
+// the stream window itself, over the blurred and dimmed game. Hold Options
+// (or PS, Esc, F1) to open it; Circle, Options, Esc or a click outside it
+// close it. The layout, focus and values live in cc_layout.h; this part
+// draws the display list into a texture (rounded shapes here, text and icons
+// with Windows' fonts), blends it over the picture with libplacebo, and
+// handles the controller, keyboard and mouse. Settings that only PSRelay can
+// apply (Wi-Fi mode, full screen, next-reconnect bitrate and picture) and
+// Reconnect / End stream go to PSRelay as "CCSET ..." / "CCACT ..." lines;
+// the rest (volume, FSR sharpness, stats, recovery) also apply here at once.
+// ---------------------------------------------------------------------------
+static CcState cc;
+static CcList cc_list;
+static SRWLOCK cc_lock = SRWLOCK_INIT;
+static atomic_bool cc_visible;   // on screen (open, or sliding away)
+static atomic_bool cc_closing;
+static atomic_bool cc_dirty;
+static atomic_bool fsr_rebuild;  // FSR sharpness changed: rebuild the shader (render thread)
+static atomic_int audio_gain_pct = 100;
+static double cc_anim_t0;
+static int cc_w = 1920, cc_h = 1200;
+static pl_tex cc_tex;
+static uint8_t *cc_px;
+static int cc_pw, cc_ph;
+static double now_ms(void);
+
+static void cc_widen(wchar_t *dst, size_t n, const char *utf8)
+{
+	if(!MultiByteToWideChar(CP_UTF8, 0, utf8, -1, dst, (int)n))
+		dst[0] = 0;
+	dst[n - 1] = 0;
+}
+
+// Once, before the stream starts (main thread).
+static void cc_init(void)
+{
+	memset(&cc, 0, sizeof(cc));
+	cc.focus = CC_RESUME;
+	cc.volume = cfg.cc_volume;
+	cc.fsr_on = cfg.upscale == 3;
+	cc.fsr = 1;
+	for(int i = 0; i < 6; i++)
+		if(fabsf(cc_fsr_stops[i] - cfg.fsr_sharpness) < 0.01f)
+			cc.fsr = i;
+	cc.bitrate = cfg.bitrate_kbps / 1000;
+	cc.picture = (cfg.height >= 1080 ? 2 : 0) + (cfg.fps >= 60 ? 1 : 0);
+	cc.stats = cfg.overlay;
+	cc.wifi = cfg.cc_wifi;
+	cc.recovery = cfg.recovery;
+	cc.fullscreen = cfg.cc_fullscreen;
+	cc_widen(cc.console, 64, cfg.cc_console[0] ? cfg.cc_console : "PS5");
+	cc_widen(cc.route, 96, cfg.cc_route);
+	cc_widen(cc.band, 16, cfg.cc_band);
+	audio_gain_pct = cc.volume;
+}
+
+// Call with cc_lock held: lay out again for the current window size.
+static void cc_relayout(void)
+{
+	SYSTEMTIME t;
+	GetLocalTime(&t);
+	swprintf(cc.clock, 8, L"%02d:%02d", t.wHour, t.wMinute);
+	cc_build(&cc, cc_w, cc_h, &cc_list);
+	cc_dirty = true;
+	if(frame_event)
+		SetEvent(frame_event);
+}
+
+static void cc_set_open(bool open)
+{
+	AcquireSRWLockExclusive(&cc_lock);
+	bool was = cc_visible && !cc_closing;
+	if(open && !was)
+	{
+		cc.focus = CC_RESUME;
+		cc.adjusting = false;
+		cc_closing = false;
+		cc_visible = true;
+		nav_mode = true; // the game gets an idle pad; the picture blurs
+		cc_anim_t0 = now_ms();
+		cc_relayout();
+	}
+	else if(!open && was)
+	{
+		cc.adjusting = false;
+		cc_closing = true;
+		cc_anim_t0 = now_ms();
+		cc_dirty = true;
+	}
+	ReleaseSRWLockExclusive(&cc_lock);
+	if(open != was)
+	{
+		say("CC %d", open ? 1 : 0);
+		fprintf(stderr, "[psrelay] Control Center %s\n", open ? "opened" : "closed");
+		if(hwnd)
+			PostMessageW(hwnd, WM_APP + 5, open, 0); // pointer and focus (window thread)
+	}
+}
+
+static bool cc_is_open(void)
+{
+	return cc_visible && !cc_closing;
+}
+
+// Carry out what an input asked for. Call without cc_lock.
+static void cc_do(CcAction a)
+{
+	if(a.what == CC_DO_NOTHING)
+		return;
+	if(a.what == CC_DO_CLOSE)
+	{
+		cc_set_open(false);
+		return;
+	}
+	if(a.what == CC_DO_RECONNECT)
+	{
+		cc_set_open(false);
+		say("CCACT reconnect");
+		return;
+	}
+	if(a.what == CC_DO_END)
+	{
+		cc_set_open(false);
+		say("CCACT end");
+		return;
+	}
+	AcquireSRWLockExclusive(&cc_lock);
+	CcState s = cc;
+	cc_relayout();
+	ReleaseSRWLockExclusive(&cc_lock);
+	if(a.what != CC_DO_SET)
+		return;
+	switch(a.item)
+	{
+		case CC_VOLUME:
+			audio_gain_pct = s.volume;
+			say("CCSET volume %d", s.volume);
+			break;
+		case CC_FSR:
+			cfg.fsr_sharpness = cc_fsr_stops[s.fsr];
+			fsr_rebuild = true;
+			say("CCSET fsr_sharpness %g", cfg.fsr_sharpness);
+			break;
+		case CC_BITRATE:
+			say("CCSET bitrate %d", s.bitrate);
+			break;
+		case CC_PICTURE:
+			say("CCSET picture %d %d", cc_pictures[s.picture][0], cc_pictures[s.picture][1]);
+			break;
+		case CC_STATS:
+			strip_mode = s.stats;
+			strip_dirty = true;
+			say("CCSET overlay %s", s.stats == 1 ? "top" : s.stats == 2 ? "side" : "off");
+			break;
+		case CC_WIFI:
+			say("CCSET wifi_mode %d", s.wifi ? 1 : 0);
+			break;
+		case CC_RECOVERY:
+			cfg.recovery = s.recovery;
+			cfg.hide_broken = s.recovery > 0;
+			say("CCSET recovery %s", s.recovery == 2 ? "strong" : s.recovery == 1 ? "smart" : "off");
+			break;
+		case CC_FULLSCREEN:
+			say("CCSET fullscreen %d", s.fullscreen ? 1 : 0);
+			break;
+	}
+}
+
+// Controller (input thread) and keyboard (window thread).
+static void cc_key_input(const char *key)
+{
+	if(!cc_is_open())
+		return;
+	AcquireSRWLockExclusive(&cc_lock);
+	CcAction a = cc_key(&cc, key);
+	ReleaseSRWLockExclusive(&cc_lock);
+	cc_do(a);
+}
+
+// Mouse (window thread): 0 move, 1 click, 2 wheel.
+static void cc_mouse_input(int what, float x, float y, int wheel)
+{
+	if(!cc_is_open())
+		return;
+	AcquireSRWLockExclusive(&cc_lock);
+	CcAction a = {CC_DO_NOTHING, cc.focus};
+	if(what == 0)
+	{
+		if(cc_hover(&cc, &cc_list, x, y))
+			a.what = CC_DO_REDRAW;
+	}
+	else if(what == 1)
+		a = cc_click(&cc, &cc_list, x, y);
+	else
+		a = cc_wheel(&cc, &cc_list, x, y, wheel);
+	ReleaseSRWLockExclusive(&cc_lock);
+	cc_do(a);
+}
+
+// Render thread, once a second: live numbers.
+static void cc_live(double fps, double mbps, double rtt, int lost)
+{
+	if(!cc_is_open())
+		return;
+	AcquireSRWLockExclusive(&cc_lock);
+	cc.fps = fps;
+	cc.mbps = mbps;
+	cc.rtt = rtt;
+	cc.lost = lost;
+	cc_relayout();
+	ReleaseSRWLockExclusive(&cc_lock);
+}
+
+// ---- drawing ----------------------------------------------------------------
+static void cc_blend(uint8_t *p, uint32_t rgba, float cov)
+{
+	float a = ((rgba & 255) / 255.0f) * cov;
+	if(a <= 0.0f)
+		return;
+	float da = p[3] / 255.0f, oa = a + da * (1.0f - a);
+	for(int c = 0; c < 3; c++)
+	{
+		float src = (float)((rgba >> (24 - 8 * c)) & 255);
+		p[c] = (uint8_t)((src * a + p[c] * da * (1.0f - a)) / oa + 0.5f);
+	}
+	p[3] = (uint8_t)(oa * 255.0f + 0.5f);
+}
+
+// Signed distance from (px, py) to a rounded rectangle's edge (negative inside).
+static float cc_sd(float px, float py, float x, float y, float w, float h, float r)
+{
+	float hw = w / 2, hh = h / 2;
+	if(r > hw) r = hw;
+	if(r > hh) r = hh;
+	float qx = fabsf(px - (x + hw)) - hw + r, qy = fabsf(py - (y + hh)) - hh + r;
+	float ox = qx > 0 ? qx : 0, oy = qy > 0 ? qy : 0;
+	float in = qx > qy ? qx : qy;
+	return sqrtf(ox * ox + oy * oy) + (in < 0 ? in : 0) - r;
+}
+
+static void cc_shape(const CcDraw *d)
+{
+	float grow = d->kind == CC_RING ? d->stroke : 0;
+	int x0 = (int)floorf(d->x - grow - 1), y0 = (int)floorf(d->y - grow - 1);
+	int x1 = (int)ceilf(d->x + d->w + grow + 1), y1 = (int)ceilf(d->y + d->h + grow + 1);
+	if(x0 < 0) x0 = 0;
+	if(y0 < 0) y0 = 0;
+	if(x1 > cc_pw) x1 = cc_pw;
+	if(y1 > cc_ph) y1 = cc_ph;
+	for(int y = y0; y < y1; y++)
+		for(int x = x0; x < x1; x++)
+		{
+			float px = x + 0.5f, py = y + 0.5f;
+			float inner = cc_sd(px, py, d->x, d->y, d->w, d->h, d->r);
+			float cov;
+			if(d->kind == CC_FILL)
+				cov = 0.5f - inner;
+			else
+			{
+				float outer = cc_sd(px, py, d->x - grow, d->y - grow, d->w + 2 * grow, d->h + 2 * grow, d->r + grow);
+				float a = 0.5f - outer, b = 0.5f - inner;
+				a = a < 0 ? 0 : a > 1 ? 1 : a;
+				b = b < 0 ? 0 : b > 1 ? 1 : b;
+				cov = a - b;
+			}
+			if(cov <= 0)
+				continue;
+			cc_blend(cc_px + ((size_t)y * cc_pw + x) * 4, d->rgba, cov > 1 ? 1 : cov);
+		}
+}
+
+static const wchar_t *cc_icon_glyph(const wchar_t *name)
+{
+	static const struct { const wchar_t *name, *glyph; } map[] = {
+		{L"play", L""}, {L"refresh", L""}, {L"stats", L""}, {L"wifi", L""},
+		{L"shield", L""}, {L"fullscreen", L""}, {L"power", L""}, {L"volume", L""},
+		{L"mute", L""}, {L"sharp", L""}, {L"plus", L""}, {L"minus", L""},
+		{L"prev", L""}, {L"next", L""}, {L"menu", L""}, {L"lr", L""},
+		{L"cross", L""}, {L"circle", L""},
+	};
+	for(size_t i = 0; i < sizeof(map) / sizeof(map[0]); i++)
+		if(!wcscmp(name, map[i].name))
+			return map[i].glyph;
+	return L"";
+}
+
+// Text and icons: drawn white-on-black with GDI into a small bitmap, whose
+// brightness is how much of each pixel the glyphs cover.
+static void cc_glyphs(const CcDraw *d, HDC dc)
+{
+	bool icon = d->kind == CC_ICON;
+	const wchar_t *text = icon ? cc_icon_glyph(d->text) : d->text;
+	if(!text[0])
+		return;
+	HFONT font = CreateFontW(-(int)(d->size + 0.5f), 0, 0, 0, d->bold ? FW_SEMIBOLD : FW_NORMAL, FALSE, FALSE, FALSE,
+			DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH,
+			icon ? L"Segoe MDL2 Assets" : L"Segoe UI");
+	if(!font)
+		return;
+	HGDIOBJ oldf = SelectObject(dc, font);
+	RECT tr = {0, 0, 0, 0};
+	DrawTextW(dc, text, -1, &tr, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+	int tw = tr.right + 2, th = tr.bottom + 2;
+	float x = d->x, y = d->y;
+	if(icon)
+	{
+		x = d->x + (d->w - tw) / 2;
+		y = d->y + (d->h - th) / 2;
+	}
+	else if(d->align == CC_CENTER)
+		x -= tw / 2.0f;
+	else if(d->align == CC_RIGHT)
+		x -= tw;
+	BITMAPINFO bi = {0};
+	bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
+	bi.bmiHeader.biWidth = tw;
+	bi.bmiHeader.biHeight = -th;
+	bi.bmiHeader.biPlanes = 1;
+	bi.bmiHeader.biBitCount = 32;
+	bi.bmiHeader.biCompression = BI_RGB;
+	uint8_t *mask = NULL;
+	HBITMAP bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, (void **)&mask, NULL, 0);
+	if(bmp && mask)
+	{
+		HGDIOBJ oldb = SelectObject(dc, bmp);
+		memset(mask, 0, (size_t)tw * th * 4);
+		SetBkMode(dc, TRANSPARENT);
+		SetTextColor(dc, RGB(255, 255, 255));
+		RECT r = {1, 1, tw, th};
+		DrawTextW(dc, text, -1, &r, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX);
+		GdiFlush();
+		int ix = (int)floorf(x + 0.5f), iy = (int)floorf(y + 0.5f);
+		for(int j = 0; j < th; j++)
+		{
+			int py = iy + j;
+			if(py < 0 || py >= cc_ph)
+				continue;
+			for(int i = 0; i < tw; i++)
+			{
+				int px = ix + i;
+				if(px < 0 || px >= cc_pw)
+					continue;
+				uint8_t *m = mask + ((size_t)j * tw + i) * 4;
+				int cov = m[0] > m[1] ? (m[0] > m[2] ? m[0] : m[2]) : (m[1] > m[2] ? m[1] : m[2]);
+				if(cov)
+					cc_blend(cc_px + ((size_t)py * cc_pw + px) * 4, d->rgba, cov / 255.0f);
+			}
+		}
+		SelectObject(dc, oldb);
+	}
+	if(bmp)
+		DeleteObject(bmp);
+	SelectObject(dc, oldf);
+	DeleteObject(font);
+}
+
+// Render thread: draw the menu again if anything changed, and upload it.
+static void cc_refresh(pl_gpu g, int w, int h)
+{
+	AcquireSRWLockExclusive(&cc_lock);
+	if(w != cc_w || h != cc_h)
+	{
+		cc_w = w;
+		cc_h = h;
+		cc_relayout();
+	}
+	if(!atomic_exchange(&cc_dirty, false))
+	{
+		ReleaseSRWLockExclusive(&cc_lock);
+		return;
+	}
+	static CcList list; // a copy, so input isn't held up while drawing
+	list = cc_list;
+	ReleaseSRWLockExclusive(&cc_lock);
+	if(cc_pw != w || cc_ph != h || !cc_px)
+	{
+		free(cc_px);
+		cc_px = malloc((size_t)w * h * 4);
+		cc_pw = w;
+		cc_ph = h;
+		if(!cc_px)
+			return;
+	}
+	memset(cc_px, 0, (size_t)w * h * 4);
+	HDC dc = CreateCompatibleDC(NULL);
+	for(int i = 0; i < list.n; i++)
+	{
+		const CcDraw *d = &list.d[i];
+		if(d->kind == CC_FILL || d->kind == CC_RING)
+			cc_shape(d);
+		else if(dc)
+			cc_glyphs(d, dc);
+	}
+	if(dc)
+		DeleteDC(dc);
+	pl_fmt fmt = pl_find_named_fmt(g, "rgba8");
+	if(fmt && pl_tex_recreate(g, &cc_tex, pl_tex_params(.w = w, .h = h, .format = fmt, .sampleable = true, .host_writable = true)))
+		pl_tex_upload(g, pl_tex_transfer_params(.tex = cc_tex, .ptr = cc_px, .row_pitch = (size_t)w * 4));
+}
+
+// How far the menu is slid down (pixels): it rises into place when it
+// opens and sinks away when it closes, over 180 ms. Returns false once it has
+// finished closing (render thread).
+static bool cc_slide(float *dy)
+{
+	double t = (now_ms() - cc_anim_t0) / 180.0;
+	if(t > 1)
+		t = 1;
+	double e = 1 - (1 - t) * (1 - t) * (1 - t); // ease out
+	float dist = 48.0f * (cc_list.scale > 0 ? cc_list.scale : 1);
+	if(cc_closing)
+	{
+		if(t >= 1)
+		{
+			cc_visible = false;
+			cc_closing = false;
+			nav_mode = false;
+			return false;
+		}
+		*dy = (float)(e * dist * 3);
+	}
+	else
+		*dy = (float)((1 - e) * dist);
+	if(t < 1 && frame_event)
+		SetEvent(frame_event); // keep drawing until the slide ends
+	return true;
+}
+
 static bool present(AVFrame *f)
 {
 	pl_gpu gpu = vk->gpu;
@@ -948,6 +1436,12 @@ static bool present(AVFrame *f)
 	// Map the decoded picture first: if that fails, skip this frame and keep
 	// the last one on screen. (Before, a swapchain image was taken first and
 	// submitted undrawn, which showed as a black flash across the screen.)
+	// FSR sharpness changed in the Control Center: build its shader again.
+	if(atomic_exchange(&fsr_rebuild, false) && upscale_level == 3)
+	{
+		pl_mpv_user_shader_destroy(&rcas_hook);
+		set_upscale(3);
+	}
 	struct pl_frame img;
 	if(!pl_map_avframe_ex(gpu, &img, pl_avframe_params(.frame = f, .tex = plane_tex)))
 	{
@@ -990,6 +1484,34 @@ static bool present(AVFrame *f)
 			};
 			strip_ov.repr.alpha = PL_ALPHA_INDEPENDENT;
 			target.overlays = &strip_ov;
+			target.num_overlays = 1;
+		}
+	}
+	// The Control Center, over the (blurred) picture, sliding in and out.
+	struct pl_overlay_part cc_part;
+	struct pl_overlay cc_ov;
+	if(cc_visible && swf.fbo)
+	{
+		int tw = swf.fbo->params.w, th = swf.fbo->params.h;
+		cc_refresh(gpu, tw, th);
+		float dy = 0;
+		if(cc_slide(&dy) && cc_tex && cc_tex->params.w == tw && cc_tex->params.h == th)
+		{
+			cc_part = (struct pl_overlay_part) {
+				.src = {0, 0, (float)tw, (float)th},
+				.dst = {0, dy, (float)tw, (float)th + dy},
+			};
+			cc_ov = (struct pl_overlay) {
+				.tex = cc_tex,
+				.mode = PL_OVERLAY_NORMAL,
+				.coords = PL_OVERLAY_COORDS_DST_FRAME,
+				.repr = pl_color_repr_rgb,
+				.color = pl_color_space_srgb,
+				.parts = &cc_part,
+				.num_parts = 1,
+			};
+			cc_ov.repr.alpha = PL_ALPHA_INDEPENDENT;
+			target.overlays = &cc_ov;
 			target.num_overlays = 1;
 		}
 	}
@@ -1249,6 +1771,8 @@ static DWORD WINAPI render_thread(LPVOID arg)
 			uint64_t b1 = (uint64_t)InterlockedExchange64(&video_bytes_1s, 0);
 			strip_set(count1 / secs1, b1 * 8.0 / secs1 / 1e6, session_running ? session.rtt_us / 1000.0 : 0,
 					(int)net_lost, (int)local_dropped, draw_ms, hw_decode);
+			cc_live(count1 / secs1, b1 * 8.0 / secs1 / 1e6, session_running ? session.rtt_us / 1000.0 : 0,
+					(int)net_lost + (int)local_dropped);
 			count1 = 0;
 			last_strip = last_present;
 		}
@@ -1462,6 +1986,15 @@ static void audio_frame_cb(int16_t *buf, size_t samples, void *user)
 		else if(audio_queue_ms_avg < AUDIO_TARGET_MS + 5)
 			audio_catchup = false;
 	}
+	// Control Center volume (this PC only; the PS5's own volume is unchanged).
+	static int16_t gained[8192];
+	int gain = audio_gain_pct;
+	if(gain != 100 && samples * audio_channels <= sizeof(gained) / sizeof(gained[0]))
+	{
+		for(size_t i = 0; i < samples * audio_channels; i++)
+			gained[i] = (int16_t)((int32_t)buf[i] * gain / 100);
+		buf = gained;
+	}
 	static int16_t shrunk[8192];
 	if(audio_catchup && samples * audio_channels <= sizeof(shrunk) / sizeof(shrunk[0]))
 	{
@@ -1521,6 +2054,16 @@ static void open_pad(int index)
 			{
 				memset(touch_ids[i], -1, sizeof(touch_ids[i]));
 				say("PAD %s", SDL_GameControllerName(pads[i]) ? SDL_GameControllerName(pads[i]) : "controller");
+				// For the Control Center's header and button hints.
+				SDL_GameControllerType t = SDL_GameControllerGetType(pads[i]);
+				AcquireSRWLockExclusive(&cc_lock);
+				cc.pad_family = (t == SDL_CONTROLLER_TYPE_PS4 || t == SDL_CONTROLLER_TYPE_PS5 || t == SDL_CONTROLLER_TYPE_PS3) ? 0
+						: (t == SDL_CONTROLLER_TYPE_XBOX360 || t == SDL_CONTROLLER_TYPE_XBOXONE) ? 1 : 2;
+				const char *nm = t == SDL_CONTROLLER_TYPE_PS5 ? "DualSense" : t == SDL_CONTROLLER_TYPE_PS4 ? "DUALSHOCK 4"
+						: cc.pad_family == 1 ? "Xbox controller" : "Controller";
+				cc_widen(cc.pad, 40, nm);
+				cc_dirty = true;
+				ReleaseSRWLockExclusive(&cc_lock);
 			}
 			return;
 		}
@@ -1548,10 +2091,8 @@ static int16_t bigger(int16_t a, int16_t b)
 
 static void menu_requested(void)
 {
-	// Let PSRelay bring its Control Center in front of this window: Windows
-	// only lets the program in the foreground (this one) hand that over.
-	AllowSetForegroundWindow(ASFW_ANY);
-	say("MENU");
+	// The Control Center is part of this window now (v1.35): toggle it here.
+	cc_set_open(!cc_is_open());
 }
 
 static double options_down_at, options_tap_until;
@@ -1587,7 +2128,12 @@ static bool options_gesture(uint32_t *buttons)
 	else if(options_down_at != 0)
 	{
 		if(!options_menu_fired)
-			options_tap_until = now + 80.0; // a normal press: pass it on
+		{
+			if(cc_is_open())
+				cc_set_open(false); // a tap while the Control Center is open closes it
+			else
+				options_tap_until = now + 80.0; // a normal press: pass it on
+		}
 		options_down_at = 0;
 	}
 	if(options_tap_until > now)
@@ -1720,7 +2266,7 @@ static bool handle_sdl_event(SDL_Event *e)
 					case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: a = "r1"; break;
 				}
 				if(a)
-					say("NAVKEY %s", a);
+					cc_key_input(a);
 			}
 			return true;
 		case SDL_CONTROLLERAXISMOTION:
@@ -1734,7 +2280,7 @@ static bool handle_sdl_event(SDL_Event *e)
 				{
 					dir[k] = d;
 					if(d)
-						say("NAVKEY %s", k ? (d > 0 ? "down" : "up") : (d > 0 ? "right" : "left"));
+						cc_key_input(k ? (d > 0 ? "down" : "up") : (d > 0 ? "right" : "left"));
 				}
 			}
 			if((e->caxis.value > 12000 || e->caxis.value < -12000) && hwnd)
@@ -2231,7 +2777,22 @@ static DWORD WINAPI command_thread(LPVOID arg)
 			internal_close = true;
 			PostMessageW(hwnd, WM_CLOSE, 0, 0);
 		}
-		else if(sscanf(line, "NAV %d", &v) == 1)
+		// The Control Center: PSRelay's own controller reader saw the hold
+		// gesture, or a setting changed outside it.
+		else if(!strcmp(line, "CC TOGGLE"))
+			cc_set_open(!cc_is_open());
+		else if(!strcmp(line, "CC OPEN"))
+			cc_set_open(true);
+		else if(!strcmp(line, "CC CLOSE"))
+			cc_set_open(false);
+		else if(sscanf(line, "CCSET fullscreen %d", &v) == 1)
+		{
+			AcquireSRWLockExclusive(&cc_lock);
+			cc.fullscreen = v != 0;
+			cc_relayout();
+			ReleaseSRWLockExclusive(&cc_lock);
+		}
+		else if(sscanf(line, "NAV %d", &v) == 1 && !cc_visible) // older PSRelay windows
 		{
 			if((v != 0) != nav_mode)
 				fprintf(stderr, "[psrelay] Control Center %s (stream %s)\n", v ? "open" : "closed", v ? "blurred behind it" : "drawn normally again");
@@ -2335,6 +2896,7 @@ int main(int argc, char **argv)
 		return 1;
 	}
 	create_strip();
+	cc_init();
 	strip_mode = cfg.overlay;
 	if(!test)
 		CreateThread(NULL, 0, command_thread, NULL, 0, NULL);
@@ -2400,6 +2962,7 @@ int main(int argc, char **argv)
 		pl_tex_destroy(vk->gpu, &plane_tex[i]);
 	pl_tex_destroy(vk->gpu, &blur_tex);
 	pl_tex_destroy(vk->gpu, &strip_tex);
+	pl_tex_destroy(vk->gpu, &cc_tex);
 	pl_mpv_user_shader_destroy(&rcas_hook);
 	pl_renderer_destroy(&renderer);
 	pl_swapchain_destroy(&swapchain);

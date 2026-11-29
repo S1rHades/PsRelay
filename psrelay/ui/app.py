@@ -450,6 +450,7 @@ class Shell:
         self.registered: list[str] = []
         self.api = Api(self)
         self.overlay_open = False
+        self.cc_open = False  # the in-stream Control Center (drawn by the engine)
         self._psn_account = None  # loaded on first use; False = signed out
         self._psn_busy = False
         self.update: dict = {"status": "idle", "release": None, "error": ""}
@@ -653,6 +654,9 @@ class Shell:
         if evt.get("type") == "menu":
             self._menu_gesture()
             return
+        if evt.get("type") == "cc":
+            self._cc_event(evt.get("kind", ""), evt.get("args", []))
+            return
         if evt.get("type") == "navkey":  # the controller, via the engine, in the Control Center
             if self.overlay_open:
                 self._push(self.overlay, {"type": "nav", "action": evt.get("action", "")})
@@ -847,19 +851,76 @@ class Shell:
 
     # ---- overlay -----------------------------------------------------------
     def _menu_gesture(self):
-        """The Control Center from a held button. The engine and PSRelay's own
-        controller reader can both report the same hold: act on it once."""
+        """The Control Center from a held button. Since v1.35 it is part of the
+        stream window and the engine sees the hold itself; PSRelay's own
+        controller reader only asks it to open (never to toggle, so the same
+        hold seen twice can't open and close it again)."""
         from ..core.applog import log
 
         now = time.monotonic()
         if now - getattr(self, "_last_menu", 0.0) < 1.0:
             return
         self._last_menu = now
+        s = self.session
+        if s and s.active and getattr(s, "engine", "") == "psrelay":
+            if now - getattr(self, "_last_cc", 0.0) > 1.5:
+                s.send("CC OPEN")
+            return
         try:
             self.toggle_overlay()
             log.info("Control Center %s", "opened" if self.overlay_open else "closed")
         except Exception:
             log.exception("Couldn't open the Control Center")
+
+    def _cc_event(self, kind: str, args: list):
+        """The in-stream Control Center: opened/closed, an action, or a setting changed."""
+        from ..core.applog import log
+        from ..core.config import OVERLAY_MODES, RECOVERY_MODES
+
+        self._last_cc = time.monotonic()
+        s, st = self.session, self.cfg.stream
+        if kind == "CC":
+            self.cc_open = args[:1] == ["1"]
+            return
+        if kind == "CCACT":
+            act = args[0] if args else ""
+            log.info("Control Center: %s", act)
+            if act == "reconnect" and s:
+                self.api.reconnect()
+            elif act == "end":
+                threading.Thread(target=self.disconnect, daemon=True).start()
+            return
+        if kind != "CCSET" or len(args) < 2:
+            return
+        key, vals = args[0], args[1:]
+        log.info("Control Center: %s = %s", key, " ".join(vals))
+        try:
+            if key == "volume":
+                st.volume = max(0, min(100, int(vals[0])))
+            elif key == "fsr_sharpness":
+                st.fsr_sharpness = float(vals[0])
+            elif key == "bitrate":
+                st.bitrate_mbps = int(vals[0])
+            elif key == "picture" and len(vals) >= 2:
+                st.resolution, st.fps = int(vals[0]), int(vals[1])
+            elif key == "overlay" and vals[0] in OVERLAY_MODES:
+                st.overlay = vals[0]
+            elif key == "recovery" and vals[0] in RECOVERY_MODES:
+                st.recovery = vals[0]
+                st.hide_broken = vals[0] != "off"
+            elif key == "wifi_mode":
+                st.wifi_mode = vals[0] == "1"
+                if s:
+                    s.set_wifi_mode(st.wifi_mode)
+            elif key == "fullscreen":
+                self.set_fullscreen(vals[0] == "1")
+                return  # saved there
+            else:
+                return
+        except (ValueError, IndexError):
+            return
+        self.cfg.save()
+        self._push(self.main, {"type": "config", "config": _config_for_ui(self.cfg)})
 
     def toggle_overlay(self):
         if self.overlay_open:
@@ -913,6 +974,8 @@ class Shell:
                 return {"ok": False, "error": f"Couldn't switch full screen: {e}"}
             self.cfg.fullscreen = on
             self.cfg.save()
+            if self.session and self.session.active:
+                self.session.send(f"CCSET fullscreen {int(on)}")  # the in-stream Control Center's switch
         return {"ok": True, "fullscreen": self.cfg.fullscreen, "config": _config_for_ui(self.cfg)}
 
     def hide_overlay(self):

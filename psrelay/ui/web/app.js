@@ -1014,6 +1014,10 @@
         if (e.mode === "away") $("#conn-title").textContent = "Connecting through PSN";
         break;
       case "controller": setController(e); break;
+      case "config": // changed in the in-stream Control Center
+        S.cfg = e.config; paintFs();
+        if ($("#settings").classList.contains("show")) { rerender("st"); rerender("adv"); }
+        break;
       case "pair_on_lan":
         S.pairOnLan = e;
         break;

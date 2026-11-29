@@ -38,3 +38,55 @@ def test_closing_it_during_a_reconnect_keeps_the_pad_on_the_reconnecting_screen(
     sh = make_shell(State.RECOVERING)
     sh.hide_overlay()
     assert sh.gamepad.streaming is False
+
+
+def _cc_shell(tmp_path, monkeypatch):
+    from psrelay.core.config import AppConfig
+    sh = make_shell(State.STREAMING)
+    sh.cfg = AppConfig()
+    monkeypatch.setattr(sh.cfg, "save", lambda: None)
+    sh.main = SimpleNamespace(evaluate_js=lambda js: None)
+    sent, wifi = [], []
+    sh.session.send = sent.append
+    sh.session.set_wifi_mode = wifi.append
+    sh.session.engine = "psrelay"
+    sh.api = SimpleNamespace(reconnect=lambda: sent.append("RECONNECT"))
+    return sh, sent, wifi
+
+
+def test_control_center_settings_are_saved(tmp_path, monkeypatch):
+    sh, sent, wifi = _cc_shell(tmp_path, monkeypatch)
+    sh._cc_event("CCSET", ["volume", "65"])
+    sh._cc_event("CCSET", ["bitrate", "40"])
+    sh._cc_event("CCSET", ["picture", "720", "60"])
+    sh._cc_event("CCSET", ["overlay", "side"])
+    sh._cc_event("CCSET", ["recovery", "strong"])
+    sh._cc_event("CCSET", ["fsr_sharpness", "0.5"])
+    sh._cc_event("CCSET", ["wifi_mode", "0"])
+    st = sh.cfg.stream
+    assert (st.volume, st.bitrate_mbps, st.resolution, st.fps, st.overlay, st.recovery, st.fsr_sharpness, st.wifi_mode) == \
+        (65, 40, 720, 60, "side", "strong", 0.5, False)
+    assert wifi == [False]
+    sh._cc_event("CCACT", ["reconnect"])
+    assert sent[-1] == "RECONNECT"
+
+
+def test_held_button_asks_the_engine_to_open_never_to_toggle(tmp_path, monkeypatch):
+    sh, sent, _ = _cc_shell(tmp_path, monkeypatch)
+    sh._menu_gesture()
+    assert sent == ["CC OPEN"]
+    sh._last_menu = 0
+    sh._cc_event("CC", ["1"])          # the engine saw the same hold and opened it
+    sh._menu_gesture()
+    assert sent == ["CC OPEN"]          # nothing more: it can't close what it just opened
+
+
+def test_engine_control_center_lines_become_events():
+    from psrelay.core import runner
+    from psrelay.core.config import AppConfig, Console
+    events = []
+    s = runner.StreamSession(AppConfig(), Console("PS5", "192.168.1.20", "PS5-1"), events.append)
+    s._engine_line("CCSET picture 1080 60")
+    s._engine_line("CCACT end")
+    assert events == [{"type": "cc", "kind": "CCSET", "args": ["picture", "1080", "60"]},
+                      {"type": "cc", "kind": "CCACT", "args": ["end"]}]
