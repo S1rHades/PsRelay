@@ -326,7 +326,8 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 			break;
 		case WM_STRIP_MODE:
 			strip_mode = (int)wp;
-			strip_layout();
+			strip_dirty = true;
+			fprintf(stderr, "[psrelay] performance overlay: %s\n", wp == 1 ? "top" : wp == 2 ? "side" : "off");
 			return 0;
 		case WM_CLOSE:
 			if(!internal_close)
@@ -438,94 +439,99 @@ static bool create_window(int w, int h)
 
 // ---------------------------------------------------------------------------
 // Performance strip: one small line of live numbers over the stream's corner
-// (horizontal at the top, or stacked down the left side). It's a separate
-// see-through, click-through window drawn with GDI once a second, so the
-// Vulkan frames are untouched and it costs nothing per frame.
+// (horizontal at the top, or stacked down the left side). The text is drawn
+// with GDI into a small bitmap once a second (only when it changed), uploaded
+// as a texture, and libplacebo blends it into the frame it is drawing anyway.
+// Until v1.33 it was a separate see-through window over the stream; a window
+// over a Vulkan swapchain makes Windows compose the whole screen every frame
+// instead of presenting the stream directly, which on integrated graphics
+// competes with the stream's own drawing (draw time 4.5 -> 11 ms seen).
 // ---------------------------------------------------------------------------
-static HWND strip_hwnd;
 static wchar_t strip_text[256];
 static SRWLOCK strip_lock = SRWLOCK_INIT;
 static HFONT strip_font;
+static atomic_bool strip_dirty;
+static pl_tex strip_tex;
+static int strip_w, strip_h;
 
-static LRESULT CALLBACK strip_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
+static void strip_layout(void) {} // nothing to place: it is part of the picture now
+
+static void create_strip(void)
 {
-	if(msg == WM_PAINT)
-	{
-		PAINTSTRUCT ps;
-		HDC dc = BeginPaint(h, &ps);
-		RECT r;
-		GetClientRect(h, &r);
-		HBRUSH bg = CreateSolidBrush(RGB(8, 10, 16));
-		FillRect(dc, &r, bg);
-		DeleteObject(bg);
-		SetBkMode(dc, TRANSPARENT);
-		SetTextColor(dc, RGB(236, 240, 248));
-		HGDIOBJ old = SelectObject(dc, strip_font);
-		wchar_t text[256];
-		AcquireSRWLockShared(&strip_lock);
-		wcscpy(text, strip_text);
-		ReleaseSRWLockShared(&strip_lock);
-		InflateRect(&r, -8, -3);
-		DrawTextW(dc, text, -1, &r, DT_LEFT | DT_TOP | DT_NOPREFIX);
-		SelectObject(dc, old);
-		EndPaint(h, &ps);
-		return 0;
-	}
-	if(msg == WM_NCHITTEST)
-		return HTTRANSPARENT;
-	return DefWindowProcW(h, msg, wp, lp);
+	strip_font = CreateFontW(-13, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+			OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, L"Segoe UI");
 }
 
-// Main (window) thread: place and size the strip for its text, or hide it.
-static void strip_layout(void)
+// Render thread: redraw the strip's bitmap and upload it (only when the text changed).
+static void strip_refresh(pl_gpu g)
 {
-	if(!strip_hwnd)
+	if(!atomic_exchange(&strip_dirty, false))
 		return;
-	if(!strip_mode || !IsWindowVisible(hwnd))
-	{
-		ShowWindow(strip_hwnd, SW_HIDE);
-		return;
-	}
 	wchar_t text[256];
 	AcquireSRWLockShared(&strip_lock);
 	wcscpy(text, strip_text);
 	ReleaseSRWLockShared(&strip_lock);
-	if(!text[0])
+	if(!text[0] || !strip_font)
 		return;
-	HDC dc = GetDC(strip_hwnd);
-	HGDIOBJ old = SelectObject(dc, strip_font);
+	HDC dc = CreateCompatibleDC(NULL);
+	if(!dc)
+		return;
+	HGDIOBJ oldf = SelectObject(dc, strip_font);
 	RECT tr = {0, 0, 0, 0};
 	DrawTextW(dc, text, -1, &tr, DT_CALCRECT | DT_NOPREFIX);
-	SelectObject(dc, old);
-	ReleaseDC(strip_hwnd, dc);
-	POINT p = {0, 0};
-	ClientToScreen(hwnd, &p);
-	SetWindowPos(strip_hwnd, HWND_TOP, p.x + 10, p.y + 10, tr.right + 16, tr.bottom + 6,
-			SWP_NOACTIVATE | SWP_SHOWWINDOW);
-	InvalidateRect(strip_hwnd, NULL, FALSE);
-}
-
-static void create_strip(void)
-{
-	WNDCLASSW wc = {0};
-	wc.lpfnWndProc = strip_proc;
-	wc.hInstance = GetModuleHandleW(NULL);
-	wc.lpszClassName = L"PSRelayStrip";
-	wc.hCursor = LoadCursor(NULL, IDC_ARROW);
-	RegisterClassW(&wc);
-	strip_font = CreateFontW(-13, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
-			OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
-	// Owned by the stream window: stays just above it, never takes focus or clicks.
-	strip_hwnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
-			wc.lpszClassName, L"", WS_POPUP, 0, 0, 10, 10, hwnd, NULL, wc.hInstance, NULL);
-	if(strip_hwnd)
-		SetLayeredWindowAttributes(strip_hwnd, 0, 200, LWA_ALPHA);
+	int w = tr.right + 16, h = tr.bottom + 6;
+	BITMAPINFO bi = {0};
+	bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
+	bi.bmiHeader.biWidth = w;
+	bi.bmiHeader.biHeight = -h; // top-down
+	bi.bmiHeader.biPlanes = 1;
+	bi.bmiHeader.biBitCount = 32;
+	bi.bmiHeader.biCompression = BI_RGB;
+	uint8_t *px = NULL;
+	HBITMAP bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, (void **)&px, NULL, 0);
+	if(!bmp || !px)
+	{
+		SelectObject(dc, oldf);
+		DeleteDC(dc);
+		return;
+	}
+	HGDIOBJ oldb = SelectObject(dc, bmp);
+	RECT r = {0, 0, w, h};
+	HBRUSH bg = CreateSolidBrush(RGB(8, 10, 16));
+	FillRect(dc, &r, bg);
+	DeleteObject(bg);
+	SetBkMode(dc, TRANSPARENT);
+	SetTextColor(dc, RGB(236, 240, 248));
+	InflateRect(&r, -8, -3);
+	DrawTextW(dc, text, -1, &r, DT_LEFT | DT_TOP | DT_NOPREFIX);
+	GdiFlush();
+	// GDI writes BGRx: make it RGBA with the old window's 200/255 opacity.
+	for(int i = 0; i < w * h; i++)
+	{
+		uint8_t *q = px + i * 4, b = q[0];
+		q[0] = q[2];
+		q[2] = b;
+		q[3] = 200;
+	}
+	pl_fmt fmt = pl_find_named_fmt(g, "rgba8");
+	if(fmt && pl_tex_recreate(g, &strip_tex, pl_tex_params(.w = w, .h = h, .format = fmt, .sampleable = true, .host_writable = true)))
+	{
+		if(pl_tex_upload(g, pl_tex_transfer_params(.tex = strip_tex, .ptr = px, .row_pitch = (size_t)w * 4)))
+		{
+			strip_w = w;
+			strip_h = h;
+		}
+	}
+	SelectObject(dc, oldb);
+	SelectObject(dc, oldf);
+	DeleteObject(bmp);
+	DeleteDC(dc);
 }
 
 // Render thread, once a second.
 static void strip_set(double fps, double mbps, double rtt, int net, int local, double draw, bool hw)
 {
-	if(!strip_mode || !strip_hwnd)
+	if(!strip_mode)
 		return;
 	const wchar_t *sep = strip_mode == 2 ? L"\n" : L"   ";
 	AcquireSRWLockExclusive(&strip_lock);
@@ -539,7 +545,7 @@ static void strip_set(double fps, double mbps, double rtt, int net, int local, d
 			fps, sep, mbps, sep, rtt, sep, pc_ms_avg, dec, sep, net, local, sep, draw, sep, hw ? L"HW decode" : L"SW decode");
 	strip_text[255] = 0;
 	ReleaseSRWLockExclusive(&strip_lock);
-	PostMessageW(hwnd, WM_STRIP_UPDATE, 0, 0);
+	strip_dirty = true;
 }
 
 // Mailbox: the newest frame is shown at the next refresh, never queued behind
@@ -888,6 +894,34 @@ static bool present(AVFrame *f)
 	pl_frame_from_swapchain(&target, &swf);
 	// Letterbox to the stream's aspect ratio; black around it.
 	pl_rect2df_aspect_copy(&target.crop, &img.crop, 0.0f);
+	// The performance strip, blended into the picture at its top-left corner
+	// (not while the Control Center is up).
+	struct pl_overlay_part strip_part;
+	struct pl_overlay strip_ov;
+	if(strip_mode && !nav_mode)
+	{
+		strip_refresh(gpu);
+		if(strip_tex && strip_w > 0)
+		{
+			float x = target.crop.x0 + 10, y = target.crop.y0 + 10;
+			strip_part = (struct pl_overlay_part) {
+				.src = {0, 0, (float)strip_w, (float)strip_h},
+				.dst = {x, y, x + strip_w, y + strip_h},
+			};
+			strip_ov = (struct pl_overlay) {
+				.tex = strip_tex,
+				.mode = PL_OVERLAY_NORMAL,
+				.coords = PL_OVERLAY_COORDS_DST_FRAME,
+				.repr = pl_color_repr_rgb,
+				.color = pl_color_space_srgb,
+				.parts = &strip_part,
+				.num_parts = 1,
+			};
+			strip_ov.repr.alpha = PL_ALPHA_INDEPENDENT;
+			target.overlays = &strip_ov;
+			target.num_overlays = 1;
+		}
+	}
 	gpu_draw_ns = 0;
 	bool drawn = nav_mode ? render_blurred(&img, &target) : pl_render_image(renderer, &img, &target, &render_params);
 	// Timers report the previous run of each pass; 0 means no timer support.
@@ -1123,6 +1157,9 @@ static DWORD WINAPI render_thread(LPVOID arg)
 			{
 				say("FIRST_FRAME %dx%d decode=%s", fr.frame->width, fr.frame->height, hw_decode ? "hw" : "sw");
 				log_sizes("first frame", win_w, win_h);
+				fprintf(stderr, "[psrelay] upscaling: %s, overlay: %s\n",
+						upscale_level == 2 ? "enhanced" : upscale_level == 1 ? "sharp" : "off",
+						strip_mode == 1 ? "top" : strip_mode == 2 ? "side" : "off");
 				// How the stream tags its colours (untagged or mis-tagged
 				// video looks washed out or crushed).
 				fprintf(stderr, "[psrelay] picture: %s, range %s, matrix %s, primaries %s, transfer %s\n",
@@ -1158,9 +1195,20 @@ static DWORD WINAPI render_thread(LPVOID arg)
 				loss = session.stream_connection.congestion_control.packet_loss;
 				rtt = session.rtt_us / 1000.0;
 			}
-			say("STATS fps=%.1f mbps=%.1f loss=%.4f lost=%d net_lost=%d local_drop=%d rtt_ms=%.1f decode=%s res=%dx%d jitter_ms=%.1f pacing_ms=%.1f fec_fail=%d hidden=%d draw_ms=%.1f upscale=%d skipped=%d superseded=%d unshown=%d decode_ms=%.1f pc_ms=%.1f audio_underrun=%ld audio_drop=%ld audio_q_ms=%.0f",
+			// A sudden rise in drawing time with no change in the picture (seen
+			// on v1.29: 4.5 -> 10.6 ms and staying there) says something else
+			// changed: name what was active, so the log can tell which.
+			static double prev_draw;
+			if(prev_draw > 0 && draw_ms > prev_draw * 1.6 && draw_ms - prev_draw > 3.0)
+				fprintf(stderr, "[psrelay] drawing time rose from %.1f to %.1f ms (upscaling %s, overlay %s, Control Center %s, picture %dx%d to %dx%d)\n",
+						prev_draw, draw_ms, upscale_level == 2 ? "enhanced" : upscale_level == 1 ? "sharp" : "off",
+						strip_mode == 1 ? "top" : strip_mode == 2 ? "side" : "off", nav_mode ? "open" : "closed",
+						fr.frame->width, fr.frame->height, win_w, win_h);
+			if(draw_ms > 0)
+				prev_draw = draw_ms;
+			say("STATS fps=%.1f mbps=%.1f loss=%.4f lost=%d net_lost=%d local_drop=%d rtt_ms=%.1f decode=%s res=%dx%d jitter_ms=%.1f pacing_ms=%.1f fec_fail=%d hidden=%d draw_ms=%.1f upscale=%d skipped=%d superseded=%d unshown=%d decode_ms=%.1f pc_ms=%.1f audio_underrun=%ld audio_drop=%ld audio_q_ms=%.0f overlay=%d nav=%d",
 					count / secs, mbps, loss, (int)net_lost + (int)local_dropped, (int)net_lost, (int)local_dropped, rtt, hw_decode ? "hw" : "sw", fr.frame->width, fr.frame->height,
-					jitter, waits ? wait_sum / waits : 0.0, (int)fec_failures, (int)frames_hidden, draw_ms, upscale_level, map_failures + render_failures, (int)superseded, unshown, decode_ms_avg, pc_ms_avg, (long)audio_underruns, (long)audio_dropped, audio_queue_ms_avg);
+					jitter, waits ? wait_sum / waits : 0.0, (int)fec_failures, (int)frames_hidden, draw_ms, upscale_level, map_failures + render_failures, (int)superseded, unshown, decode_ms_avg, pc_ms_avg, (long)audio_underruns, (long)audio_dropped, audio_queue_ms_avg, (int)strip_mode, nav_mode ? 1 : 0);
 			count = 0;
 			waits = 0;
 			wait_sum = 0;
@@ -2057,7 +2105,11 @@ static DWORD WINAPI command_thread(LPVOID arg)
 			PostMessageW(hwnd, WM_CLOSE, 0, 0);
 		}
 		else if(sscanf(line, "NAV %d", &v) == 1)
+		{
+			if((v != 0) != nav_mode)
+				fprintf(stderr, "[psrelay] Control Center %s (stream %s)\n", v ? "open" : "closed", v ? "blurred behind it" : "drawn normally again");
 			nav_mode = v != 0;
+		}
 	}
 	if(running)
 		PostMessageW(hwnd, WM_CLOSE, 0, 0);
@@ -2220,6 +2272,7 @@ int main(int argc, char **argv)
 	for(int i = 0; i < 4; i++)
 		pl_tex_destroy(vk->gpu, &plane_tex[i]);
 	pl_tex_destroy(vk->gpu, &blur_tex);
+	pl_tex_destroy(vk->gpu, &strip_tex);
 	pl_renderer_destroy(&renderer);
 	pl_swapchain_destroy(&swapchain);
 	av_buffer_unref(&vk_hw_dev);
