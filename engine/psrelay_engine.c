@@ -244,7 +244,10 @@ static atomic_llong last_shown_ms;
 static double last_loss_ms; // decode thread: start of the current loss episode
 
 static atomic_int exit_code;
-static atomic_bool user_closed; // the stream window was closed (Alt+F4, or PSRelay's Disconnect)
+static atomic_bool user_closed; // the user closed the stream window (Alt+F4 / its close command)
+// Set before the engine closes its own window (engine_quit, or PSRelay's QUIT
+// command for a reconnect or Disconnect): that close is not the user's.
+static atomic_bool internal_close;
 
 // QUIT <code> <reason>: 0 = the stream ended normally, 1 = couldn't start,
 // 2 = dropped or refused. The process exits with the same code, so PSRelay's
@@ -274,10 +277,15 @@ static void start_reaper(void)
 
 static void engine_quit(int code, const char *text)
 {
+	// One QUIT line per run: the first reason is the real one (a later
+	// "stopped" from libchiaki is only the consequence).
+	static atomic_bool said;
 	if(!exit_code)
 		exit_code = code;
-	say("QUIT %d %s", code, text ? text : "");
+	if(!atomic_exchange(&said, true))
+		say("QUIT %d %s", code, text ? text : "");
 	running = false;
+	internal_close = true;
 	if(hwnd)
 		PostMessageW(hwnd, WM_CLOSE, 0, 0);
 	start_reaper();
@@ -321,7 +329,8 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 			strip_layout();
 			return 0;
 		case WM_CLOSE:
-			user_closed = true; // (also set when PSRelay asks: it's the user's choice there too)
+			if(!internal_close)
+				user_closed = true; // Alt+F4 or the window's close command: the user ended it
 			running = false;
 			start_reaper(); // a window close must end the process too, even if shutdown hangs
 			DestroyWindow(h);
@@ -972,6 +981,8 @@ static DWORD WINAPI render_thread(LPVOID arg)
 		WaitForSingleObject(frame_event, 100);
 		long long shown_at = last_shown_ms;
 		if(shown_at && session_running && now_ms() - (double)shown_at > FREEZE_LIMIT_MS)
+			// (last_shown_ms is when a decoded picture last arrived: frames
+			// that arrive but can't be shown, e.g. while minimised, aren't a freeze)
 		{
 			fprintf(stderr, "[psrelay] no new picture for %d s: reconnecting\n", FREEZE_LIMIT_MS / 1000);
 			engine_quit(2, "The picture froze: no new frames from the PS5 for a few seconds");
@@ -980,6 +991,7 @@ static DWORD WINAPI render_thread(LPVOID arg)
 		ChiakiFfmpegFrame fr = take_latest();
 		if(!fr.frame)
 			continue;
+		last_shown_ms = (long long)now_ms(); // a new picture arrived (freeze guard)
 
 
 		// How evenly frames arrive: deviation from the expected interval, smoothed.
@@ -1067,7 +1079,6 @@ static DWORD WINAPI render_thread(LPVOID arg)
 		if(shown)
 		{
 			rebuilt = false;
-			last_shown_ms = (long long)last_present;
 			double pc = last_present - taken_arrived_ms;
 			if(taken_arrived_ms > 0 && pc >= 0 && pc < 1000)
 				pc_ms_avg = pc_ms_avg ? pc_ms_avg * 0.95 + pc * 0.05 : pc;
@@ -1996,7 +2007,12 @@ static DWORD WINAPI command_thread(LPVOID arg)
 		if(sscanf(line, "OVERLAY %d", &v) == 1)
 			PostMessageW(hwnd, WM_STRIP_MODE, (WPARAM)(v < 0 || v > 2 ? 0 : v), 0);
 		else if(!strcmp(line, "QUIT"))
+		{
+			// PSRelay ending this run (Disconnect, Reconnect, or the watchdog
+			// restarting it): not "You closed the stream".
+			internal_close = true;
 			PostMessageW(hwnd, WM_CLOSE, 0, 0);
+		}
 		else if(sscanf(line, "NAV %d", &v) == 1)
 			nav_mode = v != 0;
 	}

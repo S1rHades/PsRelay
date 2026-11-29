@@ -173,3 +173,17 @@ def test_closing_the_stream_window_ends_the_stream_without_reconnecting(monkeypa
             break
         time.sleep(0.01)
     assert stopped and s.report.ending().kind == "user"
+
+
+def test_engine_stopped_by_psrelay_does_not_end_the_stream(monkeypatch):
+    """A reconnect asks the engine to quit; its "Stopped" must not read as the user ending it."""
+    from psrelay.core import runner
+    from psrelay.core.config import AppConfig, Console
+
+    s = runner.StreamSession(AppConfig(), Console("PS5", "192.168.1.20", "PS5-1"), lambda e: None)
+    stopped = []
+    monkeypatch.setattr(s, "stop", lambda: stopped.append(True))
+    s._engine_line("QUIT 0 Stopped\n")
+    s._engine_line("QUIT 2 The picture froze: no new frames from the PS5 for a few seconds\n")
+    time.sleep(0.05)
+    assert not stopped
