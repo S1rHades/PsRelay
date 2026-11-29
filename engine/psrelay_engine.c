@@ -305,6 +305,7 @@ static bool cursor_hidden; // window thread only
 #define WM_STRIP_UPDATE (WM_APP + 2)
 #define WM_STRIP_MODE (WM_APP + 3)
 static atomic_int strip_mode; // performance strip: 0 off, 1 top, 2 side
+static atomic_bool strip_dirty; // its text changed: redraw the texture
 static void strip_layout(void);
 
 static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
@@ -455,7 +456,6 @@ static bool create_window(int w, int h)
 static wchar_t strip_text[256];
 static SRWLOCK strip_lock = SRWLOCK_INIT;
 static HFONT strip_font;
-static atomic_bool strip_dirty;
 static pl_tex strip_tex;
 static int strip_w, strip_h;
 
