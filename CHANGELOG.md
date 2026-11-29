@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.26
+
+### A sharper picture on scaled displays
+- On a display with Windows scaling (e.g. 1920 x 1200 at 125%), the streaming engine wasn't DPI-aware, so Windows gave it a smaller "logical" window (1536 x 960): the stream was drawn into that and Windows stretched it back up to the panel. Two resizes in a row made the picture soft, and the upscaler had nothing to work with
+- The engine now declares per-monitor DPI awareness and draws at the panel's real pixels. The engine log records the window size in pixels, the display's scaling and the swapchain size when the stream starts and on every resize
+
+### Stream summary
+- Averages cover the whole stream: the summary kept only the last hour of samples, so the start of a longer stream was left out
+
 ## v1.25
 
 ### Stream summary

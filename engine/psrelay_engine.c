@@ -181,6 +181,7 @@ static void read_stdin_config(void)
 // State
 // ---------------------------------------------------------------------------
 static HWND hwnd;
+static void log_sizes(const char *when, int sw, int sh);
 static atomic_bool running = true;
 static atomic_int win_w, win_h;
 static atomic_bool resized;
@@ -799,7 +800,10 @@ static bool present(AVFrame *f)
 		resized = false;
 		int w = win_w, h = win_h;
 		if(w > 0 && h > 0)
+		{
 			pl_swapchain_resize(swapchain, &w, &h);
+			log_sizes("resized", w, h);
+		}
 	}
 	// Map the decoded picture first: if that fails, skip this frame and keep
 	// the last one on screen. (Before, a swapchain image was taken first and
@@ -1037,7 +1041,10 @@ static DWORD WINAPI render_thread(LPVOID arg)
 		{
 			n = ++frames_rendered;
 			if(n == 1)
+			{
 				say("FIRST_FRAME %dx%d decode=%s", fr.frame->width, fr.frame->height, hw_decode ? "hw" : "sw");
+				log_sizes("first frame", win_w, win_h);
+			}
 			count++;
 			count1++;
 		}
@@ -1937,11 +1944,44 @@ static DWORD WINAPI command_thread(LPVOID arg)
 
 int main(int argc, char **argv);
 
+// Render at the screen's real pixels. A program that doesn't declare DPI
+// awareness gets a scaled-down "logical" window on a scaled display (e.g. 1536
+// x 960 on a 1920 x 1200 panel at 125%): the stream was drawn into that and
+// Windows stretched the result back up, a double resample that softened the
+// picture. Per-monitor v2 (Windows 10 1703+), with older fallbacks.
+static void make_dpi_aware(void)
+{
+	HMODULE u = GetModuleHandleW(L"user32.dll");
+	typedef BOOL (WINAPI *SetCtx)(HANDLE);
+	SetCtx set_ctx = u ? (SetCtx)(void *)GetProcAddress(u, "SetProcessDpiAwarenessContext") : NULL;
+	if(set_ctx && set_ctx((HANDLE)(INT_PTR)-4)) // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
+		return;
+	HMODULE shcore = LoadLibraryW(L"shcore.dll");
+	typedef HRESULT (WINAPI *SetAw)(int);
+	SetAw set_aw = shcore ? (SetAw)(void *)GetProcAddress(shcore, "SetProcessDpiAwareness") : NULL;
+	if(set_aw && set_aw(2) == S_OK) // PROCESS_PER_MONITOR_DPI_AWARE
+		return;
+	SetProcessDPIAware();
+}
+
+static void log_sizes(const char *when, int sw, int sh)
+{
+	RECT cr = {0};
+	GetClientRect(hwnd, &cr);
+	HMODULE u = GetModuleHandleW(L"user32.dll");
+	typedef UINT (WINAPI *GetDpi)(HWND);
+	GetDpi get_dpi = u ? (GetDpi)(void *)GetProcAddress(u, "GetDpiForWindow") : NULL;
+	UINT dpi = get_dpi ? get_dpi(hwnd) : 96;
+	fprintf(stderr, "[psrelay] %s: window %ldx%ld px at %u dpi (%u%%), swapchain %dx%d\n", when,
+			cr.right - cr.left, cr.bottom - cr.top, dpi, dpi * 100 / 96, sw, sh);
+}
+
 // A GUI-subsystem program (no console window pops up); stdout still reaches
 // PSRelay through the pipe it passes.
 int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
 {
 	(void)inst; (void)prev; (void)cmd; (void)show;
+	make_dpi_aware(); // before any window exists
 	return main(__argc, __argv);
 }
 
