@@ -424,10 +424,11 @@
   }
 
   // ------------------------------------------------------ button mapping
-  const MAP = { listening: null, timer: 0, info: null };
+  const MAP = { listening: null, timer: 0, info: null, last: null };
   async function openMapping() {
     const m = $("#modal-map");
     MAP.info = await api.controller_info();
+    if (!m.classList.contains("show")) MAP.last = null;
     renderMapping();
     if (!m.classList.contains("show")) openModal(m, { prompts: [["cross", "Change"], ["circle", "Back"]], onBack: () => { if (!MAP.listening) closeModal(m); } });
   }
@@ -459,10 +460,12 @@
       NAV.top().prompts = MAP.listening ? [] : [["cross", "Change"], ["circle", "Back"]];
       NAV.renderPrompts();
     }
-    const first = m.querySelector("[data-focus]");
+    // Back on the list: stay on the button just changed, not the top row.
+    const first = (!MAP.listening && MAP.last && m.querySelector(`#mp-${MAP.last}`)) || m.querySelector("[data-focus]");
     if (first && NAV.top().root === m) NAV.setFocus(first, { instant: true });
   }
   async function listen(key) {
+    MAP.last = key;
     const r = await api.start_remap(key);
     if (!r.ok) return toast(r.error, "warn");
     MAP.listening = key; renderMapping();
