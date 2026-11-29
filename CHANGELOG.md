@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.33
+
+From a real stream's logs (1080p60 HEVC through PSN, 94 ms round trip):
+- **FSR 1.0** (Settings → Streaming → Upscaling). AMD FidelityFX Super Resolution's sharpening pass (RCAS), ported from AMD's source. It runs on the final picture, so it works when a 1080p stream fills a 1080p/1200p screen 1:1. There, scaling alone changes nothing, and Sharp and Enhanced look the same as Off. **FSR sharpness** sets how strong it is (AMD's scale; AMD's default 0.2). FSR's upscaling half (EASU) isn't included: when the stream does need scaling, PSRelay's Sharp scaler scales it and FSR sharpens the result. Steps down to Sharp by itself if the graphics chip can't keep up
+- **Crackling sound fixed.** Sound had almost no buffer (5 ms), so every late packet was a crackle. Above 50 ms queued, all the queued sound was also thrown away (a gap and a click after each burst). Now 40 ms is buffered: after a late packet it pauses briefly to refill, and only the newest packet is dropped if sound gets more than 120 ms behind
+- **The performance overlay is part of the picture now**, not a see-through window over it. A window over the stream makes Windows recompose the whole screen every frame, which on integrated graphics competes with drawing the stream. A logged draw time went from 4.5 to 11 ms and stayed there
+- **Latency readouts:** PC latency ignores the first frames after connecting, which used to show several hundred ms. With hardware decoding the decode time is no longer shown on its own: it only measured handing the frame to the GPU. PC latency (arrival to screen) includes the real decode
+- **Summary tips:** if the PS5 sent far less than your bitrate setting and packets were lost, the summary suggests a bitrate near what it actually sent (smaller bursts, fewer losses). It also tells you if sound ran out often
+- **Diagnostics:** the log records the Control Center opening and closing, overlay changes, the active upscaler, sudden rises in drawing time (with what was on at the time) and sound buffer counts
+
 ## v1.32
 
 Bug fixes from a review of how a stream starts, reconnects and ends:
