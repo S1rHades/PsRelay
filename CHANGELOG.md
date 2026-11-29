@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.30
+
+- **New icon:** a PS5 on a graffiti background. It's on the program, the taskbar and the window, and in the top-left logo and on the Settings page
+
 ## v1.29
 
 ### Lower latency, and numbers to prove it
