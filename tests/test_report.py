@@ -181,3 +181,16 @@ def test_local_drops_get_their_own_tip():
     r.first_frame = _t.time() - 300
     r.feed_line("STATS fps=59.0 mbps=20.0 loss=0.0000 lost=120 net_lost=5 local_drop=115 rtt_ms=20.0 decode=hw res=1920x1080 jitter_ms=1.0 pacing_ms=2.0 fec_fail=0 hidden=0 draw_ms=14.0 upscale=2 skipped=0")
     assert any("dropped on this PC" in t for t in r.summary()["tips"])
+
+
+def test_totals_add_up_across_engine_runs():
+    from psrelay.core import report
+
+    r = report.StreamReport("PS5")
+    for run in ((513, 17), (9, 1)):
+        r.feed_line("READY")
+        r.feed_line("PAD DualSense Wireless Controller")
+        r.feed_line(f"STATS fps=60.0 mbps=10.0 loss=0.0 lost={run[0]} net_lost={run[0]} local_drop=0 rtt_ms=100.0 decode=hw res=1920x1080 jitter_ms=1.0 pacing_ms=0.0 fec_fail={run[1]} hidden=0")
+    s = r.summary()
+    assert s["net_lost"] == 522 and s["fec_failures"] == 18
+    assert s["controller_reconnects"] == 0  # one PAD per run is not a reconnect

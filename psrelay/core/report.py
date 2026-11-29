@@ -130,14 +130,31 @@ class StreamReport:
     final_reason: str = ""
     audio: str = ""
     pads: list[str] = field(default_factory=list)
+    controller_reconnects: int = 0
+    _run_pads: list = field(default_factory=list)
+    _base: dict = field(default_factory=dict)
+    _last: dict = field(default_factory=dict)
     wifi: str = ""  # Wi-Fi performance mode, as applied
     wifi_band: str | None = None  # "2.4 GHz" / "5 GHz" / ..., when on Wi-Fi
 
     # ---- feeding -----------------------------------------------------------
+    # Counters the engine keeps from the start of its run. A reconnect starts
+    # a new engine run at zero, so the summary adds the runs together.
+    RUN_TOTALS = ("lost", "net_lost", "local_drop", "fec_fail", "hidden", "skipped", "superseded", "unshown")
+
     def feed_line(self, line: str) -> None:
         line = line.strip()
+        if line.startswith("READY"):  # a new engine run
+            self._run_pads = []
+            self._base = {k: self._base.get(k, 0) + self._last.get(k, 0) for k in self.RUN_TOTALS}
+            self._last = {}
+            return
         st = parse_stats(line)
         if st is not None:
+            for k in self.RUN_TOTALS:
+                if k in st:
+                    self._last[k] = st[k]
+                    st[k] += self._base.get(k, 0)
             self.stats.append(st)
             del self.stats[:-720]  # an hour of 5 s samples
         elif line.startswith("FIRST_FRAME") and self.first_frame is None:
@@ -152,7 +169,13 @@ class StreamReport:
         elif line.startswith("AUDIO "):
             self.audio = line[6:]
         elif line.startswith("PAD "):
-            self.pads.append(line[4:])
+            # Each engine run opens the controllers again: only a second
+            # PAD line within one run means the controller reconnected.
+            name = line[4:]
+            if name in self._run_pads:
+                self.controller_reconnects += 1
+            self._run_pads.append(name)
+            self.pads.append(name)
             del self.pads[:-16]
 
     def on_watchdog(self, state: str, reason: str, kbps: float, recoveries: int) -> None:
@@ -236,7 +259,7 @@ class StreamReport:
             "wifi": self.wifi,
             "wifi_band": self.wifi_band,
             "controllers": list(dict.fromkeys(self.pads)),
-            "controller_reconnects": max(0, len(self.pads) - len(set(self.pads))),
+            "controller_reconnects": self.controller_reconnects,
             "quit": {"code": self.quit_code, "text": self.quit_text} if self.quit_code is not None else None,
             "final": {"state": self.final_state, "reason": self.final_reason},
             "played": self.played,
