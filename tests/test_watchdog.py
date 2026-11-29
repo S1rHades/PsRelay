@@ -222,3 +222,41 @@ def test_through_psn_engine_without_a_log_is_trusted_not_killed():
         t[0] += 0.5
         wd.tick()
     assert wd.status.state == State.STREAMING and wd.status.recoveries == 0
+
+
+def test_engine_exiting_cleanly_during_a_graceful_stop_is_not_read_as_stream_end():
+    """PSRelay asks the engine to quit and waits; it exits 0. The watchdog must not
+    tick in the middle of that and report "Stream ended" (a mid-reconnect summary)."""
+    wd, clock, launched, states = make([dict(rate_kbps=lambda t: 30000)])
+    wd.start()
+    run(wd, clock, 5)
+    assert wd.status.state == State.STREAMING
+    old = wd.handle
+    old, wd.handle = wd.handle, None  # what Runner.reconnect now does before kill_tree
+    old.exit_at, old.code = 0, 0      # the engine has quit cleanly
+    run(wd, clock, 3)                 # ... while kill_tree is still waiting
+    assert State.STOPPED not in states and State.RECOVERING not in states
+    wd.start()
+    run(wd, clock, 5)
+    assert wd.status.state == State.STREAMING and len(launched) == 2
+
+
+def test_restarting_during_back_off_never_leaves_an_engine_running():
+    wd, clock, launched, states = make([dict(rate_kbps=lambda t: 30000, exit_at=2, exit_code=1)])
+    wd.start()
+    run(wd, clock, 2.5)
+    assert wd.status.state == State.RECOVERING
+    run(wd, clock, 1.5)               # the back-off relaunch has spawned engine #2
+    wd.start()                        # ... and the user presses Reconnect
+    assert len(launched) == 3
+    assert launched[1].killed and not launched[2].killed and wd.handle is launched[2]
+
+
+def test_stop_by_user_detaches_before_killing():
+    seen = []
+    wd, clock, launched, states = make([dict(rate_kbps=lambda t: 30000)])
+    wd._kill = lambda p: seen.append(wd.handle)  # what the watchdog holds during the kill
+    wd.start()
+    run(wd, clock, 3)
+    wd.stop_by_user()
+    assert seen == [None] and wd.status.state == State.STOPPED

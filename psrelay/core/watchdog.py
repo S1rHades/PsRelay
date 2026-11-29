@@ -103,18 +103,26 @@ class Watchdog:
         self._started_at = 0.0
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+        self._lock = threading.RLock()  # tick() vs start() from the UI thread
 
     # ---- public API --------------------------------------------------------
     def start(self) -> None:
-        self._fault_times.clear()
-        self.status.recoveries = 0
-        self._spawn()
+        with self._lock:
+            # A back-off relaunch may have just spawned one: never leave it orphaned.
+            old, self.handle = self.handle, None
+            self._fault_times.clear()
+            self.status.recoveries = 0
+            self._spawn()
+        if old is not None:
+            self._kill(old)
 
     def stop_by_user(self) -> None:
-        if self.handle is not None:
-            self._kill(self.handle)
-            self.handle = None
+        # Detach before killing: a graceful quit takes a few seconds, and the
+        # watchdog thread must not see that exit and act on it meanwhile.
+        h, self.handle = self.handle, None
         self._set(State.STOPPED, "Stream ended")
+        if h is not None:
+            self._kill(h)
 
     def retry_now(self) -> None:
         """Skip the back-off wait (the user pressed Retry now)."""
@@ -137,6 +145,10 @@ class Watchdog:
 
     # ---- core logic --------------------------------------------------------
     def tick(self) -> None:
+        with self._lock:
+            self._tick()
+
+    def _tick(self) -> None:
         now = self._clock()
         st = self.status.state
 
@@ -145,21 +157,23 @@ class Watchdog:
             if now >= self._relaunch_at:
                 self._spawn()
             return
-        if st not in (State.STARTING, State.STREAMING) or self.handle is None:
+        h = self.handle  # one snapshot: another thread may detach it mid-tick
+        if st not in (State.STARTING, State.STREAMING) or h is None:
             return
 
-        code = self.handle.poll()
+        code = h.poll()
         if code is not None:
-            self.handle = None
+            if self.handle is h:
+                self.handle = None
             if code == 0:
                 self._set(State.STOPPED, "Stream ended")
             else:
                 self._fault(f"The streaming engine stopped unexpectedly (code {code})")
             return
 
-        kbps = self._sample_rate(now)
+        kbps = self._sample_rate(now, h)
 
-        if self.handle.is_hung():
+        if h.is_hung():
             self._hung_since = self._hung_since or now
             if now - self._hung_since >= self.cfg.hang_timeout_s:
                 self._fault("Video window stopped responding")
@@ -168,7 +182,7 @@ class Watchdog:
             self._hung_since = None
 
         if st == State.STARTING:
-            signal = getattr(self.handle, "video_started", None)  # None: this engine can't say
+            signal = getattr(h, "video_started", None)  # None: this engine can't say
             if signal:
                 self._low_since = None
                 self._set(State.STREAMING, "Streaming")
@@ -178,7 +192,7 @@ class Watchdog:
                 self._low_since = None
                 self._set(State.STREAMING, "Streaming")
             elif now - self._started_at >= self.cfg.handshake_timeout_s:
-                if self.video_signal_only and not getattr(self.handle, "saw_output", True):
+                if self.video_signal_only and not getattr(h, "saw_output", True):
                     # The engine shows no log at all, so it can't tell us: trust
                     # the running process rather than kill a stream that works.
                     self._set(State.STREAMING, "Streaming")
@@ -199,8 +213,9 @@ class Watchdog:
             self._low_since = None
 
     # ---- internals ---------------------------------------------------------
-    def _sample_rate(self, now: float) -> float | None:
-        b = self.handle.inbound_bytes() if self.handle else None
+    def _sample_rate(self, now: float, h=None) -> float | None:
+        h = h or self.handle
+        b = h.inbound_bytes() if h else None
         if b is None:
             return None
         if self._last_bytes is None:

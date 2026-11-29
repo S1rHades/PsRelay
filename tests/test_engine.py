@@ -187,3 +187,37 @@ def test_engine_stopped_by_psrelay_does_not_end_the_stream(monkeypatch):
     s._engine_line("QUIT 2 The picture froze: no new frames from the PS5 for a few seconds\n")
     time.sleep(0.05)
     assert not stopped
+
+
+def test_reconnect_detaches_the_old_engine_before_it_quits(monkeypatch):
+    """Control Center > Reconnect: while the old engine takes its few seconds to
+    quit, the watchdog must not see its clean exit and end the stream."""
+    from psrelay.core import runner
+    from psrelay.core.config import AppConfig, Console
+    from psrelay.core.watchdog import Watchdog, State
+    from psrelay.core.config import WatchdogSettings
+
+    events = []
+    s = runner.StreamSession(AppConfig(), Console("PS5", "192.168.1.20", "PS5-1"), events.append)
+
+    class H:
+        exited = False
+        def poll(self): return 0 if self.exited else None
+        def inbound_bytes(self): return None
+        def is_hung(self): return False
+        video_started = True
+
+    old = H()
+    s.watchdog = Watchdog(WatchdogSettings(), launch=H, kill=lambda h: None, on_change=s._on_watchdog)
+    s.watchdog.handle = old
+    s.watchdog.status.state = State.STREAMING
+
+    def slow_graceful_kill(h):  # the engine exits 0, then kill_tree returns
+        h.exited = True
+        s.watchdog.tick()       # the watchdog thread ticks meanwhile
+    monkeypatch.setattr(runner, "kill_tree", slow_graceful_kill)
+    s.exe = None
+    s.reconnect()
+    states = [e.get("state") for e in events if e.get("type") == "watchdog"]
+    assert "stopped" not in states and states[0] == "starting"
+    s.watchdog.shutdown()

@@ -477,9 +477,12 @@ class StreamSession:
         if self.watchdog is None:
             return
         wd = self.watchdog
-        if wd.handle is not None:
-            kill_tree(wd.handle)
-            wd.handle = None
+        # Detach the old engine before asking it to quit: it exits cleanly
+        # (code 0) within a few seconds, and if the watchdog saw that it would
+        # call it "Stream ended" (summary, Wi-Fi mode off) mid-reconnect.
+        old, wd.handle = wd.handle, None
+        if old is not None:
+            kill_tree(old)
         if self.exe is not None:
             chiaki.apply_stream_settings(chiaki.detect_store(self.exe), self.cfg.stream)
         wd.start()
