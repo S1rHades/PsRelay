@@ -1392,6 +1392,50 @@ static void audio_settings_cb(uint32_t channels, uint32_t rate, void *user)
 // back (one short gap instead of many fragments); past ~120 ms only the newest
 // packet is dropped, so sound never drifts behind the picture.
 
+// AUDIO_SHRINK_BEGIN (tests/audio_shrink_test.c compiles this part on its own)
+// Plays a packet slightly faster: `frames` interleaved frames become
+// frames * 49/50 (2% shorter) by linear interpolation. Used to bring a queue
+// that grew after a burst of late packets back to the target without a gap.
+// Returns the number of frames written to out (out holds at least `frames`).
+static size_t audio_shrink(const int16_t *in, size_t frames, uint32_t channels, int16_t *out)
+{
+	if(frames < 2 || channels == 0)
+	{
+		for(size_t i = 0; i < frames * channels; i++)
+			out[i] = in[i];
+		return frames;
+	}
+	size_t n = frames * 49 / 50;
+	if(n >= frames)
+		n = frames - 1;
+	double step = (double)(frames - 1) / (double)(n - 1 > 0 ? n - 1 : 1);
+	for(size_t j = 0; j < n; j++)
+	{
+		double x = j * step;
+		size_t i0 = (size_t)x;
+		if(i0 >= frames - 1)
+			i0 = frames - 2;
+		double t = x - (double)i0;
+		if(t > 1.0)
+			t = 1.0;
+		for(uint32_t c = 0; c < channels; c++)
+		{
+			double v = in[i0 * channels + c] * (1.0 - t) + in[(i0 + 1) * channels + c] * t;
+			out[j * channels + c] = (int16_t)(v < -32768.0 ? -32768.0 : v > 32767.0 ? 32767.0 : v);
+		}
+	}
+	return n;
+}
+// AUDIO_SHRINK_END
+
+// The queue only grows on its own: packets that arrive in a burst after a
+// late spell add to it, and from then on it plays exactly as fast as packets
+// arrive, so it stayed wherever the burst left it (v1.33: ~110 ms for a whole
+// stream, sound 70 ms behind the picture). While the smoothed level is more
+// than 20 ms over the target, each packet plays 2% faster (a third of a
+// semitone for a few seconds) until it is back within 5 ms of the target.
+static bool audio_catchup;
+
 static void audio_frame_cb(int16_t *buf, size_t samples, void *user)
 {
 	(void)user;
@@ -1399,11 +1443,11 @@ static void audio_frame_cb(int16_t *buf, size_t samples, void *user)
 		return;
 	uint32_t bytes_per_ms = audio_rate * audio_channels * 2 / 1000;
 	uint32_t queued = SDL_GetQueuedAudioSize(audio_dev);
-	uint32_t len = (uint32_t)(samples * audio_channels * sizeof(int16_t));
 	if(!audio_filling && queued == 0)
 	{
 		InterlockedIncrement(&audio_underruns);
 		audio_filling = true;
+		audio_catchup = false;
 		SDL_PauseAudioDevice(audio_dev, 1);
 	}
 	if(!audio_filling && queued > AUDIO_MAX_MS * bytes_per_ms)
@@ -1411,6 +1455,20 @@ static void audio_frame_cb(int16_t *buf, size_t samples, void *user)
 		InterlockedIncrement(&audio_dropped);
 		return;
 	}
+	if(!audio_filling)
+	{
+		if(audio_queue_ms_avg > AUDIO_TARGET_MS + 20)
+			audio_catchup = true;
+		else if(audio_queue_ms_avg < AUDIO_TARGET_MS + 5)
+			audio_catchup = false;
+	}
+	static int16_t shrunk[8192];
+	if(audio_catchup && samples * audio_channels <= sizeof(shrunk) / sizeof(shrunk[0]))
+	{
+		samples = audio_shrink(buf, samples, audio_channels, shrunk);
+		buf = shrunk;
+	}
+	uint32_t len = (uint32_t)(samples * audio_channels * sizeof(int16_t));
 	SDL_QueueAudio(audio_dev, buf, len);
 	queued += len;
 	double q = bytes_per_ms ? (double)queued / bytes_per_ms : 0;
