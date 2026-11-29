@@ -120,9 +120,9 @@ class Watchdog:
         # Detach before killing: a graceful quit takes a few seconds, and the
         # watchdog thread must not see that exit and act on it meanwhile.
         h, self.handle = self.handle, None
-        self._set(State.STOPPED, "Stream ended")
         if h is not None:
-            self._kill(h)
+            self._kill(h)  # its last stats arrive before the summary is built
+        self._set(State.STOPPED, "Stream ended")
 
     def retry_now(self) -> None:
         """Skip the back-off wait (the user pressed Retry now)."""
