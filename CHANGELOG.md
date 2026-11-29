@@ -1,5 +1,24 @@
 # Changelog
 
+## v1.23
+
+### No more long freezes after a lost frame
+- When a frame arrived too damaged to repair, PSRelay's engine stopped decoding until the PS5 sent a fresh keyframe. On a real stream through PSN, the PS5's control channel answered those requests late or not at all: the picture froze for up to a minute (59 requests in one freeze)
+- Now, like chiaki-ng's default, the damaged frame is reported to the PS5, which re-references good frames, and decoding carries on. Smart frame recovery holds the last good picture for the brief smear (up to 1/4 s, 1/2 s on Strong)
+- **Freeze guard:** if no new picture reaches the screen for 6 seconds during a stream, the engine ends it and PSRelay reconnects straight away
+
+### Black screen while the stream kept running
+- Frames were counted as shown even when Windows gave the engine nothing to draw into, so the stats said 60 fps over a black screen. Only frames that reach the screen count now (STATS: unshown=). If nothing can be shown for 1 s the swapchain is resized, after 3 s it's rebuilt
+
+### Reconnecting properly
+- **Ending or reconnecting tells the PS5.** Reconnect and Disconnect killed the engine outright, so the PS5 kept holding the old session and the next connection got no answer for 30 s. PSRelay now asks the engine to end the stream (it tells the PS5 and PSN), and only kills it after 5 s
+- **The engine always exits within 8 s of ending.** It could hang in a library shutdown step; PSRelay then waited minutes for its no-video timer before reconnecting
+
+### Accurate numbers, readable logs
+- Lost frames are counted once (libchiaki recounted the whole range on every failure: "4 million lost" in one freeze), the network's losses are no longer also counted as dropped on this PC, and each loss burst counts as one episode
+- Repeated libchiaki log lines are limited to 3 a second, with a count of the rest (one freeze wrote 49,000 lines)
+- Engine runs share one log writer, so lines are never cut or written over
+
 ## v1.22
 
 ### Smooth on laptops without "mailbox" display mode

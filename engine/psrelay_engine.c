@@ -226,13 +226,12 @@ static atomic_int net_lost, local_dropped; // frames lost on the network / dropp
 static ChiakiFfmpegFrame latest;
 static SRWLOCK latest_lock = SRWLOCK_INIT;
 static atomic_int superseded; // decoded, then replaced by a newer one before it was shown
-// A frame FEC couldn't repair: libchiaki asks the PS5 for a keyframe (IDR)
-// and decodes nothing until it arrives. Set at the first failure of an
-// episode, cleared when a keyframe is shown. If the PS5 doesn't answer (seen:
-// its control channel stalled for about a minute, the picture frozen), the
-// engine ends the stream so PSRelay reconnects.
-static atomic_llong idr_wait_since_ms;
-#define IDR_WAIT_LIMIT_MS 6000
+// Freeze guard: if no picture has reached the screen for this long while the
+// session runs (the PS5 sends frames even for a still screen), the engine ends
+// the stream so PSRelay reconnects, rather than leaving a frozen picture.
+static atomic_llong last_shown_ms;
+#define FREEZE_LIMIT_MS 6000
+static double last_loss_ms; // decode thread: start of the current loss episode
 
 static atomic_int exit_code;
 static atomic_bool user_closed; // the stream window was closed (Alt+F4, or PSRelay's Disconnect)
@@ -853,20 +852,17 @@ static DWORD WINAPI render_thread(LPVOID arg)
 	while(running)
 	{
 		WaitForSingleObject(frame_event, 100);
-		long long waiting = idr_wait_since_ms;
-		if(waiting && session_running && now_ms() - (double)waiting > IDR_WAIT_LIMIT_MS)
+		long long shown_at = last_shown_ms;
+		if(shown_at && session_running && now_ms() - (double)shown_at > FREEZE_LIMIT_MS)
 		{
-			fprintf(stderr, "[psrelay] no keyframe from the PS5 for %d s after a lost frame: reconnecting\n", IDR_WAIT_LIMIT_MS / 1000);
-			engine_quit(2, "The PS5 stopped sending a fresh picture after a lost frame");
+			fprintf(stderr, "[psrelay] no new picture for %d s: reconnecting\n", FREEZE_LIMIT_MS / 1000);
+			engine_quit(2, "The picture froze: no new frames from the PS5 for a few seconds");
 			break;
 		}
 		ChiakiFfmpegFrame fr = take_latest();
 		if(!fr.frame)
 			continue;
-		// Recovered: a keyframe, or pictures flowing again well after the
-		// failure (libchiaki decodes nothing more until the stream is whole).
-		if(waiting && (is_keyframe(fr.frame) || now_ms() - (double)waiting > 500.0))
-			idr_wait_since_ms = 0;
+
 
 		// How evenly frames arrive: deviation from the expected interval, smoothed.
 		double arrival = now_ms();
@@ -951,7 +947,10 @@ static DWORD WINAPI render_thread(LPVOID arg)
 			resized = true;
 		}
 		if(shown)
+		{
 			rebuilt = false;
+			last_shown_ms = (long long)last_present;
+		}
 		else
 			unshown++;
 		// GPU too slow for the chosen upscaler (e.g. "enhanced" at 60 fps on
@@ -1467,13 +1466,8 @@ static void event_cb(ChiakiEvent *e, void *user)
 			engine_quit(2, "This console asks for a login PIN, which PSRelay's engine doesn't support yet");
 			break;
 		case CHIAKI_EVENT_VIDEO_FEC_FAILURE:
-			// libchiaki reports every failed frame while it waits for the
-			// keyframe: count the episode once.
-			if(!idr_wait_since_ms)
-			{
-				idr_wait_since_ms = (long long)now_ms();
-				fec_failures++;
-			}
+			// (Only sent when waiting for keyframes, which is off: losses
+			// are handled in video_sample_cb.)
 			if(cfg.hide_broken && !hold_broken)
 			{
 				hold_since = now_ms();
@@ -1505,7 +1499,21 @@ static bool video_sample_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost, 
 	InterlockedExchangeAdd64(&video_bytes, (LONG64)buf_size);
 	InterlockedExchangeAdd64(&video_bytes_1s, (LONG64)buf_size);
 	if(frames_lost > 0)
+	{
 		net_lost += frames_lost;
+		// A frame was lost beyond repair: the next ones may smear until the
+		// PS5 has re-referenced. Smart frame recovery holds the last good
+		// picture meanwhile; a burst counts as one episode.
+		double t = now_ms();
+		if(t - last_loss_ms > 1000.0)
+			fec_failures++;
+		last_loss_ms = t;
+		if(cfg.hide_broken && !hold_broken)
+		{
+			hold_since = t;
+			hold_broken = true;
+		}
+	}
 	uint8_t *copy = malloc(buf_size + AV_INPUT_BUFFER_PADDING_SIZE);
 	if(!copy)
 		return false;
@@ -1617,7 +1625,13 @@ static DWORD WINAPI session_thread(LPVOID arg)
 	// congestion control); the console lowers its bitrate as reported loss
 	// rises. Strong recovery reports more of it, so it backs off sooner.
 	ci.packet_loss_max = cfg.recovery >= 2 ? 0.12 : 0.05;
-	ci.enable_idr_on_fec_failure = true;
+	// Like chiaki-ng's default: after a frame FEC couldn't repair, libchiaki
+	// reports it to the PS5 (which re-references good frames) and keeps
+	// decoding, instead of stopping until a keyframe arrives. Waiting for the
+	// keyframe froze the picture for up to a minute when the PS5's control
+	// channel was slow to answer the request. Smart frame recovery hides the
+	// brief smear instead.
+	ci.enable_idr_on_fec_failure = false;
 	if(psn)
 	{
 		// The console pairs with this PC again over the PSN tunnel, using
