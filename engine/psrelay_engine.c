@@ -43,6 +43,7 @@
 
 #include <libplacebo/log.h>
 #include <libplacebo/renderer.h>
+#include <libplacebo/shaders/custom.h>
 #include <libplacebo/utils/libav.h>
 #include <libplacebo/vulkan.h>
 
@@ -70,7 +71,8 @@ typedef struct {
 	ChiakiCodec codec;
 	char decoder[16]; // "vulkan" (default) or "software"
 	bool pacing_adaptive; // adaptive frame pacing (else: show each frame the moment it's decoded)
-	int upscale; // 0 bilinear (fastest), 1 sharp (EWA Lanczos sharp), 2 enhanced (high-quality + debanding)
+	int upscale; // 0 bilinear (fastest), 1 sharp (EWA Lanczos sharp), 2 enhanced (high-quality + debanding), 3 FSR 1.0 (sharp + RCAS)
+	float fsr_sharpness; // FSR RCAS, AMD's units: stops of reduction from the strongest (0 = strongest, 2 = light)
 	bool hide_broken; // keep the last good picture after an unrecoverable frame
 	int menu_hold_ms; // hold Options this long: PSRelay's Control Center (0 = off)
 	// Smart frame recovery: 0 off (show every frame), 1 smart (hold the last
@@ -98,7 +100,7 @@ typedef struct {
 } Config;
 
 static Config cfg = {
-	.pacing_adaptive = true, .upscale = 1, .hide_broken = true, .menu_hold_ms = 600, .recovery = 1, .boost = true,
+	.pacing_adaptive = true, .upscale = 1, .fsr_sharpness = 0.2f, .hide_broken = true, .menu_hold_ms = 600, .recovery = 1, .boost = true,
 	.ps5 = true, .width = 1920, .height = 1080, .fps = 60, .bitrate_kbps = 30000,
 	.codec = CHIAKI_CODEC_H265, .decoder = "vulkan",
 };
@@ -151,7 +153,8 @@ static void read_stdin_config(void)
 		else if(!strcmp(k, "codec")) cfg.codec = !strcmp(v, "h264") ? CHIAKI_CODEC_H264 : !strcmp(v, "h265_hdr") ? CHIAKI_CODEC_H265_HDR : CHIAKI_CODEC_H265;
 		else if(!strcmp(k, "decoder")) snprintf(cfg.decoder, sizeof(cfg.decoder), "%s", v);
 		else if(!strcmp(k, "pacing")) cfg.pacing_adaptive = strcmp(v, "low_latency") != 0;
-		else if(!strcmp(k, "upscale")) cfg.upscale = !strcmp(v, "off") ? 0 : !strcmp(v, "enhanced") ? 2 : 1;
+		else if(!strcmp(k, "upscale")) cfg.upscale = !strcmp(v, "off") ? 0 : !strcmp(v, "enhanced") ? 2 : !strcmp(v, "fsr") ? 3 : 1;
+		else if(!strcmp(k, "fsr_sharpness")) { cfg.fsr_sharpness = (float)atof(v); if(cfg.fsr_sharpness < 0) cfg.fsr_sharpness = 0; if(cfg.fsr_sharpness > 2) cfg.fsr_sharpness = 2; }
 		else if(!strcmp(k, "hide_broken")) cfg.hide_broken = atoi(v) != 0;
 		else if(!strcmp(k, "recovery")) { cfg.recovery = atoi(v); cfg.hide_broken = cfg.recovery > 0; }
 		else if(!strcmp(k, "present")) cfg.present_immediate = !strcmp(v, "immediate");
@@ -799,6 +802,54 @@ static void render_info_cb(void *priv, const struct pl_render_info *info)
 		gpu_draw_ns += info->pass->last;
 }
 
+// FSR 1.0's sharpening pass (RCAS), for libplacebo as an mpv-style user
+// shader. Ported line for line from AMD FidelityFX FSR 1 (ffx_fsr1.h,
+// FsrRcasF, 32-bit path, with FSR_RCAS_DENOISE so compression noise isn't
+// sharpened). Copyright (c) 2021 Advanced Micro Devices, Inc., MIT licence
+// (engine/LICENSE-FidelityFX-FSR.txt, shipped next to the engine). It runs on the final output picture
+// (display-encoded, after any scaling), so it also works when the stream is
+// shown 1:1, where FSR's upscaling half (EASU) would have nothing to do.
+static const char rcas_head[] =
+	"//!HOOK OUTPUT\n"
+	"//!BIND HOOKED\n"
+	"//!DESC FSR 1.0 RCAS\n";
+static const char rcas_body[] =
+	"#define FSR_RCAS_LIMIT (0.25 - (1.0 / 16.0))\n"
+	"vec4 hook() {\n"
+	"  vec3 b = HOOKED_texOff(vec2( 0.0, -1.0)).rgb;\n"
+	"  vec3 d = HOOKED_texOff(vec2(-1.0,  0.0)).rgb;\n"
+	"  vec4 ee = HOOKED_texOff(vec2( 0.0,  0.0));\n"
+	"  vec3 e = ee.rgb;\n"
+	"  vec3 f = HOOKED_texOff(vec2( 1.0,  0.0)).rgb;\n"
+	"  vec3 h = HOOKED_texOff(vec2( 0.0,  1.0)).rgb;\n"
+	"  float bL = b.b * 0.5 + (b.r * 0.5 + b.g);\n"
+	"  float dL = d.b * 0.5 + (d.r * 0.5 + d.g);\n"
+	"  float eL = e.b * 0.5 + (e.r * 0.5 + e.g);\n"
+	"  float fL = f.b * 0.5 + (f.r * 0.5 + f.g);\n"
+	"  float hL = h.b * 0.5 + (h.r * 0.5 + h.g);\n"
+	"  float nz = 0.25 * bL + 0.25 * dL + 0.25 * fL + 0.25 * hL - eL;\n"
+	"  float range = max(max(max(bL, dL), max(eL, fL)), hL) - min(min(min(bL, dL), min(eL, fL)), hL);\n"
+	"  nz = clamp(abs(nz) / max(range, 1e-5), 0.0, 1.0);\n"
+	"  nz = -0.5 * nz + 1.0;\n"
+	"  vec3 mn4 = min(min(min(b, d), f), h);\n"
+	"  vec3 mx4 = max(max(max(b, d), f), h);\n"
+	"  vec2 peakC = vec2(1.0, -4.0);\n"
+	"  vec3 hitMin = min(mn4, e) / max(4.0 * mx4, vec3(1e-5));\n"
+	"  vec3 hitMax = (peakC.x - max(mx4, e)) / min(4.0 * mn4 + peakC.y, vec3(-1e-5));\n"
+	"  vec3 lobeRGB = max(-hitMin, hitMax);\n"
+	"  float lobe = max(-FSR_RCAS_LIMIT, min(max(max(lobeRGB.r, lobeRGB.g), lobeRGB.b), 0.0)) * SHARPNESS;\n"
+	"  lobe *= nz;\n"
+	"  float rcpL = 1.0 / (4.0 * lobe + 1.0);\n"
+	"  vec3 c = (lobe * b + lobe * d + lobe * h + lobe * f + e) * rcpL;\n"
+	"  return vec4(c, ee.a);\n"
+	"}\n";
+static const struct pl_hook *rcas_hook;
+
+static const char *upscale_name(int level)
+{
+	return level == 3 ? (rcas_hook ? "FSR 1.0 (RCAS sharpening)" : "sharp (FSR unavailable)") : level == 2 ? "enhanced" : level == 1 ? "sharp" : "off";
+}
+
 static void set_upscale(int level)
 {
 	upscale_level = level;
@@ -814,6 +865,24 @@ static void set_upscale(int level)
 		render_params = pl_render_default_params;
 		render_params.upscaler = &pl_filter_ewa_lanczossharp;
 		render_params.peak_detect_params = NULL;
+	}
+	if(level == 3)
+	{
+		if(!rcas_hook)
+		{
+			// AMD's sharpness in stops -> the linear factor (FsrRcasCon).
+			static char src[sizeof(rcas_head) + sizeof(rcas_body) + 64];
+			int n = snprintf(src, sizeof(src), "%s#define SHARPNESS %.6f\n%s", rcas_head, exp2(-(double)cfg.fsr_sharpness), rcas_body);
+			if(n > 0 && (size_t)n < sizeof(src))
+				rcas_hook = pl_mpv_user_shader_parse(vk->gpu, src, (size_t)n);
+			if(!rcas_hook)
+				fprintf(stderr, "[psrelay] FSR sharpening couldn't be set up: using Sharp\n");
+		}
+		if(rcas_hook)
+		{
+			render_params.hooks = &rcas_hook;
+			render_params.num_hooks = 1;
+		}
 	}
 	render_params.info_callback = render_info_cb;
 }
@@ -1140,9 +1209,9 @@ static DWORD WINAPI render_thread(LPVOID arg)
 			draw_ms = draw_ms * 0.9 + last_gpu_ms * 0.1;
 		if(!cfg.test_file && last_gpu_ms >= 0 && upscale_level > 0 && draw_ms > frame_ms * 0.8 && ++slow_draws > cfg.fps * 3)
 		{
-			set_upscale(upscale_level - 1);
+			set_upscale(upscale_level == 3 ? 1 : upscale_level - 1);
 			fprintf(stderr, "[psrelay] drawing took %.1f ms of a %.1f ms frame: upscaling lowered to %s\n",
-					draw_ms, frame_ms, upscale_level == 1 ? "sharp" : "off");
+					draw_ms, frame_ms, upscale_name(upscale_level));
 			slow_draws = 0;
 			draw_ms = 0;
 		}
@@ -1158,7 +1227,7 @@ static DWORD WINAPI render_thread(LPVOID arg)
 				say("FIRST_FRAME %dx%d decode=%s", fr.frame->width, fr.frame->height, hw_decode ? "hw" : "sw");
 				log_sizes("first frame", win_w, win_h);
 				fprintf(stderr, "[psrelay] upscaling: %s, overlay: %s\n",
-						upscale_level == 2 ? "enhanced" : upscale_level == 1 ? "sharp" : "off",
+						upscale_name(upscale_level),
 						strip_mode == 1 ? "top" : strip_mode == 2 ? "side" : "off");
 				// How the stream tags its colours (untagged or mis-tagged
 				// video looks washed out or crushed).
@@ -1201,7 +1270,7 @@ static DWORD WINAPI render_thread(LPVOID arg)
 			static double prev_draw;
 			if(prev_draw > 0 && draw_ms > prev_draw * 1.6 && draw_ms - prev_draw > 3.0)
 				fprintf(stderr, "[psrelay] drawing time rose from %.1f to %.1f ms (upscaling %s, overlay %s, Control Center %s, picture %dx%d to %dx%d)\n",
-						prev_draw, draw_ms, upscale_level == 2 ? "enhanced" : upscale_level == 1 ? "sharp" : "off",
+						prev_draw, draw_ms, upscale_name(upscale_level),
 						strip_mode == 1 ? "top" : strip_mode == 2 ? "side" : "off", nav_mode ? "open" : "closed",
 						fr.frame->width, fr.frame->height, win_w, win_h);
 			if(draw_ms > 0)
@@ -2183,7 +2252,7 @@ int main(int argc, char **argv)
 		else if(!strcmp(a, "--test-codec") && v) { cfg.test_codec = !strcmp(v, "h264") ? AV_CODEC_ID_H264 : AV_CODEC_ID_HEVC; i++; }
 		else if(!strcmp(a, "--test-frames") && v) { cfg.test_frames = atoi(v); i++; }
 		else if(!strcmp(a, "--test-dump") && v) { cfg.test_dump = v; i++; }
-		else if(!strcmp(a, "--upscale") && v) { cfg.upscale = !strcmp(v, "off") ? 0 : !strcmp(v, "enhanced") ? 2 : 1; i++; }
+		else if(!strcmp(a, "--upscale") && v) { cfg.upscale = !strcmp(v, "off") ? 0 : !strcmp(v, "enhanced") ? 2 : !strcmp(v, "fsr") ? 3 : 1; i++; }
 		else if(!strcmp(a, "--pacing") && v) { cfg.pacing_adaptive = strcmp(v, "low_latency") != 0; i++; }
 		else if(!strcmp(a, "--test-window") && v) { sscanf(v, "%dx%d", &test_w, &test_h); i++; }
 		else if(!strcmp(a, "--decoder") && v) { snprintf(cfg.decoder, sizeof(cfg.decoder), "%s", v); i++; }
@@ -2273,6 +2342,7 @@ int main(int argc, char **argv)
 		pl_tex_destroy(vk->gpu, &plane_tex[i]);
 	pl_tex_destroy(vk->gpu, &blur_tex);
 	pl_tex_destroy(vk->gpu, &strip_tex);
+	pl_mpv_user_shader_destroy(&rcas_hook);
 	pl_renderer_destroy(&renderer);
 	pl_swapchain_destroy(&swapchain);
 	av_buffer_unref(&vk_hw_dev);

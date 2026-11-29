@@ -53,3 +53,15 @@ def test_24ghz_gets_a_tip():
     r.wifi_band = "2.4 GHz"
     r.feed_line("STATS fps=60.0 mbps=20.0 loss=0.0000 lost=0 rtt_ms=5.0 decode=hw res=1920x1080 jitter_ms=1.0 pacing_ms=1.0 fec_fail=0 hidden=0")
     assert any("5 GHz" in t for t in r.summary()["tips"])
+
+
+def test_fsr_upscaling_and_sharpness_reach_the_engine():
+    from psrelay.core.config import StreamSettings
+    from psrelay.core import engine
+    s = StreamSettings(upscale="fsr", fsr_sharpness=0.45).normalised()
+    assert s.upscale == "fsr" and s.fsr_sharpness == 0.5  # nearest offered step
+    assert StreamSettings(upscale="fsr2").normalised().upscale == "sharp"
+    assert StreamSettings(fsr_sharpness="x").normalised().fsr_sharpness == 0.2
+    assert StreamSettings(fsr_sharpness=9).normalised().fsr_sharpness == 2.0
+    d = engine._stream_lines(StreamSettings(upscale="fsr", fsr_sharpness=0.5).normalised())
+    assert d["upscale"] == "fsr" and d["fsr_sharpness"] == "0.5"

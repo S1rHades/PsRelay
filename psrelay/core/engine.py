@@ -71,6 +71,7 @@ def _stream_lines(s: StreamSettings) -> dict:
         "decoder": "software" if s.hw_decoder == "none" else "vulkan",
         "pacing": s.pacing,
         "upscale": s.upscale,
+        "fsr_sharpness": f"{s.fsr_sharpness:g}",
         "hide_broken": int(s.hide_broken),
         "recovery": {"off": 0, "smart": 1, "strong": 2}[s.recovery],
         "present": s.present,

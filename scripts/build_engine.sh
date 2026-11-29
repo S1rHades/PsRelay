@@ -52,6 +52,7 @@ PY
 # Must start with nothing but Windows on PATH (users don't have MSYS2).
 PATH="/c/Windows/System32:/c/Windows" /usr/bin/timeout 30 "$OUT/psrelay-engine.exe" --version
 cp "$SRC/COPYING" "$OUT/LICENSE-libchiaki.txt"
+cp engine/LICENSE-FidelityFX-FSR.txt "$OUT/"
 {
 	echo "PSRelay streaming engine"
 	echo "Built on libchiaki from chiaki-ng $CHIAKI_REF (AGPL-3.0): https://github.com/streetpea/chiaki-ng/tree/$CHIAKI_REF"

@@ -43,6 +43,10 @@ OVERLAY_MODES = ("off", "top", "side")
 RECOVERY_MODES = ("off", "smart", "strong")
 
 
+UPSCALE_MODES = ("off", "sharp", "enhanced", "fsr")
+FSR_SHARPNESS = (0.0, 0.2, 0.5, 1.0, 1.5, 2.0)  # stops, strongest first
+
+
 @dataclass
 class StreamSettings:
     bitrate_mbps: int = 30
@@ -56,7 +60,8 @@ class StreamSettings:
     engine: str = "psrelay"  # always PSRelay's engine now; chiaki-ng only pairs consoles (kept for old configs)
     # PSRelay's engine only:
     pacing: str = "adaptive"  # "adaptive" (steady rhythm when the network is jittery) or "low_latency"
-    upscale: str = "sharp"  # "off" (bilinear), "sharp" (EWA Lanczos sharp), "enhanced" (+ debanding)
+    upscale: str = "sharp"  # "off" (bilinear), "sharp" (EWA Lanczos sharp), "enhanced" (+ debanding), "fsr" (sharp + FSR 1.0 RCAS)
+    fsr_sharpness: float = 0.2  # FSR 1.0 RCAS in AMD's stops: 0 strongest ... 2 light (AMD's default 0.2)
     hide_broken: bool = True  # keep the last good picture after a frame FEC couldn't repair
     overlay: str = "off"  # performance strip: "off", "top" (one line) or "side" (stacked, left)
     recovery: str = "smart"  # smart frame recovery: "off", "smart" or "strong" (see engine)
@@ -78,7 +83,12 @@ class StreamSettings:
         s.window = self.window if self.window in STREAM_WINDOWS else "app"
         s.engine = "psrelay"
         s.pacing = self.pacing if self.pacing in ("adaptive", "low_latency") else "adaptive"
-        s.upscale = self.upscale if self.upscale in ("off", "sharp", "enhanced") else "sharp"
+        s.upscale = self.upscale if self.upscale in UPSCALE_MODES else "sharp"
+        try:
+            v = float(self.fsr_sharpness)
+        except (TypeError, ValueError):
+            v = 0.2
+        s.fsr_sharpness = min(FSR_SHARPNESS, key=lambda x: abs(x - v))
         s.hide_broken = bool(self.hide_broken)
         s.overlay = self.overlay if self.overlay in OVERLAY_MODES else "off"
         s.recovery = self.recovery if self.recovery in RECOVERY_MODES else "smart"
