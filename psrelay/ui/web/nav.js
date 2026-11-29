@@ -68,7 +68,10 @@
     const ra = cur.getBoundingClientRect();
     const a = centre(ra);
     let best = null, bestScore = Infinity;
-    for (const el of all) {
+    // Up/Down stay inside a [data-nav-group] (e.g. a Settings list): going
+    // past its end stops there instead of jumping to another column.
+    const group = (dir === "up" || dir === "down") && cur.closest("[data-nav-group]");
+    for (const el of group ? all.filter((e) => group.contains(e)) : all) {
       if (el === cur) continue;
       const rb = el.getBoundingClientRect();
       // Left/Right stay on the same row: the target must overlap vertically.
@@ -101,6 +104,13 @@
     const layer = layers.pop();
     if (layer && layer.focused) layer.focused.classList.remove("focused");
     const t = top();
+    // The item focused before may have been redrawn meanwhile (e.g. a list
+    // refreshed while a dialog was open): find its replacement by id rather
+    // than jumping to the first item on the page.
+    if (t && t.focused && !t.root.contains(t.focused) && t.focused.id) {
+      const again = document.getElementById(t.focused.id);
+      if (again && t.root.contains(again)) t.focused = again;
+    }
     if (t && t.focused && t.root.contains(t.focused)) setFocus(t.focused, { instant: true, silent: true });
     else if (t) { const f = focusables(t)[0]; if (f) setFocus(f, { instant: true }); }
     NAV.renderPrompts();

@@ -193,7 +193,7 @@ class Api:
         """chiaki-ng does the PIN registration itself; open its main window."""
         exe = self._shell.chiaki_exe
         if not exe:
-            return {"ok": False, "error": "chiaki-ng wasn't found. Set its folder in Settings → Advanced."}
+            return {"ok": False, "error": "chiaki-ng wasn't found. Set its folder in Settings → Consoles & Pairing → Pairing helper."}
         import subprocess
 
         subprocess.Popen([str(exe)])

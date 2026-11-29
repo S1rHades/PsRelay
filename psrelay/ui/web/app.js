@@ -868,6 +868,7 @@
   // while the engine restarts.
   function showReconnecting(e) {
     const c = S.cfg && S.cfg.consoles[S.focusIndex];
+    const first = !document.body.classList.contains("reconnecting");
     document.body.classList.add("reconnecting");
     $("#conn-kicker").textContent = S.route === "away" ? "Reconnecting · through PSN" : "Reconnecting";
     $("#conn-title").textContent = `Reconnecting to ${c ? c.name : "your PS5"}`;
@@ -878,7 +879,11 @@
       <li class="${e.state === "recovering" ? "now" : "done"}"><span class="n">${e.state === "recovering" ? "2" : "✓"}</span>Waiting to reconnect</li>
       <li class="${e.state === "starting" ? "now" : ""}"><span class="n">3</span>Connecting again${e.recoveries ? ` (attempt ${e.recoveries})` : ""}</li>`;
     $("#conn-bar").style.transform = `scaleX(${e.state === "starting" ? 0.66 : 0.33})`;
-    if (!conn.el.classList.contains("show")) {
+    // (Also when the first connection was still on screen: swap its Cancel
+    // for the reconnect choices.)
+    if (first || !conn.el.classList.contains("show")) {
+      if (conn.el.classList.contains("show")) closeModal(conn.el);
+      clearInterval(conn.timer);
       $("#conn-actions").innerHTML = `<span class="btn primary" data-focus id="rc-now">Retry Now</span><span class="btn" data-focus id="rc-end">End Stream</span>`;
       $("#rc-now").addEventListener("confirm", () => api.retry_now());
       $("#rc-end").addEventListener("confirm", () => { api.disconnect(); endReconnecting(); });
@@ -909,7 +914,7 @@
     m.innerHTML = `
       <div class="db-head">
         <div><div class="db-kicker">Stream summary</div><h2>${esc(sm.console)}</h2>
-          <div class="db-meta">${fmtDur(sm.played_s)} played · ${sm.route === "away" ? "Through PSN" : "Home network"} ${sm.engine && sm.engine !== "psrelay" ? " · chiaki-ng" : ""}</div></div>
+          <div class="db-meta">${fmtDur(sm.played_s)} played · ${sm.route === "away" ? "Through PSN" : "Home network"}${sm.pc_ms != null && sm.connect_s != null ? ` · connected in ${Math.round(sm.connect_s)} s` : ""} ${sm.engine && sm.engine !== "psrelay" ? " · chiaki-ng" : ""}</div></div>
         ${sm.grade && sm.grade !== "None" ? `<div class="db-grade g-${sm.grade.toLowerCase()}"><span>${sm.grade}</span><small>Stream quality</small></div>` : ""}
       </div>
       <div class="db-end k-${e.kind}"><div class="db-end-ico">${ENDING_ICON[e.kind] || "!"}</div>
@@ -922,7 +927,7 @@
         ${upm != null ? tile("Freezes", `${upm} / min`, "frames that needed a keyframe", upmCls) : tile("Frames lost", sm.frames_lost, lostSub)}
         ${tile("Reconnects", sm.reconnects ?? 0, sm.reconnects ? "automatic" : "none needed", sm.reconnects ? "warn" : "good")}
         ${tile("Picture", sm.resolution ? sm.resolution.replace("x", " × ") : `${st.resolution || "?"}p`, `${codecLabel(st.codec || "")}${sm.decode ? ` · ${sm.decode === "hw" ? "hardware" : "software"} decode` : ""}`)}
-        ${tile("Connect time", sm.connect_s != null ? `${sm.connect_s} s` : null, "until the first frame")}
+        ${sm.pc_ms != null ? tile("PC latency", `${sm.pc_ms} ms`, `decode ${sm.decode_ms ?? "?"} ms · after the network`) : tile("Connect time", sm.connect_s != null ? `${sm.connect_s} s` : null, "until the first frame")}
       </div>
       ${(sm.tips || []).length ? `<ul class="db-tips">${sm.tips.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>` : ""}
       <div class="actions"><span class="btn primary" data-focus id="db-done">Done</span><span class="btn" data-focus id="db-again">Play Again</span><span class="btn" data-focus id="db-report">Save Report</span></div>`;
@@ -1025,7 +1030,7 @@
         S.update = u;
         if (u.status === "available" && !S.updateToasted) {
           S.updateToasted = true;
-          toast(`PSRelay v${u.release.version} is available. Open Advanced → Software update.`);
+          toast(`PSRelay v${u.release.version} is available. Open Settings → System → Software update.`);
         }
         if ($("#modal-update").classList.contains("show")) openUpdate();
         if ($("#settings").classList.contains("show")) rerender("sys");

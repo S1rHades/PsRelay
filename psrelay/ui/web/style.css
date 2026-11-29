@@ -439,3 +439,26 @@ body.bg-still #ambient { display: none; }
 .bg-tile .bg-prev { height: 92px; }
 .bg-tile .bg-name { padding: 8px 12px; font-size: 14px; background: rgba(0,0,0,0.35); display: flex; justify-content: space-between; }
 .bg-tile.on .bg-name::after { content: "✓"; color: var(--accent-2); }
+
+/* ---- Short windows (e.g. 1024 x 640, or a small laptop not full screen):
+   tighten the home screen so Connect never sits under the button hints, and
+   let the stream summary scroll instead of running into them. */
+@media (max-height: 760px) {
+  .app { grid-template-rows: 64px 1fr 56px; }
+  .carousel { padding: 18px 40px 20px; gap: 18px; }
+  .card { width: 178px; height: 178px; padding: 14px; }
+  .card .console-art .ps5-art { width: 92px; height: 92px; }
+  .card .console-art svg { width: 84px; height: 84px; }
+  .card .name { font-size: 15px; }
+  .hero { gap: 10px; margin-top: 2px; }
+  .hero h1 { font-size: 36px; }
+  .hero .actions { margin-top: 4px; }
+  .btn { height: 50px; min-width: 170px; font-size: 17px; }
+  .section-title { margin: 2px 0 8px; }
+  .prompts { height: 56px; }
+  .modal.debrief { padding: 20px 26px 18px; max-height: calc(100vh - 72px); overflow-y: auto; scrollbar-width: none; }
+  .modal.debrief .db-end { margin: 14px 0 12px; padding: 12px 14px; }
+  .db-tile { padding: 10px 12px; }
+  .db-value { font-size: 20px; }
+  .modal:not(.launch) { max-height: calc(100vh - 72px); overflow-y: auto; scrollbar-width: none; }
+}
