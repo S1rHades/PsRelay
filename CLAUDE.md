@@ -9,7 +9,9 @@ to the user explicitly rather than quietly shipping something different.
 
 ## UI rules (PS5 system-menu conventions)
 - Everything is controller-navigable; never require a mouse or keyboard.
-- Cross = confirm, Circle = back, Options = options for the focused item.
+- Cross = confirm, Circle = back. On the home screen Start (Options) switches
+  full screen and Square opens the focused console's own menu (the user's choice,
+  over the PS5 convention of Options = options for the focused item).
 - Triangle moves focus to the Settings gear (top right); it does not open
   Settings by itself. Cross on the gear opens Settings.
 - Settings is a full page: categories on the left, contents on the right.
@@ -17,8 +19,9 @@ to the user explicitly rather than quietly shipping something different.
 - Never sacrifice stream performance for UI: no work while streaming.
 
 ## Engineering rules
-- chiaki-ng is the streaming engine and ships inside the release zip
-  (`PSRelay/chiaki-ng/`); users never install it separately.
+- PSRelay's own engine (`engine/`, libchiaki + FFmpeg + libplacebo) streams.
+  chiaki-ng only pairs consoles; it ships inside the release zip
+  (`PSRelay/chiaki-ng/`) and users never install it separately.
 - Releases: bump `psrelay/__version__` + add a `## v1.X` CHANGELOG section,
   push to main. The release workflow refuses to publish unless the
   downloaded-style self-test and the in-place update test pass.

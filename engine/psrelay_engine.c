@@ -183,6 +183,11 @@ static void read_stdin_config(void)
 // ---------------------------------------------------------------------------
 static HWND hwnd;
 static void log_sizes(const char *when, int sw, int sh);
+// While PSRelay's Control Center is open ("NAV 1" from PSRelay), the
+// controller drives the menu: presses go to PSRelay as "NAVKEY <action>", the
+// PS5 gets an idle pad (the game doesn't move behind the menu), and the
+// stream is drawn blurred and dimmed behind the menu.
+static atomic_bool nav_mode;
 static atomic_bool running = true;
 static atomic_int win_w, win_h;
 static atomic_bool resized;
@@ -794,6 +799,45 @@ static void set_upscale(int level)
 
 // Returns false if the frame couldn't be shown (it's skipped, never drawn black).
 static bool no_image; // set by present(): the swapchain gave no image to draw into
+static pl_tex blur_tex;
+
+// Frosted glass behind the Control Center: the picture is drawn into a
+// texture an eighth of the size, then scaled back up through a gaussian
+// filter, slightly dimmed and desaturated. Two cheap passes, only while the
+// menu is open.
+static bool render_blurred(const struct pl_frame *img, struct pl_frame *target)
+{
+	pl_gpu gpu = vk->gpu;
+	int w = (int)fabsf(pl_rect_w(target->crop)), h = (int)fabsf(pl_rect_h(target->crop));
+	int bw = w / 8 > 16 ? w / 8 : 16, bh = h / 8 > 16 ? h / 8 : 16;
+	if(!blur_tex || blur_tex->params.w != bw || blur_tex->params.h != bh)
+	{
+		pl_tex_destroy(gpu, &blur_tex);
+		pl_fmt fmt = pl_find_named_fmt(gpu, "rgba8");
+		if(fmt)
+			blur_tex = pl_tex_create(gpu, pl_tex_params(.w = bw, .h = bh, .format = fmt,
+					.renderable = true, .sampleable = true));
+		if(!blur_tex)
+			return pl_render_image(renderer, img, target, &render_params);
+	}
+	struct pl_frame small = {
+		.num_planes = 1,
+		.planes = {{ .texture = blur_tex, .components = 4, .component_mapping = {0, 1, 2, 3} }},
+		.repr = pl_color_repr_rgb,
+		.color = pl_color_space_srgb,
+		.crop = { 0, 0, (float)bw, (float)bh },
+	};
+	if(!pl_render_image(renderer, img, &small, &pl_render_fast_params))
+		return false;
+	struct pl_color_adjustment adj = pl_color_adjustment_neutral;
+	adj.brightness = -0.12f;
+	adj.saturation = 0.8f;
+	struct pl_render_params bp = pl_render_default_params;
+	bp.upscaler = &pl_filter_gaussian;
+	bp.color_adjustment = &adj;
+	bp.peak_detect_params = NULL;
+	return pl_render_image(renderer, &small, target, &bp);
+}
 
 static bool present(AVFrame *f)
 {
@@ -830,7 +874,7 @@ static bool present(AVFrame *f)
 	// Letterbox to the stream's aspect ratio; black around it.
 	pl_rect2df_aspect_copy(&target.crop, &img.crop, 0.0f);
 	gpu_draw_ns = 0;
-	bool drawn = pl_render_image(renderer, &img, &target, &render_params);
+	bool drawn = nav_mode ? render_blurred(&img, &target) : pl_render_image(renderer, &img, &target, &render_params);
 	// Timers report the previous run of each pass; 0 means no timer support.
 	last_gpu_ms = gpu_draw_ns ? gpu_draw_ns / 1e6 : -1;
 	if(!drawn)
@@ -1271,10 +1315,7 @@ static int16_t bigger(int16_t a, int16_t b)
 // Hold Options: PSRelay's Control Center ("MENU" on stdout). The PS5 only
 // gets Options when it's released before the hold time, as a short tap, so
 // holding it for the menu never pauses the game behind it.
-// While PSRelay's Control Center is open ("NAV 1" from PSRelay), the
-// controller drives the menu: presses go to PSRelay as "NAVKEY <action>" and
-// the PS5 gets an idle pad, so the game doesn't move behind the menu.
-static atomic_bool nav_mode;
+// (nav_mode: see the declaration near the top.)
 
 static void menu_requested(void)
 {
@@ -2119,6 +2160,7 @@ int main(int argc, char **argv)
 	chiaki_ffmpeg_decoder_fini(&decoder);
 	for(int i = 0; i < 4; i++)
 		pl_tex_destroy(vk->gpu, &plane_tex[i]);
+	pl_tex_destroy(vk->gpu, &blur_tex);
 	pl_renderer_destroy(&renderer);
 	pl_swapchain_destroy(&swapchain);
 	av_buffer_unref(&vk_hw_dev);

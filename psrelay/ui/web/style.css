@@ -293,7 +293,7 @@ body.streaming #ambient { display: none; }
   backdrop-filter: none; -webkit-backdrop-filter: none;
 }
 .modal.launch.show { transform: none; }
-.launch-body { width: min(720px, 86vw); margin: 0 0 0 9vw; }
+.launch-body { width: min(1040px, 82vw); margin: 0 0 0 9vw; }
 .launch-kicker { font-size: 14px; letter-spacing: 3px; text-transform: uppercase; color: var(--text-3); margin-bottom: 10px; }
 .modal.launch h2 { font-size: clamp(30px, 4vw, 48px); font-weight: 300; margin: 0 0 28px; }
 .modal.launch .steps li { font-size: 19px; }
@@ -359,6 +359,8 @@ body.streaming .notify { display: none; }
 /* The stream plays inside PSRelay: the page is a black stage behind it. */
 body.streaming.in-app { background: #000; }
 body.streaming.in-app .app, body.streaming.in-app .prompts, body.streaming.in-app .modal, body.streaming.in-app .scrim { visibility: hidden; }
+/* Reconnecting during a stream: the launch screen shows in the stream's place. */
+body.streaming.in-app.reconnecting #modal-connect, body.streaming.in-app.reconnecting .prompts { visibility: visible; }
 #fs-icon svg { width: 20px; height: 20px; }
 
 /* ---- End-of-stream summary ---------------------------------------------- */

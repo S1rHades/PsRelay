@@ -1,5 +1,22 @@
 # Changelog
 
+## v1.29
+
+### Lower latency, and numbers to prove it
+- **The decoder no longer holds frames back.** libchiaki opened FFmpeg's decoder with default threading, which can include frame threading: several frames decoded in parallel, each one held back for it. The decoder now opens in low-delay mode with slice threading only (software decoding still uses every core within a frame), one thread for hardware decoding, and two spare picture buffers
+- **Latency on this PC is measured:** from a frame arriving off the network to decoded, and to handed to the display. In the performance overlay ("PC 12 ms (decode 4)"), the engine's STATS lines and the stream summary
+- The first frame logs how the stream tags its colours (range, matrix, primaries), to check for washed-out or crushed pictures
+
+### Control Center
+- **Fits the screen:** it's sized to the display and the six tiles share its width, so none is cut off or unclickable (the window was 1100 px wide for about 1270 px of tiles)
+- **Frosted glass:** while it's open, the engine draws the stream blurred and dimmed behind it (shrunk and scaled back up through a gaussian filter: two cheap GPU passes, only while the menu is open)
+
+### Reconnecting
+- When the stream drops, the full-screen launch screen shows in its place: "Reconnecting to …", what happened, a countdown, and Retry Now / End Stream. The Control Center no longer pops up by itself for this
+
+### Home screen
+- **Start (Options) switches full screen.** The focused console's own menu (rename, remove…) moved to Square
+
 ## v1.28
 
 - **The sharper-picture fix from v1.26 now actually runs.** The DPI awareness call was placed in WinMain, but the engine's toolchain (MinGW) starts the program at main(), so it never ran: on a 125% display the engine still drew at 1536 x 960 and Windows stretched it. It now runs first thing in main(), and the engine log says which DPI mode it got ("DPI aware: per-monitor v2")

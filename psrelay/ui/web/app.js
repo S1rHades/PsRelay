@@ -123,13 +123,15 @@
 
   const base = {
     root: $(".app"),
-    // PS5 conventions: Triangle opens Settings from anywhere on the home
-    // screen; Options opens the focused item's own menu.
+    // Triangle moves to the Settings gear from anywhere on the home screen;
+    // Start (Options) switches full screen; Square opens the focused
+    // console's own menu.
     prompts: (el) => {
       const onConsole = el && el.classList.contains("card") && el.dataset.index !== "add";
       if (el && el.id === "gear-icon") return [["cross", "Open Settings"], ["circle", "Back"]];
       if (el && el.id === "fs-icon") return [["cross", S.cfg && S.cfg.fullscreen ? "Exit Full Screen" : "Full Screen"], ["circle", "Back"]];
-      return [["cross", el && el.dataset.index === "add" ? "Add" : "Connect"], ...(onConsole ? [["options", "Options"]] : []), ["triangle", "Settings"]];
+      return [["cross", el && el.dataset.index === "add" ? "Add" : "Connect"], ...(onConsole ? [["square", "Console Options"]] : []),
+        ["options", S.cfg && S.cfg.fullscreen ? "Exit Full Screen" : "Full Screen"], ["triangle", "Settings"]];
     },
     onFocus: (el) => { if (el.classList.contains("card")) updateHero(el); },
     // Circle on the gear returns to the console you were on.
@@ -137,7 +139,8 @@
     onAction: (a, el) => {
       // PS5: Triangle jumps focus to the Settings gear; Cross then opens it.
       if (a === "triangle") { NAV.setFocus($("#gear-icon")); return true; }
-      if (a === "options" && el && el.classList.contains("card") && el.dataset.index !== "add") { openOptions(+el.dataset.index); return true; }
+      if (a === "square" && el && el.classList.contains("card") && el.dataset.index !== "add") { openOptions(+el.dataset.index); return true; }
+      if (a === "options") { if (S.cfg) setFullscreen(!S.cfg.fullscreen).then(() => NAV.renderPrompts()); return true; }
       return false;
     },
   };
@@ -858,6 +861,36 @@
     NAV.renderPrompts();
   }
 
+  // ------------------------------------------- reconnecting during a stream
+  // Same full-screen screen as connecting: what happened, a countdown, and a
+  // choice to retry now or end the stream. Shown over the stream's place
+  // while the engine restarts.
+  function showReconnecting(e) {
+    const c = S.cfg && S.cfg.consoles[S.focusIndex];
+    document.body.classList.add("reconnecting");
+    $("#conn-kicker").textContent = S.route === "away" ? "Reconnecting · through PSN" : "Reconnecting";
+    $("#conn-title").textContent = `Reconnecting to ${c ? c.name : "your PS5"}`;
+    const wait = e.state === "recovering" && e.retry_in ? ` · retrying in ${Math.ceil(e.retry_in)} s` : e.state === "starting" ? " · connecting…" : "";
+    $("#conn-detail").className = "conn-detail";
+    $("#conn-detail").textContent = (e.reason || "The stream dropped") + wait;
+    $("#conn-steps").innerHTML = `<li class="done"><span class="n">✓</span>Stream was running</li>
+      <li class="${e.state === "recovering" ? "now" : "done"}"><span class="n">${e.state === "recovering" ? "2" : "✓"}</span>Waiting to reconnect</li>
+      <li class="${e.state === "starting" ? "now" : ""}"><span class="n">3</span>Connecting again${e.recoveries ? ` (attempt ${e.recoveries})` : ""}</li>`;
+    $("#conn-bar").style.transform = `scaleX(${e.state === "starting" ? 0.66 : 0.33})`;
+    if (!conn.el.classList.contains("show")) {
+      $("#conn-actions").innerHTML = `<span class="btn primary" data-focus id="rc-now">Retry Now</span><span class="btn" data-focus id="rc-end">End Stream</span>`;
+      $("#rc-now").addEventListener("confirm", () => api.retry_now());
+      $("#rc-end").addEventListener("confirm", () => { api.disconnect(); endReconnecting(); });
+      openModal(conn.el, { prompts: [["cross", "Select"], ["circle", "End Stream"]], onBack: () => { api.disconnect(); endReconnecting(); } });
+      NAV.setFocus($("#rc-now"), { instant: true });
+    }
+  }
+  function endReconnecting() {
+    if (!document.body.classList.contains("reconnecting")) return;
+    document.body.classList.remove("reconnecting");
+    if (conn.el.classList.contains("show")) closeModal(conn.el);
+  }
+
   // ------------------------------------------------- end-of-stream summary
   const fmtDur = (s) => { s = Math.max(0, Math.round(s || 0)); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return h ? `${h} h ${m} min` : m ? `${m} min ${s % 60 ? (s % 60) + " s" : ""}`.trim() : `${s} s`; };
   const ENDING_ICON = { user: "✓", normal: "✓", console: "i", network: "!", error: "!", crash: "!" };
@@ -947,19 +980,19 @@
         }
         break;
       case "watchdog":
-        if (e.state === "recovering" || (e.state === "starting" && e.recoveries)) {
-          $("#conn-detail").textContent = e.reason;
-        }
+        if (e.state === "recovering" || (e.state === "starting" && e.recoveries)) showReconnecting(e);
+        else if (e.state === "streaming" && document.body.classList.contains("reconnecting")) endReconnecting();
         if (e.state === "failed") {
           if (!S.playedThis && !conn.el.classList.contains("show")) openModal(conn.el, { prompts: [], onBack: () => closeModal(conn.el) });
           // Played already: the stream summary explains what happened instead.
           if (!S.playedThis) failConnect(e.reason, e.ending);
           setStreaming(false);
         }
+        if (e.state === "stopped" || e.state === "failed") document.body.classList.remove("reconnecting");
         if (e.state === "stopped") { S.connecting = false; setStreaming(false); if (conn.el.classList.contains("show")) closeModal(conn.el); }
         updateHero($(`#card-${S.focusIndex}`) || $("#card-add"));
         break;
-      case "debrief": showDebrief(e.summary); break;
+      case "debrief": endReconnecting(); showDebrief(e.summary); break;
       case "stream_mode":
         if (e.on) S.playedThis = true;
         // In PSRelay: the stream window sits over this page, which stays a plain black stage behind it.

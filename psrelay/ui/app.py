@@ -674,8 +674,16 @@ class Shell:
         # countdown and can retry or stop, instead of staring at nothing.
         if evt.get("type") == "watchdog" and evt.get("state") == "starting" and evt.get("recoveries"):
             self._embed_stream()  # the watchdog started a fresh engine window
-        if evt.get("type") == "watchdog" and evt.get("state") == "recovering" and not self.overlay_open:
-            self.show_overlay(focus="t-reconnect")
+        # A drop mid-stream: PSRelay's own window shows the reconnecting
+        # screen (countdown, Retry Now, End Stream) in the stream's place, and
+        # takes the controller while there's no engine to send it to.
+        if evt.get("type") == "watchdog" and evt.get("state") == "recovering":
+            self.hide_overlay()
+            if self.gamepad:
+                self.gamepad.streaming = False
+            threading.Thread(target=_raise_window, args=("PSRelay", False), daemon=True).start()
+        if evt.get("type") == "watchdog" and evt.get("state") == "streaming" and self.gamepad and not self.overlay_open:
+            self.gamepad.streaming = True
         if evt.get("type") == "progress" and evt.get("step") == len(evt.get("steps", [])) - 1:
             self._enter_stream_mode()
         elif evt.get("type") == "watchdog" and evt.get("state") in ("stopped", "failed"):
@@ -873,8 +881,15 @@ class Shell:
             screens = list(webview.screens)
             if screens:
                 sc = screens[0]
-                w, h = self.overlay.width or 1100, self.overlay.height or 340
-                self.overlay.move(sc.x + (sc.width - w) // 2, sc.y + sc.height - h - 40)
+                # As wide as the screen allows (all six tiles always fit),
+                # along the bottom like the PS5's Control Center.
+                w = max(760, min(sc.width - 64, 1600))
+                h = 330 if sc.height >= 800 else 290
+                try:
+                    self.overlay.resize(w, h)
+                except Exception:
+                    w, h = self.overlay.width or 1100, self.overlay.height or 340
+                self.overlay.move(sc.x + (sc.width - w) // 2, sc.y + sc.height - h - 32)
         except Exception:
             log.exception("Couldn't place the Control Center (showing it anyway)")
         try:
@@ -924,7 +939,7 @@ class Shell:
                 pass
 
 
-def _raise_window(title: str) -> None:
+def _raise_window(title: str, topmost: bool = True) -> None:
     """Put one of PSRelay's windows on top of everything (the stream window
     included) and give it the keyboard. The engine, which holds the
     foreground while streaming, allows this when it asks for the menu."""
@@ -949,8 +964,11 @@ def _raise_window(title: str) -> None:
             return
         log.info("%s is on screen, raised to the front", title)
         u = _user32()
-        HWND_TOPMOST, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW = -1, 0x0002, 0x0001, 0x0040
-        u.SetWindowPos(hwnd, ctypes.c_void_p(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW)
+        HWND_TOPMOST, HWND_TOP, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW = -1, 0, 0x0002, 0x0001, 0x0040
+        # The main window is only brought forward (not pinned on top), so the
+        # stream window, which it owns, covers it again once it's back.
+        u.SetWindowPos(hwnd, ctypes.c_void_p(HWND_TOPMOST if topmost else HWND_TOP), 0, 0, 0, 0,
+                       SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW)
         u.SetForegroundWindow(hwnd)
     except Exception:
         from ..core.applog import log
