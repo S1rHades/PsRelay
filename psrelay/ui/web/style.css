@@ -461,4 +461,8 @@ body.bg-still #ambient { display: none; }
   .db-tile { padding: 10px 12px; }
   .db-value { font-size: 20px; }
   .modal:not(.launch) { max-height: calc(100vh - 72px); overflow-y: auto; scrollbar-width: none; }
+  .pcard { width: 196px; height: 196px; padding: 14px; }
+  .pcard-art svg { width: 64px; height: 64px; }
+  .pair-body { padding-top: 4px; padding-bottom: 70px; }
+  .psteps { padding-bottom: 10px; }
 }

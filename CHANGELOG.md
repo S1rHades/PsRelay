@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.31
+
+A pass over every menu, dialog and screen, by controller and mouse, at 1920 x 1200, 1366 x 768 and 1024 x 640. No script errors anywhere; these were fixed:
+- **Closing a dialog returns to where you were.** Closing Software update jumped to the first row of Streaming: the System list had been redrawn while the dialog was open. Focus now finds the same item again
+- **Down stops at the end of a Settings list** instead of jumping into the categories and switching the page (Controls and Appearance have short lists)
+- **Small windows:** on a short window (e.g. 1024 x 640) the home screen's Connect button sat under the button hints, the stream summary ran into them, and the pairing page's last card was off the bottom. The home screen and pairing cards tighten on short windows, dialogs scroll, and the pairing page scrolls the focused card into view
+- **Reconnecting while the first connection is still on screen** now swaps its Cancel for Retry Now / End Stream
+- **Stream summary:** a PC latency tile (network arrival to display, with decode time), and the connect time moves to the line under the title
+- The Appearance category's icon was a clipped half-circle; messages no longer point to an "Advanced" section that no longer exists (it's Settings → System / Consoles & Pairing)
+
 ## v1.30
 
 - **New console art** on the home screen's console cards: a PS5 and DualSense silhouette. The app icon and logo are unchanged
