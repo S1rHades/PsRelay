@@ -194,3 +194,11 @@ def test_totals_add_up_across_engine_runs():
     s = r.summary()
     assert s["net_lost"] == 522 and s["fec_failures"] == 18
     assert s["controller_reconnects"] == 0  # one PAD per run is not a reconnect
+
+
+def test_ps5_shutting_down_is_the_console_not_an_error():
+    from psrelay.core import report
+
+    r = report.StreamReport("PS5")
+    r.feed_line("QUIT 0 Server shutting down")
+    assert r.ending().kind == "console" and "PS5" in r.ending().title

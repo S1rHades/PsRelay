@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.25
+
+### Stream summary
+- **Totals add up across reconnects.** Each reconnect starts a new engine run with its counters at zero, and the summary only kept the last run's (seen: 513 lost frames in the first run, 9 reported). Controller reconnects count only a controller reappearing within one run
+- **"Server shutting down" reads "Your PS5 ended the stream"** (it went into rest mode or was turned off), not "The stream ended with an error"
+
 ## v1.24
 
 ### The Control Center appears over the stream, and the controller drives it

@@ -48,7 +48,7 @@ REASONS: list[tuple[str, str, str, str, str]] = [
      "The console's Remote Play service stopped.", "Restart the PS5, then connect again."),
     (r"version mismatch", "error", "Your PS5 and PSRelay don't agree on the Remote Play version",
      "", "Update the PS5's system software, and PSRelay."),
-    (r"server shut down", "console", "Your PS5 ended the stream",
+    (r"server shut(ting)? down", "console", "Your PS5 ended the stream",
      "It went into rest mode, was turned off, or Remote Play was stopped on it.", ""),
     (r"remote has disconnected", "console", "Your PS5 stopped the stream",
      "The console closed the connection: it may have gone into rest mode or lost its network.", "Check the PS5 is on and connected, then connect again."),
