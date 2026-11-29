@@ -919,7 +919,9 @@ class Shell:
         if not self.overlay_open:
             return
         self.overlay_open = False
-        if self.gamepad and self.session and self.session.active:
+        # Only while the engine is playing: during a reconnect PSRelay's own
+        # screen (Retry now / End stream) still needs the controller.
+        if self.gamepad and self.session and self.session.streaming:
             self.gamepad.streaming = True
         if self.session and self.session.active:
             self.session.set_nav(False)

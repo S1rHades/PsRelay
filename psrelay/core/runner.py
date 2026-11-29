@@ -512,6 +512,11 @@ class StreamSession:
         self._stop_wifi()
 
     @property
+    def streaming(self) -> bool:
+        """The engine is up and playing (it, not PSRelay, should get the controller)."""
+        return self.watchdog is not None and self.watchdog.status.state == State.STREAMING
+
+    @property
     def active(self) -> bool:
         return self.watchdog is not None and self.watchdog.status.state in (
             State.STARTING,
