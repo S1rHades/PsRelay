@@ -837,11 +837,17 @@ class Shell:
     def _menu_gesture(self):
         """The Control Center from a held button. The engine and PSRelay's own
         controller reader can both report the same hold: act on it once."""
+        from ..core.applog import log
+
         now = time.monotonic()
         if now - getattr(self, "_last_menu", 0.0) < 1.0:
             return
         self._last_menu = now
-        self.toggle_overlay()
+        try:
+            self.toggle_overlay()
+            log.info("Control Center %s", "opened" if self.overlay_open else "closed")
+        except Exception:
+            log.exception("Couldn't open the Control Center")
 
     def toggle_overlay(self):
         if self.overlay_open:

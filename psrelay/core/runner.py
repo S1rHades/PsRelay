@@ -416,7 +416,10 @@ class StreamSession:
             h.send(f"OVERLAY {OVERLAY_MODES.index(mode)}")
 
     def _engine_line(self, line: str) -> None:
-        if line.strip() == "MENU":  # Options or PS held: PSRelay's Control Center
+        if line.strip() == "MENU":  # Options or PS held (or Esc/F1): PSRelay's Control Center
+            from .applog import log
+
+            log.info("Control Center requested from the stream")
             self.on_event({"type": "menu"})
             return
         self.report.feed_line(line)

@@ -253,22 +253,29 @@ static DWORD WINAPI reaper_thread(LPVOID arg)
 	return 0;
 }
 
+static void start_reaper(void)
+{
+	static atomic_bool started;
+	if(!atomic_exchange(&started, true))
+		CloseHandle(CreateThread(NULL, 0, reaper_thread, NULL, 0, NULL));
+}
+
 static void engine_quit(int code, const char *text)
 {
-	static atomic_bool quitting;
 	if(!exit_code)
 		exit_code = code;
 	say("QUIT %d %s", code, text ? text : "");
 	running = false;
 	if(hwnd)
 		PostMessageW(hwnd, WM_CLOSE, 0, 0);
-	if(!atomic_exchange(&quitting, true))
-		CloseHandle(CreateThread(NULL, 0, reaper_thread, NULL, 0, NULL));
+	start_reaper();
 }
 
 // ---------------------------------------------------------------------------
 // Window
 // ---------------------------------------------------------------------------
+#define WM_PAD_ACTIVITY (WM_APP + 4)
+static bool cursor_hidden; // window thread only
 #define WM_STRIP_UPDATE (WM_APP + 2)
 #define WM_STRIP_MODE (WM_APP + 3)
 static atomic_int strip_mode; // performance strip: 0 off, 1 top, 2 side
@@ -303,7 +310,59 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 		case WM_CLOSE:
 			user_closed = true; // (also set when PSRelay asks: it's the user's choice there too)
 			running = false;
+			start_reaper(); // a window close must end the process too, even if shutdown hangs
 			DestroyWindow(h);
+			return 0;
+		// Keyboard, whichever way Windows routes it to this borderless window:
+		// Alt+F4 ends the stream, Esc or F1 opens PSRelay's Control Center.
+		case WM_SYSKEYDOWN:
+		case WM_KEYDOWN:
+			if(wp == VK_F4 && (GetKeyState(VK_MENU) & 0x8000))
+			{
+				PostMessageW(h, WM_CLOSE, 0, 0);
+				return 0;
+			}
+			if((wp == VK_ESCAPE || wp == VK_F1) && !(lp & (1 << 30))) // not auto-repeat
+			{
+				fprintf(stderr, "[psrelay] %s pressed: Control Center\n", wp == VK_ESCAPE ? "Esc" : "F1");
+				say("MENU");
+				return 0;
+			}
+			break;
+		case WM_SYSCOMMAND:
+			if((wp & 0xFFF0) == SC_CLOSE)
+			{
+				PostMessageW(h, WM_CLOSE, 0, 0);
+				return 0;
+			}
+			break;
+		// The mouse pointer hides while the controller is in use, and comes
+		// back as soon as the mouse moves.
+		case WM_MOUSEMOVE:
+		{
+			static LPARAM last;
+			if(lp != last)
+			{
+				last = lp;
+				cursor_hidden = false;
+			}
+			break;
+		}
+		case WM_SETCURSOR:
+			if(LOWORD(lp) == HTCLIENT)
+			{
+				SetCursor(cursor_hidden ? NULL : LoadCursorW(NULL, (LPCWSTR)IDC_ARROW));
+				return TRUE;
+			}
+			break;
+		case WM_PAD_ACTIVITY:
+			if(!cursor_hidden)
+			{
+				cursor_hidden = true;
+				POINT pt;
+				if(GetCursorPos(&pt) && WindowFromPoint(pt) == h)
+					SetCursor(NULL);
+			}
 			return 0;
 		case WM_DESTROY:
 			PostQuitMessage(0);
@@ -1318,7 +1377,32 @@ static bool handle_sdl_event(SDL_Event *e)
 		}
 		case SDL_CONTROLLERBUTTONDOWN:
 		case SDL_CONTROLLERBUTTONUP:
+			if(e->cbutton.button == SDL_CONTROLLER_BUTTON_START || e->cbutton.button == SDL_CONTROLLER_BUTTON_GUIDE)
+			{
+				// Logged so a Control Center that doesn't open can be traced.
+				static double down_at[2];
+				int k = e->cbutton.button == SDL_CONTROLLER_BUTTON_GUIDE;
+				double t = input_now_ms();
+				if(e->type == SDL_CONTROLLERBUTTONDOWN)
+					down_at[k] = t;
+				else
+					fprintf(stderr, "[psrelay] %s held %.0f ms (Control Center at %d ms)\n", k ? "PS" : "Options",
+							down_at[k] ? t - down_at[k] : -1.0, cfg.menu_hold_ms);
+			}
+			if(e->type == SDL_CONTROLLERBUTTONDOWN && hwnd)
+				PostMessageW(hwnd, WM_PAD_ACTIVITY, 0, 0);
+			return true;
 		case SDL_CONTROLLERAXISMOTION:
+			if((e->caxis.value > 12000 || e->caxis.value < -12000) && hwnd)
+			{
+				static double last_post;
+				double t = input_now_ms();
+				if(t - last_post > 500)
+				{
+					last_post = t;
+					PostMessageW(hwnd, WM_PAD_ACTIVITY, 0, 0);
+				}
+			}
 			return true;
 		case SDL_CONTROLLERTOUCHPADDOWN:
 		case SDL_CONTROLLERTOUCHPADMOTION:

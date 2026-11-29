@@ -14,6 +14,11 @@
 - **Ending or reconnecting tells the PS5.** Reconnect and Disconnect killed the engine outright, so the PS5 kept holding the old session and the next connection got no answer for 30 s. PSRelay now asks the engine to end the stream (it tells the PS5 and PSN), and only kills it after 5 s
 - **The engine always exits within 8 s of ending.** It could hang in a library shutdown step; PSRelay then waited minutes for its no-video timer before reconnecting
 
+### Controls and the stream window
+- **Alt+F4 ends the stream** reliably, handled by the stream window itself, and closing the window always ends the engine (it could hang in a shutdown step and stay running)
+- **Esc or F1 opens the Control Center** from the keyboard. Holding Options or PS is logged (how long it was held), so a Control Center that doesn't open can be traced
+- **The mouse pointer hides** over the stream when the controller is used, and comes back as soon as the mouse moves
+
 ### Accurate numbers, readable logs
 - Lost frames are counted once (libchiaki recounted the whole range on every failure: "4 million lost" in one freeze), the network's losses are no longer also counted as dropped on this PC, and each loss burst counts as one episode
 - Repeated libchiaki log lines are limited to 3 a second, with a count of the rest (one freeze wrote 49,000 lines)

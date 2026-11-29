@@ -86,8 +86,12 @@ def update_swap_test() -> bool:
                     "--carry", ",".join(carry)],
                    cwd=str(install), timeout=TIMEOUT)
     ok = False
+    text = ""
     for _ in range(80):  # up to 40 s for the helper to finish
-        text = (updates / "update.log").read_text(errors="replace") if (updates / "update.log").exists() else ""
+        try:
+            text = (updates / "update.log").read_text(errors="replace") if (updates / "update.log").exists() else ""
+        except PermissionError:
+            text = ""  # the helper is writing it right now: read it on the next pass
         if "update installed" in text or "update failed" in text:
             break
         time.sleep(0.5)
