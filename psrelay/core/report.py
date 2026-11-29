@@ -156,7 +156,7 @@ class StreamReport:
                     self._last[k] = st[k]
                     st[k] += self._base.get(k, 0)
             self.stats.append(st)
-            del self.stats[:-720]  # an hour of 5 s samples
+            del self.stats[:-8640]  # 12 hours of 5 s samples (an hour cut long streams short)
         elif line.startswith("FIRST_FRAME") and self.first_frame is None:
             self.first_frame = time.time()
         elif line.startswith("QUIT "):
