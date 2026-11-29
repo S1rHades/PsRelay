@@ -219,6 +219,13 @@ static int dq_head, dq_len;
 static SRWLOCK dq_lock = SRWLOCK_INIT;
 static CONDITION_VARIABLE dq_cond = CONDITION_VARIABLE_INIT;
 static atomic_int net_lost, local_dropped; // frames lost on the network / dropped on this PC
+// The newest decoded picture, waiting to be shown. The decode thread replaces
+// it as soon as a newer one is decoded, so the decoder never backs up when
+// the display waits for vsync (FIFO: some drivers, e.g. AMD laptops, have no
+// mailbox mode) and the screen always gets the latest picture.
+static ChiakiFfmpegFrame latest;
+static SRWLOCK latest_lock = SRWLOCK_INIT;
+static atomic_int superseded; // decoded, then replaced by a newer one before it was shown
 
 static atomic_int exit_code;
 static atomic_bool user_closed; // the stream window was closed (Alt+F4, or PSRelay's Disconnect)
@@ -585,8 +592,9 @@ static AVBufferRef *create_vk_hwdevice(void)
 // ---------------------------------------------------------------------------
 static void frame_available(ChiakiFfmpegDecoder *d, void *user)
 {
+	// The decode thread hands pictures over itself (take_latest), right
+	// after decoding: nothing to signal from here.
 	(void)d; (void)user;
-	SetEvent(frame_event);
 }
 
 static bool init_decoder(ChiakiCodec codec)
@@ -657,6 +665,17 @@ static bool dump_frame(AVFrame *f, const char *path)
 }
 
 static int upscale_level;
+// GPU time of the last frame's drawing (libplacebo's per-pass GPU timers).
+// Measured on the GPU, so waiting for vsync isn't counted as drawing.
+static uint64_t gpu_draw_ns;
+static double last_gpu_ms = -1; // -1: this GPU/driver gives no timings
+
+static void render_info_cb(void *priv, const struct pl_render_info *info)
+{
+	(void)priv;
+	if(info && info->pass)
+		gpu_draw_ns += info->pass->last;
+}
 
 static void set_upscale(int level)
 {
@@ -674,6 +693,7 @@ static void set_upscale(int level)
 		render_params.upscaler = &pl_filter_ewa_lanczossharp;
 		render_params.peak_detect_params = NULL;
 	}
+	render_params.info_callback = render_info_cb;
 }
 
 // Returns false if the frame couldn't be shown (it's skipped, never drawn black).
@@ -706,7 +726,11 @@ static bool present(AVFrame *f)
 	pl_frame_from_swapchain(&target, &swf);
 	// Letterbox to the stream's aspect ratio; black around it.
 	pl_rect2df_aspect_copy(&target.crop, &img.crop, 0.0f);
-	if(!pl_render_image(renderer, &img, &target, &render_params))
+	gpu_draw_ns = 0;
+	bool drawn = pl_render_image(renderer, &img, &target, &render_params);
+	// Timers report the previous run of each pass; 0 means no timer support.
+	last_gpu_ms = gpu_draw_ns ? gpu_draw_ns / 1e6 : -1;
+	if(!drawn)
 	{
 		// Never present an undrawn image: draw it again the simplest way.
 		render_failures++;
@@ -773,6 +797,15 @@ static void boost_thread(const char *what)
 	}
 }
 
+static ChiakiFfmpegFrame take_latest(void)
+{
+	AcquireSRWLockExclusive(&latest_lock);
+	ChiakiFfmpegFrame fr = latest;
+	latest.frame = NULL;
+	ReleaseSRWLockExclusive(&latest_lock);
+	return fr;
+}
+
 static DWORD WINAPI render_thread(LPVOID arg)
 {
 	boost_thread("render");
@@ -784,10 +817,7 @@ static DWORD WINAPI render_thread(LPVOID arg)
 	while(running)
 	{
 		WaitForSingleObject(frame_event, 100);
-		int32_t lost = 0;
-		ChiakiFfmpegFrame fr = chiaki_ffmpeg_decoder_pull_frame(&decoder, &lost);
-		total_lost += lost;
-		local_dropped += lost; // decoded but never shown (drawing fell behind)
+		ChiakiFfmpegFrame fr = take_latest();
 		if(!fr.frame)
 			continue;
 
@@ -831,13 +861,11 @@ static DWORD WINAPI render_thread(LPVOID arg)
 				wait_until(target);
 				wait_sum += target - arrival;
 				waits++;
-				int32_t l2 = 0;
-				ChiakiFfmpegFrame newer = chiaki_ffmpeg_decoder_pull_frame(&decoder, &l2);
-				total_lost += l2;
-				local_dropped += l2;
+				ChiakiFfmpegFrame newer = take_latest();
 				if(newer.frame) // a newer frame arrived meanwhile: never show a stale one
 				{
 					av_frame_free(&fr.frame);
+					superseded++;
 					fr = newer;
 				}
 			}
@@ -845,14 +873,15 @@ static DWORD WINAPI render_thread(LPVOID arg)
 
 		if(frames_rendered == 0)
 			SendMessageW(hwnd, WM_APP + 1, 0, 0);
-		double t0 = now_ms();
 		present(fr.frame);
 		last_present = now_ms();
 		// GPU too slow for the chosen upscaler (e.g. "enhanced" at 60 fps on
-		// a laptop's integrated graphics)? Drawing would fall behind and
-		// frames would be dropped: step down one level, once per level.
-		draw_ms = draw_ms * 0.9 + (last_present - t0) * 0.1;
-		if(!cfg.test_file && upscale_level > 0 && draw_ms > frame_ms * 0.8 && ++slow_draws > cfg.fps * 3)
+		// a laptop's integrated graphics)? Drawing would fall behind: step
+		// down one level, once per level. Only on real GPU timings: the time
+		// present() takes includes waiting for vsync, which isn't slowness.
+		if(last_gpu_ms >= 0)
+			draw_ms = draw_ms * 0.9 + last_gpu_ms * 0.1;
+		if(!cfg.test_file && last_gpu_ms >= 0 && upscale_level > 0 && draw_ms > frame_ms * 0.8 && ++slow_draws > cfg.fps * 3)
 		{
 			set_upscale(upscale_level - 1);
 			fprintf(stderr, "[psrelay] drawing took %.1f ms of a %.1f ms frame: upscaling lowered to %s\n",
@@ -890,9 +919,9 @@ static DWORD WINAPI render_thread(LPVOID arg)
 				loss = session.stream_connection.congestion_control.packet_loss;
 				rtt = session.rtt_us / 1000.0;
 			}
-			say("STATS fps=%.1f mbps=%.1f loss=%.4f lost=%d net_lost=%d local_drop=%d rtt_ms=%.1f decode=%s res=%dx%d jitter_ms=%.1f pacing_ms=%.1f fec_fail=%d hidden=%d draw_ms=%.1f upscale=%d skipped=%d",
+			say("STATS fps=%.1f mbps=%.1f loss=%.4f lost=%d net_lost=%d local_drop=%d rtt_ms=%.1f decode=%s res=%dx%d jitter_ms=%.1f pacing_ms=%.1f fec_fail=%d hidden=%d draw_ms=%.1f upscale=%d skipped=%d superseded=%d",
 					count / secs, mbps, loss, (int)net_lost + (int)local_dropped, (int)net_lost, (int)local_dropped, rtt, hw_decode ? "hw" : "sw", fr.frame->width, fr.frame->height,
-					jitter, waits ? wait_sum / waits : 0.0, (int)fec_failures, (int)frames_hidden, draw_ms, upscale_level, map_failures + render_failures);
+					jitter, waits ? wait_sum / waits : 0.0, (int)fec_failures, (int)frames_hidden, draw_ms, upscale_level, map_failures + render_failures, (int)superseded);
 			count = 0;
 			waits = 0;
 			wait_sum = 0;
@@ -1395,6 +1424,22 @@ static DWORD WINAPI decode_thread(LPVOID arg)
 		free(f.data);
 		if(!ok && session_running)
 			chiaki_session_request_idr(&session); // what libchiaki would do after a failed frame
+		int32_t dropped = 0;
+		ChiakiFfmpegFrame fr = chiaki_ffmpeg_decoder_pull_frame(&decoder, &dropped);
+		if(dropped > 0)
+			local_dropped += dropped;
+		if(fr.frame)
+		{
+			AcquireSRWLockExclusive(&latest_lock);
+			if(latest.frame)
+			{
+				av_frame_free(&latest.frame);
+				superseded++;
+			}
+			latest = fr;
+			ReleaseSRWLockExclusive(&latest_lock);
+			SetEvent(frame_event);
+		}
 	}
 	return 0;
 }
@@ -1706,6 +1751,8 @@ int main(int argc, char **argv)
 	WakeAllConditionVariable(&dq_cond);
 	WaitForSingleObject(dt, 3000);
 	WaitForSingleObject(rt, 3000);
+	if(latest.frame)
+		av_frame_free(&latest.frame);
 	chiaki_ffmpeg_decoder_fini(&decoder);
 	for(int i = 0; i < 4; i++)
 		pl_tex_destroy(vk->gpu, &plane_tex[i]);

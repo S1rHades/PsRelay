@@ -103,7 +103,7 @@ def parse_stats(line: str) -> dict | None:
                 out[k] = float(v)
             except ValueError:
                 pass
-        elif k in ("lost", "fec_fail", "hidden", "net_lost", "local_drop", "upscale", "skipped"):
+        elif k in ("lost", "fec_fail", "hidden", "net_lost", "local_drop", "upscale", "skipped", "superseded"):
             out[k] = int(v) if v.lstrip("-").isdigit() else 0
         elif k in ("decode", "res"):
             out[k] = v
@@ -272,6 +272,9 @@ def grade(s: dict) -> tuple[str, list[str]]:
         score -= 10
         tips.append(f"{local} frames were dropped on this PC because drawing fell behind. Set Upscaling to Sharp or Off, "
                     "and avoid opening other windows over the stream.")
+    if (s.get("settings") or {}).get("codec") == "h264" and s.get("played"):
+        tips.append("H.264 from the PS5 comes in more slices than the decoder is built for, which can show as artifacts. "
+                    "HEVC (Settings → Streaming → Video codec) avoids that and looks sharper at the same bitrate.")
     if s.get("wifi_band") == "2.4 GHz":
         score -= 5
         tips.append("This PC was on 2.4 GHz Wi-Fi, which is slower and more crowded than 5 GHz. "
