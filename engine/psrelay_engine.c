@@ -1158,9 +1158,9 @@ static DWORD WINAPI render_thread(LPVOID arg)
 				loss = session.stream_connection.congestion_control.packet_loss;
 				rtt = session.rtt_us / 1000.0;
 			}
-			say("STATS fps=%.1f mbps=%.1f loss=%.4f lost=%d net_lost=%d local_drop=%d rtt_ms=%.1f decode=%s res=%dx%d jitter_ms=%.1f pacing_ms=%.1f fec_fail=%d hidden=%d draw_ms=%.1f upscale=%d skipped=%d superseded=%d unshown=%d decode_ms=%.1f pc_ms=%.1f",
+			say("STATS fps=%.1f mbps=%.1f loss=%.4f lost=%d net_lost=%d local_drop=%d rtt_ms=%.1f decode=%s res=%dx%d jitter_ms=%.1f pacing_ms=%.1f fec_fail=%d hidden=%d draw_ms=%.1f upscale=%d skipped=%d superseded=%d unshown=%d decode_ms=%.1f pc_ms=%.1f audio_underrun=%ld audio_drop=%ld audio_q_ms=%.0f",
 					count / secs, mbps, loss, (int)net_lost + (int)local_dropped, (int)net_lost, (int)local_dropped, rtt, hw_decode ? "hw" : "sw", fr.frame->width, fr.frame->height,
-					jitter, waits ? wait_sum / waits : 0.0, (int)fec_failures, (int)frames_hidden, draw_ms, upscale_level, map_failures + render_failures, (int)superseded, unshown, decode_ms_avg, pc_ms_avg);
+					jitter, waits ? wait_sum / waits : 0.0, (int)fec_failures, (int)frames_hidden, draw_ms, upscale_level, map_failures + render_failures, (int)superseded, unshown, decode_ms_avg, pc_ms_avg, (long)audio_underruns, (long)audio_dropped, audio_queue_ms_avg);
 			count = 0;
 			waits = 0;
 			wait_sum = 0;
@@ -1238,6 +1238,11 @@ static HANDLE sdl_ready;
 static ChiakiOpusDecoder opus;
 static SDL_AudioDeviceID audio_dev;
 static uint32_t audio_rate, audio_channels;
+#define AUDIO_TARGET_MS 40
+#define AUDIO_MAX_MS 120
+static volatile LONG audio_underruns, audio_dropped;
+static double audio_queue_ms_avg;
+static bool audio_filling = true;
 
 static void audio_settings_cb(uint32_t channels, uint32_t rate, void *user)
 {
@@ -1253,26 +1258,51 @@ static void audio_settings_cb(uint32_t channels, uint32_t rate, void *user)
 	audio_dev = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
 	audio_rate = rate;
 	audio_channels = channels;
+	audio_filling = true; // starts once AUDIO_TARGET_MS is queued
 	if(audio_dev)
 	{
-		SDL_PauseAudioDevice(audio_dev, 0);
 		say("AUDIO %u Hz %u ch", rate, channels);
 	}
 	else
 		fprintf(stderr, "No sound output: %s\n", SDL_GetError());
 }
 
+// A small jitter buffer. Audio comes in 10 ms packets that arrive unevenly
+// (a 90 ms PSN route jitters by 20 ms), and the device holds only ~5 ms: with
+// nothing queued ahead, every late packet was a crackle, and the old "clear the
+// queue past 50 ms" threw away all the sound after each burst (a gap and a
+// click). Now ~40 ms is kept queued. On an underrun it pauses until that is
+// back (one short gap instead of many fragments); past ~120 ms only the newest
+// packet is dropped, so sound never drifts behind the picture.
+
 static void audio_frame_cb(int16_t *buf, size_t samples, void *user)
 {
 	(void)user;
-	if(!audio_dev)
+	if(!audio_dev || !audio_rate || !audio_channels)
 		return;
-	// Never let sound lag the picture: if more than ~50 ms is queued (after a
-	// network hiccup), drop the stale part and carry on from now.
-	uint32_t max_queued = audio_rate * audio_channels * 2 / 20;
-	if(SDL_GetQueuedAudioSize(audio_dev) > max_queued)
-		SDL_ClearQueuedAudio(audio_dev);
-	SDL_QueueAudio(audio_dev, buf, (Uint32)(samples * audio_channels * sizeof(int16_t)));
+	uint32_t bytes_per_ms = audio_rate * audio_channels * 2 / 1000;
+	uint32_t queued = SDL_GetQueuedAudioSize(audio_dev);
+	uint32_t len = (uint32_t)(samples * audio_channels * sizeof(int16_t));
+	if(!audio_filling && queued == 0)
+	{
+		InterlockedIncrement(&audio_underruns);
+		audio_filling = true;
+		SDL_PauseAudioDevice(audio_dev, 1);
+	}
+	if(!audio_filling && queued > AUDIO_MAX_MS * bytes_per_ms)
+	{
+		InterlockedIncrement(&audio_dropped);
+		return;
+	}
+	SDL_QueueAudio(audio_dev, buf, len);
+	queued += len;
+	double q = bytes_per_ms ? (double)queued / bytes_per_ms : 0;
+	audio_queue_ms_avg = audio_queue_ms_avg ? audio_queue_ms_avg * 0.98 + q * 0.02 : q;
+	if(audio_filling && queued >= AUDIO_TARGET_MS * bytes_per_ms)
+	{
+		audio_filling = false;
+		SDL_PauseAudioDevice(audio_dev, 0);
+	}
 }
 
 // ---------------------------------------------------------------------------

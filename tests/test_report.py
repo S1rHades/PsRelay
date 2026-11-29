@@ -212,3 +212,16 @@ def test_latency_ignores_samples_before_the_first_picture():
         r.feed_line("STATS fps=57.0 mbps=8.5 loss=0 lost=0 rtt_ms=94 decode=hw res=1920x1080 decode_ms=0.2 pc_ms=19.0")
     s = r.summary()
     assert s["pc_ms"] == 19.0
+
+
+def test_audio_and_unshown_counters_are_read_and_add_up_across_reconnects():
+    from psrelay.core.report import StreamReport, parse_stats
+    st = parse_stats("STATS fps=58 unshown=3 audio_underrun=2 audio_drop=1 audio_q_ms=41")
+    assert st["unshown"] == 3 and st["audio_underrun"] == 2 and st["audio_drop"] == 1 and st["audio_q_ms"] == 41.0
+    r = StreamReport("PS5")
+    r.feed_line("READY")
+    r.feed_line("STATS fps=58 audio_underrun=4 audio_drop=1")
+    r.feed_line("READY")  # reconnect: the engine's counters start again
+    r.feed_line("STATS fps=58 audio_underrun=2 audio_drop=0")
+    s = r.summary()
+    assert s["audio_underruns"] == 6 and s["audio_dropped"] == 1

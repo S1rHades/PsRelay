@@ -105,12 +105,13 @@ def parse_stats(line: str) -> dict | None:
     out = {}
     for part in line.split()[1:]:
         k, _, v = part.partition("=")
-        if k in ("fps", "mbps", "loss", "rtt_ms", "jitter_ms", "pacing_ms", "draw_ms", "decode_ms", "pc_ms"):
+        if k in ("fps", "mbps", "loss", "rtt_ms", "jitter_ms", "pacing_ms", "draw_ms", "decode_ms", "pc_ms", "audio_q_ms"):
             try:
                 out[k] = float(v)
             except ValueError:
                 pass
-        elif k in ("lost", "fec_fail", "hidden", "net_lost", "local_drop", "upscale", "skipped", "superseded"):
+        elif k in ("lost", "fec_fail", "hidden", "net_lost", "local_drop", "upscale", "skipped", "superseded", "unshown",
+                   "audio_underrun", "audio_drop"):
             out[k] = int(v) if v.lstrip("-").isdigit() else 0
         elif k in ("decode", "res"):
             out[k] = v
@@ -147,7 +148,8 @@ class StreamReport:
     # ---- feeding -----------------------------------------------------------
     # Counters the engine keeps from the start of its run. A reconnect starts
     # a new engine run at zero, so the summary adds the runs together.
-    RUN_TOTALS = ("lost", "net_lost", "local_drop", "fec_fail", "hidden", "skipped", "superseded", "unshown")
+    RUN_TOTALS = ("lost", "net_lost", "local_drop", "fec_fail", "hidden", "skipped", "superseded", "unshown",
+                  "audio_underrun", "audio_drop")
 
     def feed_line(self, line: str) -> None:
         line = line.strip()
@@ -251,6 +253,8 @@ class StreamReport:
             "rtt_ms": round(sum(rtt) / len(rtt), 1) if rtt else None,  # measured when connecting
             "frames_lost": int(last.get("lost", 0)) if last else None,
             "net_lost": int(last["net_lost"]) if "net_lost" in last else None,
+            "audio_underruns": int(last["audio_underrun"]) if "audio_underrun" in last else None,
+            "audio_dropped": int(last["audio_drop"]) if "audio_drop" in last else None,
             "local_dropped": int(last["local_drop"]) if "local_drop" in last else None,
             "unrepaired_per_min": round(int(last.get("fec_fail", 0)) / minutes, 2) if last and self.first_frame else None,
             "draw_ms": round(sum(s.get("draw_ms", 0) for s in self.stats) / len(self.stats), 1) if self.stats and "draw_ms" in last else None,
