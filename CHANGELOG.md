@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.32
+
+Bug fixes from a review of how a stream starts, reconnects and ends:
+- **Reconnects were being cancelled.** Since v1.24, when PSRelay itself asked the engine to quit (Reconnect in the Control Center, or a reconnect after a drop), the engine said "You closed the stream", and PSRelay took that as you ending it. Only closing the stream window yourself (Alt+F4) ends the stream now
+- **Reconnect from the Control Center no longer ends the stream partway.** While the old engine quit, PSRelay saw it exit and counted that as "Stream ended": Wi-Fi performance mode switched off and a summary was started before the new connection. The old engine is now set aside before it's asked to quit
+- **No second engine.** Pressing Reconnect at the moment an automatic retry began could start two engines and leave one running
+- **Minimising the stream no longer trips the freeze guard.** A minimised window shows no frames, which looked like a frozen picture after 6 seconds. The guard now watches frames arriving from the PS5, not frames on screen
+- **The controller keeps working on the reconnecting screen** after you open and close the Control Center during a reconnect (Retry Now / End Stream stopped responding)
+- **Button mapping:** after you change a button, focus stays on it instead of jumping back to the top of the list
+
 ## v1.31
 
 A pass over every menu, dialog and screen, by controller and mouse, at 1920 x 1200, 1366 x 768 and 1024 x 640. No script errors anywhere; these were fixed:
