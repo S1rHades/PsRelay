@@ -268,7 +268,7 @@ def save(summary: dict, path: Path | None = None) -> None:
     path = path or sessions_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
-    lines.append(json.dumps(summary, ensure_ascii=False))
+    lines.append(json.dumps(summary, ensure_ascii=True))
     path.write_text("\n".join(lines[-KEEP_SESSIONS:]) + "\n", encoding="utf-8")
 
 

@@ -1090,7 +1090,7 @@ static DWORD WINAPI session_thread(LPVOID arg)
 		}
 		if(err == CHIAKI_ERR_SUCCESS)
 		{
-			say("STATUS Opening a connection to your PS5");
+			say("STATUS Opening a connection to your PS5. Through PSN this can take up to a minute");
 			err = chiaki_holepunch_session_punch_hole(holepunch, CHIAKI_HOLEPUNCH_PORT_TYPE_CTRL);
 		}
 		connecting_psn = false;

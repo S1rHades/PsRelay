@@ -167,8 +167,8 @@ def build(cfg, psn_account=None, chiaki_exe=None) -> str:
     add("")
     add("== Recent streams (newest last) ==")
     for s in report.recent(8):
-        add(json.dumps(s, ensure_ascii=False))
-    for title, pattern in (("PSRelay log", "psrelay.log"), ("Engine log", "engine-*.log"), ("chiaki-ng log", "chiaki-*.log")):
+        add(json.dumps(s, ensure_ascii=True))
+    for title, pattern in (("PSRelay log", "psrelay*.log"), ("Engine log", "engine-*.log"), ("chiaki-ng log", "chiaki-*.log")):
         p = _latest(pattern)
         add("")
         add(f"== {title}: {p.name if p else 'none'} ==")

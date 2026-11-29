@@ -96,7 +96,7 @@ def test_full_report_builds_and_is_redacted(monkeypatch, tmp_path):
     logs = tmp_path / "logs"
     logs.mkdir()
     (logs / "engine-20261128.log").write_text("READY decode=hw\nSTATUS Asking PSN for your PS5\nQUIT 2 Stream stalled\n")
-    (logs / "psrelay.log").write_text("INFO Starting PSRelay's engine for Living Room PS5\n")
+    (logs / "psrelay-20261128.log").write_text("INFO Starting PSRelay's engine for Living Room PS5\n")
     report.save({"console": "Living Room PS5", "ending": {"title": "You ended the stream"}})
     cfg = AppConfig()
     cfg.consoles = [Console("Living Room PS5", "192.168.1.20", "PS5-1")]
