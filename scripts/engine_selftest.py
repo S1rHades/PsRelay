@@ -40,6 +40,10 @@ def main():
     print(p.stderr[-4000:], file=sys.stderr)
     assert "READY" in p.stdout and "FIRST_FRAME" in p.stdout, "engine didn't render"
     assert "TEST_OK" in p.stdout, "engine didn't finish the test"
+    if "fsr" in extra:
+        # libplacebo must accept and run the FSR 1.0 (RCAS) shader, not fall back.
+        assert "FSR sharpening couldn't be set up" not in p.stderr, "FSR shader was rejected"
+        assert "upscaling: FSR 1.0" in p.stderr, "FSR wasn't active at the first frame"
     w, h, px = read_ppm(out)
     left = avg(px, w, 0, w // 2 - 8, 0, h)
     right = avg(px, w, w // 2 + 8, w, 0, h)
