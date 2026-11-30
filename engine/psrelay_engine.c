@@ -660,6 +660,76 @@ static void unlock_queue(struct AVHWDeviceContext *ctx, uint32_t qf, uint32_t id
 	v->unlock_queue(v, qf, idx);
 }
 
+// Which Vulkan device to stream on. Windows can list more than the real
+// graphics chip: Microsoft's Vulkan-on-Direct3D 12 layer ("Microsoft Direct3D12
+// (...)", vendor 0x1414) and software renderers. Those have no video decoding
+// and offer only vsync'd presenting, and were picked by default once
+// (v1.33/1.34 logs: software decode, "Immediate" falling back to FIFO, drawing
+// 4.5 -> 7.6 ms). Prefer a real GPU that can decode video; log what was seen.
+static char chosen_device[VK_MAX_PHYSICAL_DEVICE_NAME_SIZE];
+
+static const char *pick_device(VkInstance inst, PFN_vkGetInstanceProcAddr gpa)
+{
+	PFN_vkEnumeratePhysicalDevices enum_devs = (PFN_vkEnumeratePhysicalDevices)gpa(inst, "vkEnumeratePhysicalDevices");
+	PFN_vkGetPhysicalDeviceProperties get_props = (PFN_vkGetPhysicalDeviceProperties)gpa(inst, "vkGetPhysicalDeviceProperties");
+	PFN_vkEnumerateDeviceExtensionProperties enum_exts = (PFN_vkEnumerateDeviceExtensionProperties)gpa(inst, "vkEnumerateDeviceExtensionProperties");
+	PFN_vkGetPhysicalDeviceSurfacePresentModesKHR get_modes = (PFN_vkGetPhysicalDeviceSurfacePresentModesKHR)gpa(inst, "vkGetPhysicalDeviceSurfacePresentModesKHR");
+	if(!enum_devs || !get_props || !enum_exts)
+		return NULL;
+	VkPhysicalDevice devs[16];
+	uint32_t n = 16;
+	if(enum_devs(inst, &n, devs) < 0 || n == 0)
+		return NULL;
+	int best = -1, best_score = -1;
+	for(uint32_t i = 0; i < n; i++)
+	{
+		VkPhysicalDeviceProperties pr;
+		get_props(devs[i], &pr);
+		bool decode = false;
+		uint32_t ne = 0;
+		if(enum_exts(devs[i], NULL, &ne, NULL) == VK_SUCCESS && ne > 0)
+		{
+			VkExtensionProperties *ex = calloc(ne, sizeof(*ex));
+			if(ex && enum_exts(devs[i], NULL, &ne, ex) == VK_SUCCESS)
+				for(uint32_t k = 0; k < ne; k++)
+					if(!strcmp(ex[k].extensionName, VK_KHR_VIDEO_DECODE_QUEUE_EXTENSION_NAME))
+						decode = true;
+			free(ex);
+		}
+		bool cpu = pr.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU;
+		bool layered = pr.vendorID == 0x1414; // Microsoft: Direct3D 12 / WARP translation layers
+		int score = (cpu ? 0 : layered ? 10 : 100) + (decode ? 50 : 0)
+				+ (pr.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ? 5 : pr.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? 4 : 0);
+		char modes[96] = "";
+		if(get_modes && surface)
+		{
+			VkPresentModeKHR pm[8];
+			uint32_t np = 8;
+			if(get_modes(devs[i], surface, &np, pm) >= 0)
+				for(uint32_t k = 0; k < np; k++)
+				{
+					const char *m = pm[k] == VK_PRESENT_MODE_IMMEDIATE_KHR ? "immediate" : pm[k] == VK_PRESENT_MODE_MAILBOX_KHR ? "mailbox"
+							: pm[k] == VK_PRESENT_MODE_FIFO_KHR ? "fifo" : pm[k] == VK_PRESENT_MODE_FIFO_RELAXED_KHR ? "fifo-relaxed" : "other";
+					strncat(modes, k ? "," : "", sizeof(modes) - strlen(modes) - 1);
+					strncat(modes, m, sizeof(modes) - strlen(modes) - 1);
+				}
+		}
+		fprintf(stderr, "[psrelay] Vulkan device %u: %s (vendor 0x%04x, %s), video decode %s, present modes %s\n", i, pr.deviceName,
+				pr.vendorID, cpu ? "software" : layered ? "translation layer" : pr.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ? "discrete" : "integrated",
+				decode ? "yes" : "no", modes[0] ? modes : "?");
+		if(score > best_score)
+		{
+			best_score = score;
+			best = (int)i;
+			snprintf(chosen_device, sizeof(chosen_device), "%s", pr.deviceName);
+		}
+	}
+	if(best < 0)
+		return NULL;
+	fprintf(stderr, "[psrelay] streaming on: %s\n", chosen_device);
+	return chosen_device;
+}
+
 static bool init_vulkan(void)
 {
 	plog = pl_log_create(PL_API_VER, pl_log_params(.log_cb = pl_log_cb, .log_level = PL_LOG_WARN));
@@ -685,9 +755,11 @@ static bool init_vulkan(void)
 		VK_KHR_VIDEO_DECODE_H264_EXTENSION_NAME,
 		VK_KHR_VIDEO_DECODE_H265_EXTENSION_NAME,
 	};
+	const char *device = pick_device(vk_inst->instance, vk_inst->get_proc_addr);
 	vk = pl_vulkan_create(plog, pl_vulkan_params(
 		.instance = vk_inst->instance,
 		.get_proc_addr = vk_inst->get_proc_addr,
+		.device_name = device,
 		.surface = surface,
 		.allow_software = true, // CI runs on a software Vulkan driver
 		.extra_queues = VK_QUEUE_VIDEO_DECODE_BIT_KHR,
@@ -711,7 +783,10 @@ static bool init_vulkan(void)
 static AVBufferRef *create_vk_hwdevice(void)
 {
 	if(!has_ext(vk->extensions, vk->num_extensions, VK_KHR_VIDEO_DECODE_QUEUE_EXTENSION_NAME))
+	{
+		fprintf(stderr, "[psrelay] hardware decode: this Vulkan device has no video decoding\n");
 		return NULL;
+	}
 	PFN_vkGetPhysicalDeviceQueueFamilyProperties qfp = (PFN_vkGetPhysicalDeviceQueueFamilyProperties)
 		vk_inst->get_proc_addr(vk_inst->instance, "vkGetPhysicalDeviceQueueFamilyProperties");
 	uint32_t n = 0;
@@ -723,7 +798,10 @@ static AVBufferRef *create_vk_hwdevice(void)
 	for(uint32_t i = 0; i < n; i++)
 		if(props[i].queueFlags & VK_QUEUE_VIDEO_DECODE_BIT_KHR) { decode_qf = (int)i; break; }
 	if(decode_qf < 0)
+	{
+		fprintf(stderr, "[psrelay] hardware decode: no video decode queue on this device\n");
 		return NULL;
+	}
 
 	AVBufferRef *ref = av_hwdevice_ctx_alloc(AV_HWDEVICE_TYPE_VULKAN);
 	if(!ref)
@@ -766,8 +844,12 @@ static AVBufferRef *create_vk_hwdevice(void)
 #endif
 	v->lock_queue = lock_queue;
 	v->unlock_queue = unlock_queue;
-	if(av_hwdevice_ctx_init(ref) < 0)
+	int err = av_hwdevice_ctx_init(ref);
+	if(err < 0)
 	{
+		char e[128];
+		av_strerror(err, e, sizeof(e));
+		fprintf(stderr, "[psrelay] hardware decode: FFmpeg couldn't use the Vulkan device (%s)\n", e);
 		av_buffer_unref(&ref);
 		return NULL;
 	}

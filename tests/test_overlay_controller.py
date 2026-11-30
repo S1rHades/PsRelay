@@ -90,3 +90,42 @@ def test_engine_control_center_lines_become_events():
     s._engine_line("CCACT end")
     assert events == [{"type": "cc", "kind": "CCSET", "args": ["picture", "1080", "60"]},
                       {"type": "cc", "kind": "CCACT", "args": ["end"]}]
+
+
+def test_old_control_center_window_never_opens_over_a_stream(tmp_path, monkeypatch):
+    sh, sent, _ = _cc_shell(tmp_path, monkeypatch)
+    shown = []
+    sh.overlay = SimpleNamespace(show=lambda: shown.append(1), hide=lambda: None, restore=lambda: None,
+                                 resize=lambda w, h: None, move=lambda x, y: None)
+    sh.overlay_open = False
+    sh.show_overlay()
+    assert sent == ["CC OPEN"] and not shown and not sh.overlay_open
+
+
+def test_install_takes_the_newest_release_not_the_one_found_at_startup(tmp_path, monkeypatch):
+    """v1.34 was installed an hour after v1.35 came out: Install used the release
+    remembered from an earlier check."""
+    import threading as th
+    from psrelay.core import updater
+
+    sh, _, _ = _cc_shell(tmp_path, monkeypatch)
+    sh.session = None
+    sh.update = {}
+    sh._push = lambda w, p: None
+    old = SimpleNamespace(version="1.34", as_dict=lambda: {"version": "1.34"})
+    new = SimpleNamespace(version="1.35", as_dict=lambda: {"version": "1.35"})
+    sh.update["_rel"] = old
+    got = []
+    monkeypatch.setattr(updater, "check", lambda token="": (new, True))
+    monkeypatch.setattr(updater, "install_dir", lambda: tmp_path)
+    monkeypatch.setattr(updater, "updates_dir", lambda: tmp_path)
+    monkeypatch.setattr(updater, "download_parts", lambda rel, d, t, p: (got.append(rel.version), None)[1])
+    monkeypatch.setattr(updater, "download", lambda rel, d, t, p: (_ for _ in ()).throw(updater.UpdateError("stop here")))
+    monkeypatch.setattr("psrelay.core.secrets.load_token", lambda: "")
+    done = th.Event()
+    real_set = sh._set_update
+    sh._set_update = lambda **kw: (real_set(**kw), kw.get("status") == "error" and done.set())
+    from psrelay.ui.app import Shell
+    Shell.install_update(sh)
+    assert done.wait(5)
+    assert got == ["1.35"]

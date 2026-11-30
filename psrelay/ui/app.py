@@ -577,7 +577,22 @@ class Shell:
             return {"ok": False, "error": "You're running PSRelay from source. Update it with 'git pull' instead."}
 
         def work():
+            nonlocal rel
             try:
+                # Check again first: the release found earlier (e.g. when
+                # PSRelay started) may no longer be the newest. v1.34 was
+                # installed this way an hour after v1.35 came out.
+                try:
+                    fresh, newer = updater.check(secrets.load_token())
+                    if fresh and newer and updater.is_newer(fresh.version, rel.version):
+                        from ..core.applog import log
+
+                        log.info("A newer release appeared since the last check: installing v%s instead of v%s", fresh.version, rel.version)
+                        rel = fresh
+                        self.update["_rel"] = rel
+                        self._set_update(release=rel.as_dict())
+                except updater.UpdateError:
+                    pass  # install what was found; the download reports any network problem
                 d = updater.updates_dir()
                 self._set_update(status="downloading", progress=0.0, error="")
                 prog = lambda f: self._set_update(progress=round(f, 3))  # noqa: E731
@@ -929,6 +944,19 @@ class Shell:
             self.show_overlay()
 
     def show_overlay(self, focus: str = "t-resume"):
+        # Since v1.35 the Control Center is drawn inside the stream window by
+        # the engine. The old separate window must never appear over a stream:
+        # whatever asked for it, open the in-stream one instead (and log who).
+        s = self.session
+        if s and s.active and getattr(s, "engine", "") == "psrelay":
+            import traceback
+
+            from ..core.applog import log
+
+            caller = traceback.extract_stack(limit=3)[0]
+            log.info("Control Center: in-stream menu requested (from %s:%d)", caller.name, caller.lineno)
+            s.send("CC OPEN")
+            return
         self.overlay_open = True
         if self.gamepad:
             self.gamepad.streaming = False  # overlay needs full navigation
