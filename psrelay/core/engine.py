@@ -54,7 +54,7 @@ def build_command(exe: Path) -> list[str]:
     return cmd
 
 
-RESOLUTIONS = {720: (1280, 720), 1080: (1920, 1080)}
+RESOLUTIONS = {720: (1280, 720), 1080: (1920, 1080), 1440: (2560, 1440), 2160: (3840, 2160)}
 
 
 def _stream_lines(s: StreamSettings) -> dict:

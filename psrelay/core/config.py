@@ -17,7 +17,7 @@ from .controls import ControlsSettings
 from .validation import clamp, parse_host, parse_mtu
 
 BITRATE_MIN, BITRATE_MAX = 15, 50
-RESOLUTIONS = (720, 1080)
+RESOLUTIONS = (720, 1080, 1440, 2160)  # 1440p/4K: PS5 only; the PS5 may offer less (the engine logs what it got)
 FPS_OPTIONS = (30, 60)
 CODECS = ("h264", "h265", "h265_hdr")
 # chiaki-ng's Windows decoders (gui/src/qmlsettings.cpp). "auto" lets it pick

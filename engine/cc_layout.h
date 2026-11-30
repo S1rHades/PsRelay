@@ -56,7 +56,8 @@ typedef struct
 
 static const float cc_fsr_stops[6] = {0.0f, 0.2f, 0.5f, 1.0f, 1.5f, 2.0f}; // strongest first (AMD's units)
 static const wchar_t *const cc_fsr_names[6] = {L"Strongest", L"Strong", L"Medium", L"Light", L"Lighter", L"Lightest"};
-static const int cc_pictures[4][2] = {{720, 30}, {720, 60}, {1080, 30}, {1080, 60}};
+#define CC_PICTURES 8
+static const int cc_pictures[CC_PICTURES][2] = {{720, 30}, {720, 60}, {1080, 30}, {1080, 60}, {1440, 30}, {1440, 60}, {2160, 30}, {2160, 60}};
 
 typedef struct
 {
@@ -67,7 +68,7 @@ typedef struct
 	int fsr;        // index into cc_fsr_stops
 	bool fsr_on;    // Upscaling is FSR 1.0 (else the slider says it's off)
 	int bitrate;    // Mbps, 15..50, next reconnect
-	int picture;    // index into cc_pictures, next reconnect
+	int picture;    // index into cc_pictures (resolution x fps), next reconnect
 	int stats;      // performance overlay: 0 off, 1 top, 2 side
 	bool wifi;      // Wi-Fi performance mode
 	int recovery;   // 0 off, 1 smart, 2 strong
@@ -328,7 +329,10 @@ static void cc_build(const CcState *s, int W, int H, CcList *l)
 			(6 - s->fsr) / 6.0f, L"sharp");
 	swprintf(b, 96, L"%d Mbps", s->bitrate);
 	cc_stepper_card(l, 3, CC_BITRATE, L"Bitrate \u00B7 next reconnect", b, false);
-	swprintf(b, 96, L"%dp \u00B7 %d", cc_pictures[s->picture][0], cc_pictures[s->picture][1]);
+	if(cc_pictures[s->picture][0] == 2160)
+		swprintf(b, 96, L"4K \u00B7 %d", cc_pictures[s->picture][1]);
+	else
+		swprintf(b, 96, L"%dp \u00B7 %d", cc_pictures[s->picture][0], cc_pictures[s->picture][1]);
 	cc_stepper_card(l, 4, CC_PICTURE, L"Picture \u00B7 next reconnect", b, true);
 	for(int i = 1; i < 5; i++)
 		cc_hit(l, CC_VOLUME + i - 1, 0, cc_card_x[i], CC_CARD_Y, cc_card_w[i], CC_CARD_H);
@@ -423,7 +427,7 @@ static CcAction cc_adjust(CcState *s, int item, int dir)
 		case CC_PICTURE:
 			before = s->picture;
 			s->picture += dir;
-			s->picture = s->picture < 0 ? 0 : s->picture > 3 ? 3 : s->picture;
+			s->picture = s->picture < 0 ? 0 : s->picture > CC_PICTURES - 1 ? CC_PICTURES - 1 : s->picture;
 			if(s->picture != before)
 				a.what = CC_DO_SET;
 			break;

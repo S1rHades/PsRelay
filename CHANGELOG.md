@@ -15,6 +15,7 @@
 
   Changes are saved straight away and show in Settings.
 - **Volume** is new: it sets the stream's sound on this PC (the PS5's own volume is unchanged)
+- **1440p and 4K streams** (Settings → Streaming → Resolution, and the Control Center's Picture card). On a 1080p or 1200p screen, a 1440p or 4K stream is scaled down to fit. Like supersampling, that brings real extra detail (trees, distant objects, road markings), not just sharpening. It needs more bitrate (try 40–50 Mbps) and a strong connection. If the PS5 won't stream that resolution on your connection, it picks a lower one by itself, and the log shows which one it chose
 
 ## v1.34
 

@@ -65,3 +65,11 @@ def test_fsr_upscaling_and_sharpness_reach_the_engine():
     assert StreamSettings(fsr_sharpness=9).normalised().fsr_sharpness == 2.0
     d = engine._stream_lines(StreamSettings(upscale="fsr", fsr_sharpness=0.5).normalised())
     assert d["upscale"] == "fsr" and d["fsr_sharpness"] == "0.5"
+
+
+def test_1440p_and_4k_reach_the_engine():
+    from psrelay.core.config import StreamSettings
+    from psrelay.core import engine
+    for res, wh in ((1440, (2560, 1440)), (2160, (3840, 2160))):
+        d = engine._stream_lines(StreamSettings(resolution=res).normalised())
+        assert (d["width"], d["height"]) == wh

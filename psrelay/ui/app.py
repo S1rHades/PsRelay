@@ -436,7 +436,7 @@ class Api:
 
 def _config_for_ui(cfg: AppConfig) -> dict:
     d = asdict(cfg)
-    d["limits"] = {"bitrate": [15, 50], "resolutions": [720, 1080], "fps": [30, 60]}
+    d["limits"] = {"bitrate": [15, 50], "resolutions": [720, 1080, 1440, 2160], "fps": [30, 60]}
     return d
 
 

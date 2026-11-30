@@ -31,7 +31,7 @@ def test_mtu():
 
 
 def test_stream_settings_clamped():
-    s = StreamSettings(bitrate_mbps=999, resolution=1440, fps=120, codec="av1", hw_decoder="x", mtu="abc").normalised()
+    s = StreamSettings(bitrate_mbps=999, resolution=1600, fps=120, codec="av1", hw_decoder="x", mtu="abc").normalised()
     assert (s.bitrate_mbps, s.resolution, s.fps, s.codec, s.hw_decoder, s.mtu) == (50, 1080, 60, "h265", "auto", None)
 
 
