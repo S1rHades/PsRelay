@@ -193,7 +193,10 @@ class StreamReport:
             del self.pads[:-16]
 
     def on_watchdog(self, state: str, reason: str, kbps: float, recoveries: int) -> None:
-        if state == "streaming" and self.first_frame is None:
+        # PSRelay's engine says when the first picture is shown (FIRST_FRAME);
+        # "streaming" alone isn't proof of a picture (v1.35: a 1440p attempt
+        # the PS5 refused was summarised as 1 min 41 s played, grade Fair).
+        if state == "streaming" and self.first_frame is None and self.engine != "psrelay":
             self.first_frame = time.time()
         if state == "streaming" and kbps > 0:
             self.kbps.append(kbps)

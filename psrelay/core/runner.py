@@ -213,6 +213,22 @@ class StreamSession:
         self._away_restore: dict | None = None
         self.wifi = None  # Wi-Fi performance mode while the stream runs
         self._store = None
+        self._res_cap: int | None = None  # the PS5 refused a higher resolution: stream at this instead
+        self._res_fallback_pending = False
+
+    # The PS5's own encoder ("Nagare"/"AvCap") can refuse 1440p or 4K (seen
+    # through PSN): it accepts the request, then quits before any video.
+    REFUSED_RES = ("Nagare did not init", "AvCap failed")
+
+    def _stream(self):
+        """The stream settings for the next (re)start: the user's, with the
+        resolution lowered if the PS5 refused it."""
+        import dataclasses
+
+        s = self.cfg.stream.normalised()
+        if self._res_cap and s.resolution > self._res_cap:
+            s = dataclasses.replace(s, resolution=self._res_cap)
+        return s
 
     @property
     def steps(self):
@@ -284,7 +300,7 @@ class StreamSession:
             self._fail(f"{self.console.name} needs pairing on this network first: Settings → Consoles & Pairing → Pair a Console.")
             return
         self._launch(engine.build_command(self._exe), self.cfg.watchdog,
-                     stdin_text=engine.connect_config(self.console, host, self.cfg.stream, self._engine_extra()))
+                     stdin_text=lambda: engine.connect_config(self.console, host, self._stream(), self._engine_extra()))
 
     RESIGN = ("To play through PSN, sign in to PSN once more in Settings → Consoles & Pairing. "
               "Sign-ins from before v1.13 are missing the PC ID that PSN connections need.")
@@ -327,7 +343,7 @@ class StreamSession:
         wd.handshake_timeout_s = max(wd.handshake_timeout_s, self.AWAY_HANDSHAKE_S)
 
         def details():  # fresh PSN token for every (re)start
-            return engine.psn_config(psn.ensure_fresh(self.psn_account), duid, self.cfg.stream, self._engine_extra())
+            return engine.psn_config(psn.ensure_fresh(self.psn_account), duid, self._stream(), self._engine_extra())
 
         self._launch(engine.build_command(self._exe), wd, stdin_text=details)
 
@@ -458,6 +474,18 @@ class StreamSession:
             self.report.feed_line(line)
             threading.Thread(target=self.stop, name="psrelay-user-close", daemon=True).start()
             return
+        if line.startswith("QUIT ") and any(k in line for k in self.REFUSED_RES):
+            asked = self._stream().resolution
+            if asked > 1080 and self._res_cap is None:
+                from .applog import log
+
+                self._res_cap = 1080
+                self._res_fallback_pending = True
+                self.report.settings["resolution"] = 1080
+                label = "4K" if asked == 2160 else f"{asked}p"
+                log.info("The PS5 couldn't start video at %s: reconnecting at 1080p", label)
+                self.on_event({"type": "notice", "level": "warn", "long": True,
+                               "text": f"Your PS5 couldn't stream at {label} on this connection, so PSRelay switched to 1080p."})
         if line.startswith("NOTICE "):  # something the user should know (engine)
             self.report.feed_line(line)
             self.on_event({"type": "notice", "text": line[7:].strip(), "level": "warn", "long": True})
@@ -481,6 +509,16 @@ class StreamSession:
             self._step(4, line[7:].strip())
 
     def _on_watchdog(self, st: Status) -> None:
+        if self._res_fallback_pending and st.state == State.RECOVERING and self.watchdog:
+            # Not a network drop: retry at once at 1080p, without using up
+            # one of the automatic reconnects.
+            self._res_fallback_pending = False
+            wd = self.watchdog
+            if wd._fault_times:
+                wd._fault_times.pop()
+            st.recoveries = max(0, st.recoveries - 1)
+            st.reason = "Reconnecting at 1080p"
+            wd.retry_now()
         self.report.on_watchdog(st.state.value, st.reason, st.inbound_kbps, st.recoveries)
         if st.state in (State.STOPPED, State.FAILED) and st.kbps_n:
             self.report.kbps = [st.kbps_sum / st.kbps_n]

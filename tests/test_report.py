@@ -236,3 +236,12 @@ def test_tip_suggests_a_bitrate_near_what_the_ps5_actually_sends_when_lossy():
     s["loss_avg_pct"] = 0.0  # no loss: nothing to gain, no tip
     _, tips = grade(s)
     assert not any("Mbps (bitrate set" in t for t in tips)
+
+
+def test_no_picture_from_psrelays_engine_is_not_a_played_stream():
+    from psrelay.core.report import StreamReport
+    r = StreamReport("PS5", engine="psrelay")
+    r.on_watchdog("streaming", "Streaming", 0, 0)
+    assert not r.played
+    r.feed_line("FIRST_FRAME 1920x1080 decode=hw")
+    assert r.played

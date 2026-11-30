@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.37
+
+- **1440p or 4K the PS5 won't stream now falls back to 1080p by itself.** The PS5 can accept a 1440p request and then fail to start its video encoder ("Nagare did not init! AvCap failed to initialize video"), as it did through PSN. PSRelay used to retry the same resolution until it gave up. Now it reconnects at once at 1080p, tells you, and doesn't count it as one of the automatic reconnects. Your saved setting stays as it is, so you can try again another time
+- **A stream that never showed a picture is no longer summarised as played** (it was graded "Fair" with "1 min 41 s played")
+
 ## v1.36
 
 - **Updating always installs the newest version.** Install used the version found by an earlier check, so if PSRelay had been open since before a new release, it installed the older one (v1.34 instead of v1.35). It now checks again just before installing

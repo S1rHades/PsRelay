@@ -154,7 +154,7 @@
   const STREAM_ROWS = [
     { kind: "header", label: "Picture" },
     { key: "bitrate_mbps", label: "Bitrate", help: "Locked rate. Lower it if you see blocky frames or drop-outs on Wi-Fi.", kind: "range", min: 15, max: 50, step: 5, fmt: (v) => `${v} Mbps` },
-    { key: "resolution", label: "Resolution", help: "Higher than your screen (1440p or 4K on a 1080p/1200p screen) is scaled down for extra detail, like supersampling, but needs more bitrate and a strong connection. 720p is steadiest on weak Wi-Fi.", kind: "seg", options: [[720, "720p"], [1080, "1080p"], [1440, "1440p"], [2160, "4K"]] },
+    { key: "resolution", label: "Resolution", help: "Higher than your screen (1440p or 4K on a 1080p/1200p screen) is scaled down for extra detail, like supersampling, but needs more bitrate and a strong connection. Not every PS5 game or connection allows it: if the PS5 refuses, PSRelay switches to 1080p by itself. 720p is steadiest on weak Wi-Fi.", kind: "seg", options: [[720, "720p"], [1080, "1080p"], [1440, "1440p"], [2160, "4K"]] },
     { key: "fps", label: "Frame rate", help: "60 fps for smooth motion; 30 fps halves the bandwidth.", kind: "seg", options: [[30, "30"], [60, "60"]] },
     { key: "codec", label: "Video codec", help: "HEVC gives a sharper picture at the same bitrate. HDR needs an HDR display.", kind: "seg", options: [["h264", "H.264"], ["h265", "HEVC"], ["h265_hdr", "HEVC HDR"]] },
     { key: "fit", label: "Picture fit", help: "Fit keeps the picture's shape, with thin bars if your screen isn't 16:9. Stretch fills the whole screen (like PXPlay), a little taller than it should be on a 16:10 laptop.", kind: "seg", options: [["fit", "Fit"], ["stretch", "Stretch"]] },

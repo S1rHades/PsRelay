@@ -48,7 +48,8 @@ def start(monkeypatch, engine_setting, exe="engine.exe", host=HOST):
 def test_own_engine_gets_keys_on_stdin_not_the_command_line(monkeypatch):
     s, launched, _ = start(monkeypatch, "psrelay")
     assert s.engine == "psrelay" and launched["cmd"] == ["engine.exe"]
-    assert "regist_key=" in launched["stdin"] and all("1a2b" not in a for a in launched["cmd"])
+    text = launched["stdin"]() if callable(launched["stdin"]) else launched["stdin"]
+    assert "regist_key=" in text and all("1a2b" not in a for a in launched["cmd"])
 
 
 def test_psrelay_engine_streams_whatever_the_old_setting_said(monkeypatch):
@@ -221,3 +222,33 @@ def test_reconnect_detaches_the_old_engine_before_it_quits(monkeypatch):
     states = [e.get("state") for e in events if e.get("type") == "watchdog"]
     assert "stopped" not in states and states[0] == "starting"
     s.watchdog.shutdown()
+
+
+def test_ps5_refusing_1440p_reconnects_at_1080p_without_using_a_reconnect():
+    from psrelay.core import runner
+    from psrelay.core.config import AppConfig, Console, WatchdogSettings
+    from psrelay.core.watchdog import Watchdog, State
+
+    cfg = AppConfig()
+    cfg.stream.resolution = 1440
+    events = []
+    s = runner.StreamSession(cfg, Console("PS5", "192.168.1.20", "PS5-1"), events.append)
+    assert s._stream().resolution == 1440
+
+    class H:
+        def poll(self): return 2
+        def inbound_bytes(self): return None
+        def is_hung(self): return False
+
+    clock = [0.0]
+    s.watchdog = Watchdog(WatchdogSettings(), launch=H, kill=lambda h: None, on_change=s._on_watchdog, clock=lambda: clock[0])
+    s.watchdog.start()
+    s._engine_line("QUIT 2 Nagare did not init! AvCap failed to initialize video: [InitResult:-6]\n")
+    s.watchdog.tick()  # the engine has quit with code 2
+    st = s.watchdog.status
+    assert st.state == State.RECOVERING and st.recoveries == 0 and not s.watchdog._fault_times
+    assert s.watchdog._relaunch_at <= clock[0]          # straight away, no back-off
+    assert s._stream().resolution == 1080 and cfg.stream.resolution == 1440  # the saved setting is untouched
+    assert any(e.get("type") == "notice" and "1440p" in e["text"] for e in events)
+    s._engine_line("QUIT 2 Nagare did not init! AvCap failed\n")   # at 1080p too: a normal failure now
+    assert s._res_cap == 1080
