@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.38
+
+- **No more sound drop-outs about once a minute.** The PS5's audio clock and this PC's sound card never run at exactly the same speed. When the sound card was the faster one, PSRelay's short sound buffer slowly emptied and ran out (a brief gap) roughly once a minute, even on a perfect connection. The buffer now plays 2% slower whenever it runs low, as it already played 2% faster when it got too full, so it stays near 40 ms either way. Moments when the PS5 sends no sound at all (menus, a paused game) no longer count as drop-outs
+
 ## v1.37
 
 - **1440p or 4K the PS5 won't stream now falls back to 1080p by itself.** The PS5 can accept a 1440p request and then fail to start its video encoder ("Nagare did not init! AvCap failed to initialize video"), as it did through PSN. PSRelay used to retry the same resolution until it gave up. Now it reconnects at once at 1080p, tells you, and doesn't count it as one of the automatic reconnects. Your saved setting stays as it is, so you can try again another time

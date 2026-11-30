@@ -2166,23 +2166,19 @@ static void audio_settings_cb(uint32_t channels, uint32_t rate, void *user)
 // back (one short gap instead of many fragments); past ~120 ms only the newest
 // packet is dropped, so sound never drifts behind the picture.
 
-// AUDIO_SHRINK_BEGIN (tests/audio_shrink_test.c compiles this part on its own)
-// Plays a packet slightly faster: `frames` interleaved frames become
-// frames * 49/50 (2% shorter) by linear interpolation. Used to bring a queue
-// that grew after a burst of late packets back to the target without a gap.
-// Returns the number of frames written to out (out holds at least `frames`).
-static size_t audio_shrink(const int16_t *in, size_t frames, uint32_t channels, int16_t *out)
+// AUDIO_SHRINK_BEGIN (tests/test_audio_shrink.py compiles this part on its own)
+// Resamples one packet of `frames` interleaved frames to `n` frames by linear
+// interpolation, keeping the first and last samples exactly (so packets still
+// join without a click). Returns n (out holds at least n frames).
+static size_t audio_resample(const int16_t *in, size_t frames, uint32_t channels, int16_t *out, size_t n)
 {
-	if(frames < 2 || channels == 0)
+	if(frames < 2 || channels == 0 || n < 2)
 	{
 		for(size_t i = 0; i < frames * channels; i++)
 			out[i] = in[i];
 		return frames;
 	}
-	size_t n = frames * 49 / 50;
-	if(n >= frames)
-		n = frames - 1;
-	double step = (double)(frames - 1) / (double)(n - 1 > 0 ? n - 1 : 1);
+	double step = (double)(frames - 1) / (double)(n - 1);
 	for(size_t j = 0; j < n; j++)
 	{
 		double x = j * step;
@@ -2200,6 +2196,27 @@ static size_t audio_shrink(const int16_t *in, size_t frames, uint32_t channels, 
 	}
 	return n;
 }
+
+// 2% faster (frames * 49/50): brings a queue that grew back down.
+static size_t audio_shrink(const int16_t *in, size_t frames, uint32_t channels, int16_t *out)
+{
+	size_t n = frames * 49 / 50;
+	if(n >= frames)
+		n = frames - 1;
+	return frames < 2 ? audio_resample(in, frames, channels, out, frames) : audio_resample(in, frames, channels, out, n);
+}
+
+// 2% slower (frames * 51/50): lets a queue that is slowly draining refill.
+// The PS5's audio clock and this PC's sound card never run at exactly the same
+// speed; when the card is the faster one, the queue empties a little at a time
+// (v1.37: an underrun about once a minute with no network trouble at all).
+static size_t audio_stretch(const int16_t *in, size_t frames, uint32_t channels, int16_t *out)
+{
+	size_t n = frames * 51 / 50;
+	if(n <= frames)
+		n = frames + 1;
+	return frames < 2 ? audio_resample(in, frames, channels, out, frames) : audio_resample(in, frames, channels, out, n);
+}
 // AUDIO_SHRINK_END
 
 // The queue only grows on its own: packets that arrive in a burst after a
@@ -2208,7 +2225,8 @@ static size_t audio_shrink(const int16_t *in, size_t frames, uint32_t channels, 
 // stream, sound 70 ms behind the picture). While the smoothed level is more
 // than 20 ms over the target, each packet plays 2% faster (a third of a
 // semitone for a few seconds) until it is back within 5 ms of the target.
-static bool audio_catchup;
+static int audio_pace; // -1 playing 2% slower (refilling), 0 normal, +1 playing 2% faster (catching up)
+static double audio_last_packet_ms;
 
 static void audio_frame_cb(int16_t *buf, size_t samples, void *user)
 {
@@ -2217,11 +2235,17 @@ static void audio_frame_cb(int16_t *buf, size_t samples, void *user)
 		return;
 	uint32_t bytes_per_ms = audio_rate * audio_channels * 2 / 1000;
 	uint32_t queued = SDL_GetQueuedAudioSize(audio_dev);
+	double t_now = now_ms();
+	double gap = audio_last_packet_ms ? t_now - audio_last_packet_ms : 0;
+	audio_last_packet_ms = t_now;
 	if(!audio_filling && queued == 0)
 	{
-		InterlockedIncrement(&audio_underruns);
+		// The PS5 sometimes sends no sound for a while (menus, a paused
+		// game): running out then isn't an underrun anyone hears.
+		if(gap < 150.0)
+			InterlockedIncrement(&audio_underruns);
 		audio_filling = true;
-		audio_catchup = false;
+		audio_pace = 0;
 		SDL_PauseAudioDevice(audio_dev, 1);
 	}
 	if(!audio_filling && queued > AUDIO_MAX_MS * bytes_per_ms)
@@ -2231,10 +2255,14 @@ static void audio_frame_cb(int16_t *buf, size_t samples, void *user)
 	}
 	if(!audio_filling)
 	{
+		// Keep the queue near the target both ways (see audio_stretch).
 		if(audio_queue_ms_avg > AUDIO_TARGET_MS + 20)
-			audio_catchup = true;
-		else if(audio_queue_ms_avg < AUDIO_TARGET_MS + 5)
-			audio_catchup = false;
+			audio_pace = 1;
+		else if(audio_queue_ms_avg < AUDIO_TARGET_MS - 12)
+			audio_pace = -1;
+		else if((audio_pace == 1 && audio_queue_ms_avg < AUDIO_TARGET_MS + 5)
+				|| (audio_pace == -1 && audio_queue_ms_avg > AUDIO_TARGET_MS - 3))
+			audio_pace = 0;
 	}
 	// Control Center volume (this PC only; the PS5's own volume is unchanged).
 	static int16_t gained[8192];
@@ -2245,11 +2273,11 @@ static void audio_frame_cb(int16_t *buf, size_t samples, void *user)
 			gained[i] = (int16_t)((int32_t)buf[i] * gain / 100);
 		buf = gained;
 	}
-	static int16_t shrunk[8192];
-	if(audio_catchup && samples * audio_channels <= sizeof(shrunk) / sizeof(shrunk[0]))
+	static int16_t paced[8192 + 8192 / 50 + 16];
+	if(audio_pace && samples * audio_channels <= 8192)
 	{
-		samples = audio_shrink(buf, samples, audio_channels, shrunk);
-		buf = shrunk;
+		samples = audio_pace > 0 ? audio_shrink(buf, samples, audio_channels, paced) : audio_stretch(buf, samples, audio_channels, paced);
+		buf = paced;
 	}
 	uint32_t len = (uint32_t)(samples * audio_channels * sizeof(int16_t));
 	SDL_QueueAudio(audio_dev, buf, len);
