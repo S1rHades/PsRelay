@@ -20,6 +20,7 @@ jobs:
       # What the in-stream Control Center looked like when drawn on Windows.
       - uses: actions/upload-artifact@v4
         if: always()
+        continue-on-error: true  # artifact storage can be full; the picture is also in the log
         with:
           name: control-center
           path: control-center.ppm

@@ -54,6 +54,19 @@ def check_control_center(path):
     cards = area(120, 1800, 636, 886)   # card text and slider fills
     middle = area(120, 1800, 300, 560)  # empty: the game shows through here
     print(f"control center {w}x{h}: header {header:.3f} cards {cards:.3f} middle {middle:.3f}")
+    # The picture itself, small and compressed, so it can be looked at from the log.
+    import base64, zlib
+    sw, sh = w // 2, h // 2
+    small = bytearray()
+    for y in range(sh):
+        for x in range(sw):
+            i = ((y * 2) * w + x * 2) * 3
+            small += bytes(px[i:i + 3])
+    blob = base64.b64encode(zlib.compress(f"P6\n{sw} {sh}\n255\n".encode() + bytes(small), 9)).decode()
+    print("CC_PICTURE_BEGIN")
+    for k in range(0, len(blob), 4000):
+        print(blob[k:k + 4000])
+    print("CC_PICTURE_END")
     assert header > 0.01, "the header text wasn't drawn (fonts?)"
     assert cards > 0.02, "the cards weren't drawn"
     assert middle < 0.001, "the middle of the screen should be left clear"
