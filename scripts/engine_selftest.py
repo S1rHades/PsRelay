@@ -42,9 +42,17 @@ def check_control_center(path):
                 b += px[i] > 200 and px[i + 1] > 200 and px[i + 2] > 200
         return b / max(1, n)
 
-    header = bright(0.08, 0.30, 0.07, 0.13)   # console name
-    cards = bright(0.06, 0.94, 0.53, 0.74)    # card text and slider fills
-    middle = bright(0.10, 0.90, 0.25, 0.45)   # empty: the game shows through here
+    # Where things are: the 1920 x 1200 design, scaled to fit and centred
+    # (as cc_layout.h does; the runner's window may be smaller than asked).
+    sc = min(w / 1920, h / 1200)
+    ox, oy = (w - 1920 * sc) / 2, (h - 1200 * sc) / 2
+
+    def area(x0, x1, y0, y1):
+        return bright((ox + x0 * sc) / w, (ox + x1 * sc) / w, (oy + y0 * sc) / h, (oy + y1 * sc) / h)
+
+    header = area(180, 560, 90, 125)    # console name
+    cards = area(120, 1800, 636, 886)   # card text and slider fills
+    middle = area(120, 1800, 300, 560)  # empty: the game shows through here
     print(f"control center {w}x{h}: header {header:.3f} cards {cards:.3f} middle {middle:.3f}")
     assert header > 0.01, "the header text wasn't drawn (fonts?)"
     assert cards > 0.02, "the cards weren't drawn"
