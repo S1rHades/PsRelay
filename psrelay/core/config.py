@@ -62,6 +62,9 @@ class StreamSettings:
     pacing: str = "adaptive"  # "adaptive" (steady rhythm when the network is jittery) or "low_latency"
     upscale: str = "sharp"  # "off" (bilinear), "sharp" (EWA Lanczos sharp), "enhanced" (+ debanding), "fsr" (sharp + FSR 1.0 RCAS)
     fsr_sharpness: float = 0.2  # FSR 1.0 RCAS in AMD's stops: 0 strongest ... 2 light (AMD's default 0.2)
+    fsr_denoise: bool = True  # FSR's noise filter (off: sharper, compression noise sharpened too)
+    fit: str = "fit"  # picture fit: "fit" (keep 16:9, bars if needed) or "stretch" (fill the screen)
+    color: str = "accurate"  # "accurate" (as the PS5 sends it) or "vivid" (a bit more saturation and contrast)
     hide_broken: bool = True  # keep the last good picture after a frame FEC couldn't repair
     overlay: str = "off"  # performance strip: "off", "top" (one line) or "side" (stacked, left)
     recovery: str = "smart"  # smart frame recovery: "off", "smart" or "strong" (see engine)
@@ -90,6 +93,9 @@ class StreamSettings:
         except (TypeError, ValueError):
             v = 0.2
         s.fsr_sharpness = min(FSR_SHARPNESS, key=lambda x: abs(x - v))
+        s.fsr_denoise = bool(self.fsr_denoise)
+        s.fit = self.fit if self.fit in ("fit", "stretch") else "fit"
+        s.color = self.color if self.color in ("accurate", "vivid") else "accurate"
         s.hide_broken = bool(self.hide_broken)
         s.overlay = self.overlay if self.overlay in OVERLAY_MODES else "off"
         s.recovery = self.recovery if self.recovery in RECOVERY_MODES else "smart"

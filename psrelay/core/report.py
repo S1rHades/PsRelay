@@ -338,7 +338,8 @@ def grade(s: dict) -> tuple[str, list[str]]:
                     "the sound now waits a moment to refill instead of crackling.")
     if s.get("decode") == "sw":
         score -= 10
-        tips.append("Video was decoded in software. Updating the graphics driver usually enables hardware decoding.")
+        tips.append("Video was decoded in software, not on the graphics chip. Close any other streaming app (like PXPlay) "
+                    "that may be holding the video decoder; if that isn't it, updating the graphics driver usually helps.")
     rtt = s.get("rtt_ms")
     if rtt is not None and rtt > 40:
         score -= 10

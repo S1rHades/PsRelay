@@ -458,6 +458,10 @@ class StreamSession:
             self.report.feed_line(line)
             threading.Thread(target=self.stop, name="psrelay-user-close", daemon=True).start()
             return
+        if line.startswith("NOTICE "):  # something the user should know (engine)
+            self.report.feed_line(line)
+            self.on_event({"type": "notice", "text": line[7:].strip(), "level": "warn", "long": True})
+            return
         if line.startswith(("CC ", "CCACT ", "CCSET ")):  # the in-stream Control Center
             parts = line.split()
             self.on_event({"type": "cc", "kind": parts[0], "args": parts[1:]})

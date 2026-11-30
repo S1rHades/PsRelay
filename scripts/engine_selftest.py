@@ -87,6 +87,7 @@ def main():
         # libplacebo must accept and run the FSR 1.0 (RCAS) shader, not fall back.
         assert "FSR sharpening couldn't be set up" not in p.stderr, "FSR shader was rejected"
         assert "upscaling: FSR 1.0" in p.stderr, "FSR wasn't active at the first frame"
+        assert "EASU): couldn't be set up" not in p.stderr, "FSR's upscaler (EASU) was rejected"
     if "--test-cc" in extra:
         check_control_center(extra[extra.index("--test-cc") + 1])
     w, h, px = read_ppm(out)

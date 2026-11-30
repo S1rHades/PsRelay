@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.36
+
+- **Updating always installs the newest version.** Install used the version found by an earlier check, so if PSRelay had been open since before a new release, it installed the older one (v1.34 instead of v1.35). It now checks again just before installing
+- **The old Control Center window can no longer open over a stream.** Whatever asks for it gets the in-stream Control Center
+- **FSR 1.0 is now the full pair:** AMD's edge-aware upscaler (EASU) whenever the picture is drawn larger than it arrives, plus its sharpening (RCAS) on the result. On a screen bigger than the stream, or with Stretch below, that's what PXPlay uses
+- **Picture fit: Fit or Stretch** (Settings → Streaming). Stretch fills the whole screen like PXPlay, slightly taller than it should be on a 16:10 laptop. Fit keeps the true shape
+- **Picture colour: Accurate or Vivid.** Vivid adds a little saturation (+15%) and contrast (+6%)
+- **FSR noise filter** (Settings → Streaming). On, as AMD intended, sharpens detail but not grain. Off sharpens everything, for a stronger, crisper look
+- **Hardware decoding:** if the graphics chip's video decoder isn't available (for example while PXPlay is open), PSRelay now says so during the stream, and the summary suggests closing the other app. The log also lists the graphics devices and present modes the engine finds
+
 ## v1.35
 
 - **New Control Center, inside the stream.** Hold Options (or PS, or press Esc/F1) during a stream. The menu is now part of the stream window itself, not a separate window on top, so it always appears in front, fits the screen it's on and never steals focus. It follows the PS5's layout:

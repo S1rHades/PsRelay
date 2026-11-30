@@ -74,6 +74,9 @@ typedef struct {
 	bool pacing_adaptive; // adaptive frame pacing (else: show each frame the moment it's decoded)
 	int upscale; // 0 bilinear (fastest), 1 sharp (EWA Lanczos sharp), 2 enhanced (high-quality + debanding), 3 FSR 1.0 (sharp + RCAS)
 	float fsr_sharpness; // FSR RCAS, AMD's units: stops of reduction from the strongest (0 = strongest, 2 = light)
+	bool fsr_denoise;    // FSR RCAS noise filter (AMD's FSR_RCAS_DENOISE): off sharpens more, compression noise too
+	bool stretch;        // picture fit: fill the window (stretch) instead of keeping the 16:9 shape
+	bool vivid;          // colour: a little more saturation and contrast (else accurate)
 	bool hide_broken; // keep the last good picture after an unrecoverable frame
 	int menu_hold_ms; // hold Options this long: PSRelay's Control Center (0 = off)
 	// Smart frame recovery: 0 off (show every frame), 1 smart (hold the last
@@ -107,7 +110,7 @@ typedef struct {
 } Config;
 
 static Config cfg = {
-	.pacing_adaptive = true, .upscale = 1, .fsr_sharpness = 0.2f, .hide_broken = true, .menu_hold_ms = 600, .recovery = 1, .boost = true, .cc_volume = 100,
+	.pacing_adaptive = true, .upscale = 1, .fsr_sharpness = 0.2f, .fsr_denoise = true, .hide_broken = true, .menu_hold_ms = 600, .recovery = 1, .boost = true, .cc_volume = 100,
 	.ps5 = true, .width = 1920, .height = 1080, .fps = 60, .bitrate_kbps = 30000,
 	.codec = CHIAKI_CODEC_H265, .decoder = "vulkan",
 };
@@ -162,6 +165,9 @@ static void read_stdin_config(void)
 		else if(!strcmp(k, "pacing")) cfg.pacing_adaptive = strcmp(v, "low_latency") != 0;
 		else if(!strcmp(k, "upscale")) cfg.upscale = !strcmp(v, "off") ? 0 : !strcmp(v, "enhanced") ? 2 : !strcmp(v, "fsr") ? 3 : 1;
 		else if(!strcmp(k, "fsr_sharpness")) { cfg.fsr_sharpness = (float)atof(v); if(cfg.fsr_sharpness < 0) cfg.fsr_sharpness = 0; if(cfg.fsr_sharpness > 2) cfg.fsr_sharpness = 2; }
+		else if(!strcmp(k, "fsr_denoise")) cfg.fsr_denoise = atoi(v) != 0;
+		else if(!strcmp(k, "fit")) cfg.stretch = !strcmp(v, "stretch");
+		else if(!strcmp(k, "color")) cfg.vivid = !strcmp(v, "vivid");
 		else if(!strcmp(k, "hide_broken")) cfg.hide_broken = atoi(v) != 0;
 		else if(!strcmp(k, "recovery")) { cfg.recovery = atoi(v); cfg.hide_broken = cfg.recovery > 0; }
 		else if(!strcmp(k, "present")) cfg.present_immediate = !strcmp(v, "immediate");
@@ -878,6 +884,10 @@ static bool init_decoder(ChiakiCodec codec)
 			return true;
 		}
 		fprintf(stderr, "Vulkan hardware decode unavailable, using software decode\n");
+		// Seen when another streaming app (e.g. PXPlay) is open and holding the
+		// graphics chip's video decoder: tell the user, it costs smoothness.
+		say("NOTICE Hardware video decoding isn't available right now, so this PC's processor is decoding instead. "
+				"If another streaming app (like PXPlay) is open, close it fully and reconnect.");
 	}
 	hw_decode = false;
 	return chiaki_ffmpeg_decoder_init(&decoder, &engine_log, codec, cfg.fps, NULL, NULL,
@@ -982,12 +992,117 @@ static const char rcas_body[] =
 	"  vec3 hitMax = (peakC.x - max(mx4, e)) / min(4.0 * mn4 + peakC.y, vec3(-1e-5));\n"
 	"  vec3 lobeRGB = max(-hitMin, hitMax);\n"
 	"  float lobe = max(-FSR_RCAS_LIMIT, min(max(max(lobeRGB.r, lobeRGB.g), lobeRGB.b), 0.0)) * SHARPNESS;\n"
+	"#if DENOISE\n"
 	"  lobe *= nz;\n"
+	"#endif\n"
 	"  float rcpL = 1.0 / (4.0 * lobe + 1.0);\n"
 	"  vec3 c = (lobe * b + lobe * d + lobe * h + lobe * f + e) * rcpL;\n"
 	"  return vec4(c, ee.a);\n"
 	"}\n";
 static const struct pl_hook *rcas_hook;
+
+// FSR 1.0's upscaling pass (EASU), ported line for line from AMD FidelityFX
+// FSR 1 (ffx_fsr1.h: FsrEasuF, FsrEasuSetF, FsrEasuTapF, 32-bit path), same
+// licence as RCAS above. Edge-aware: it finds the direction of edges in a
+// 12-pixel neighbourhood and resamples along them, so lines stay clean when
+// the picture is enlarged. It only runs when the picture is drawn larger than
+// it arrives (a stream smaller than the window, or Picture fit: Stretch);
+// RCAS then sharpens the result.
+static const char easu_glsl[] =
+	"//!HOOK MAIN\n"
+	"//!BIND HOOKED\n"
+	"//!DESC FSR 1.0 EASU\n"
+	"//!WIDTH OUTPUT.w\n"
+	"//!HEIGHT OUTPUT.h\n"
+	"//!WHEN OUTPUT.w MAIN.w > OUTPUT.h MAIN.h > +\n"
+	"//!COMPONENTS 4\n"
+	"vec3 easu_t(vec2 fp, vec2 off) { return HOOKED_tex((fp + off + vec2(0.5)) * HOOKED_pt).rgb; }\n"
+	"float easu_l(vec3 c) { return c.b * 0.5 + (c.r * 0.5 + c.g); }\n"
+	"void easu_tap(inout vec3 aC, inout float aW, vec2 off, vec2 dir, vec2 len, float lob, float clp, vec3 c) {\n"
+	"  vec2 v;\n"
+	"  v.x = (off.x * ( dir.x)) + (off.y * dir.y);\n"
+	"  v.y = (off.x * (-dir.y)) + (off.y * dir.x);\n"
+	"  v *= len;\n"
+	"  float d2 = min(v.x * v.x + v.y * v.y, clp);\n"
+	"  float wB = (2.0 / 5.0) * d2 - 1.0;\n"
+	"  float wA = lob * d2 - 1.0;\n"
+	"  wB *= wB;\n"
+	"  wA *= wA;\n"
+	"  wB = (25.0 / 16.0) * wB - (25.0 / 16.0 - 1.0);\n"
+	"  float w = wB * wA;\n"
+	"  aC += c * w;\n"
+	"  aW += w;\n"
+	"}\n"
+	"void easu_set(inout vec2 dir, inout float len, float w, float lA, float lB, float lC, float lD, float lE) {\n"
+	"  float dc = lD - lC;\n"
+	"  float cb = lC - lB;\n"
+	"  float lenX = max(abs(dc), abs(cb));\n"
+	"  float dirX = lD - lB;\n"
+	"  dir.x += dirX * w;\n"
+	"  lenX = clamp(abs(dirX) / max(lenX, 1e-6), 0.0, 1.0);\n"
+	"  lenX *= lenX;\n"
+	"  len += lenX * w;\n"
+	"  float ec = lE - lC;\n"
+	"  float ca = lC - lA;\n"
+	"  float lenY = max(abs(ec), abs(ca));\n"
+	"  float dirY = lE - lA;\n"
+	"  dir.y += dirY * w;\n"
+	"  lenY = clamp(abs(dirY) / max(lenY, 1e-6), 0.0, 1.0);\n"
+	"  lenY *= lenY;\n"
+	"  len += lenY * w;\n"
+	"}\n"
+	"vec4 hook() {\n"
+	"  vec2 pp = HOOKED_pos * HOOKED_size - vec2(0.5);\n"
+	"  vec2 fp = floor(pp);\n"
+	"  pp -= fp;\n"
+	"  vec3 b = easu_t(fp, vec2( 0.0, -1.0)), c = easu_t(fp, vec2( 1.0, -1.0));\n"
+	"  vec3 e = easu_t(fp, vec2(-1.0,  0.0)), f = easu_t(fp, vec2( 0.0,  0.0));\n"
+	"  vec3 g = easu_t(fp, vec2( 1.0,  0.0)), h = easu_t(fp, vec2( 2.0,  0.0));\n"
+	"  vec3 i = easu_t(fp, vec2(-1.0,  1.0)), j = easu_t(fp, vec2( 0.0,  1.0));\n"
+	"  vec3 k = easu_t(fp, vec2( 1.0,  1.0)), l = easu_t(fp, vec2( 2.0,  1.0));\n"
+	"  vec3 n = easu_t(fp, vec2( 0.0,  2.0)), o = easu_t(fp, vec2( 1.0,  2.0));\n"
+	"  float bL = easu_l(b), cL = easu_l(c), eL = easu_l(e), fL = easu_l(f), gL = easu_l(g), hL = easu_l(h);\n"
+	"  float iL = easu_l(i), jL = easu_l(j), kL = easu_l(k), lL = easu_l(l), nL = easu_l(n), oL = easu_l(o);\n"
+	"  vec2 dir = vec2(0.0);\n"
+	"  float len = 0.0;\n"
+	"  easu_set(dir, len, (1.0 - pp.x) * (1.0 - pp.y), bL, eL, fL, gL, jL);\n"
+	"  easu_set(dir, len, pp.x * (1.0 - pp.y), cL, fL, gL, hL, kL);\n"
+	"  easu_set(dir, len, (1.0 - pp.x) * pp.y, fL, iL, jL, kL, nL);\n"
+	"  easu_set(dir, len, pp.x * pp.y, gL, jL, kL, lL, oL);\n"
+	"  vec2 dir2 = dir * dir;\n"
+	"  float dirR = dir2.x + dir2.y;\n"
+	"  bool zro = dirR < (1.0 / 32768.0);\n"
+	"  dirR = inversesqrt(max(dirR, 1e-30));\n"
+	"  dirR = zro ? 1.0 : dirR;\n"
+	"  dir.x = zro ? 1.0 : dir.x;\n"
+	"  dir *= vec2(dirR);\n"
+	"  len = len * 0.5;\n"
+	"  len *= len;\n"
+	"  float stretch = (dir.x * dir.x + dir.y * dir.y) / max(max(abs(dir.x), abs(dir.y)), 1e-6);\n"
+	"  vec2 len2 = vec2(1.0 + (stretch - 1.0) * len, 1.0 - 0.5 * len);\n"
+	"  float lob = 0.5 + ((1.0 / 4.0 - 0.04) - 0.5) * len;\n"
+	"  float clp = 1.0 / lob;\n"
+	"  vec3 min4 = min(min(f, g), min(j, k));\n"
+	"  vec3 max4 = max(max(f, g), max(j, k));\n"
+	"  vec3 aC = vec3(0.0);\n"
+	"  float aW = 0.0;\n"
+	"  easu_tap(aC, aW, vec2( 0.0, -1.0) - pp, dir, len2, lob, clp, b);\n"
+	"  easu_tap(aC, aW, vec2( 1.0, -1.0) - pp, dir, len2, lob, clp, c);\n"
+	"  easu_tap(aC, aW, vec2(-1.0,  1.0) - pp, dir, len2, lob, clp, i);\n"
+	"  easu_tap(aC, aW, vec2( 0.0,  1.0) - pp, dir, len2, lob, clp, j);\n"
+	"  easu_tap(aC, aW, vec2( 0.0,  0.0) - pp, dir, len2, lob, clp, f);\n"
+	"  easu_tap(aC, aW, vec2(-1.0,  0.0) - pp, dir, len2, lob, clp, e);\n"
+	"  easu_tap(aC, aW, vec2( 1.0,  1.0) - pp, dir, len2, lob, clp, k);\n"
+	"  easu_tap(aC, aW, vec2( 2.0,  1.0) - pp, dir, len2, lob, clp, l);\n"
+	"  easu_tap(aC, aW, vec2( 2.0,  0.0) - pp, dir, len2, lob, clp, h);\n"
+	"  easu_tap(aC, aW, vec2( 1.0,  0.0) - pp, dir, len2, lob, clp, g);\n"
+	"  easu_tap(aC, aW, vec2( 1.0,  2.0) - pp, dir, len2, lob, clp, o);\n"
+	"  easu_tap(aC, aW, vec2( 0.0,  2.0) - pp, dir, len2, lob, clp, n);\n"
+	"  vec3 pix = min(max4, max(min4, aC / aW));\n"
+	"  return vec4(pix, HOOKED_tex(HOOKED_pos).a);\n"
+	"}\n";
+static const struct pl_hook *easu_hook;
+static const struct pl_hook *fsr_hooks[2];
 
 static const char *upscale_name(int level)
 {
@@ -1016,19 +1131,40 @@ static void set_upscale(int level)
 		{
 			// AMD's sharpness in stops -> the linear factor (FsrRcasCon).
 			static char src[sizeof(rcas_head) + sizeof(rcas_body) + 64];
-			int n = snprintf(src, sizeof(src), "%s#define SHARPNESS %.6f\n%s", rcas_head, exp2(-(double)cfg.fsr_sharpness), rcas_body);
+			int n = snprintf(src, sizeof(src), "%s#define SHARPNESS %.6f\n#define DENOISE %d\n%s", rcas_head,
+					exp2(-(double)cfg.fsr_sharpness), cfg.fsr_denoise ? 1 : 0, rcas_body);
 			if(n > 0 && (size_t)n < sizeof(src))
 				rcas_hook = pl_mpv_user_shader_parse(vk->gpu, src, (size_t)n);
 			if(rcas_hook)
-				fprintf(stderr, "[psrelay] FSR sharpening: %.2f stops (SHARPNESS %.3f)\n", cfg.fsr_sharpness, exp2(-(double)cfg.fsr_sharpness));
+				fprintf(stderr, "[psrelay] FSR sharpening: %.2f stops (SHARPNESS %.3f), noise filter %s\n", cfg.fsr_sharpness,
+						exp2(-(double)cfg.fsr_sharpness), cfg.fsr_denoise ? "on" : "off");
 			if(!rcas_hook)
 				fprintf(stderr, "[psrelay] FSR sharpening couldn't be set up: using Sharp\n");
 		}
-		if(rcas_hook)
+		if(!easu_hook)
 		{
-			render_params.hooks = &rcas_hook;
-			render_params.num_hooks = 1;
+			easu_hook = pl_mpv_user_shader_parse(vk->gpu, easu_glsl, strlen(easu_glsl));
+			fprintf(stderr, "[psrelay] FSR upscaling (EASU): %s\n", easu_hook ? "ready (used when the picture is enlarged)" : "couldn't be set up, using Sharp's scaler");
 		}
+		int nh = 0;
+		if(easu_hook)
+			fsr_hooks[nh++] = easu_hook;
+		if(rcas_hook)
+			fsr_hooks[nh++] = rcas_hook;
+		if(nh)
+		{
+			render_params.hooks = fsr_hooks;
+			render_params.num_hooks = nh;
+		}
+	}
+	// Vivid colour: a touch more saturation and contrast (Accurate: as sent).
+	static struct pl_color_adjustment vivid;
+	if(cfg.vivid)
+	{
+		vivid = pl_color_adjustment_neutral;
+		vivid.saturation = 1.15f;
+		vivid.contrast = 1.06f;
+		render_params.color_adjustment = &vivid;
 	}
 	render_params.info_callback = render_info_cb;
 }
@@ -1564,8 +1700,11 @@ static bool present(AVFrame *f)
 	}
 	struct pl_frame target;
 	pl_frame_from_swapchain(&target, &swf);
-	// Letterbox to the stream's aspect ratio; black around it.
-	pl_rect2df_aspect_copy(&target.crop, &img.crop, 0.0f);
+	// Letterbox to the stream's aspect ratio (black around it), or fill the
+	// window when Picture fit is Stretch (like PXPlay: 16:9 on a 16:10 screen
+	// is stretched about 11% taller).
+	if(!cfg.stretch)
+		pl_rect2df_aspect_copy(&target.crop, &img.crop, 0.0f);
 	// The performance strip, blended into the picture at its top-left corner
 	// (not while the Control Center is up).
 	struct pl_overlay_part strip_part;
@@ -2983,6 +3122,7 @@ int main(int argc, char **argv)
 		else if(!strcmp(a, "--test-frames") && v) { cfg.test_frames = atoi(v); i++; }
 		else if(!strcmp(a, "--test-dump") && v) { cfg.test_dump = v; i++; }
 		else if(!strcmp(a, "--test-cc") && v) { cfg.test_cc = v; i++; }
+		else if(!strcmp(a, "--fit") && v) { cfg.stretch = !strcmp(v, "stretch"); i++; }
 		else if(!strcmp(a, "--upscale") && v) { cfg.upscale = !strcmp(v, "off") ? 0 : !strcmp(v, "enhanced") ? 2 : !strcmp(v, "fsr") ? 3 : 1; i++; }
 		else if(!strcmp(a, "--pacing") && v) { cfg.pacing_adaptive = strcmp(v, "low_latency") != 0; i++; }
 		else if(!strcmp(a, "--test-window") && v) { sscanf(v, "%dx%d", &test_w, &test_h); i++; }
@@ -3076,6 +3216,7 @@ int main(int argc, char **argv)
 	pl_tex_destroy(vk->gpu, &strip_tex);
 	pl_tex_destroy(vk->gpu, &cc_tex);
 	pl_mpv_user_shader_destroy(&rcas_hook);
+	pl_mpv_user_shader_destroy(&easu_hook);
 	pl_renderer_destroy(&renderer);
 	pl_swapchain_destroy(&swapchain);
 	av_buffer_unref(&vk_hw_dev);
