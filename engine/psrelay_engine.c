@@ -937,6 +937,8 @@ static void set_upscale(int level)
 			int n = snprintf(src, sizeof(src), "%s#define SHARPNESS %.6f\n%s", rcas_head, exp2(-(double)cfg.fsr_sharpness), rcas_body);
 			if(n > 0 && (size_t)n < sizeof(src))
 				rcas_hook = pl_mpv_user_shader_parse(vk->gpu, src, (size_t)n);
+			if(rcas_hook)
+				fprintf(stderr, "[psrelay] FSR sharpening: %.2f stops (SHARPNESS %.3f)\n", cfg.fsr_sharpness, exp2(-(double)cfg.fsr_sharpness));
 			if(!rcas_hook)
 				fprintf(stderr, "[psrelay] FSR sharpening couldn't be set up: using Sharp\n");
 		}
