@@ -249,11 +249,16 @@ static struct pl_render_params render_params;
 static void set_upscale(int level);
 static int total_lost;
 #define DECODE_QUEUE 128 // storage; never more than DECODE_BACKLOG frames are kept waiting
-// More than this many frames waiting to be decoded (100 ms at 60 fps; it's
-// normally 0-1) means decoding has fallen behind: playing them late helps no
-// one. They're dropped, the PS5 is asked for a fresh keyframe, and the last
-// good picture stays up until it arrives (v1.40 and earlier let it reach 2 s).
+// Decoding has fallen behind when frames wait too long, not when many arrive
+// at once: after a Wi-Fi hiccup the network hands over a burst of frames
+// together, which decode in a few ms each. v1.41-1.43 dropped any 6 waiting
+// frames, so such a burst caused a freeze and a keyframe request (a big
+// burst of data: a lag spike). Now waiting frames are dropped only when the
+// oldest has waited longer than DECODE_LATE_MS (and at least DECODE_BACKLOG
+// are queued): then the PS5 is asked for a fresh keyframe and the last good
+// picture stays up until it arrives.
 #define DECODE_BACKLOG 6
+#define DECODE_LATE_MS 250.0
 typedef struct { uint8_t *data; size_t size; int32_t lost; bool recovered; double arrived_ms; } QueuedFrame;
 static QueuedFrame dq[DECODE_QUEUE];
 static int dq_head, dq_len;
@@ -2061,8 +2066,8 @@ static DWORD WINAPI render_thread(LPVOID arg)
 		// clean one at once: frames the PS5 or libchiaki already re-referenced
 		// to good data are no longer frozen for a fixed time. The cap (1/4 s,
 		// 1/2 s on Strong) stops a long freeze: past it, frames show anyway.
-		// If damage outlasts the round trip, ask the PS5 for a fresh keyframe
-		// (at most once a second).
+		// If damage clearly outlasts the round trip, ask the PS5 for a fresh
+		// keyframe (at most every 3 s).
 		if(cfg.hide_broken)
 		{
 			bool damaged = taken_damaged;
@@ -2077,7 +2082,9 @@ static DWORD WINAPI render_thread(LPVOID arg)
 				double cap = cfg.recovery >= 2 ? 500.0 : 250.0;
 				double rtt = session_running ? session.rtt_us / 1000.0 : 0;
 				static double last_idr_ask;
-				if(damaged && held > rtt + 150.0 && arrival - last_idr_ask > 1000.0 && session_running)
+				// A keyframe is a big burst of data: ask only when damage clearly
+				// lasts (round trip + 250 ms), and at most every 3 s.
+				if(damaged && held > rtt + 250.0 && arrival - last_idr_ask > 3000.0 && session_running)
 				{
 					last_idr_ask = arrival;
 					want_idr = true;
@@ -2953,7 +2960,7 @@ static bool video_sample_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost, 
 	memcpy(copy, buf, buf_size);
 	memset(copy + buf_size, 0, AV_INPUT_BUFFER_PADDING_SIZE);
 	AcquireSRWLockExclusive(&dq_lock);
-	if(dq_len >= DECODE_BACKLOG)
+	if(dq_len >= DECODE_QUEUE || (dq_len >= DECODE_BACKLOG && now_ms() - dq[dq_head].arrived_ms > DECODE_LATE_MS))
 	{
 		// Decoding has fallen behind (see DECODE_BACKLOG): drop what's waiting,
 		// tell the decoder how many frames it won't see, ask the PS5 for a
