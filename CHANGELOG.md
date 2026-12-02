@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.39
+
+- **Settings now keep Picture fit, Picture colour, FSR sharpness, the FSR noise filter and volume.** Saving Settings rebuilt the stream settings from an old list of options, so these five (all added recently) went back to their defaults: Stretch or Vivid didn't stick, and any Settings change reset the Control Center's volume to 100%. Settings now keeps every option, including ones added later
+
 ## v1.38
 
 - **No more sound drop-outs about once a minute.** The PS5's audio clock and this PC's sound card never run at exactly the same speed. When the sound card was the faster one, PSRelay's short sound buffer slowly emptied and ran out (a brief gap) roughly once a minute, even on a perfect connection. The buffer now plays 2% slower whenever it runs low, as it already played 2% faster when it got too full, so it stays near 40 ms either way. Moments when the PS5 sends no sound at all (menus, a paused game) no longer count as drop-outs

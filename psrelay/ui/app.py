@@ -206,25 +206,17 @@ class Api:
         mtu, err = parse_mtu(st.get("mtu"))
         if err:
             return {"ok": False, "error": err}
-        cfg.stream = StreamSettings(
-            bitrate_mbps=st.get("bitrate_mbps", cfg.stream.bitrate_mbps),
-            resolution=int(st.get("resolution", cfg.stream.resolution)),
-            fps=int(st.get("fps", cfg.stream.fps)),
-            codec=st.get("codec", cfg.stream.codec),
-            hw_decoder=st.get("hw_decoder", cfg.stream.hw_decoder),
-            mtu=mtu,
-            renderer=st.get("renderer", cfg.stream.renderer),
-            window=st.get("window", cfg.stream.window),
-            engine=st.get("engine", cfg.stream.engine),
-            pacing=st.get("pacing", cfg.stream.pacing),
-            upscale=st.get("upscale", cfg.stream.upscale),
-            hide_broken=st.get("hide_broken", cfg.stream.hide_broken),
-            overlay=st.get("overlay", cfg.stream.overlay),
-            recovery=st.get("recovery", cfg.stream.recovery),
-            present=st.get("present", cfg.stream.present),
-            boost=st.get("boost", cfg.stream.boost),
-            wifi_mode=st.get("wifi_mode", cfg.stream.wifi_mode),
-        ).normalised()
+        # Merge over what's saved, field by field from the dataclass itself: a
+        # hand-written list here once dropped every setting added later
+        # (Picture fit, Picture colour, FSR sharpness / noise filter, volume).
+        known = asdict(cfg.stream)
+        merged = {**known, **{k: v for k, v in st.items() if k in known}, "mtu": mtu}
+        for k in ("resolution", "fps"):
+            try:
+                merged[k] = int(merged[k])
+            except (TypeError, ValueError):
+                merged[k] = known[k]
+        cfg.stream = StreamSettings(**merged).normalised()
         wd = data.get("watchdog")
         if isinstance(wd, dict):
             cfg.watchdog = WatchdogSettings(**{**asdict(cfg.watchdog), **wd}).normalised()

@@ -129,3 +129,26 @@ def test_install_takes_the_newest_release_not_the_one_found_at_startup(tmp_path,
     Shell.install_update(sh)
     assert done.wait(5)
     assert got == ["1.35"]
+
+
+def test_settings_save_keeps_every_stream_setting(tmp_path, monkeypatch):
+    """v1.36's Picture fit / colour / FSR options were dropped by a hand-written field list."""
+    from dataclasses import asdict
+    from psrelay.core.config import AppConfig, StreamSettings
+    from psrelay.ui.app import Api
+    sh = SimpleNamespace(cfg=AppConfig())
+    monkeypatch.setattr(sh.cfg, "save", lambda: None)
+    api = Api.__new__(Api)
+    api._shell = sh
+    want = dict(fit="stretch", color="vivid", fsr_sharpness=1.0, fsr_denoise=False, volume=40,
+                resolution=1440, upscale="fsr", present="immediate")
+    r = api.save_settings({"stream": want})
+    assert r.get("ok", True) is not False
+    got = asdict(sh.cfg.stream)
+    assert {k: got[k] for k in want} == want
+    # every field the dataclass has survives a save that doesn't mention it
+    before = asdict(sh.cfg.stream)
+    api.save_settings({"stream": {"bitrate_mbps": 35}})
+    after = asdict(sh.cfg.stream)
+    assert {k: v for k, v in after.items() if k != "bitrate_mbps"} == {k: v for k, v in before.items() if k != "bitrate_mbps"}
+    assert set(asdict(StreamSettings())) == set(got)
