@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.49
+
+- **Fix: PSN connections stuck on "Waiting for your PS5 to answer"** (v1.47–v1.48). v1.47 started looking for UPnP support on your router at the same time as the PSN session request, to save about 2 s. Inside libchiaki both steps wait on the same wake-up signal, and it wakes only one of them, so one step could miss the other's signal and the connection waited until it timed out. They run one after the other again, as in v1.46.
+- The connection test before the stream is back to libchiaki's own 10 pings, waiting up to 1 s for each (v1.47 had shortened it), until it's tested on real hardware.
+
 ## v1.48
 
 - **Asks before searching your network.** PSRelay used to send a discovery message across your home network every 15 seconds without asking. It now asks once: **Allow** looks for your PS5 straight away; **Not Now** never searches, and PSRelay connects to the consoles you added and through PSN. Change it any time in Settings → Network & Recovery. Searching every address on the network now only happens while you're adding a console.

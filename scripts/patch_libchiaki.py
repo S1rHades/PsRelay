@@ -315,7 +315,8 @@ def patch_senkusha(src: Path) -> None:
 
 if __name__ == "__main__":
     patch_quality(Path(sys.argv[1]))
-    patch_senkusha(Path(sys.argv[1]))
+    # patch_senkusha: off since v1.49. Back to libchiaki's own 10 pings x 1 s,
+    # as in v1.46, while the v1.48 PSN stalls are looked into.
     patch(Path(sys.argv[1]))
     patch_session(Path(sys.argv[1]))
     patch_takion(Path(sys.argv[1]))
