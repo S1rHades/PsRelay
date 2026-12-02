@@ -45,6 +45,8 @@ runs:
         ffmpeg -hide_banner -loglevel error -f lavfi -i "$src" -frames:v 60 -pix_fmt yuv420p -c:v libx264 -f h264 test.h264
         # A detailed moving picture (text, edges, gradients) for the Control Center's frosted background.
         ffmpeg -hide_banner -loglevel error -f lavfi -i "testsrc2=size=1280x720:rate=60" -frames:v 30 -pix_fmt yuv420p -c:v libx265 -x265-params log-level=error -f hevc detail.h265
+        # A still zone plate (rings of rising detail): shows sharpness and jaggies the same way in every frame.
+        ffmpeg -hide_banner -loglevel error -f lavfi -i "zoneplate=size=1920x1080:rate=60:kx2=60:ky2=60" -frames:v 30 -pix_fmt yuv420p -c:v libx265 -x265-params log-level=error:crf=12 -f hevc zone.h265
 
     - name: Self-test on software Vulkan (lavapipe)
       if: steps.engine-cache.outputs.cache-hit != 'true'
@@ -70,7 +72,7 @@ runs:
         # "Upscale to" 2K/4K: built at that size with FSR, then fitted to a smaller screen (zoomed crops in the log).
         python scripts/engine_selftest.py ./dist/engine/psrelay-engine.exe test.h265 h265 --test-window 960x540 --upscale fsr --upscale-to 1440
         python scripts/engine_selftest.py ./dist/engine/psrelay-engine.exe test.h265 h265 --test-window 960x540 --upscale fsr --upscale-to 2160
-        python scripts/engine_upscale_preview.py ./dist/engine/psrelay-engine.exe detail.h265
+        python scripts/engine_upscale_preview.py ./dist/engine/psrelay-engine.exe zone.h265
         # Controller input: a virtual gamepad's buttons, trigger and stick must reach the console's state.
         ./dist/engine/psrelay-engine.exe --test-input | tee input.txt
         grep -q INPUT_OK input.txt

@@ -24,8 +24,8 @@ def draw(engine, video, out, extra):
     return read_ppm(Path(out)), p.stderr
 
 
-def crop_zoom(w, h, px, cx=0.62, cy=0.32, cw=240, ch=135, z=2):
-    """A 240x135 crop (moving text and edges in testsrc2), each pixel shown 2x2."""
+def crop_zoom(w, h, px, cx=0.72, cy=0.30, cw=240, ch=135, z=2):
+    """A 240x135 crop of the zone plate's fine rings, each pixel shown 2x2."""
     x0, y0 = int(cx * w) - cw // 2, int(cy * h) - ch // 2
     out = bytearray()
     for y in range(ch * z):
