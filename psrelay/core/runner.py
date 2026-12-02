@@ -217,6 +217,9 @@ class StreamSession:
         # Cancel while connecting: finding, waking and PSN sign-in take many
         # seconds before the engine starts; stop() during them must stick.
         self._cancelled = threading.Event()
+        from .report import RateCeilingWatch
+
+        self._ceiling = RateCeilingWatch()
         self._lifecycle = threading.Lock()  # launch vs stop: one at a time
         self._connecting = False
         self._res_fallback_pending = False
@@ -269,6 +272,29 @@ class StreamSession:
     def start(self) -> None:
         self._connecting = True  # counts as active from now (Connect can't start a second one)
         threading.Thread(target=self._start_guarded, name="psrelay-connect", daemon=True).start()
+
+    CEILING_NOTE = ("Picture quality dropped after a network hiccup: your PS5 is sending less than before. "
+                    "Open the Control Center and choose Reconnect to restore it.")
+
+    def _watch_ceiling(self, line: str) -> None:
+        """The PS5 still holding its bitrate down long after a loss burst: say
+        so in the picture (the main window is behind the stream)."""
+        ceiling = getattr(self, "_ceiling", None)
+        if ceiling is None:
+            return
+        if line.startswith("READY"):
+            ceiling.reset()  # a new engine run starts at full rate again
+            return
+        if not line.startswith("STATS "):
+            return
+        from .report import parse_stats
+
+        st = parse_stats(line)
+        if st and ceiling.feed(st):
+            from .applog import log
+
+            log.info("Bitrate held back after a loss burst (peak %.1f Mbps before): suggesting a reconnect", ceiling.peak_before)
+            self.send("NOTE " + self.CEILING_NOTE)
 
     def _start_guarded(self) -> None:
         self._t0 = time.monotonic()
@@ -570,6 +596,7 @@ class StreamSession:
             self.on_event({"type": "menu"})
             return
         self.report.feed_line(line)
+        self._watch_ceiling(line)
         if line.startswith(("STATUS ", "READY", "FIRST_FRAME")) and getattr(self, "_t0", None) is not None:
             self._log_timing(line.strip()[:120])
             if line.startswith("FIRST_FRAME"):

@@ -254,3 +254,27 @@ def test_summary_offers_one_fix_matching_its_tips():
     assert suggested_fix({**s, "loss_avg_pct": 0}) is None
     assert suggested_fix({"played": True, "settings": {"codec": "h264"}})["stream"] == {"codec": "h265"}
     assert suggested_fix({"played": False, "settings": {"codec": "h264"}}) is None
+
+
+def _stats(mbps, lost):
+    return {"mbps": mbps, "net_lost": lost}
+
+
+def test_ceiling_watch_spots_a_ps5_that_stays_capped_after_a_loss_burst():
+    from psrelay.core.report import RateCeilingWatch
+    w = RateCeilingWatch()
+    feed = lambda seq: [w.feed(s) for s in seq]
+    # 2 Dec: peaks of 25-31 Mbps, a collapse, then a flat ~11 Mbps ceiling in motion, no loss
+    assert not any(feed([_stats(m, 0) for m in (8, 25, 31, 12, 2)]))
+    assert not any(feed([_stats(2, 300), _stats(1, 900), _stats(2, 1500)]))   # the burst
+    told = feed([_stats(m, 1500) for m in [2, 11, 10.5, 2, 11.3] * 6])     # 2.5 min quiet
+    assert told.count(True) == 1                                             # once
+    assert not any(feed([_stats(11, 1500)] * 30))
+
+
+def test_ceiling_watch_stays_quiet_when_the_ps5_recovers_or_the_scene_is_static():
+    from psrelay.core.report import RateCeilingWatch
+    for after in ([2, 28, 30, 25] * 8, [1.5, 2.0, 1.2] * 10):
+        w = RateCeilingWatch()
+        for s in [_stats(m, 0) for m in (25, 31)] + [_stats(2, 400)] + [_stats(m, 400) for m in after]:
+            assert not w.feed(s)

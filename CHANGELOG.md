@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.45
+
+- **PSRelay tells you when the PS5 is holding the picture back.** After a network hiccup, the PS5 lowers its bitrate and sometimes never raises it again, even once the connection is perfect. On 2 December it peaked at 25-31 Mbps before two loss bursts, then sat at about 11 Mbps for the rest of the stream: a fuzzy picture whenever things moved. PSRelay now notices this (a peak under about half the earlier one, two minutes after the loss stopped) and shows a note in the stream: "Picture quality dropped after a network hiccup… choose Reconnect to restore it". A reconnect starts the PS5's encoder fresh at your bitrate. It isn't done automatically, because through PSN reconnecting takes 15-40 seconds
+- Notes like this now appear in the stream picture itself, since the main window is hidden behind the stream
+
 ## v1.44
 
 From the stream on 2 December: two freezes of about a minute each, where the connection from the PS5 collapsed (only 1-2 Mbps arriving, hundreds of packets lost every few seconds):

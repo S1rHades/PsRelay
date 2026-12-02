@@ -639,6 +639,11 @@ static pl_tex hint_tex;
 static int hint_w, hint_h;
 static double hint_until;
 static bool hint_built;
+// A note from PSRelay shown the same way, for 12 s ("NOTE <text>" on stdin,
+// v1.45), e.g. when the picture quality dropped and a reconnect would help.
+static wchar_t note_text[200];
+static SRWLOCK note_lock = SRWLOCK_INIT;
+static atomic_bool note_new;
 
 // Render thread, once a second.
 static void strip_set(double fps, double mbps, double rtt, int net, int local, double draw, bool hw)
@@ -1838,14 +1843,31 @@ static bool present(AVFrame *f)
 			nov++;
 		}
 	}
-	if(cfg.cc_hint && !nav_mode && frames_rendered > 0)
+	if(atomic_exchange(&note_new, false))
+	{
+		// A note replaces whatever is showing at the bottom (the first-stream hint).
+		wchar_t text[200];
+		AcquireSRWLockShared(&note_lock);
+		wcscpy(text, note_text);
+		ReleaseSRWLockShared(&note_lock);
+		HFONT f = CreateFontW(-22, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+				CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+		if(f && text[0] && text_texture(gpu, text, f, 22, 10, 220, &hint_tex, &hint_w, &hint_h))
+		{
+			hint_built = true;
+			hint_until = now_ms() + 12000.0;
+		}
+		if(f)
+			DeleteObject(f);
+	}
+	if((cfg.cc_hint || hint_built) && !nav_mode && frames_rendered > 0)
 	{
 		double t = now_ms();
-		if(hint_until == 0)
+		if(hint_until == 0 && cfg.cc_hint)
 			hint_until = t + 8000.0;
 		if(t < hint_until)
 		{
-			if(!hint_built)
+			if(!hint_built && cfg.cc_hint)
 			{
 				hint_built = true;
 				int fam;
@@ -3259,6 +3281,15 @@ static DWORD WINAPI command_thread(LPVOID arg)
 		}
 		// The Control Center: PSRelay's own controller reader saw the hold
 		// gesture, or a setting changed outside it.
+		else if(!strncmp(line, "NOTE ", 5))
+		{
+			AcquireSRWLockExclusive(&note_lock);
+			if(!MultiByteToWideChar(CP_UTF8, 0, line + 5, -1, note_text, (int)(sizeof(note_text) / sizeof(note_text[0]))))
+				note_text[0] = 0;
+			ReleaseSRWLockExclusive(&note_lock);
+			note_new = true;
+			fprintf(stderr, "[psrelay] note shown: %s\n", line + 5);
+		}
 		else if(!strcmp(line, "CC TOGGLE"))
 			cc_set_open(!cc_is_open());
 		else if(!strcmp(line, "CC OPEN"))

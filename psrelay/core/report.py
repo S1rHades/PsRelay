@@ -91,6 +91,57 @@ def explain(text: str) -> Ending:
     return Ending("error", "The stream ended with an error", t, "Save a diagnostics report (Settings → System) and share it.")
 
 
+class RateCeilingWatch:
+    """After a loss burst, the PS5's encoder can stay capped far below what it
+    sent before, with no loss at all (2 Dec: 25-31 Mbps peaks, then a flat
+    ~11 Mbps ceiling for good: a fuzzy picture in motion). A reconnect resets
+    it. Fed the engine's STATS (every 5 s); says once per engine run when the
+    picture is being held back."""
+
+    BURST = 100          # frames lost within one STATS line: a loss burst
+    QUIET_S = 120.0      # watch this long without loss after the burst
+    DROP = 0.55          # peak now below 55% of the peak before = held back
+    MIN_BEFORE = 15.0    # the stream had real headroom before (Mbps)
+    MOTION = 3.0         # ignore static scenes (they need little bitrate anyway)
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.peak_before = 0.0
+        self.burst = False
+        self.last_lost = None
+        self.quiet = []      # mbps samples since the last loss, after a burst
+        self.told = False
+
+    def feed(self, st: dict) -> bool:
+        """True exactly when it's time to tell the user."""
+        mbps, lost = st.get("mbps"), st.get("net_lost")
+        if mbps is None or lost is None:
+            return False
+        delta = 0 if self.last_lost is None else lost - self.last_lost
+        self.last_lost = lost
+        if delta >= self.BURST:
+            self.burst = True
+            self.quiet = []
+            return False
+        if delta > 0:
+            self.quiet = []  # still losing some: not settled yet
+            return False
+        if not self.burst:
+            self.peak_before = max(self.peak_before, mbps)
+            return False
+        self.quiet.append(mbps)
+        if self.told or len(self.quiet) * 5.0 < self.QUIET_S:
+            return False
+        recent = self.quiet[-int(self.QUIET_S / 5.0):]
+        peak_now = max(recent)
+        if self.peak_before >= self.MIN_BEFORE and self.MOTION < peak_now < self.peak_before * self.DROP:
+            self.told = True
+            return True
+        return False
+
+
 def _p90(vals: list) -> float | None:
     vals = sorted(v for v in vals if v)
     return round(vals[min(len(vals) - 1, int(len(vals) * 0.9))], 1) if len(vals) >= 6 else None
