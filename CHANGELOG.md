@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.46
+
+- **Upscale to 2K or 4K, like PXPlay** (Settings → Streaming → Upscale to: Screen / 2K / 4K). The PS5 keeps sending 1080p, which works through PSN, while PSRelay builds the picture at 2560×1440 or 3840×2160 with AMD FSR 1.0 (its upscaler and sharpening).
+  - On a 2K or 4K monitor or TV, FSR fills the screen at its own resolution.
+  - On a smaller screen, such as a 1920×1200 laptop, the bigger picture is fitted back down (supersampling): edges and fine lines come out smoother and crisper. It can't add detail the PS5 didn't send.
+  - If your graphics chip can't draw it fast enough, PSRelay steps down by itself (4K → 2K → your screen's size), says so in the picture, and the stream summary shows what was used.
+- "Resolution" is now "Stream resolution", the size the PS5 sends. Asking the PS5 itself for 1440p or 4K moved under More streaming options ("Ask the PS5 for"), since PS5s refuse it through PSN
+
 ## v1.45
 
 - **PSRelay tells you when the PS5 is holding the picture back.** After a network hiccup, the PS5 lowers its bitrate and sometimes never raises it again, even once the connection is perfect. On 2 December it peaked at 25-31 Mbps before two loss bursts, then sat at about 11 Mbps for the rest of the stream: a fuzzy picture whenever things moved. PSRelay now notices this (a peak under about half the earlier one, two minutes after the loss stopped) and shows a note in the stream: "Picture quality dropped after a network hiccup… choose Reconnect to restore it". A reconnect starts the PS5's encoder fresh at your bitrate. It isn't done automatically, because through PSN reconnecting takes 15-40 seconds
