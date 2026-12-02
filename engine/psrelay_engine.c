@@ -3209,7 +3209,7 @@ static const char *psn_error_text(ChiakiErrorCode err)
 	switch(err)
 	{
 		case CHIAKI_ERR_HOST_DOWN:
-			return "Your PS5 didn't answer through PSN. It's off, or in rest mode without Stay Connected to the Internet turned on";
+			return "Your PS5 didn't answer through PSN. Check it's connected to the internet (cable or Wi-Fi), and that it's on or in rest mode with Stay Connected to the Internet turned on";
 		case CHIAKI_ERR_HOST_UNREACH:
 			return "PSN found your PS5 but couldn't open a connection to it. A router or firewall on one side is blocking it";
 		case CHIAKI_ERR_TIMEOUT:

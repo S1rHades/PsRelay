@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.50
+
+- **Stops retrying a connection that never started.** The reconnect limit only counted failures from the last 2 minutes. Through PSN each failed attempt takes 35–65 s, so the count never reached the limit and PSRelay kept retrying forever (19 attempts on 2 Dec). Until the stream has shown a picture, every failed attempt now counts, and PSRelay stops after the limit and says why. Once a stream is playing, an occasional drop still reconnects as before.
+- **The connecting timer keeps counting** after a failed attempt, instead of freezing on the retry screen.
+- **"Your PS5 didn't answer through PSN" now says to check the PS5's network cable or Wi-Fi first.** On 2 Dec every attempt failed this way because the PS5's Ethernet cable was disconnected.
+
 ## v1.49
 
 - **Fix: PSN connections stuck on "Waiting for your PS5 to answer"** (v1.47–v1.48). v1.47 started looking for UPnP support on your router at the same time as the PSN session request, to save about 2 s. Inside libchiaki both steps wait on the same wake-up signal, and it wakes only one of them, so one step could miss the other's signal and the connection waited until it timed out. They run one after the other again, as in v1.46.
