@@ -1,5 +1,22 @@
 # Changelog
 
+## v1.48
+
+- **Asks before searching your network.** PSRelay used to send a discovery message across your home network every 15 seconds without asking. It now asks once: **Allow** looks for your PS5 straight away; **Not Now** never searches, and PSRelay connects to the consoles you added and through PSN. Change it any time in Settings → Network & Recovery. Searching every address on the network now only happens while you're adding a console.
+- **Recommended settings for this PC** says what it will check and waits for **Start Check** instead of starting on its own.
+- **Mouse works like the controller:**
+  - ‹ now lowers a setting (it used to raise it, like ›);
+  - clicking an option selects it;
+  - right-click during a stream opens the Control Center;
+  - right-click or the mouse Back button closes it.
+- **Lighter on your PC while streaming:**
+  - controller changes are checked 4 times a second instead of 30 (button presses aren't affected);
+  - no latency pings during a stream;
+  - nothing is drawn while the window is minimised;
+  - less busy-waiting between frames.
+  Not measured for heat or battery on real hardware yet.
+- Removed a leftover step that re-applied old chiaki-ng settings on Reconnect.
+
 ## v1.47
 
 - **Connect via** (press Square on a console → Console Options): Automatic, Home network or PSN.
