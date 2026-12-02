@@ -224,6 +224,7 @@ class StreamSession:
     # The PS5's own encoder ("Nagare"/"AvCap") can refuse 1440p or 4K (seen
     # through PSN): it accepts the request, then quits before any video.
     REFUSED_RES = ("Nagare did not init", "AvCap failed")
+    CC_HINT_STREAMS = 3
 
     def _stream(self):
         """The stream settings for the next (re)start: the user's, with the
@@ -475,7 +476,9 @@ class StreamSession:
                 "cc_route": f"{where} \u00b7 {s.resolution}p {s.fps} \u00b7 {codec}",
                 "cc_band": (self.wifi.band if self.wifi and self.wifi.band else ""),
                 "cc_wifi": int(s.wifi_mode),
-                "cc_fullscreen": int(bool(self.cfg.fullscreen))}
+                "cc_fullscreen": int(bool(self.cfg.fullscreen)),
+                # The first few streams show how to open the Control Center.
+                "cc_hint": int(self.cfg.cc_hints_shown < self.CC_HINT_STREAMS)}
 
     def _start_wifi(self) -> None:
         if self.cfg.stream.normalised().wifi_mode and self.wifi is None:
@@ -556,6 +559,12 @@ class StreamSession:
             self._log_timing(line.strip()[:120])
             if line.startswith("FIRST_FRAME"):
                 self._t0 = None  # connected: stop timing
+                if self.cfg.cc_hints_shown < self.CC_HINT_STREAMS:  # this stream showed the hint
+                    self.cfg.cc_hints_shown += 1
+                    try:
+                        self.cfg.save()
+                    except OSError:
+                        pass
         # PSRelay's engine says what it's doing while connecting through PSN.
         if line.startswith("STATUS ") and self.watchdog and self.watchdog.status.state == State.STARTING:
             self._step(4, line[7:].strip())

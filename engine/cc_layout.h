@@ -391,7 +391,8 @@ static void cc_build(const CcState *s, int W, int H, CcList *l)
 		cc_hint(l, 1590, ps ? L"circle" : L"B", L"Back", ps);
 		cc_hint(l, 1708, L"menu", L"Close", true);
 	}
-	cc_text(l, 120, 1118, 17, false, CC_LEFT, 0x9AA3B5FFu, L"Click outside to close");
+	if(!s->pad[0]) // mouse and keyboard only: controller players have the button hints
+		cc_text(l, 120, 1118, 17, false, CC_LEFT, 0x9AA3B5FFu, L"Click outside the menu to close it");
 }
 
 // ---------------------------------------------------------------------------

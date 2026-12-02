@@ -245,3 +245,12 @@ def test_no_picture_from_psrelays_engine_is_not_a_played_stream():
     assert not r.played
     r.feed_line("FIRST_FRAME 1920x1080 decode=hw")
     assert r.played
+
+
+def test_summary_offers_one_fix_matching_its_tips():
+    from psrelay.core.report import suggested_fix
+    s = {"played": True, "mbps_p90": 13.4, "loss_avg_pct": 1.2, "settings": {"bitrate_mbps": 30, "codec": "h265"}}
+    assert suggested_fix(s) == {"label": "Set bitrate to 15 Mbps", "stream": {"bitrate_mbps": 15}}
+    assert suggested_fix({**s, "loss_avg_pct": 0}) is None
+    assert suggested_fix({"played": True, "settings": {"codec": "h264"}})["stream"] == {"codec": "h265"}
+    assert suggested_fix({"played": False, "settings": {"codec": "h264"}}) is None

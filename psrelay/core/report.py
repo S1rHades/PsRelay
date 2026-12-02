@@ -293,7 +293,28 @@ class StreamReport:
             "ending": self.ending().as_dict(),
         }
         s["grade"], s["tips"] = grade(s)
+        s["fix"] = suggested_fix(s)
         return s
+
+
+def suggested_fix(s: dict) -> dict | None:
+    """The one setting change the summary offers as a button (v1.42), matching
+    its tips: {"label": ..., "stream": {setting: value}}, or None."""
+    st = s.get("settings") or {}
+    if not s.get("played"):
+        return None
+    p90, want = s.get("mbps_p90"), st.get("bitrate_mbps")
+    loss, upm = s.get("loss_avg_pct") or 0, s.get("unrepaired_per_min") or 0
+    if p90 and want and want >= 20 and p90 < want * 0.6 and (loss > 0.5 or upm > 0.2):
+        to = max(15, int(round(p90 / 5.0)) * 5)
+        if to < want:
+            return {"label": f"Set bitrate to {to} Mbps", "stream": {"bitrate_mbps": to}}
+    local, net = s.get("local_dropped") or 0, s.get("net_lost") or 0
+    if local > 30 and local > net:
+        return {"label": "Use the Sharp scaler", "stream": {"upscale": "sharp"}}
+    if st.get("codec") == "h264":
+        return {"label": "Switch to HEVC", "stream": {"codec": "h265"}}
+    return None
 
 
 def grade(s: dict) -> tuple[str, list[str]]:
@@ -320,7 +341,7 @@ def grade(s: dict) -> tuple[str, list[str]]:
     local, net = s.get("local_dropped") or 0, s.get("net_lost") or 0
     if local > 30 and local > net:
         score -= 10
-        tips.append(f"{local} frames were dropped on this PC because drawing fell behind. Set Upscaling to Sharp or Off, "
+        tips.append(f"{local} frames were dropped on this PC because drawing fell behind. Set Sharpening & scaling to Sharp or Off, "
                     "and avoid opening other windows over the stream.")
     if (s.get("settings") or {}).get("codec") == "h264" and s.get("played"):
         tips.append("H.264 from the PS5 comes in more slices than the decoder is built for, which can show as artifacts. "

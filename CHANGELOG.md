@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.42
+
+Easier menus:
+- **Readable from the sofa.** On 1080p and larger screens the whole interface is about 20% bigger (50% on 1440p+, double on 4K TVs), and help text is larger and brighter. Small windows stay as they were
+- **A simpler Streaming page.** The rows have plain names and one-line help. "Recommended settings for this PC" (the hardware and Wi-Fi check) is at the top. The FSR rows only appear when FSR is on, and frame pacing and thread priority sit under "More streaming options". Some rows were renamed: Upscaling is now "Sharpening & scaling", Present mode is now "Lowest lag" (Off/On), and Smart frame recovery is now "Hide glitches"
+- **Finding the Control Center.** Your first three streams show "Hold OPTIONS for the Control Center" ("MENU" on Xbox controllers) at the bottom of the picture for 8 seconds, and the connecting screen shows the same tip with your controller's button
+- **PSN sign-in first.** If you aren't signed in, pairing now starts with "Sign in to PlayStation Network (recommended)", where you can sign in or skip, as PXPlay does. With PSN, PSRelay pairs by itself and you can also play away from home
+- **The stream summary can fix what it points out.** When a tip suggests a setting, such as a lower bitrate after packet loss or HEVC instead of H.264, a button applies it in one press. Some captions are now in plain words
+- Choosing a console that's already paired asks whether to connect, pair again (e.g. after a PS5 reset) or cancel, instead of starting to pair again straight away
+- "Saved" appears once per visit to Settings, not on every press. A missing pairing helper is no longer called a missing "streaming engine". The Control Center's "Click outside the menu to close it" line only shows when no controller is connected
+
 ## v1.41
 
 Smoother picture and lower latency:

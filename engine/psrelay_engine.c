@@ -77,6 +77,7 @@ typedef struct {
 	bool fsr_denoise;    // FSR RCAS noise filter (AMD's FSR_RCAS_DENOISE): off sharpens more, compression noise too
 	bool stretch;        // picture fit: fill the window (stretch) instead of keeping the 16:9 shape
 	bool vivid;          // colour: a little more saturation and contrast (else accurate)
+	bool cc_hint;        // show the "hold Options for the Control Center" hint (first streams)
 	bool hide_broken; // keep the last good picture after an unrecoverable frame
 	int menu_hold_ms; // hold Options this long: PSRelay's Control Center (0 = off)
 	// Smart frame recovery: 0 off (show every frame), 1 smart (hold the last
@@ -168,6 +169,7 @@ static void read_stdin_config(void)
 		else if(!strcmp(k, "fsr_denoise")) cfg.fsr_denoise = atoi(v) != 0;
 		else if(!strcmp(k, "fit")) cfg.stretch = !strcmp(v, "stretch");
 		else if(!strcmp(k, "color")) cfg.vivid = !strcmp(v, "vivid");
+		else if(!strcmp(k, "cc_hint")) cfg.cc_hint = atoi(v) != 0;
 		else if(!strcmp(k, "hide_broken")) cfg.hide_broken = atoi(v) != 0;
 		else if(!strcmp(k, "recovery")) { cfg.recovery = atoi(v); cfg.hide_broken = cfg.recovery > 0; }
 		else if(!strcmp(k, "present")) cfg.present_immediate = !strcmp(v, "immediate");
@@ -552,6 +554,65 @@ static void create_strip(void)
 }
 
 // Render thread: redraw the strip's bitmap and upload it (only when the text changed).
+// Text on a dark see-through box, drawn with GDI and uploaded as a texture
+// (the performance strip and the Control Center hint). Returns false on failure.
+static bool text_texture(pl_gpu g, const wchar_t *text, HFONT font, int pad_x, int pad_y, uint8_t alpha,
+		pl_tex *tex, int *out_w, int *out_h)
+{
+	HDC dc = CreateCompatibleDC(NULL);
+	if(!dc)
+		return false;
+	HGDIOBJ oldf = SelectObject(dc, font);
+	RECT tr = {0, 0, 0, 0};
+	DrawTextW(dc, text, -1, &tr, DT_CALCRECT | DT_NOPREFIX);
+	int w = tr.right + 2 * pad_x, h = tr.bottom + 2 * pad_y;
+	BITMAPINFO bi = {0};
+	bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
+	bi.bmiHeader.biWidth = w;
+	bi.bmiHeader.biHeight = -h; // top-down
+	bi.bmiHeader.biPlanes = 1;
+	bi.bmiHeader.biBitCount = 32;
+	bi.bmiHeader.biCompression = BI_RGB;
+	uint8_t *px = NULL;
+	HBITMAP bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, (void **)&px, NULL, 0);
+	bool ok = false;
+	if(bmp && px)
+	{
+		HGDIOBJ oldb = SelectObject(dc, bmp);
+		RECT r = {0, 0, w, h};
+		HBRUSH bg = CreateSolidBrush(RGB(8, 10, 16));
+		FillRect(dc, &r, bg);
+		DeleteObject(bg);
+		SetBkMode(dc, TRANSPARENT);
+		SetTextColor(dc, RGB(236, 240, 248));
+		InflateRect(&r, -pad_x, -pad_y);
+		DrawTextW(dc, text, -1, &r, DT_LEFT | DT_TOP | DT_NOPREFIX);
+		GdiFlush();
+		// GDI writes BGRx: make it RGBA, see-through by `alpha`.
+		for(int i = 0; i < w * h; i++)
+		{
+			uint8_t *q = px + i * 4, b = q[0];
+			q[0] = q[2];
+			q[2] = b;
+			q[3] = alpha;
+		}
+		pl_fmt fmt = pl_find_named_fmt(g, "rgba8");
+		if(fmt && pl_tex_recreate(g, tex, pl_tex_params(.w = w, .h = h, .format = fmt, .sampleable = true, .host_writable = true))
+				&& pl_tex_upload(g, pl_tex_transfer_params(.tex = *tex, .ptr = px, .row_pitch = (size_t)w * 4)))
+		{
+			*out_w = w;
+			*out_h = h;
+			ok = true;
+		}
+		SelectObject(dc, oldb);
+	}
+	if(bmp)
+		DeleteObject(bmp);
+	SelectObject(dc, oldf);
+	DeleteDC(dc);
+	return ok;
+}
+
 static void strip_refresh(pl_gpu g)
 {
 	if(!atomic_exchange(&strip_dirty, false))
@@ -562,60 +623,16 @@ static void strip_refresh(pl_gpu g)
 	ReleaseSRWLockShared(&strip_lock);
 	if(!text[0] || !strip_font)
 		return;
-	HDC dc = CreateCompatibleDC(NULL);
-	if(!dc)
-		return;
-	HGDIOBJ oldf = SelectObject(dc, strip_font);
-	RECT tr = {0, 0, 0, 0};
-	DrawTextW(dc, text, -1, &tr, DT_CALCRECT | DT_NOPREFIX);
-	int w = tr.right + 16, h = tr.bottom + 6;
-	BITMAPINFO bi = {0};
-	bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
-	bi.bmiHeader.biWidth = w;
-	bi.bmiHeader.biHeight = -h; // top-down
-	bi.bmiHeader.biPlanes = 1;
-	bi.bmiHeader.biBitCount = 32;
-	bi.bmiHeader.biCompression = BI_RGB;
-	uint8_t *px = NULL;
-	HBITMAP bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, (void **)&px, NULL, 0);
-	if(!bmp || !px)
-	{
-		SelectObject(dc, oldf);
-		DeleteDC(dc);
-		return;
-	}
-	HGDIOBJ oldb = SelectObject(dc, bmp);
-	RECT r = {0, 0, w, h};
-	HBRUSH bg = CreateSolidBrush(RGB(8, 10, 16));
-	FillRect(dc, &r, bg);
-	DeleteObject(bg);
-	SetBkMode(dc, TRANSPARENT);
-	SetTextColor(dc, RGB(236, 240, 248));
-	InflateRect(&r, -8, -3);
-	DrawTextW(dc, text, -1, &r, DT_LEFT | DT_TOP | DT_NOPREFIX);
-	GdiFlush();
-	// GDI writes BGRx: make it RGBA with the old window's 200/255 opacity.
-	for(int i = 0; i < w * h; i++)
-	{
-		uint8_t *q = px + i * 4, b = q[0];
-		q[0] = q[2];
-		q[2] = b;
-		q[3] = 200;
-	}
-	pl_fmt fmt = pl_find_named_fmt(g, "rgba8");
-	if(fmt && pl_tex_recreate(g, &strip_tex, pl_tex_params(.w = w, .h = h, .format = fmt, .sampleable = true, .host_writable = true)))
-	{
-		if(pl_tex_upload(g, pl_tex_transfer_params(.tex = strip_tex, .ptr = px, .row_pitch = (size_t)w * 4)))
-		{
-			strip_w = w;
-			strip_h = h;
-		}
-	}
-	SelectObject(dc, oldb);
-	SelectObject(dc, oldf);
-	DeleteObject(bmp);
-	DeleteDC(dc);
+	text_texture(g, text, strip_font, 8, 3, 200, &strip_tex, &strip_w, &strip_h);
 }
+
+// The Control Center hint (v1.42): for a player's first few streams, a short
+// note at the bottom of the picture for 8 s, in the words of the controller
+// in use ("Hold OPTIONS ...", "Hold MENU ..." on Xbox).
+static pl_tex hint_tex;
+static int hint_w, hint_h;
+static double hint_until;
+static bool hint_built;
 
 // Render thread, once a second.
 static void strip_set(double fps, double mbps, double rtt, int net, int local, double draw, bool hw)
@@ -1761,33 +1778,72 @@ static bool present(AVFrame *f)
 	// is stretched about 11% taller).
 	if(!cfg.stretch)
 		pl_rect2df_aspect_copy(&target.crop, &img.crop, 0.0f);
-	// The performance strip, blended into the picture at its top-left corner
-	// (not while the Control Center is up).
-	struct pl_overlay_part strip_part;
-	struct pl_overlay strip_ov;
+	// The performance strip (top-left corner) and the Control Center hint
+	// (bottom centre), blended into the picture; not while the menu is up.
+	struct pl_overlay_part ov_parts[2];
+	struct pl_overlay ovs[2];
+	int nov = 0;
 	if(strip_mode && !nav_mode)
 	{
 		strip_refresh(gpu);
 		if(strip_tex && strip_w > 0)
 		{
 			float x = target.crop.x0 + 10, y = target.crop.y0 + 10;
-			strip_part = (struct pl_overlay_part) {
+			ov_parts[nov] = (struct pl_overlay_part) {
 				.src = {0, 0, (float)strip_w, (float)strip_h},
 				.dst = {x, y, x + strip_w, y + strip_h},
 			};
-			strip_ov = (struct pl_overlay) {
-				.tex = strip_tex,
-				.mode = PL_OVERLAY_NORMAL,
-				.coords = PL_OVERLAY_COORDS_DST_FRAME,
-				.repr = pl_color_repr_rgb,
-				.color = pl_color_space_srgb,
-				.parts = &strip_part,
-				.num_parts = 1,
+			ovs[nov] = (struct pl_overlay) {
+				.tex = strip_tex, .mode = PL_OVERLAY_NORMAL, .coords = PL_OVERLAY_COORDS_DST_FRAME,
+				.repr = pl_color_repr_rgb, .color = pl_color_space_srgb, .parts = &ov_parts[nov], .num_parts = 1,
 			};
-			strip_ov.repr.alpha = PL_ALPHA_INDEPENDENT;
-			target.overlays = &strip_ov;
-			target.num_overlays = 1;
+			ovs[nov].repr.alpha = PL_ALPHA_INDEPENDENT;
+			nov++;
 		}
+	}
+	if(cfg.cc_hint && !nav_mode && frames_rendered > 0)
+	{
+		double t = now_ms();
+		if(hint_until == 0)
+			hint_until = t + 8000.0;
+		if(t < hint_until)
+		{
+			if(!hint_built)
+			{
+				hint_built = true;
+				int fam;
+				AcquireSRWLockShared(&cc_lock);
+				fam = cc.pad_family;
+				ReleaseSRWLockShared(&cc_lock);
+				HFONT f = CreateFontW(-22, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+						CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+				if(f)
+				{
+					text_texture(gpu, fam == 1 ? L"Hold MENU for the Control Center   \u00B7   or press Esc"
+							: L"Hold OPTIONS for the Control Center   \u00B7   or press Esc", f, 22, 10, 210, &hint_tex, &hint_w, &hint_h);
+					DeleteObject(f);
+				}
+			}
+			if(hint_tex && hint_w > 0)
+			{
+				float x = (target.crop.x0 + target.crop.x1 - hint_w) / 2, y = target.crop.y1 - 40 - hint_h;
+				ov_parts[nov] = (struct pl_overlay_part) {
+					.src = {0, 0, (float)hint_w, (float)hint_h},
+					.dst = {x, y, x + hint_w, y + hint_h},
+				};
+				ovs[nov] = (struct pl_overlay) {
+					.tex = hint_tex, .mode = PL_OVERLAY_NORMAL, .coords = PL_OVERLAY_COORDS_DST_FRAME,
+					.repr = pl_color_repr_rgb, .color = pl_color_space_srgb, .parts = &ov_parts[nov], .num_parts = 1,
+				};
+				ovs[nov].repr.alpha = PL_ALPHA_INDEPENDENT;
+				nov++;
+			}
+		}
+	}
+	if(nov)
+	{
+		target.overlays = ovs;
+		target.num_overlays = nov;
 	}
 	// The Control Center, over the (blurred) picture, sliding in and out.
 	struct pl_overlay_part cc_part;
@@ -3385,6 +3441,7 @@ int main(int argc, char **argv)
 	pl_tex_destroy(vk->gpu, &blur_tex);
 	pl_tex_destroy(vk->gpu, &strip_tex);
 	pl_tex_destroy(vk->gpu, &cc_tex);
+	pl_tex_destroy(vk->gpu, &hint_tex);
 	pl_mpv_user_shader_destroy(&rcas_hook);
 	pl_mpv_user_shader_destroy(&easu_hook);
 	pl_renderer_destroy(&renderer);

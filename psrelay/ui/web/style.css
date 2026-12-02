@@ -16,7 +16,7 @@
   --glass-border: rgba(255, 255, 255, 0.12);
   --text: #ffffff;
   --text-2: rgba(255, 255, 255, 0.72);
-  --text-3: rgba(255, 255, 255, 0.48);
+  --text-3: rgba(255, 255, 255, 0.58);
   --accent: #2f6bff;          /* from the logo */
   --accent-2: #8fb4ff;
   --accent-glow: rgba(80, 140, 255, 0.55);
@@ -37,6 +37,15 @@
 
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
+/* Sized for the sofa (v1.42): the whole interface scales with the screen's
+   height, so text is readable from across the room on a 1080p+ TV or laptop
+   panel, while small windows keep today's size. Full-screen layers divide
+   viewport units by --z, so they still fill the screen exactly. */
+:root { --z: 1; }
+@media (min-height: 1000px) { :root { --z: 1.2; } }
+@media (min-height: 1400px) { :root { --z: 1.5; } }
+@media (min-height: 2000px) { :root { --z: 2; } }
+body { zoom: var(--z); }
 body {
   background: radial-gradient(120% 90% at 70% -10%, #13234a 0%, var(--bg-2) 38%, var(--bg) 75%);
   color: var(--text);
@@ -186,7 +195,7 @@ body.streaming #ambient { display: none; }
 .row .label { font-size: 18px; font-weight: 500; }
 .row-head { font-size: 12px; font-weight: 600; letter-spacing: 1.4px; text-transform: uppercase; color: var(--text-3); margin: 18px 0 2px 4px; }
 .row-head:first-child { margin-top: 0; }
-.row .help { font-size: 13px; color: var(--text-3); margin-top: 3px; }
+.row .help { font-size: 14px; color: var(--text-3); margin-top: 3px; }
 .row .value { font-size: 17px; color: var(--text-2); display: flex; align-items: center; gap: 12px; font-variant-numeric: tabular-nums; }
 .row.focused .value { color: var(--text); }
 .chev { opacity: 0; transition: opacity var(--t-fast); font-size: 20px; }
@@ -284,10 +293,12 @@ body.streaming #ambient { display: none; }
 .progress i { display: block; height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent-2)); transform-origin: left; transform: scaleX(0); transition: transform var(--t-slow) var(--ease-out); }
 .conn-detail { min-height: 22px; color: var(--text-2); font-size: 15px; margin-top: 10px; }
 .conn-detail.bad { color: var(--bad); }
+.launch-tip { margin-top: 28px; color: var(--text-2); font-size: 16px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.launch-tip .glyph, .launch-tip svg { vertical-align: middle; }
 
 /* Launch screen: the whole window while a stream starts. */
 .modal.launch {
-  left: 0; top: 0; width: 100vw; height: 100vh; max-width: none; padding: 0; border: 0; border-radius: 0;
+  left: 0; top: 0; width: calc(100vw / var(--z)); height: calc(100vh / var(--z)); max-width: none; padding: 0; border: 0; border-radius: 0;
   transform: none; display: flex; flex-direction: column; justify-content: center;
   background-color: #05080f;
   background-image: radial-gradient(120% 90% at 18% 20%, rgba(var(--accent-rgb, 80,140,255), 0.20), transparent 60%);
@@ -456,11 +467,11 @@ body.bg-still #ambient { display: none; }
   .btn { height: 50px; min-width: 170px; font-size: 17px; }
   .section-title { margin: 2px 0 8px; }
   .prompts { height: 56px; }
-  .modal.debrief { padding: 20px 26px 18px; max-height: calc(100vh - 72px); overflow-y: auto; scrollbar-width: none; }
+  .modal.debrief { padding: 20px 26px 18px; max-height: calc(calc(100vh / var(--z)) - 72px); overflow-y: auto; scrollbar-width: none; }
   .modal.debrief .db-end { margin: 14px 0 12px; padding: 12px 14px; }
   .db-tile { padding: 10px 12px; }
   .db-value { font-size: 20px; }
-  .modal:not(.launch) { max-height: calc(100vh - 72px); overflow-y: auto; scrollbar-width: none; }
+  .modal:not(.launch) { max-height: calc(calc(100vh / var(--z)) - 72px); overflow-y: auto; scrollbar-width: none; }
   .pcard { width: 196px; height: 196px; padding: 14px; }
   .pcard-art svg { width: 64px; height: 64px; }
   .pair-body { padding-top: 4px; padding-bottom: 70px; }
