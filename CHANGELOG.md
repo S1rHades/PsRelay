@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.41
+
+Smoother picture and lower latency:
+- **Smart frame recovery now judges each frame.** After a lost frame, PSRelay used to freeze the picture for a fixed 1/4 s (1/2 s on Strong). That froze good frames, and still let smeared ones through when a repaired frame still pointed at the lost picture (the "Could not find ref" smears). Now it watches each frame. A damaged one keeps the last good picture up, and the first clean frame shows at once. If damage lasts longer than the round trip to the PS5, PSRelay asks it for a fresh keyframe (at most once a second). The 1/4 s or 1/2 s limit still stops a long freeze
+- **Less waiting on "Smooth".** When your graphics driver doesn't offer mailbox (Smooth's first choice; the Radeon 820M doesn't), PSRelay now uses fifo-relaxed instead of plain fifo. That shows a frame that's slightly late straight away, instead of holding it for a whole screen refresh. Frame pacing no longer waits on top of a mode that already waits for the screen, or delays frames in Immediate. The log shows the present mode actually used
+- **Decoding can't fall seconds behind.** If more than 6 frames (100 ms) are waiting to be decoded, PSRelay drops them, asks the PS5 for a fresh keyframe and keeps the last picture until it arrives. It used to let up to 2 seconds build up
+- **Gentler sound timing.** Correcting for the PS5's and the PC's slightly different clocks now speeds sound up or slows it down by at most 0.3%, continuously and inaudibly. Before, it switched between ±2%, which could make music wobble. Packets are joined seamlessly, and pass through untouched when no correction is needed
+- **Connection timing in the log:** each step of connecting is logged with how long it took, so slow PSN connections can be pinned down
+
 ## v1.40
 
 Stability fixes from a code review of PSRelay:

@@ -240,13 +240,28 @@ class StreamSession:
         return self.AWAY_STEPS if self.mode == "away" else self.STEPS
 
     def _step(self, index: int, detail: str = "") -> None:
+        self._log_timing(f"step {index}: {self.steps[index] if index < len(self.steps) else ''} {detail}".strip())
         self.on_event({"type": "progress", "step": index, "steps": list(self.steps), "detail": detail})
+
+    def _log_timing(self, what: str) -> None:
+        """How long connecting takes, stage by stage ("connect +12.3 s: …"):
+        through PSN it took 44-76 s and the log couldn't say where."""
+        t0 = getattr(self, "_t0", None)
+        if t0 is None:
+            return
+        from .applog import log
+
+        last = getattr(self, "_t_last", t0)
+        now = time.monotonic()
+        self._t_last = now
+        log.info("connect +%.1f s (stage %.1f s): %s", now - t0, now - last, what)
 
     def start(self) -> None:
         self._connecting = True  # counts as active from now (Connect can't start a second one)
         threading.Thread(target=self._start_guarded, name="psrelay-connect", daemon=True).start()
 
     def _start_guarded(self) -> None:
+        self._t0 = time.monotonic()
         try:
             self._start()
         finally:
@@ -537,6 +552,10 @@ class StreamSession:
             self.on_event({"type": "menu"})
             return
         self.report.feed_line(line)
+        if line.startswith(("STATUS ", "READY", "FIRST_FRAME")) and getattr(self, "_t0", None) is not None:
+            self._log_timing(line.strip()[:120])
+            if line.startswith("FIRST_FRAME"):
+                self._t0 = None  # connected: stop timing
         # PSRelay's engine says what it's doing while connecting through PSN.
         if line.startswith("STATUS ") and self.watchdog and self.watchdog.status.state == State.STARTING:
             self._step(4, line[7:].strip())

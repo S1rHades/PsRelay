@@ -245,7 +245,12 @@ static int map_failures, render_failures; // render thread only
 static struct pl_render_params render_params;
 static void set_upscale(int level);
 static int total_lost;
-#define DECODE_QUEUE 128 // ~2 s at 60 fps; it's normally 0-1 deep
+#define DECODE_QUEUE 128 // storage; never more than DECODE_BACKLOG frames are kept waiting
+// More than this many frames waiting to be decoded (100 ms at 60 fps; it's
+// normally 0-1) means decoding has fallen behind: playing them late helps no
+// one. They're dropped, the PS5 is asked for a fresh keyframe, and the last
+// good picture stays up until it arrives (v1.40 and earlier let it reach 2 s).
+#define DECODE_BACKLOG 6
 typedef struct { uint8_t *data; size_t size; int32_t lost; bool recovered; double arrived_ms; } QueuedFrame;
 static QueuedFrame dq[DECODE_QUEUE];
 static int dq_head, dq_len;
@@ -258,6 +263,15 @@ static atomic_int net_lost, local_dropped; // frames lost on the network / dropp
 // mailbox mode) and the screen always gets the latest picture.
 static ChiakiFfmpegFrame latest;
 static double latest_arrived_ms; // when the newest picture's data arrived from the network
+// Damaged pictures (v1.41). A frame is damaged when FFmpeg had to decode it
+// against a picture it never got ("Could not find ref with POC", "reference
+// picture missing", ...: logged while that frame decodes, on the decode
+// thread) or libchiaki patched it up after a loss (decode_error_flags).
+static atomic_bool decode_damage;     // set by the FFmpeg log callback during a decode
+static bool latest_damaged;           // with latest (latest_lock)
+static bool taken_damaged;            // render thread: the picture it holds
+static atomic_bool want_idr;          // decode thread: ask the PS5 for a fresh keyframe
+static atomic_int queue_flushes;
 // Latency on this PC, smoothed: network arrival -> decoded, and -> handed to the display.
 static double decode_ms_avg, pc_ms_avg;
 static volatile LONG audio_underruns, audio_dropped; // audio jitter buffer (see audio_frame_cb)
@@ -626,11 +640,46 @@ static void strip_set(double fps, double mbps, double rtt, int net, int local, d
 // Mailbox: the newest frame is shown at the next refresh, never queued behind
 // older ones, no tearing. Immediate shows a frame the moment it's drawn (may
 // tear). libplacebo falls back to what the driver supports (often FIFO/vsync).
+// The present mode actually used. "Smooth" wants mailbox (newest frame at
+// each refresh, no tearing). Many drivers don't offer it (the Radeon 820M:
+// immediate, fifo, fifo-relaxed); libplacebo then fell back to plain FIFO,
+// which waits for every refresh (pc_ms ~30). FIFO-relaxed waits too, but
+// shows a late frame at once instead of holding it a whole refresh.
+static VkPresentModeKHR present_mode_used;
+
+static VkPresentModeKHR pick_present_mode(void)
+{
+	VkPresentModeKHR want = cfg.present_immediate ? VK_PRESENT_MODE_IMMEDIATE_KHR : VK_PRESENT_MODE_MAILBOX_KHR;
+	PFN_vkGetPhysicalDeviceSurfacePresentModesKHR get_modes = vk_inst
+			? (PFN_vkGetPhysicalDeviceSurfacePresentModesKHR)vk_inst->get_proc_addr(vk_inst->instance, "vkGetPhysicalDeviceSurfacePresentModesKHR")
+			: NULL;
+	VkPresentModeKHR modes[8];
+	uint32_t n = 8;
+	if(!get_modes || !vk || get_modes(vk->phys_device, surface, &n, modes) < 0)
+		return want;
+	bool has[4] = {false};
+	for(uint32_t i = 0; i < n; i++)
+		if((int)modes[i] >= 0 && (int)modes[i] < 4)
+			has[modes[i]] = true;
+	if(has[want])
+		return want;
+	if(has[VK_PRESENT_MODE_FIFO_RELAXED_KHR])
+		return VK_PRESENT_MODE_FIFO_RELAXED_KHR;
+	return VK_PRESENT_MODE_FIFO_KHR;
+}
+
+static const char *present_mode_name(VkPresentModeKHR m)
+{
+	return m == VK_PRESENT_MODE_IMMEDIATE_KHR ? "immediate" : m == VK_PRESENT_MODE_MAILBOX_KHR ? "mailbox"
+			: m == VK_PRESENT_MODE_FIFO_RELAXED_KHR ? "fifo-relaxed" : "fifo";
+}
+
 static bool create_swapchain(void)
 {
+	present_mode_used = pick_present_mode();
 	swapchain = pl_vulkan_create_swapchain(vk, pl_vulkan_swapchain_params(
 		.surface = surface,
-		.present_mode = cfg.present_immediate ? VK_PRESENT_MODE_IMMEDIATE_KHR : VK_PRESENT_MODE_MAILBOX_KHR,
+		.present_mode = present_mode_used,
 		.swapchain_depth = 1,
 	));
 	if(!swapchain)
@@ -876,8 +925,11 @@ static void frame_available(ChiakiFfmpegDecoder *d, void *user)
 	(void)d; (void)user;
 }
 
+static void ffmpeg_log_cb(void *avcl, int level, const char *fmt, va_list vl);
+
 static bool init_decoder(ChiakiCodec codec)
 {
+	av_log_set_callback(ffmpeg_log_cb); // FFmpeg's warnings mark damaged frames (smart recovery)
 	if(!strcmp(cfg.decoder, "vulkan"))
 	{
 		vk_hw_dev = create_vk_hwdevice();
@@ -1814,6 +1866,27 @@ static bool is_keyframe(const AVFrame *f)
 	return (f->flags & AV_FRAME_FLAG_KEY) || f->pict_type == AV_PICTURE_TYPE_I;
 }
 
+// FFmpeg's warnings while a frame decodes say when it is being decoded against
+// a picture that never arrived (the smears after a loss). They're logged as
+// before, and mark the frame being decoded as damaged (smart recovery).
+static void ffmpeg_log_cb(void *avcl, int level, const char *fmt, va_list vl)
+{
+	if(level <= AV_LOG_WARNING && fmt)
+	{
+		static const char *const damage[] = {
+			"Could not find ref", "Missing reference", "reference picture missing", "Error constructing the frame RPS",
+			"co located POCs unavailable", "error while decoding MB", "concealing", "Invalid reference",
+		};
+		for(size_t i = 0; i < sizeof(damage) / sizeof(damage[0]); i++)
+			if(strstr(fmt, damage[i]))
+			{
+				decode_damage = true;
+				break;
+			}
+	}
+	av_log_default_callback(avcl, level, fmt, vl);
+}
+
 // Latency boost: Windows' multimedia scheduler (MMCSS, "Games" task) runs
 // this thread ahead of ordinary work, so it isn't held up when the PC is busy.
 // avrt.dll is loaded on demand: nothing to link.
@@ -1843,7 +1916,10 @@ static ChiakiFfmpegFrame take_latest(void)
 	AcquireSRWLockExclusive(&latest_lock);
 	ChiakiFfmpegFrame fr = latest;
 	if(fr.frame)
+	{
 		taken_arrived_ms = latest_arrived_ms;
+		taken_damaged = latest_damaged;
+	}
 	latest.frame = NULL;
 	ReleaseSRWLockExclusive(&latest_lock);
 	return fr;
@@ -1891,26 +1967,51 @@ static DWORD WINAPI render_thread(LPVOID arg)
 		}
 		last_arrival = arrival;
 
-		// Hide broken frames: after a frame FEC couldn't repair, the following
-		// frames reference damaged data and show smears until the console sends
-		// a fresh keyframe (libchiaki requests one). Keep the last good picture
-		// instead, for at most 250 ms.
-		if(hold_broken)
+		// Smart frame recovery (v1.41: judged frame by frame). After a loss the
+		// frames that refer to the missing picture decode with smears. Keep
+		// the last good picture while frames are damaged, and show the first
+		// clean one at once: frames the PS5 or libchiaki already re-referenced
+		// to good data are no longer frozen for a fixed time. The cap (1/4 s,
+		// 1/2 s on Strong) stops a long freeze: past it, frames show anyway.
+		// If damage outlasts the round trip, ask the PS5 for a fresh keyframe
+		// (at most once a second).
+		if(cfg.hide_broken)
 		{
-			if(is_keyframe(fr.frame) || arrival - hold_since >= (cfg.recovery >= 2 ? 500.0 : 250.0))
-				hold_broken = false;
-			else
+			bool damaged = taken_damaged;
+			if(damaged && !hold_broken)
 			{
-				frames_hidden++;
-				av_frame_free(&fr.frame);
-				continue;
+				hold_since = arrival;
+				hold_broken = true;
+			}
+			if(hold_broken)
+			{
+				double held = arrival - hold_since;
+				double cap = cfg.recovery >= 2 ? 500.0 : 250.0;
+				double rtt = session_running ? session.rtt_us / 1000.0 : 0;
+				static double last_idr_ask;
+				if(damaged && held > rtt + 150.0 && arrival - last_idr_ask > 1000.0 && session_running)
+				{
+					last_idr_ask = arrival;
+					want_idr = true;
+				}
+				if(is_keyframe(fr.frame) || (!damaged && held >= frame_ms * 0.5) || held >= cap)
+					hold_broken = false;
+				else
+				{
+					frames_hidden++;
+					av_frame_free(&fr.frame);
+					continue;
+				}
 			}
 		}
 
 		// Adaptive pacing: show frames on a steady rhythm. The buffer is
 		// twice the measured jitter, capped at 3/4 of a frame, so on a steady
 		// network it's zero and nothing is added.
-		if(cfg.pacing_adaptive && last_present > 0)
+		// Pacing only helps with mailbox: FIFO modes already wait for the
+		// refresh (pacing on top waited twice), and immediate shows frames the
+		// moment they're drawn (spacing them out only adds delay).
+		if(cfg.pacing_adaptive && present_mode_used == VK_PRESENT_MODE_MAILBOX_KHR && last_present > 0)
 		{
 			double cap = fmin(jitter * 2.0, frame_ms * 0.75);
 			double target = last_present + frame_ms;
@@ -2000,6 +2101,8 @@ static DWORD WINAPI render_thread(LPVOID arg)
 			{
 				say("FIRST_FRAME %dx%d decode=%s", fr.frame->width, fr.frame->height, hw_decode ? "hw" : "sw");
 				log_sizes("first frame", win_w, win_h);
+				fprintf(stderr, "[psrelay] present mode: %s (asked for %s)\n", present_mode_name(present_mode_used),
+						cfg.present_immediate ? "immediate" : "mailbox");
 				fprintf(stderr, "[psrelay] upscaling: %s, overlay: %s\n",
 						upscale_name(upscale_level),
 						strip_mode == 1 ? "top" : strip_mode == 2 ? "side" : "off");
@@ -2171,55 +2274,46 @@ static void audio_settings_cb(uint32_t channels, uint32_t rate, void *user)
 // packet is dropped, so sound never drifts behind the picture.
 
 // AUDIO_SHRINK_BEGIN (tests/test_audio_shrink.py compiles this part on its own)
-// Resamples one packet of `frames` interleaved frames to `n` frames by linear
-// interpolation, keeping the first and last samples exactly (so packets still
-// join without a click). Returns n (out holds at least n frames).
-static size_t audio_resample(const int16_t *in, size_t frames, uint32_t channels, int16_t *out, size_t n)
+// Continuous resampler (v1.41): plays the stream `step` input samples per
+// output sample (step 1.003 = 0.3% faster), carrying its position and the
+// previous packet's last sample across packets, so packet edges are never
+// pinned and there is no audible switching. With step exactly 1 and the
+// position on a sample, samples pass through unchanged (one sample late).
+typedef struct { double pos; int16_t prev[8]; bool primed; } AudioResampler;
+
+static size_t audio_resample_stream(AudioResampler *r, const int16_t *in, size_t frames, uint32_t channels,
+		double step, int16_t *out, size_t out_cap)
 {
-	if(frames < 2 || channels == 0 || n < 2)
+	if(channels == 0 || channels > 8 || frames == 0)
+		return 0;
+	if(!r->primed)
 	{
-		for(size_t i = 0; i < frames * channels; i++)
-			out[i] = in[i];
-		return frames;
+		for(uint32_t c = 0; c < channels; c++)
+			r->prev[c] = in[c];
+		r->pos = -1.0;
+		r->primed = true;
 	}
-	double step = (double)(frames - 1) / (double)(n - 1);
-	for(size_t j = 0; j < n; j++)
+	size_t n = 0;
+	double t = r->pos; // in this packet's sample units; -1 is the previous packet's last sample
+	while(t < (double)(frames - 1) - 1e-9 && n < out_cap)
 	{
-		double x = j * step;
-		size_t i0 = (size_t)x;
-		if(i0 >= frames - 1)
-			i0 = frames - 2;
-		double t = x - (double)i0;
-		if(t > 1.0)
-			t = 1.0;
+		double fl = floor(t);
+		long i0 = (long)fl;
+		double f = t - fl;
 		for(uint32_t c = 0; c < channels; c++)
 		{
-			double v = in[i0 * channels + c] * (1.0 - t) + in[(i0 + 1) * channels + c] * t;
-			out[j * channels + c] = (int16_t)(v < -32768.0 ? -32768.0 : v > 32767.0 ? 32767.0 : v);
+			double a = i0 < 0 ? r->prev[c] : in[(size_t)i0 * channels + c];
+			double b = (i0 + 1) < (long)frames ? in[(size_t)(i0 + 1) * channels + c] : a;
+			double v = a + (b - a) * f;
+			out[n * channels + c] = (int16_t)(v < -32768.0 ? -32768.0 : v > 32767.0 ? 32767.0 : v);
 		}
+		n++;
+		t += step;
 	}
+	r->pos = t - (double)frames;
+	for(uint32_t c = 0; c < channels; c++)
+		r->prev[c] = in[(frames - 1) * channels + c];
 	return n;
-}
-
-// 2% faster (frames * 49/50): brings a queue that grew back down.
-static size_t audio_shrink(const int16_t *in, size_t frames, uint32_t channels, int16_t *out)
-{
-	size_t n = frames * 49 / 50;
-	if(n >= frames)
-		n = frames - 1;
-	return frames < 2 ? audio_resample(in, frames, channels, out, frames) : audio_resample(in, frames, channels, out, n);
-}
-
-// 2% slower (frames * 51/50): lets a queue that is slowly draining refill.
-// The PS5's audio clock and this PC's sound card never run at exactly the same
-// speed; when the card is the faster one, the queue empties a little at a time
-// (v1.37: an underrun about once a minute with no network trouble at all).
-static size_t audio_stretch(const int16_t *in, size_t frames, uint32_t channels, int16_t *out)
-{
-	size_t n = frames * 51 / 50;
-	if(n <= frames)
-		n = frames + 1;
-	return frames < 2 ? audio_resample(in, frames, channels, out, frames) : audio_resample(in, frames, channels, out, n);
 }
 // AUDIO_SHRINK_END
 
@@ -2229,8 +2323,13 @@ static size_t audio_stretch(const int16_t *in, size_t frames, uint32_t channels,
 // stream, sound 70 ms behind the picture). While the smoothed level is more
 // than 20 ms over the target, each packet plays 2% faster (a third of a
 // semitone for a few seconds) until it is back within 5 ms of the target.
-static int audio_pace; // -1 playing 2% slower (refilling), 0 normal, +1 playing 2% faster (catching up)
 static double audio_last_packet_ms;
+// Drift control (v1.41): the queue level smoothed over ~1.5 s steers a tiny
+// speed change, at most 0.3% (about 5 cents: inaudible), instead of v1.38's
+// 2% jumps (34 cents: a wobble on music).
+static AudioResampler audio_rs;
+static double audio_level_slow;
+#define AUDIO_MAX_SPEEDUP 0.003
 
 static void audio_frame_cb(int16_t *buf, size_t samples, void *user)
 {
@@ -2249,7 +2348,6 @@ static void audio_frame_cb(int16_t *buf, size_t samples, void *user)
 		if(gap < 150.0)
 			InterlockedIncrement(&audio_underruns);
 		audio_filling = true;
-		audio_pace = 0;
 		SDL_PauseAudioDevice(audio_dev, 1);
 	}
 	if(!audio_filling && queued > AUDIO_MAX_MS * bytes_per_ms)
@@ -2257,16 +2355,13 @@ static void audio_frame_cb(int16_t *buf, size_t samples, void *user)
 		InterlockedIncrement(&audio_dropped);
 		return;
 	}
+	double speedup = 0;
 	if(!audio_filling)
 	{
-		// Keep the queue near the target both ways (see audio_stretch).
-		if(audio_queue_ms_avg > AUDIO_TARGET_MS + 20)
-			audio_pace = 1;
-		else if(audio_queue_ms_avg < AUDIO_TARGET_MS - 12)
-			audio_pace = -1;
-		else if((audio_pace == 1 && audio_queue_ms_avg < AUDIO_TARGET_MS + 5)
-				|| (audio_pace == -1 && audio_queue_ms_avg > AUDIO_TARGET_MS - 3))
-			audio_pace = 0;
+		double lvl = bytes_per_ms ? (double)queued / bytes_per_ms : 0;
+		audio_level_slow = audio_level_slow ? audio_level_slow * 0.993 + lvl * 0.007 : lvl;
+		speedup = (audio_level_slow - AUDIO_TARGET_MS) * (AUDIO_MAX_SPEEDUP / 25.0);
+		speedup = speedup > AUDIO_MAX_SPEEDUP ? AUDIO_MAX_SPEEDUP : speedup < -AUDIO_MAX_SPEEDUP ? -AUDIO_MAX_SPEEDUP : speedup;
 	}
 	// Control Center volume (this PC only; the PS5's own volume is unchanged).
 	static int16_t gained[8192];
@@ -2277,10 +2372,10 @@ static void audio_frame_cb(int16_t *buf, size_t samples, void *user)
 			gained[i] = (int16_t)((int32_t)buf[i] * gain / 100);
 		buf = gained;
 	}
-	static int16_t paced[8192 + 8192 / 50 + 16];
-	if(audio_pace && samples * audio_channels <= 8192)
+	static int16_t paced[8192 + 64];
+	if(samples * audio_channels <= 8192 && audio_channels <= 8)
 	{
-		samples = audio_pace > 0 ? audio_shrink(buf, samples, audio_channels, paced) : audio_stretch(buf, samples, audio_channels, paced);
+		samples = audio_resample_stream(&audio_rs, buf, samples, audio_channels, 1.0 + speedup, paced, (8192 + 64) / audio_channels);
 		buf = paced;
 	}
 	uint32_t len = (uint32_t)(samples * audio_channels * sizeof(int16_t));
@@ -2787,15 +2882,29 @@ static bool video_sample_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost, 
 	memcpy(copy, buf, buf_size);
 	memset(copy + buf_size, 0, AV_INPUT_BUFFER_PADDING_SIZE);
 	AcquireSRWLockExclusive(&dq_lock);
-	if(dq_len == DECODE_QUEUE)
+	if(dq_len >= DECODE_BACKLOG)
 	{
-		// Decoding is 2 s behind: drop the oldest frame (the console is told
-		// through the lost count and recovers with a keyframe).
-		free(dq[dq_head].data);
-		dq_head = (dq_head + 1) % DECODE_QUEUE;
-		dq_len--;
-		local_dropped++;
-		frames_lost++;
+		// Decoding has fallen behind (see DECODE_BACKLOG): drop what's waiting,
+		// tell the decoder how many frames it won't see, ask the PS5 for a
+		// keyframe and keep the last good picture until it's here.
+		int n = 0;
+		while(dq_len > 0)
+		{
+			free(dq[dq_head].data);
+			dq_head = (dq_head + 1) % DECODE_QUEUE;
+			dq_len--;
+			n++;
+		}
+		local_dropped += n;
+		frames_lost += n;
+		queue_flushes++;
+		want_idr = true;
+		if(cfg.hide_broken && !hold_broken)
+		{
+			hold_since = now_ms();
+			hold_broken = true;
+		}
+		fprintf(stderr, "[psrelay] decoding fell behind: dropped %d waiting frames, asking for a keyframe\n", n);
 	}
 	dq[(dq_head + dq_len) % DECODE_QUEUE] = (QueuedFrame){ copy, buf_size, frames_lost, frame_recovered, now_ms() };
 	dq_len++;
@@ -2827,6 +2936,9 @@ static DWORD WINAPI decode_thread(LPVOID arg)
 			free(f.data);
 			continue;
 		}
+		if(atomic_exchange(&want_idr, false) && session_running)
+			chiaki_session_request_idr(&session);
+		decode_damage = false;
 		bool ok = chiaki_ffmpeg_decoder_video_sample_cb(f.data, f.size, f.lost, f.recovered, &decoder);
 		free(f.data);
 		if(!ok && session_running)
@@ -2849,6 +2961,8 @@ static DWORD WINAPI decode_thread(LPVOID arg)
 			}
 			latest = fr;
 			latest_arrived_ms = f.arrived_ms;
+			latest_damaged = atomic_exchange(&decode_damage, false) || fr.recovered
+					|| (fr.frame->decode_error_flags != 0) || (fr.frame->flags & AV_FRAME_FLAG_CORRUPT);
 			ReleaseSRWLockExclusive(&latest_lock);
 			SetEvent(frame_event);
 		}
