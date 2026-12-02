@@ -295,6 +295,10 @@ static atomic_int queue_flushes;
 // Latency on this PC, smoothed: network arrival -> decoded, and -> handed to the display.
 static double decode_ms_avg, pc_ms_avg;
 static volatile LONG audio_underruns, audio_dropped; // audio jitter buffer (see audio_frame_cb)
+static volatile LONG audio_target_now = 40;
+// Per STATS interval (v1.51): the longest pause between sound packets and the
+// lowest queue level, to tell a pause in delivery from a slow drain.
+static volatile LONG audio_gap_max_ms, audio_q_min_ms = -1;
 static double audio_queue_ms_avg;
 static SRWLOCK latest_lock = SRWLOCK_INIT;
 static atomic_int superseded; // decoded, then replaced by a newer one before it was shown
@@ -2611,10 +2615,6 @@ static AudioResampler audio_rs;
 static double audio_level_slow;
 static AudioCushion audio_cushion;
 static bool audio_fade_next;
-static volatile LONG audio_target_now = 40;
-// Per STATS interval (v1.51): the longest pause between sound packets and the
-// lowest queue level, to tell a pause in delivery from a slow drain.
-static volatile LONG audio_gap_max_ms, audio_q_min_ms = -1;
 #define AUDIO_MAX_SPEEDUP 0.003
 
 static void audio_frame_cb(int16_t *buf, size_t samples, void *user)
