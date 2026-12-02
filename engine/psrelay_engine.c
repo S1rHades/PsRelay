@@ -60,6 +60,10 @@
 #include <SDL.h>
 #include "cc_layout.h"
 
+// Set in PSRelay's libchiaki patches (scripts/patch_libchiaki.py).
+extern int psrelay_launch_rtt_ms;
+extern int psrelay_start_bitrate;
+
 // ---------------------------------------------------------------------------
 // Configuration (key=value lines on stdin; test mode uses the command line)
 // ---------------------------------------------------------------------------
@@ -88,6 +92,10 @@ typedef struct {
 	bool present_immediate; // latency: present at once (may tear) instead of mailbox
 	bool boost; // latency: Windows' "Games" scheduling (MMCSS) for the engine's threads
 	int overlay; // performance strip: 0 off, 1 top (horizontal), 2 left (vertical)
+	// Experiments (hidden settings, off by default): what the PS5 is told at
+	// the start, which may set how high it lets the bitrate go.
+	int exp_launch_rtt_ms;   // RTT in the launch spec instead of the measured one (0: measured)
+	bool exp_start_bitrate;  // send the real bitrate in RP-StartBitrate instead of zeros
 	// Control Center: what PSRelay knows that the engine doesn't (UTF-8), and
 	// settings shown there.
 	char cc_console[128], cc_route[192], cc_band[32];
@@ -163,6 +171,8 @@ static void read_stdin_config(void)
 		else if(!strcmp(k, "height")) cfg.height = atoi(v);
 		else if(!strcmp(k, "fps")) cfg.fps = atoi(v);
 		else if(!strcmp(k, "bitrate_kbps")) cfg.bitrate_kbps = atoi(v);
+		else if(!strcmp(k, "exp_launch_rtt_ms")) { cfg.exp_launch_rtt_ms = atoi(v); if(cfg.exp_launch_rtt_ms < 0 || cfg.exp_launch_rtt_ms > 500) cfg.exp_launch_rtt_ms = 0; }
+		else if(!strcmp(k, "exp_start_bitrate")) cfg.exp_start_bitrate = atoi(v) != 0;
 		else if(!strcmp(k, "codec")) cfg.codec = !strcmp(v, "h264") ? CHIAKI_CODEC_H264 : !strcmp(v, "h265_hdr") ? CHIAKI_CODEC_H265_HDR : CHIAKI_CODEC_H265;
 		else if(!strcmp(k, "decoder")) snprintf(cfg.decoder, sizeof(cfg.decoder), "%s", v);
 		else if(!strcmp(k, "pacing")) cfg.pacing_adaptive = strcmp(v, "low_latency") != 0;
@@ -1572,7 +1582,18 @@ static void cc_mouse_input(int what, float x, float y, int wheel)
 }
 
 // Render thread, once a second: live numbers.
-static void cc_live(double fps, double mbps, double rtt, int lost)
+// The PS5's own bitrate target from its latest connection-quality report
+// (kbps; 0 until one arrives). The protocol doesn't name the unit: values
+// above 1,000,000 are taken as bits per second.
+static int ps_target_kbps(void)
+{
+	if(!session_running)
+		return 0;
+	uint32_t t = session.stream_connection.psrelay_target_bitrate;
+	return (int)(t > 1000000u ? t / 1000u : t);
+}
+
+static void cc_live(double fps, double mbps, double rtt, int lost, int target_kbps)
 {
 	if(!cc_is_open())
 		return;
@@ -1581,6 +1602,8 @@ static void cc_live(double fps, double mbps, double rtt, int lost)
 	cc.mbps = mbps;
 	cc.rtt = rtt;
 	cc.lost = lost;
+	cc.ps_target = target_kbps / 1000.0;
+	cc.asked = cfg.bitrate_kbps / 1000;
 	cc_relayout();
 	ReleaseSRWLockExclusive(&cc_lock);
 }
@@ -2308,8 +2331,17 @@ static DWORD WINAPI render_thread(LPVOID arg)
 			strip_set(count1 / secs1, b1 * 8.0 / secs1 / 1e6, session_running ? session.rtt_us / 1000.0 : 0,
 					(int)net_lost, (int)local_dropped, draw_ms, hw_decode);
 			cc_live(count1 / secs1, b1 * 8.0 / secs1 / 1e6, session_running ? session.rtt_us / 1000.0 : 0,
-					(int)net_lost + (int)local_dropped);
+					(int)net_lost + (int)local_dropped, ps_target_kbps());
 			count1 = 0;
+			// The PS5 changing its target by more than a fifth: worth a log line
+			// (2 Dec: it dropped after a loss burst and never came back up).
+			static int logged_target;
+			int tgt = ps_target_kbps();
+			if(tgt > 0 && (logged_target == 0 || tgt > logged_target * 1.2 || tgt < logged_target * 0.8))
+			{
+				fprintf(stderr, "[psrelay] PS5 target bitrate %d -> %d kbps (asked for %d)\n", logged_target, tgt, cfg.bitrate_kbps);
+				logged_target = tgt;
+			}
 			last_strip = last_present;
 		}
 		double secs = (last_present - last_stats) / 1000.0;
@@ -2337,9 +2369,9 @@ static DWORD WINAPI render_thread(LPVOID arg)
 						fr.frame->width, fr.frame->height, win_w, win_h);
 			if(draw_ms > 0)
 				prev_draw = draw_ms;
-			say("STATS fps=%.1f mbps=%.1f loss=%.4f lost=%d net_lost=%d local_drop=%d rtt_ms=%.1f decode=%s res=%dx%d jitter_ms=%.1f pacing_ms=%.1f fec_fail=%d hidden=%d draw_ms=%.1f upscale=%d skipped=%d superseded=%d unshown=%d decode_ms=%.1f pc_ms=%.1f audio_underrun=%ld audio_drop=%ld audio_q_ms=%.0f overlay=%d nav=%d out_h=%d",
+			say("STATS fps=%.1f mbps=%.1f loss=%.4f lost=%d net_lost=%d local_drop=%d rtt_ms=%.1f decode=%s res=%dx%d jitter_ms=%.1f pacing_ms=%.1f fec_fail=%d hidden=%d draw_ms=%.1f upscale=%d skipped=%d superseded=%d unshown=%d decode_ms=%.1f pc_ms=%.1f audio_underrun=%ld audio_drop=%ld audio_q_ms=%.0f overlay=%d nav=%d out_h=%d ps_target=%d",
 					count / secs, mbps, loss, (int)net_lost + (int)local_dropped, (int)net_lost, (int)local_dropped, rtt, hw_decode ? "hw" : "sw", fr.frame->width, fr.frame->height,
-					jitter, waits ? wait_sum / waits : 0.0, (int)fec_failures, (int)frames_hidden, draw_ms, upscale_level, map_failures + render_failures, (int)superseded, unshown, decode_ms_avg, pc_ms_avg, (long)audio_underruns, (long)audio_dropped, audio_queue_ms_avg, (int)strip_mode, nav_mode ? 1 : 0, up_used);
+					jitter, waits ? wait_sum / waits : 0.0, (int)fec_failures, (int)frames_hidden, draw_ms, upscale_level, map_failures + render_failures, (int)superseded, unshown, decode_ms_avg, pc_ms_avg, (long)audio_underruns, (long)audio_dropped, audio_queue_ms_avg, (int)strip_mode, nav_mode ? 1 : 0, up_used, ps_target_kbps());
 			count = 0;
 			waits = 0;
 			wait_sum = 0;
@@ -3257,6 +3289,11 @@ static DWORD WINAPI session_thread(LPVOID arg)
 	}
 	if(!running)
 		return 0;
+	// Experiment switches in PSRelay's libchiaki patches (scripts/patch_libchiaki.py).
+	psrelay_launch_rtt_ms = cfg.exp_launch_rtt_ms;
+	psrelay_start_bitrate = cfg.exp_start_bitrate ? 1 : 0;
+	if(cfg.exp_launch_rtt_ms || cfg.exp_start_bitrate)
+		fprintf(stderr, "[psrelay] experiment: launch rtt %s%d ms, start bitrate %s\n", cfg.exp_launch_rtt_ms ? "" : "measured, not ", cfg.exp_launch_rtt_ms, cfg.exp_start_bitrate ? "sent" : "zeros");
 	if(chiaki_session_start(&session) != CHIAKI_ERR_SUCCESS)
 	{
 		engine_quit(1, "couldn't start the session");

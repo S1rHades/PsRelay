@@ -983,7 +983,7 @@
         <div><div class="db-end-title">${esc(e.title)}</div>${e.detail ? `<div class="db-end-detail">${esc(e.detail)}</div>` : ""}${e.tip ? `<div class="db-end-tip">${esc(e.tip)}</div>` : ""}</div></div>
       <div class="db-grid">
         ${tile("Frame rate", sm.fps_avg != null ? `${sm.fps_avg} fps` : null, sm.fps_avg != null ? `target ${sm.fps_target} · lowest ${sm.fps_min}` : "not measured", fpsCls)}
-        ${tile("Bitrate", sm.mbps_avg != null ? `${sm.mbps_avg} Mbps` : null, `set to ${st.bitrate_mbps || "?"} Mbps`)}
+        ${tile("Bitrate", sm.mbps_avg != null ? `${sm.mbps_avg} Mbps` : null, `set to ${st.bitrate_mbps || "?"} Mbps${sm.ps_target_mbps ? ` · PS5 aimed for ${sm.ps_target_mbps}${sm.ps_target_min_mbps != null && sm.ps_target_min_mbps < sm.ps_target_mbps * 0.6 ? ` (as low as ${sm.ps_target_min_mbps})` : ""}` : ""}`)}
         ${tile("Round trip", sm.rtt_ms != null ? `${sm.rtt_ms} ms` : null, "to your PS5 and back")}
         ${tile("Packet loss", loss != null ? `${loss}%` : null, sm.loss_avg_pct != null ? "average" : "highest", lossCls)}
         ${upm != null ? tile("Freezes", `${upm} / min`, "short pauses while the picture was repaired", upmCls) : tile("Frames lost", sm.frames_lost, lostSub)}

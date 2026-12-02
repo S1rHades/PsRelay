@@ -935,6 +935,8 @@ class Shell:
                 st.bitrate_mbps = int(vals[0])
             elif key == "picture" and len(vals) >= 2:
                 st.resolution, st.fps = int(vals[0]), int(vals[1])
+                if s:
+                    s.resolution_chosen()  # the next Reconnect may try a refused resolution again
             elif key == "overlay" and vals[0] in OVERLAY_MODES:
                 st.overlay = vals[0]
             elif key == "recovery" and vals[0] in RECOVERY_MODES:

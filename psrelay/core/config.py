@@ -74,6 +74,10 @@ class StreamSettings:
     boost: bool = True  # latency: Windows' game scheduling for the engine's threads
     wifi_mode: bool = True  # Wi-Fi performance mode while streaming (core/wifi.py)
     volume: int = 100  # stream sound on this PC, 0..100 (Control Center)
+    # Experiments, not in Settings (edited in config.json for A/B tests): what
+    # the PS5 is told at the start, which may set how high it lets the rate go.
+    exp_launch_rtt_ms: int = 0  # RTT in the launch spec (0: the measured one)
+    exp_start_bitrate: bool = False  # send the bitrate in RP-StartBitrate (libchiaki sends zeros)
 
     def normalised(self) -> "StreamSettings":
         s = StreamSettings()
@@ -110,6 +114,12 @@ class StreamSettings:
             s.volume = max(0, min(100, int(self.volume)))
         except (TypeError, ValueError):
             s.volume = 100
+        try:
+            v = int(self.exp_launch_rtt_ms)
+            s.exp_launch_rtt_ms = v if 0 <= v <= 500 else 0
+        except (TypeError, ValueError):
+            s.exp_launch_rtt_ms = 0
+        s.exp_start_bitrate = self.exp_start_bitrate is True
         return s
 
 

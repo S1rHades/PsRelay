@@ -10,7 +10,7 @@ static void init(CcState *s)
 	memset(s, 0, sizeof(*s));
 	s->focus = CC_RESUME;
 	s->volume = 60; s->fsr = 1; s->fsr_on = true; s->bitrate = 30; s->picture = 3;
-	s->stats = 1; s->wifi = true; s->recovery = 1; s->fps = 59.8; s->mbps = 13.2; s->rtt = 94;
+	s->stats = 1; s->wifi = true; s->recovery = 1; s->fps = 59.8; s->mbps = 10.8; s->rtt = 94; s->ps_target = 11; s->asked = 40;
 	wcscpy(s->console, L"Living Room PS5"); wcscpy(s->route, L"Streaming through PSN · 1080p 60 · HEVC");
 	wcscpy(s->pad, L"DualSense"); wcscpy(s->band, L"5 GHz"); wcscpy(s->clock, L"21:47");
 }

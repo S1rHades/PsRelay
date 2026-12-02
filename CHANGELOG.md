@@ -7,6 +7,11 @@
   - On a smaller screen, such as a 1920×1200 laptop, the bigger picture is fitted back down (supersampling): edges and fine lines come out smoother and crisper. It can't add detail the PS5 didn't send.
   - If your graphics chip can't draw it fast enough, PSRelay steps down by itself (4K → 2K → your screen's size), says so in the picture, and the stream summary shows what was used.
 - "Resolution" is now "Stream resolution", the size the PS5 sends. Asking the PS5 itself for 1440p or 4K moved under More streaming options ("Ask the PS5 for"), since PS5s refuse it through PSN
+- **See what bitrate your PS5 is aiming for.** The PS5 regularly reports the bitrate it's encoding at; PSRelay now reads it.
+  - The Control Center's "Right now" card shows "PS5 aiming for 28 of 40 Mbps", in amber when it's far below what you asked for. A soft, blocky picture after a network hiccup is usually this: the PS5 lowered its rate and kept it low. Reconnect restores it.
+  - The stream summary's Bitrate tile shows what the PS5 aimed for, and how low it went.
+  - The "picture quality dropped" note now goes by the PS5's own target when it reports one, so menus and quiet scenes (which need little data) no longer count.
+- **Reconnect no longer retries a resolution your PS5 refused through PSN** (such as 1440p) unless you picked a resolution in the Control Center first. Before, every Reconnect spent a failed connect on it before falling back to 1080p.
 
 ## v1.45
 

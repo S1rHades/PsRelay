@@ -76,6 +76,8 @@ typedef struct
 	// Live numbers (once a second).
 	double fps, mbps, rtt;
 	int lost;
+	double ps_target; // Mbps the PS5 says it's aiming for (0: not reported yet)
+	int asked;        // Mbps this stream asked for
 	// Header.
 	wchar_t console[64], route[96], pad[40], band[16], clock[8];
 	int pad_family; // 0 PlayStation, 1 Xbox, 2 other (button hints)
@@ -220,6 +222,7 @@ static void cc_hit(CcList *l, int item, int part, float x, float y, float w, flo
 #define CC_GREEN 0x22C55EFFu
 #define CC_RED 0xDC2626D9u
 #define CC_KNOB 0xFFFFFF24u // rgba(255,255,255,.14)
+#define CC_WARN 0xFBBF24FFu // amber: something worth noticing
 
 static void cc_focus_ring(CcList *l, float x, float y, float w, float h, float r, bool blue)
 {
@@ -316,11 +319,19 @@ static void cc_build(const CcState *s, int W, int H, CcList *l)
 		cc_text(l, vx[k], CC_CARD_Y + 88, 40, true, CC_LEFT, CC_WHITE, b);
 		cc_text(l, vx[k], CC_CARD_Y + 140, 15, false, CC_LEFT, CC_TEXT2, units[k]);
 	}
+	// What the PS5 is aiming for: low after a network hiccup (it can stay
+	// there; Reconnect resets it), which explains a soft picture.
+	if(s->ps_target > 0 && s->asked > 0)
+	{
+		swprintf(b, 96, L"PS5 aiming for %.0f of %d Mbps", s->ps_target, s->asked);
+		cc_text(l, 150, CC_CARD_Y + 186, 15, false, CC_LEFT,
+				s->ps_target < s->asked * 0.55 ? CC_WARN : CC_TEXT2, b);
+	}
 	if(s->lost > 0)
 		swprintf(b, 96, L"%d frame%ls lost so far", s->lost, s->lost == 1 ? L"" : L"s");
 	else
 		swprintf(b, 96, L"No frames lost so far");
-	cc_text(l, 150, CC_CARD_Y + 202, 15, false, CC_LEFT, CC_TEXT2, b);
+	cc_text(l, 150, CC_CARD_Y + (s->ps_target > 0 && s->asked > 0 ? 212 : 202), 15, false, CC_LEFT, CC_TEXT2, b);
 
 	swprintf(b, 96, L"%d%%", s->volume);
 	cc_slider_card(l, s, 1, CC_VOLUME, L"Volume", b, s->volume / 100.0f, s->volume ? L"volume" : L"mute");

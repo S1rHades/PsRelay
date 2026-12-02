@@ -209,6 +209,8 @@ class StreamSession:
         self.report = StreamReport(console.name, settings={"resolution": s.resolution, "fps": s.fps,
                                                            "bitrate_mbps": s.bitrate_mbps, "codec": s.codec,
                                                            "upscale_to": s.upscale_to})
+        if s.exp_launch_rtt_ms or s.exp_start_bitrate:  # an A/B test: record which arm this stream was
+            self.report.settings["experiment"] = {"launch_rtt_ms": s.exp_launch_rtt_ms, "start_bitrate": s.exp_start_bitrate}
         if console.psn_only:
             self.report.route = "away"  # even if it fails before a route is chosen
         self._away_restore: dict | None = None
@@ -658,20 +660,29 @@ class StreamSession:
         self.on_event({"type": "watchdog", "state": State.FAILED.value, "reason": text, "recoveries": 0, "inbound_kbps": 0,
                        "ending": self.report.ending().as_dict()})
 
+    def resolution_chosen(self) -> None:
+        """The user picked a resolution in the Control Center (applies at the next Reconnect)."""
+        self._res_chosen = True
+
     def reconnect(self) -> None:
         """Manual reconnect from the Control Center (also applies new settings)."""
         if self.watchdog is None:
             return
-        # A manual reconnect tries the chosen resolution again (the PS5 may
-        # allow it now, or the user picked a different one).
-        self._res_cap = None
+        # A reconnect tries a resolution the PS5 refused through PSN again only
+        # when the user picked one in the Control Center during this stream.
+        # A plain Reconnect (e.g. to restore a bitrate stuck low) keeps 1080p:
+        # retrying spent a whole failed connect every time (2 Dec, 15:30).
+        chosen = getattr(self, "_res_chosen", False)
+        self._res_chosen = False
         self._res_fallback_pending = False
-        if getattr(self.console, "refused_res_psn", 0):
-            self.console.refused_res_psn = 0  # the user asked again: try it
-            try:
-                self.cfg.save()
-            except OSError:
-                pass
+        if chosen:
+            self._res_cap = None
+            if getattr(self.console, "refused_res_psn", 0):
+                self.console.refused_res_psn = 0  # the user asked again: try it
+                try:
+                    self.cfg.save()
+                except OSError:
+                    pass
         wd = self.watchdog
         # Detach the old engine before asking it to quit: it exits cleanly
         # (code 0) within a few seconds, and if the watchdog saw that it would

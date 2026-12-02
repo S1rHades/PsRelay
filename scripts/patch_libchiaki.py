@@ -226,7 +226,76 @@ def patch_takion(src: Path) -> None:
     print("libchiaki: 2 MB stream receive buffer")
 
 
+# The PS5's own bitrate target. The console sends CONNECTIONQUALITY reports
+# carrying the rate its encoder is aiming for; libchiaki only logged them at
+# verbose level. Kept so the engine can show it and the stream summary can
+# tell a PS5 that lowered its target (2 Dec: stuck at ~11 Mbps for 21 minutes
+# with no loss) from a scene that simply needs little data.
+QUALITY_H_OLD = "	double measured_bitrate;\n} ChiakiStreamConnection;"
+QUALITY_H_NEW = ("	double measured_bitrate;\n"
+                 "	/* PSRelay: the PS5's latest CONNECTIONQUALITY report (0 until the first) */\n"
+                 "	uint32_t psrelay_target_bitrate;\n"
+                 "	double psrelay_quality_rtt;\n"
+                 "	uint64_t psrelay_quality_reports;\n"
+                 "} ChiakiStreamConnection;")
+QUALITY_C_OLD = "		tkproto_ConnectionQualityPayload q = msg.connection_quality_payload;\n"
+QUALITY_C_NEW = (QUALITY_C_OLD +
+                 "		if(q.has_target_bitrate) /* PSRelay */\n"
+                 "			stream_connection->psrelay_target_bitrate = q.target_bitrate;\n"
+                 "		if(q.has_rtt)\n"
+                 "			stream_connection->psrelay_quality_rtt = q.rtt;\n"
+                 "		stream_connection->psrelay_quality_reports++;\n")
+
+# Two experiment switches (off unless the engine sets them; see the engine's
+# exp_launch_rtt_ms / exp_start_bitrate): what the PS5 is told at the start
+# may make it cap the rate lower than PXPlay gets (~30 vs ~38 Mbps at 40).
+LAUNCH_OLD = "	launch_spec.rtt = session->rtt_us / 1000;"
+LAUNCH_NEW = ("	launch_spec.rtt = psrelay_launch_rtt_ms > 0 ? (unsigned)psrelay_launch_rtt_ms : session->rtt_us / 1000; /* PSRelay experiment */\n"
+              "	CHIAKI_LOGI(stream_connection->log, \"PSRelay: launch spec bwKbpsSent=%u mtu=%u rtt=%u (measured rtt %u ms)\",\n"
+              "		(unsigned)session->connect_info.video_profile.bitrate, (unsigned)session->mtu_in, (unsigned)launch_spec.rtt, (unsigned)(session->rtt_us / 1000));")
+LAUNCH_DECL_OLD = "#include <chiaki/launchspec.h>\n"
+LAUNCH_DECL_NEW = LAUNCH_DECL_OLD + "int psrelay_launch_rtt_ms = 0; /* PSRelay experiment: 0 = libchiaki's measured RTT */\n"
+
+START_OLD = ("		uint8_t bitrate[4] = { 0 };\n"
+             "		uint8_t bitrate_enc[4] = { 0 };")
+START_NEW = ("		uint8_t bitrate[4] = { 0 };\n"
+             "		if(psrelay_start_bitrate) /* PSRelay experiment: the real rate (kbps, little-endian) instead of zeros */\n"
+             "		{\n"
+             "			uint32_t kbps = session->connect_info.video_profile.bitrate;\n"
+             "			bitrate[0] = kbps & 0xff; bitrate[1] = (kbps >> 8) & 0xff; bitrate[2] = (kbps >> 16) & 0xff; bitrate[3] = (kbps >> 24) & 0xff;\n"
+             "		}\n"
+             "		uint8_t bitrate_enc[4] = { 0 };")
+START_DECL_OLD = "#include <chiaki/ctrl.h>\n"
+START_DECL_NEW = START_DECL_OLD + "int psrelay_start_bitrate = 0; /* PSRelay experiment: 0 = zeros, as libchiaki sends */\n"
+
+
+def _replace_once(p: Path, old: str, new: str, what: str) -> str:
+    text = p.read_text(encoding="utf-8")
+    if text.count(old) != 1:
+        sys.exit(f"patch_libchiaki: {what} not found in {p.name}")
+    text = text.replace(old, new)
+    p.write_text(text, encoding="utf-8")
+    return text
+
+
+def patch_quality(src: Path) -> None:
+    h = src / "lib" / "include" / "chiaki" / "streamconnection.h"
+    if "psrelay_target_bitrate" in h.read_text(encoding="utf-8"):
+        print("connection quality already kept")
+        return
+    _replace_once(h, QUALITY_H_OLD, QUALITY_H_NEW, "end of ChiakiStreamConnection")
+    c = src / "lib" / "src" / "streamconnection.c"
+    _replace_once(c, QUALITY_C_OLD, QUALITY_C_NEW, "CONNECTIONQUALITY handler")
+    _replace_once(c, LAUNCH_DECL_OLD, LAUNCH_DECL_NEW, "launchspec include")
+    _replace_once(c, LAUNCH_OLD, LAUNCH_NEW, "launch spec rtt")
+    ctrl = src / "lib" / "src" / "ctrl.c"
+    _replace_once(ctrl, START_DECL_OLD, START_DECL_NEW, "ctrl include")
+    _replace_once(ctrl, START_OLD, START_NEW, "RP-StartBitrate bytes")
+    print("libchiaki: the PS5's bitrate target is kept; launch-spec experiment switches added (off)")
+
+
 if __name__ == "__main__":
+    patch_quality(Path(sys.argv[1]))
     patch(Path(sys.argv[1]))
     patch_session(Path(sys.argv[1]))
     patch_takion(Path(sys.argv[1]))

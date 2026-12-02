@@ -278,3 +278,27 @@ def test_ceiling_watch_stays_quiet_when_the_ps5_recovers_or_the_scene_is_static(
         w = RateCeilingWatch()
         for s in [_stats(m, 0) for m in (25, 31)] + [_stats(2, 400)] + [_stats(m, 400) for m in after]:
             assert not w.feed(s)
+
+
+def test_ceiling_watch_uses_the_ps5_target_when_reported():
+    from psrelay.core.report import RateCeilingWatch
+    w = RateCeilingWatch()
+    st = lambda mbps, lost, tgt: {"mbps": mbps, "net_lost": lost, "ps_target": tgt}
+    # the measured rate dips in a menu, but the PS5's target stays high: not stuck
+    for s in [st(30, 0, 38000), st(2, 400, 30000)] + [st(1.5, 400, 37000)] * 30:
+        assert not w.feed(s)
+    # target held far below where it was, no loss for 2+ minutes: stuck (even in a quiet scene)
+    w = RateCeilingWatch()
+    seq = [st(30, 0, 38000), st(2, 400, 20000)] + [st(2.0, 400, 11000)] * 30
+    assert [w.feed(s) for s in seq].count(True) == 1
+
+
+def test_stats_and_summary_carry_the_ps5_target():
+    from psrelay.core.report import StreamReport, parse_stats
+    line = "STATS fps=59.8 mbps=28.1 loss=0.0000 lost=0 net_lost=0 rtt_ms=40 decode=hw res=1920x1080 out_h=0 ps_target=38000"
+    assert parse_stats(line)["ps_target"] == 38000
+    r = StreamReport("PS5")
+    for t in (38000, 38000, 11000, 11000, 11000):
+        r.feed_line(line.replace("ps_target=38000", f"ps_target={t}"))
+    d = r.summary()
+    assert d["ps_target_mbps"] == 11.0 and d["ps_target_min_mbps"] == 11.0

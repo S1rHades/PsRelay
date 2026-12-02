@@ -119,6 +119,10 @@ class RateCeilingWatch:
         mbps, lost = st.get("mbps"), st.get("net_lost")
         if mbps is None or lost is None:
             return False
+        # The PS5's own target (v1.46 engines), when it reports one: unlike the
+        # measured rate it doesn't dip in menus and quiet scenes.
+        if st.get("ps_target", 0) > 0:
+            mbps = st["ps_target"] / 1000.0
         delta = 0 if self.last_lost is None else lost - self.last_lost
         self.last_lost = lost
         if delta >= self.BURST:
@@ -147,6 +151,11 @@ def _p90(vals: list) -> float | None:
     return round(vals[min(len(vals) - 1, int(len(vals) * 0.9))], 1) if len(vals) >= 6 else None
 
 
+def _median(vals: list) -> float | None:
+    vals = sorted(vals)
+    return round(vals[len(vals) // 2], 1) if vals else None
+
+
 def _avg_playing(stats: list[dict], key: str) -> float | None:
     """Average over samples with a picture: before the first frame (fps 0) the
     engine has no latency to report, only connection set-up."""
@@ -167,7 +176,7 @@ def parse_stats(line: str) -> dict | None:
             except ValueError:
                 pass
         elif k in ("lost", "fec_fail", "hidden", "net_lost", "local_drop", "upscale", "skipped", "superseded", "unshown",
-                   "audio_underrun", "audio_drop", "out_h"):
+                   "audio_underrun", "audio_drop", "out_h", "ps_target"):
             out[k] = int(v) if v.lstrip("-").isdigit() else 0
         elif k in ("decode", "res"):
             out[k] = v
@@ -320,6 +329,10 @@ class StreamReport:
             "audio_underruns": int(last["audio_underrun"]) if "audio_underrun" in last else None,
             # "Upscale to": the size the picture was built at in the end (after any step-down), 0 = the screen's.
             "upscaled_to": int(last["out_h"]) if "out_h" in last else None,
+            # What the PS5 said it was aiming for (kbps -> Mbps), middle of the stream and lowest while playing.
+            "ps_target_mbps": _median([x["ps_target"] / 1000.0 for x in self.stats if x.get("ps_target", 0) > 0]),
+            "ps_target_min_mbps": (round(min(x["ps_target"] for x in self.stats if x.get("fps", 0) > 0 and x.get("ps_target", 0) > 0) / 1000.0, 1)
+                                   if any(x.get("fps", 0) > 0 and x.get("ps_target", 0) > 0 for x in self.stats) else None),
             "audio_dropped": int(last["audio_drop"]) if "audio_drop" in last else None,
             "local_dropped": int(last["local_drop"]) if "local_drop" in last else None,
             "unrepaired_per_min": round(int(last.get("fec_fail", 0)) / minutes, 2) if last and self.first_frame else None,
