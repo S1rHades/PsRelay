@@ -144,7 +144,17 @@ def _json(req, attempts: int = 3) -> dict:
             except Exception:
                 detail = ""
             log.warning("Sony %s answered HTTP %s %s", urllib.parse.urlparse(req.full_url).hostname, e.code, detail)
-            raise PSNError(f"Sony refused the sign-in ({e.code}{': ' + detail if detail else ''}). Try signing in again.") from e
+            # Only a refusal of the sign-in itself means signing in again helps.
+            if e.code >= 500 or e.code == 429:
+                if attempt < attempts and e.code != 429:
+                    last = e
+                    time.sleep(1.0 * attempt)
+                    continue
+                raise PSNError(f"Sony's servers are busy or down right now ({e.code}). Try again in a few minutes.") from e
+            if e.code in (400, 401, 403) and req.full_url.startswith(AUTH_BASE):
+                raise PSNError(f"Sony refused the sign-in ({e.code}{': ' + detail if detail else ''}). Try signing in again.") from e
+            raise PSNError(f"Sony answered with an error ({e.code}{': ' + detail if detail else ''}). Try again; "
+                           "if it keeps happening, sign in again in Settings → Consoles & Pairing.") from e
         except (urllib.error.URLError, TimeoutError, OSError) as e:
             last = e
             reason = getattr(e, "reason", e)
@@ -224,8 +234,19 @@ def list_consoles(access_token: str) -> list[dict]:
     return parse_device_list(_json(req))
 
 
+_REFRESH_LOCK = __import__("threading").Lock()
+
+
 def ensure_fresh(acc: Account, margin_s: float = 120) -> Account:
-    """Refresh the access token if it expires within `margin_s`; saves the result."""
+    """Refresh the access token if it expires within `margin_s`; saves the result.
+
+    One refresh at a time: a reconnect (watchdog thread) and the UI can both
+    ask, and Sony may replace the refresh token on each use."""
+    with _REFRESH_LOCK:
+        return _ensure_fresh(acc, margin_s)
+
+
+def _ensure_fresh(acc: Account, margin_s: float) -> Account:
     if acc.auth_token and acc.expires_at - margin_s > time.time():
         return acc
     if not acc.refresh_token:

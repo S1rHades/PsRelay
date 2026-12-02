@@ -52,7 +52,14 @@ class Api:
             "registered": s.registered,
             "streaming": bool(s.session and s.session.active),
             "controller": s.gamepad.battery if s.gamepad else None,
+            # Once: the settings file couldn't be read in full (a copy was kept).
+            "notice": self._take_load_problem(),
         }
+
+    def _take_load_problem(self) -> str:
+        cfg = self._shell.cfg
+        msg, cfg.load_problem = cfg.load_problem, ""
+        return msg
 
     def get_telemetry(self):
         s = self._shell
@@ -253,6 +260,15 @@ class Api:
         rec = hwcheck.recommend(report)
         return {"report": report.as_dict(), "recommended": _asdict(rec.settings), "current": _asdict(cfg.stream),
                 "reasons": rec.reasons, "warnings": rec.warnings}
+
+    def restore_defaults(self):
+        """Settings → System → Restore defaults: stream and reconnect settings
+        as on a new install, straight from the dataclasses (nothing forgotten)."""
+        cfg = self._shell.cfg
+        cfg.stream = StreamSettings().normalised()
+        cfg.watchdog = WatchdogSettings().normalised()
+        cfg.save()
+        return {"ok": True, "config": _config_for_ui(cfg)}
 
     def apply_settings(self, stream: dict):
         cfg = self._shell.cfg
@@ -567,6 +583,12 @@ class Shell:
             return {"ok": False, "error": "No update to install. Check for updates first."}
         if updater.install_dir() is None:
             return {"ok": False, "error": "You're running PSRelay from source. Update it with 'git pull' instead."}
+        # One install at a time: a second press while it re-checks or downloads
+        # would start another download into the same folder.
+        with self._update_lock:
+            if self.update.get("status") in ("downloading", "installing", "restarting"):
+                return {"ok": True}
+            self._set_update(status="downloading", progress=0.0, error="")
 
         def work():
             nonlocal rel
@@ -598,8 +620,10 @@ class Shell:
                     self._set_update(status="installing", progress=1.0)
                     new_build, carry = updater.stage(zip_path, d / "staging"), []
                 self._set_update(status="installing", progress=1.0)
-                updater.write_marker(d, rel.version)
                 updater.apply(new_build, d, carry)
+                # Only once the swap is under way: if apply() refused, the next
+                # start mustn't say "the last update didn't install".
+                updater.write_marker(d, rel.version)
             except updater.UpdateError as e:
                 self._set_update(status="error", error=str(e))
                 return

@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.40
+
+Stability fixes from a code review of PSRelay:
+- **Cancel while connecting really cancels.** Pressing Circle while PSRelay was still finding or waking the PS5, or signing in to PSN, didn't stop it: the stream started a few seconds later anyway. Pressing Connect again could then leave a second stream running unseen. Cancelling now stops it at whatever step it's on, with no error screen
+- **End Stream during a reconnect is safe.** If you ended the stream just as a reconnect was starting a new engine, that engine could keep running with nothing watching it, and PSRelay then said a stream was "already running"
+- **A damaged settings file can't lose your consoles.** Some damaged files stopped PSRelay from starting. Others were quietly replaced with defaults, and the next save overwrote your paired consoles. PSRelay now starts with defaults, keeps the old file as config.bad-<date>.json, and tells you. Settings are also saved one at a time
+- **Restore defaults asks first** (with Cancel highlighted), and now covers every streaming and reconnect setting, including Picture fit, Picture colour, the FSR options and volume
+- **The engine closes safely.** It now stops the PS5 session before closing sound and freeing the picture threads. Closing them in the wrong order could crash it while exiting, and the crash could look like a dropped stream and reconnect after you had ended it
+- **PSN reconnects:** a retried request no longer glues a half-received reply onto the next one. Requests that change something at Sony (starting a session) are retried only when they can't already have arrived, so retries can't create duplicate sessions. A busy Sony server is reported as that, not as "sign in again". Sign-in refreshes happen one at a time
+- **Updates:** PSRelay installed on another drive (e.g. D:) now updates. The new version is copied across, since Windows can't move a folder between drives, and the release test now checks exactly that. If an update has to roll back, your previous PSRelay always comes back. Pressing Install twice no longer starts two downloads. A release with missing checksums isn't installed. "The last update didn't install" no longer appears when nothing was installed
+- **1440p/4K after a refusal:** a manual Reconnect tries your chosen resolution again, instead of staying on the 1080p fallback for the rest of the session
+- The stream summary no longer blames a later failure on the reason an earlier, already-recovered drop ended
+
 ## v1.39
 
 - **Settings now keep Picture fit, Picture colour, FSR sharpness, the FSR noise filter and volume.** Saving Settings rebuilt the stream settings from an old list of options, so these five (all added recently) went back to their defaults: Stretch or Vivid didn't stick, and any Settings change reset the Control Center's volume to 100%. Settings now keeps every option, including ones added later

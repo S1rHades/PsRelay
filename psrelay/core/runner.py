@@ -214,6 +214,11 @@ class StreamSession:
         self.wifi = None  # Wi-Fi performance mode while the stream runs
         self._store = None
         self._res_cap: int | None = None  # the PS5 refused a higher resolution: stream at this instead
+        # Cancel while connecting: finding, waking and PSN sign-in take many
+        # seconds before the engine starts; stop() during them must stick.
+        self._cancelled = threading.Event()
+        self._lifecycle = threading.Lock()  # launch vs stop: one at a time
+        self._connecting = False
         self._res_fallback_pending = False
 
     # The PS5's own encoder ("Nagare"/"AvCap") can refuse 1440p or 4K (seen
@@ -238,7 +243,23 @@ class StreamSession:
         self.on_event({"type": "progress", "step": index, "steps": list(self.steps), "detail": detail})
 
     def start(self) -> None:
-        threading.Thread(target=self._start, name="psrelay-connect", daemon=True).start()
+        self._connecting = True  # counts as active from now (Connect can't start a second one)
+        threading.Thread(target=self._start_guarded, name="psrelay-connect", daemon=True).start()
+
+    def _start_guarded(self) -> None:
+        try:
+            self._start()
+        finally:
+            self._connecting = False
+
+    @property
+    def cancelled(self) -> bool:
+        c = getattr(self, "_cancelled", None)
+        return bool(c and c.is_set())
+
+    def _sleep(self, seconds: float) -> bool:
+        """Wait while connecting; False if the user cancelled meanwhile."""
+        return not self._cancelled.wait(seconds)
 
     def _start(self) -> None:
         """PSRelay's engine streams; chiaki-ng only pairs consoles (its saved
@@ -360,6 +381,15 @@ class StreamSession:
 
     def _launch(self, cmd: list[str], wd_settings, stdin_text=None) -> None:
         """stdin_text: a string, or a function returning one (called on every (re)start)."""
+        with self._lifecycle:
+            if self.cancelled:  # the user pressed Cancel while PSRelay was still connecting
+                from .applog import log
+
+                log.info("Connecting was cancelled before the engine started")
+                return
+            self._launch_locked(cmd, wd_settings, stdin_text)
+
+    def _launch_locked(self, cmd: list[str], wd_settings, stdin_text=None) -> None:
         name = "engine" if self.engine == "psrelay" else "chiaki"
         self.report.engine, self.report.route = self.engine, self.mode
         from .applog import log
@@ -400,13 +430,16 @@ class StreamSession:
         while time.monotonic() - start < self.WAKE_TIMEOUT_S:
             waited = int(time.monotonic() - start)
             self._step(3, f"Waking your PS5… {waited} s")
+            if self.cancelled:
+                return
             if network.console_awake(self.console.host) is True:
-                time.sleep(1.5)  # let Remote Play finish starting on the console
+                self._sleep(1.5)  # let Remote Play finish starting on the console
                 return
             if time.monotonic() - last_send > 5:
                 network.send_wakeup(self.console.host, cred)  # UDP can be lost: resend
                 last_send = time.monotonic()
-            time.sleep(1.0)
+            if not self._sleep(1.0):
+                return
         self.on_event({"type": "notice", "level": "warn", "text": "Your PS5 didn't wake within 30 s. Trying to connect anyway."})
 
     def _engine_extra(self) -> dict:
@@ -540,6 +573,10 @@ class StreamSession:
     def _fail(self, text: str) -> None:
         from .applog import log
 
+        if self.cancelled:  # the user already ended it: no failure screen
+            log.info("Connecting stopped (cancelled): %s", text)
+            return
+
         log.warning("Couldn't start the stream: %s", text)
         self.report.on_watchdog("failed", text, 0, 0)
         self.on_event({"type": "watchdog", "state": State.FAILED.value, "reason": text, "recoveries": 0, "inbound_kbps": 0,
@@ -549,6 +586,10 @@ class StreamSession:
         """Manual reconnect from the Control Center (also applies new settings)."""
         if self.watchdog is None:
             return
+        # A manual reconnect tries the chosen resolution again (the PS5 may
+        # allow it now, or the user picked a different one).
+        self._res_cap = None
+        self._res_fallback_pending = False
         wd = self.watchdog
         # Detach the old engine before asking it to quit: it exits cleanly
         # (code 0) within a few seconds, and if the watchdog saw that it would
@@ -576,10 +617,13 @@ class StreamSession:
             self._away_restore = None
 
     def stop(self) -> None:
+        self._cancelled.set()
         self.report.user_stopped = True
-        if self.watchdog is not None:
-            self.watchdog.stop_by_user()
-            self.watchdog.shutdown()
+        with self._lifecycle:  # an engine being launched right now is either done, or won't start
+            wd = self.watchdog
+        if wd is not None:
+            wd.stop_by_user()
+            wd.shutdown()
         set_own_priority(background=False)
         self._restore_away()
         self._stop_wifi()
@@ -591,6 +635,8 @@ class StreamSession:
 
     @property
     def active(self) -> bool:
+        if getattr(self, "_connecting", False) and not self.cancelled:
+            return True
         return self.watchdog is not None and self.watchdog.status.state in (
             State.STARTING,
             State.STREAMING,

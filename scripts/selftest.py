@@ -65,14 +65,19 @@ def run(skip_unblock: bool) -> int:
     return code
 
 
-def update_swap_test() -> bool:
+def update_swap_test(install_root: Path | None = None) -> bool:
     """End-to-end: install a copy, start it FROM its own folder (as a double-
-    click does), let it apply a staged update to itself, and check the swap."""
+    click does), let it apply a staged update to itself, and check the swap.
+
+    install_root: put the installed copy there instead of next to the updates
+    folder, e.g. on another drive (updates are unpacked on C: under
+    %LOCALAPPDATA%; PSRelay may live on D:)."""
     import shutil
     import tempfile
 
     tmp = Path(tempfile.mkdtemp(prefix="psrelay-update-"))
-    install = tmp / "apps" / "PSRelay"
+    root = Path(tempfile.mkdtemp(prefix="psrelay-install-", dir=install_root)) if install_root else tmp
+    install = root / "apps" / "PSRelay"
     updates = tmp / "updates"
     staged = updates / "staging" / "PSRelay"
     shutil.copytree(DIST, install)
@@ -140,6 +145,18 @@ def main() -> int:
         log("built-in streaming engine: starts")
     if not update_swap_test():
         return 1
+    # Installed on another drive than the updates folder (the runner's
+    # checkout is on D:, temp on C:): the new version must still go in.
+    import tempfile
+
+    other = Path.cwd()
+    if other.drive and other.drive.lower() != Path(tempfile.gettempdir()).drive.lower():
+        log(f"update test on another drive: installing under {other}")
+        if not update_swap_test(install_root=other):
+            log("FAIL: updating PSRelay on another drive")
+            return 1
+    else:
+        log("update test on another drive: skipped (only one drive here)")
     log("PASS")
     return 0
 

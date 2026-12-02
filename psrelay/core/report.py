@@ -159,6 +159,9 @@ class StreamReport:
     def feed_line(self, line: str) -> None:
         line = line.strip()
         if line.startswith("READY"):  # a new engine run
+            # Its own reason for ending, not the previous run's (a recovered
+            # earlier drop mustn't be blamed for a later failure).
+            self.quit_code, self.quit_text = None, ""
             self._run_pads = []
             self._base = {k: self._base.get(k, 0) + self._last.get(k, 0) for k in self.RUN_TOTALS}
             self._last = {}

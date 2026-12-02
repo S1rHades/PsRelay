@@ -177,6 +177,9 @@ def download(rel: Release, dest_dir: Path, token: str = "", progress: Callable[[
     if rel.asset_size and done != rel.asset_size:
         part.unlink(missing_ok=True)
         raise UpdateError("The download was incomplete. Try again.")
+    if not rel.sha256_api_url:
+        part.unlink(missing_ok=True)
+        raise UpdateError("This release has no checksum, so PSRelay won't install it. Try again later.")
     if rel.sha256_api_url:
         with _open(rel.sha256_api_url, token, "application/octet-stream") as r:
             expected = r.read().decode("ascii", "replace").split()[0].strip().lower()
@@ -233,6 +236,11 @@ def download_parts(rel: Release, dest_dir: Path, token: str = "", progress: Call
         return None
     with _open(rel.manifest_api_url, token, "application/octet-stream") as r:
         manifest = json.loads(r.read().decode("utf-8"))
+    # A release's parts list must name every part with its checksum.
+    ok = isinstance(manifest, dict) and isinstance(manifest.get("app"), dict) and isinstance(manifest.get("components", {}), dict)
+    parts = [manifest.get("app")] + list((manifest.get("components") or {}).values()) if ok else []
+    if not ok or any(not isinstance(m, dict) or not m.get("asset") or not m.get("sha256") for m in parts):
+        raise UpdateError("This release's list of parts is incomplete, so PSRelay won't install it. Try again later.")
     want, carry = plan_parts(manifest, installed_component_id)
     items = [("app", manifest["app"])] + [(n, manifest["components"][n]) for n in want]
     total = sum(int(m.get("size") or 0) for _, m in items) or 1
@@ -348,7 +356,15 @@ try {{
   }}
   if ($i -gt 2) {{ Log "install folder was busy; renamed after $($i - 1) tries" }}
   try {{
-    Move-Item -Path $new -Destination $install
+    # The update is unpacked under %LOCALAPPDATA% (drive C:). Windows
+    # PowerShell can't move a folder to another drive, so copy it there.
+    if ([IO.Path]::GetPathRoot($new) -ne [IO.Path]::GetPathRoot($install)) {{
+      Log "PSRelay is on another drive: copying the new version"
+      Copy-Item -Path $new -Destination $install -Recurse
+      Remove-Item -Recurse -Force $new -ErrorAction SilentlyContinue
+    }} else {{
+      Move-Item -Path $new -Destination $install
+    }}
     foreach ($c in {carry_ps}) {{
       $from = Join-Path $old $c
       if ((Test-Path $from) -and -not (Test-Path (Join-Path $install $c))) {{
@@ -364,7 +380,17 @@ try {{
       $moved = Join-Path $install $c
       if ((Test-Path $moved) -and -not (Test-Path (Join-Path $old $c))) {{ Move-Item -Path $moved -Destination (Join-Path $old $c) }}
     }}
-    if (Test-Path $install) {{ Remove-Item -Recurse -Force $install }}
+    # Clear the half-installed folder, retrying while something (antivirus,
+    # WebView2) still holds a file; if it won't go, move it aside. Either way
+    # the old PSRelay always comes back.
+    for ($j = 1; $j -le 10 -and (Test-Path $install); $j++) {{
+      try {{ Remove-Item -Recurse -Force $install }} catch {{ Start-Sleep -Milliseconds 500 }}
+    }}
+    if (Test-Path $install) {{
+      $aside = $install + '.failed-' + (Get-Date -Format 'yyyyMMdd-HHmmss')
+      Rename-Item -Path $install -NewName (Split-Path $aside -Leaf)
+      Log "couldn't remove the failed install; moved it to $aside"
+    }}
     Rename-Item -Path $old -NewName (Split-Path $install -Leaf)
     throw
   }}

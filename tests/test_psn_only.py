@@ -57,3 +57,20 @@ def test_psn_only_console_found_at_home_asks_to_link_once(monkeypatch):
 def test_psn_only_console_needs_psn(monkeypatch):
     s, launched, _, events, _ = run_psn_only(monkeypatch, [], signed_in=False)
     assert not launched and "Sign in to PSN" in events[-1]["reason"]
+
+
+def test_sony_server_errors_arent_blamed_on_the_sign_in(monkeypatch):
+    import io, urllib.error, urllib.request
+    import pytest
+    from psrelay.core import psn
+    calls = []
+
+    def fail(req, timeout=0):
+        calls.append(1)
+        raise urllib.error.HTTPError(req.full_url, 503, "busy", {}, io.BytesIO(b"{}"))
+    monkeypatch.setattr(urllib.request, "urlopen", fail)
+    monkeypatch.setattr(psn.time, "sleep", lambda s: None)
+    req = urllib.request.Request("https://web.np.playstation.com/api/x")
+    with pytest.raises(psn.PSNError) as e:
+        psn._json(req)
+    assert "busy or down" in str(e.value) and len(calls) > 1   # retried, then a server message

@@ -38,6 +38,7 @@
       controller_info: async () => mapInfo,
       start_remap: async (key) => { setTimeout(() => { const r = mapInfo.rows.find((x) => x.key === key); r.now = "Circle"; r.custom = true; mapInfo.customised = true; emit({ type: "remap", ok: true, button: key, info: mapInfo }); }, 900); return { ok: true }; },
       cancel_remap: async () => true,
+      restore_defaults: async () => ({ ok: true, config: cfg }),
       reset_mapping: async () => { mapInfo.rows.forEach((r) => { r.custom = false; r.now = r.label; }); mapInfo.customised = false; return { ok: true, info: mapInfo }; },
       add_psn_console: async (name, duid) => { await new Promise((r) => setTimeout(r, 500)); if (!cfg.consoles.some((c) => c.duid === duid)) cfg.consoles.push({ name, host: "", nickname: name, duid }); return { ok: true, nickname: name, config: cfg }; },
       set_fullscreen: async (on) => { cfg.fullscreen = on; return { ok: true, fullscreen: on, config: cfg }; },

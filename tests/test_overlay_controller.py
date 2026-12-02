@@ -115,6 +115,7 @@ def test_install_takes_the_newest_release_not_the_one_found_at_startup(tmp_path,
     old = SimpleNamespace(version="1.34", as_dict=lambda: {"version": "1.34"})
     new = SimpleNamespace(version="1.35", as_dict=lambda: {"version": "1.35"})
     sh.update["_rel"] = old
+    sh._update_lock = th.Lock()
     got = []
     monkeypatch.setattr(updater, "check", lambda token="": (new, True))
     monkeypatch.setattr(updater, "install_dir", lambda: tmp_path)
@@ -152,3 +153,46 @@ def test_settings_save_keeps_every_stream_setting(tmp_path, monkeypatch):
     after = asdict(sh.cfg.stream)
     assert {k: v for k, v in after.items() if k != "bitrate_mbps"} == {k: v for k, v in before.items() if k != "bitrate_mbps"}
     assert set(asdict(StreamSettings())) == set(got)
+
+
+def test_restore_defaults_covers_every_stream_setting(monkeypatch):
+    from dataclasses import asdict
+    from psrelay.core.config import AppConfig, StreamSettings, WatchdogSettings
+    from psrelay.ui.app import Api
+    sh = SimpleNamespace(cfg=AppConfig())
+    monkeypatch.setattr(sh.cfg, "save", lambda: None)
+    sh.cfg.stream.fit, sh.cfg.stream.color, sh.cfg.stream.fsr_denoise, sh.cfg.stream.volume = "stretch", "vivid", False, 30
+    sh.cfg.watchdog.stall_timeout_s = 9
+    api = Api.__new__(Api)
+    api._shell = sh
+    assert api.restore_defaults()["ok"]
+    assert asdict(sh.cfg.stream) == asdict(StreamSettings().normalised())
+    assert asdict(sh.cfg.watchdog) == asdict(WatchdogSettings().normalised())
+
+
+def test_second_install_press_doesnt_start_another_download(tmp_path, monkeypatch):
+    import threading as th
+    from psrelay.core import updater
+    from psrelay.ui.app import Shell
+    sh, _, _ = _cc_shell(tmp_path, monkeypatch)
+    sh.session = None
+    sh.update = {"_rel": SimpleNamespace(version="9.9", as_dict=lambda: {})}
+    sh._update_lock = th.Lock()
+    sh._push = lambda w, p: None
+    monkeypatch.setattr(updater, "install_dir", lambda: tmp_path)
+    started = []
+    monkeypatch.setattr(th, "Thread", lambda target, **k: SimpleNamespace(start=lambda: started.append(target)))
+    Shell.install_update(sh)
+    Shell.install_update(sh)          # pressed again while the first is running
+    assert len(started) == 1
+
+
+def test_parts_without_checksums_are_refused(monkeypatch, tmp_path):
+    import io, json
+    import pytest
+    from psrelay.core import updater
+    rel = SimpleNamespace(manifest_api_url="m", assets={"a.zip": ("u", 1)})
+    bad = {"app": {"asset": "a.zip", "size": 1}, "components": {}}
+    monkeypatch.setattr(updater, "_open", lambda *a, **k: io.BytesIO(json.dumps(bad).encode()))
+    with pytest.raises(updater.UpdateError):
+        updater.download_parts(rel, tmp_path)

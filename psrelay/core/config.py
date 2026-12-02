@@ -177,15 +177,47 @@ class AppConfig:
     last_console: int = 0
 
     # ---- persistence -------------------------------------------------------
+    # Set when config.json couldn't be read in full: a copy was kept and the
+    # app says so once (never silently start over and overwrite the consoles).
+    load_problem: str = field(default="", repr=False, compare=False)
+
     @classmethod
     def load(cls, path: Path | None = None) -> "AppConfig":
         path = path or app_dir() / "config.json"
         try:
-            raw = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return cls()
-        if not isinstance(raw, dict):
-            return cls()
+            text = path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return cls()  # first run
+        except OSError as e:
+            cfg = cls()
+            cfg.load_problem = f"PSRelay couldn't read its settings file ({e.strerror or e}). It's using the defaults for now."
+            return cfg
+        try:
+            raw = json.loads(text)
+            if not isinstance(raw, dict):
+                raise ValueError("not a settings object")
+            cfg = cls._from_raw(raw)
+        except Exception as e:  # damaged or hand-edited file: keep it, start with defaults
+            cfg = cls()
+            kept = _keep_bad_copy(path)
+            cfg.load_problem = ("PSRelay's settings file was damaged, so it started with default settings. "
+                                f"The old file was kept as {kept.name if kept else 'config.json'}.")
+            try:
+                from .applog import log
+
+                log.warning("config.json couldn't be read (%s): kept as %s", e, kept)
+            except Exception:
+                pass
+            return cfg
+        dropped = [d for d in raw.get("consoles") or [] if isinstance(d, dict)] if isinstance(raw.get("consoles"), list) else []
+        if len(dropped) > len(cfg.consoles):
+            kept = _keep_bad_copy(path)
+            cfg.load_problem = (f"{len(dropped) - len(cfg.consoles)} saved console(s) had an address PSRelay can't use any more "
+                                f"and aren't shown. The old settings were kept as {kept.name if kept else 'config.json'}.")
+        return cfg
+
+    @classmethod
+    def _from_raw(cls, raw: dict) -> "AppConfig":
         cfg = cls()
         cfg.chiaki_path = str(raw.get("chiaki_path", ""))
         extra = raw.get("chiaki_extra_args", cfg.chiaki_extra_args)
@@ -202,23 +234,56 @@ class AppConfig:
         if "recovery" not in st and st.get("hide_broken") is False:
             st = {**st, "recovery": "off"}  # "Hide broken frames: Off" from before v1.22
         cfg.stream = _load_dc(StreamSettings, st).normalised()
-        if int(raw.get("config_version", 1) or 1) < 2 and cfg.stream.hw_decoder == "d3d11va":
+        try:
+            version = int(raw.get("config_version", 1) or 1)
+        except (TypeError, ValueError):
+            version = 1
+        if version < 2 and cfg.stream.hw_decoder == "d3d11va":
             cfg.stream.hw_decoder = "auto"  # v1 default, not a user choice
         cfg.watchdog = _load_dc(WatchdogSettings, raw.get("watchdog")).normalised()
         cfg.controls = _load_dc(ControlsSettings, raw.get("controls")).normalised()
-        cfg.consoles = [c for c in (Console.from_dict(d) for d in raw.get("consoles", []) if isinstance(d, dict)) if c]
+        consoles = raw.get("consoles")
+        cfg.consoles = [c for c in (Console.from_dict(d) for d in (consoles if isinstance(consoles, list) else []) if isinstance(d, dict)) if c]
         cfg.last_console = clamp(raw.get("last_console", 0), 0, max(0, len(cfg.consoles) - 1), 0)
         return cfg
 
     def save(self, path: Path | None = None) -> None:
         path = path or app_dir() / "config.json"
         path.parent.mkdir(parents=True, exist_ok=True)
-        data = json.dumps(asdict(self), indent=2)
+        data = {k: v for k, v in asdict(self).items() if k != "load_problem"}
+        text = json.dumps(data, indent=2)
         # Atomic write: a crash mid-save must never leave a half-written config.
-        fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".config-", suffix=".json")
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(data)
-        os.replace(tmp, path)
+        # One save at a time (UI threads and the Control Center can both save).
+        with _SAVE_LOCK:
+            fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".config-", suffix=".json")
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
+                    f.write(text)
+                os.replace(tmp, path)
+            except BaseException:
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
+                raise
+
+
+import threading as _threading
+
+_SAVE_LOCK = _threading.Lock()
+
+
+def _keep_bad_copy(path: Path) -> Path | None:
+    """Copy a settings file PSRelay couldn't fully read next to it, once per load."""
+    import shutil
+    import time as _time
+
+    dest = path.with_name(f"config.bad-{_time.strftime('%Y%m%d-%H%M%S')}.json")
+    try:
+        shutil.copy2(path, dest)
+        return dest
+    except OSError:
+        return None
 
 
 def _load_dc(cls, raw):

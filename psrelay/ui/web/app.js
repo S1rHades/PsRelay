@@ -331,10 +331,23 @@
       updateHero($(`#card-${S.focusIndex}`) || $("#card-add"));
     }, 350);
   }
+  // Asks first, then resets every stream and reconnect setting to what a new
+  // install has (the defaults come from PSRelay itself, so new settings are
+  // always included). Consoles, controls and appearance are kept.
   function resetDefaults() {
-    S.cfg.stream = { bitrate_mbps: 30, resolution: 1080, fps: 60, codec: "h265", hw_decoder: "auto", mtu: null, engine: "psrelay", pacing: "adaptive", upscale: "sharp", hide_broken: true, overlay: "off", recovery: "smart", present: "smooth", boost: true, wifi_mode: true };
-    S.cfg.watchdog = { ...S.cfg.watchdog, stall_timeout_s: 4, handshake_timeout_s: 25, max_recoveries: 3 };
-    save(); rerender("st"); rerender("adv");
+    const m = $("#modal-options");
+    m.innerHTML = `<h2>Restore default settings?</h2><p>Streaming and reconnect settings go back to how they were when PSRelay was installed. Your consoles, PSN sign-in, button mapping and appearance stay as they are.</p>
+      <div class="actions"><span class="btn danger" data-focus id="rd-yes">Restore Defaults</span><span class="btn" data-focus id="rd-no">Cancel</span></div>`;
+    $("#rd-no", m).addEventListener("confirm", () => closeModal(m));
+    $("#rd-yes", m).addEventListener("confirm", async () => {
+      const r = await api.restore_defaults();
+      closeModal(m);
+      if (!r || !r.ok) return toast((r && r.error) || "Couldn't restore the defaults.", "warn");
+      S.cfg = r.config; rerender("st"); rerender("adv");
+      toast("Default settings restored");
+    });
+    openModal(m, { prompts: [["cross", "Select"], ["circle", "Back"]], onBack: () => closeModal(m) });
+    NAV.setFocus($("#rd-no", m), { instant: true }); // a stray Cross mustn't wipe settings
   }
 
   // ------------------------------------------------------- settings page
@@ -1092,6 +1105,7 @@
     const st = await api.get_state();
     S.cfg = st.config; THEME.apply(S.cfg); paintFs(); S.registered = st.registered; S.chiakiFound = st.chiaki_found; S.chiakiBundled = !!st.chiaki_bundled;
     $("#app-version").textContent = `v${st.version}`;
+    if (st.notice) setTimeout(() => toast(st.notice, "warn", 9000), 1200);
     if (api.get_update_state) { try { S.update = await api.get_update_state(); } catch {} }
     S.focusIndex = Math.min(S.cfg.last_console || 0, Math.max(0, S.cfg.consoles.length - 1));
     renderConsoles();

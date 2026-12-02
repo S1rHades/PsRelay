@@ -65,3 +65,38 @@ def test_chiaki_ng_decoder_choices_mean_hardware_for_psrelays_engine(tmp_path):
         assert c.stream.hw_decoder == "auto" and c.stream.engine == "psrelay"
     p.write_text(json.dumps({"config_version": 2, "stream": {"hw_decoder": "none"}}))
     assert AppConfig.load(p).stream.hw_decoder == "none"
+
+
+def test_damaged_settings_file_is_kept_and_reported(tmp_path):
+    from psrelay.core.config import AppConfig
+    p = tmp_path / "config.json"
+    for bad in ('{"consoles": null}', '{"config_version": "x"}', '{"stream": {"bitrate_mbps": "lots"}}'):
+        p.write_text(bad, encoding="utf-8")
+        cfg = AppConfig.load(p)  # must not raise
+        assert isinstance(cfg.consoles, list)
+    p.write_text('{"consoles": [{"name": "PS5", "nickname": "PS5-1", "host": "192.168.1.20"}], "accent":', encoding="utf-8")
+    cfg = AppConfig.load(p)
+    assert cfg.load_problem and "damaged" in cfg.load_problem
+    kept = list(tmp_path.glob("config.bad-*.json"))
+    assert kept and "PS5-1" in kept[0].read_text(encoding="utf-8")   # the consoles are still on disk
+
+
+def test_console_with_an_unusable_address_is_kept_in_a_copy(tmp_path):
+    import json
+    from psrelay.core.config import AppConfig
+    p = tmp_path / "config.json"
+    p.write_text(json.dumps({"consoles": [{"name": "A", "nickname": "A", "host": "192.168.1.20"},
+                                          {"name": "B", "nickname": "B", "host": "not a host!!"}]}), encoding="utf-8")
+    cfg = AppConfig.load(p)
+    assert [c.name for c in cfg.consoles] == ["A"] and "1 saved console" in cfg.load_problem
+    assert list(tmp_path.glob("config.bad-*.json"))
+
+
+def test_save_never_writes_the_notice_and_leaves_no_temp_files(tmp_path):
+    import json
+    from psrelay.core.config import AppConfig
+    cfg = AppConfig()
+    cfg.load_problem = "x"
+    cfg.save(tmp_path / "config.json")
+    assert "load_problem" not in json.loads((tmp_path / "config.json").read_text())
+    assert not list(tmp_path.glob(".config-*"))

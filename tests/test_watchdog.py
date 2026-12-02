@@ -260,3 +260,36 @@ def test_stop_by_user_detaches_before_killing():
     run(wd, clock, 3)
     wd.stop_by_user()
     assert seen == [None] and wd.status.state == State.STOPPED
+
+
+def test_end_while_an_engine_is_starting_never_leaves_it_running():
+    """End pressed while a reconnect is launching a new engine (PSN can take seconds)."""
+    import threading
+    from psrelay.core.config import WatchdogSettings
+
+    started = threading.Event()
+    release = threading.Event()
+    killed, launched = [], []
+
+    class P:
+        def poll(self): return None
+        def inbound_bytes(self): return None
+        def is_hung(self): return False
+
+    def slow_launch():
+        started.set()
+        release.wait(2)
+        p = P()
+        launched.append(p)
+        return p
+
+    wd = Watchdog(WatchdogSettings(), slow_launch, killed.append)
+    t = threading.Thread(target=wd.start)
+    t.start()
+    assert started.wait(2)
+    wd.stop_by_user()            # while the engine is still starting
+    release.set()
+    t.join(2)
+    assert launched and killed == launched and wd.handle is None
+    wd.tick()
+    assert len(launched) == 1    # nothing restarts it

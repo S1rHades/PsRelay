@@ -35,7 +35,13 @@ from pathlib import Path
 
 HELPER = r'''
 /* ---- PSRelay: resilient requests to Sony's PSN servers (scripts/patch_libchiaki.py) ---- */
-static CURLcode psrelay_perform(CURL *curl)
+/* resp_size: the call's reply length (cleared before a retry, so a reply cut
+   off mid-way isn't glued to the next one), or NULL. is_post: a request that
+   changes something at Sony (create/start a session, send a message): it is
+   retried only when it can't have reached Sony: the connection never opened,
+   or it stalled on a reused connection (the silently-dead kind this retry is
+   for), never after a fresh connection that may have delivered it. */
+static CURLcode psrelay_perform(CURL *curl, size_t *resp_size, int is_post)
 {
     curl_easy_setopt(curl, CURLOPT_IPRESOLVE, (long)CURL_IPRESOLVE_V4);
 #ifdef CURLSSLOPT_REVOKE_BEST_EFFORT
@@ -57,11 +63,21 @@ static CURLcode psrelay_perform(CURL *curl)
             curl_easy_setopt(curl, CURLOPT_FORBID_REUSE, 1L);
             fprintf(stderr, "[psrelay] PSN request retry %d/3 after: %s\n", attempt, curl_easy_strerror(res));
         }
+        if(resp_size)
+            *resp_size = 0;
         res = curl_easy_perform( curl ); /* spaced: not rewritten below */
-        if(res != CURLE_OPERATION_TIMEDOUT && res != CURLE_COULDNT_CONNECT && res != CURLE_SEND_ERROR
-            && res != CURLE_RECV_ERROR && res != CURLE_SSL_CONNECT_ERROR && res != CURLE_GOT_NOTHING
-            && res != CURLE_COULDNT_RESOLVE_HOST)
+        int never_sent = res == CURLE_COULDNT_CONNECT || res == CURLE_COULDNT_RESOLVE_HOST || res == CURLE_SSL_CONNECT_ERROR;
+        int retryable = never_sent || res == CURLE_OPERATION_TIMEDOUT || res == CURLE_SEND_ERROR
+            || res == CURLE_RECV_ERROR || res == CURLE_GOT_NOTHING;
+        if(!retryable)
             break;
+        if(is_post && !never_sent)
+        {
+            long new_conns = 1;
+            curl_easy_getinfo(curl, CURLINFO_NUM_CONNECTS, &new_conns);
+            if(new_conns != 0) /* a fresh connection: Sony may have it already */
+                break;
+        }
     }
     return res;
 }
@@ -88,7 +104,15 @@ def patch(src: Path) -> int:
             context = "\n".join(lines[max(0, i - 6):i])
             if "websocket_thread_func" in context:
                 continue
-            lines[i] = line.replace("curl_easy_perform(curl)", "psrelay_perform(curl)")
+            # This call's function: from its opening line to here.
+            start = i
+            while start > 0 and not (lines[start].startswith(("static ", "CHIAKI_EXPORT ")) and "(" in lines[start]):
+                start -= 1
+            body = "\n".join(lines[start:i])
+            has_buf = "HttpResponseData response_data" in body and "CURLOPT_WRITEDATA, (void*)&response_data" in body
+            is_post = "CURLOPT_POSTFIELDS" in body or "CURLOPT_CUSTOMREQUEST" in body
+            lines[i] = line.replace("curl_easy_perform(curl)",
+                                    f"psrelay_perform(curl, {'&response_data.size' if has_buf else 'NULL'}, {int(is_post)})")
             replaced += 1
     if replaced != 11:
         sys.exit(f"patch_libchiaki: expected 11 PSN requests, found {replaced}")

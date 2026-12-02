@@ -104,10 +104,12 @@ class Watchdog:
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._lock = threading.RLock()  # tick() vs start() from the UI thread
+        self._stopped = False  # the user ended it: never (re)start an engine after this
 
     # ---- public API --------------------------------------------------------
     def start(self) -> None:
         with self._lock:
+            self._stopped = False
             # A back-off relaunch may have just spawned one: never leave it orphaned.
             old, self.handle = self.handle, None
             self._fault_times.clear()
@@ -117,9 +119,15 @@ class Watchdog:
             self._kill(old)
 
     def stop_by_user(self) -> None:
+        # Set first, without waiting: an engine the watchdog thread is starting
+        # right now (a reconnect through PSN can take seconds) sees it and is
+        # stopped as soon as it exists, instead of running with nothing
+        # watching it.
+        self._stopped = True
+        with self._lock:
+            h, self.handle = self.handle, None
         # Detach before killing: a graceful quit takes a few seconds, and the
         # watchdog thread must not see that exit and act on it meanwhile.
-        h, self.handle = self.handle, None
         if h is not None:
             self._kill(h)  # its last stats arrive before the summary is built
         self._set(State.STOPPED, "Stream ended")
@@ -149,6 +157,8 @@ class Watchdog:
             self._tick()
 
     def _tick(self) -> None:
+        if self._stopped:
+            return
         now = self._clock()
         st = self.status.state
 
@@ -236,11 +246,16 @@ class Watchdog:
         self._hung_since = None
         self.status.inbound_kbps = 0.0
         try:
-            self.handle = self._launch()
+            h = self._launch()
         except Exception as e:  # missing exe, permissions...
             self.handle = None
             self._set(State.FAILED, f"Couldn't start the streaming engine: {e}")
             return
+        if self._stopped:  # ended while it was starting: don't leave it running
+            self._kill(h)
+            self.handle = None
+            return
+        self.handle = h
         self._started_at = self._clock()
         label = "Reconnecting" if self.status.recoveries else "Connecting"
         self._set(State.STARTING, label)

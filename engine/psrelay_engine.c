@@ -221,6 +221,10 @@ static volatile LONG64 video_bytes_1s; // ... since the last performance strip u
 static ChiakiSession session;
 static bool session_started;
 static atomic_bool session_running;
+// Set by the main thread once the PS5 session is stopped and joined: only
+// then may the input thread close the sound device (libchiaki's audio thread
+// calls audio_frame_cb until the session has stopped).
+static HANDLE session_done;
 static ChiakiFfmpegDecoder decoder;
 static bool hw_decode;
 
@@ -2651,6 +2655,8 @@ static DWORD WINAPI input_thread(LPVOID arg)
 			SDL_GameControllerRumble(pads[i], 0, 0, 0);
 			SDL_GameControllerClose(pads[i]);
 		}
+	if(session_done)
+		WaitForSingleObject(session_done, 20000);
 	if(audio_dev)
 		SDL_CloseAudioDevice(audio_dev);
 	SDL_Quit();
@@ -3202,6 +3208,7 @@ int main(int argc, char **argv)
 	else
 	{
 		sdl_ready = CreateEventW(NULL, TRUE, FALSE, NULL);
+		session_done = CreateEventW(NULL, TRUE, FALSE, NULL);
 		it = CreateThread(NULL, 0, input_thread, NULL, 0, NULL);
 		SetThreadPriority(it, THREAD_PRIORITY_ABOVE_NORMAL);
 		WaitForSingleObject(sdl_ready, 5000); // sound and controllers ready before the stream
@@ -3218,23 +3225,44 @@ int main(int argc, char **argv)
 	SetEvent(frame_event);
 	if(connecting_psn && holepunch)
 		chiaki_holepunch_main_thread_cancel(holepunch, true);
-	if(st)
-		WaitForSingleObject(st, 15000);
-	if(session_running)
+	// Shutdown order matters: stop the PS5 session first (its threads call
+	// into sound and the decode queue), then the decode and render threads,
+	// and only then free what they use. If something doesn't finish in time,
+	// skip freeing what it might still be using: the process is exiting, and
+	// a crash here would look like a failed stream (and could reconnect).
+	bool stuck = false;
+	if(st && WaitForSingleObject(st, 15000) == WAIT_TIMEOUT)
+	{
+		fprintf(stderr, "[psrelay] shutdown: the connection thread didn't finish\n");
+		stuck = true;
+	}
+	bool was_running = atomic_exchange(&session_running, false); // no more keyframe requests from here
+	if(was_running && !stuck)
 	{
 		chiaki_session_stop(&session);
 		chiaki_session_join(&session);
+	}
+	WakeAllConditionVariable(&dq_cond);
+	if(WaitForSingleObject(dt, 3000) == WAIT_TIMEOUT || WaitForSingleObject(rt, 3000) == WAIT_TIMEOUT)
+	{
+		fprintf(stderr, "[psrelay] shutdown: the picture threads didn't finish\n");
+		stuck = true;
+	}
+	if(session_done)
+		SetEvent(session_done); // sound can close now
+	if(it)
+		WaitForSingleObject(it, 2000);
+	if(stuck)
+	{
+		fprintf(stderr, "[psrelay] shutdown: skipping cleanup and exiting\n");
+		fflush(stderr);
+		return exit_code;
 	}
 	if(session_started)
 	{
 		chiaki_session_fini(&session);
 		chiaki_opus_decoder_fini(&opus);
 	}
-	if(it)
-		WaitForSingleObject(it, 2000);
-	WakeAllConditionVariable(&dq_cond);
-	WaitForSingleObject(dt, 3000);
-	WaitForSingleObject(rt, 3000);
 	if(latest.frame)
 		av_frame_free(&latest.frame);
 	chiaki_ffmpeg_decoder_fini(&decoder);

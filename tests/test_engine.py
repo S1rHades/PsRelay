@@ -252,3 +252,33 @@ def test_ps5_refusing_1440p_reconnects_at_1080p_without_using_a_reconnect():
     assert any(e.get("type") == "notice" and "1440p" in e["text"] for e in events)
     s._engine_line("QUIT 2 Nagare did not init! AvCap failed\n")   # at 1080p too: a normal failure now
     assert s._res_cap == 1080
+
+
+def test_cancel_while_waking_the_ps5_stops_before_the_engine_starts(monkeypatch):
+    import threading
+    from psrelay.core import runner
+    from psrelay.core.config import AppConfig, Console
+
+    events = []
+    s = runner.StreamSession(AppConfig(), Console("PS5", "192.168.1.20", "PS5-1"), events.append)
+    monkeypatch.setattr(runner.chiaki, "wake_credential", lambda key: "cred", raising=False)
+    monkeypatch.setattr(s, "_registered_host", lambda: {"regist_key": "x"})
+
+    class Net:
+        def send_wakeup(self, host, cred): pass
+        def console_awake(self, host): return False
+
+    launched = []
+    monkeypatch.setattr(s, "_launch_locked", lambda *a, **k: launched.append(a))
+    s._connecting = True
+    assert s.active
+    t = threading.Thread(target=lambda: (s._wake(Net()), s._launch(["engine.exe"], None)))
+    t.start()
+    time.sleep(0.2)
+    s.stop()                     # Circle on "Waking your PS5…"
+    t.join(3)
+    assert not t.is_alive() and not launched
+    s._connecting = False
+    assert not s.active
+    s._fail("PS5 didn't answer")
+    assert not any(e.get("state") == "failed" for e in events)  # no failure screen after a cancel
