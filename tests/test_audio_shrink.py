@@ -28,16 +28,22 @@ CUSHION_MAIN = r"""
 int main(void){
   int ok = 1;
   AudioCushion a = {0};
-  ok &= audio_cushion_ms(&a, 0) == 40.0;                 /* starts at 40 ms */
-  audio_cushion_dropout(&a, 1000); ok &= a.target == 60.0;
-  audio_cushion_dropout(&a, 2000); ok &= a.target == 80.0;
-  audio_cushion_dropout(&a, 3000); audio_cushion_dropout(&a, 4000);
-  ok &= a.target == 100.0;                               /* capped */
-  ok &= audio_cushion_ms(&a, 30000) == 100.0;            /* not yet a quiet minute */
-  ok &= audio_cushion_ms(&a, 64000) == 90.0;             /* a quiet minute: -10 */
-  ok &= audio_cushion_ms(&a, 65000) == 90.0;             /* at most 10 a minute */
-  double t = 64000; for(int i = 0; i < 10; i++){ t += 60000; audio_cushion_ms(&a, t); }
+  ok &= audio_cushion_ms(&a, 0) == 80.0;                 /* starts at 80 ms (bumpy start) */
+  ok &= audio_cushion_ms(&a, 59000) == 80.0;             /* held for the first minute */
+  ok &= audio_cushion_ms(&a, 60000) == 70.0;             /* then eases toward 40 */
+  audio_cushion_dropout(&a, 61000); ok &= a.target == 90.0;   /* +20 per dropout */
+  audio_cushion_dropout(&a, 62000); ok &= a.target == 100.0;
+  audio_cushion_dropout(&a, 63000); ok &= a.target == 100.0; /* capped */
+  ok &= audio_cushion_ms(&a, 122000) == 100.0;           /* not yet a quiet minute */
+  ok &= audio_cushion_ms(&a, 123000) == 90.0;            /* a quiet minute: -10 */
+  ok &= audio_cushion_ms(&a, 124000) == 90.0;            /* at most 10 a minute */
+  double t = 123000; for(int i = 0; i < 10; i++){ t += 60000; audio_cushion_ms(&a, t); }
   ok &= a.target == 40.0;                                /* back to 40, never below */
+  audio_cushion_gap(&a, 97.0, t);                        /* a 97 ms pause in delivery */
+  ok &= fabs(audio_cushion_ms(&a, t + 1) - 58.2) < 0.01; /* floor 60% of it, at once */
+  t += 120000 + 60000; audio_cushion_gap(&a, 20.0, t);   /* 2 min later only short pauses */
+  for(int i = 0; i < 4; i++){ t += 60000; audio_cushion_ms(&a, t); }
+  ok &= a.target == 40.0;                                /* eases back to 40 */
   int16_t b[2*480]; for(int i = 0; i < 2*480; i++) b[i] = 10000;
   audio_fade_in(b, 480, 2, 240);
   ok &= b[0] == 0 && b[1] == 0 && b[2*120] > 4000 && b[2*120] < 6000 && b[2*300] == 10000;

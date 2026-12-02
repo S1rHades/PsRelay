@@ -2635,25 +2635,59 @@ static size_t audio_resample_stream(AudioResampler *r, const int16_t *in, size_t
 // what viewers notice (ITU-R BT.1359).
 #define AUDIO_CUSHION_MIN 40.0
 #define AUDIO_CUSHION_MAX 100.0
-typedef struct { double target, last_dropout, last_step; } AudioCushion;
+// The first seconds are the bumpiest (the stream settling, the first
+// keyframes, the drawing set up): 2 Dec, v1.51 at 30 fps had its only two
+// dropouts there. So it starts at 80 ms and only eases toward 40 after a
+// clean minute (v1.52).
+#define AUDIO_CUSHION_START 80.0
+
+typedef struct { double target, last_dropout, last_step, gap_peak, gap_peak_at; } AudioCushion;
+
+static void audio_cushion_init(AudioCushion *a, double now)
+{
+	if(a->target <= 0.0)
+	{
+		a->target = AUDIO_CUSHION_START;
+		a->last_dropout = a->last_step = now;
+	}
+}
+
+// The longest pause between sound packets lately (kept 2 minutes). The
+// cushion never eases below 60% of it (between 40 and 80 ms): on 2 Dec a
+// 40 ms cushion met 97 ms pauses and the queue fell to 5 ms of empty.
+static void audio_cushion_gap(AudioCushion *a, double gap, double now)
+{
+	if(gap > 0.0 && gap < 1000.0 && (gap >= a->gap_peak || now - a->gap_peak_at > 120000.0))
+	{
+		a->gap_peak = gap;
+		a->gap_peak_at = now;
+	}
+}
+
+static double audio_cushion_floor(const AudioCushion *a, double now)
+{
+	double f = now - a->gap_peak_at <= 120000.0 ? a->gap_peak * 0.6 : 0.0;
+	return f < AUDIO_CUSHION_MIN ? AUDIO_CUSHION_MIN : f > 80.0 ? 80.0 : f;
+}
 
 static void audio_cushion_dropout(AudioCushion *a, double now)
 {
-	if(a->target < AUDIO_CUSHION_MIN)
-		a->target = AUDIO_CUSHION_MIN;
+	audio_cushion_init(a, now);
 	a->target = a->target + 20.0 > AUDIO_CUSHION_MAX ? AUDIO_CUSHION_MAX : a->target + 20.0;
 	a->last_dropout = a->last_step = now;
 }
 
 static double audio_cushion_ms(AudioCushion *a, double now)
 {
-	if(a->target < AUDIO_CUSHION_MIN)
-		a->target = AUDIO_CUSHION_MIN;
-	if(a->target > AUDIO_CUSHION_MIN && now - a->last_dropout >= 60000.0 && now - a->last_step >= 60000.0)
+	audio_cushion_init(a, now);
+	double floor_ms = audio_cushion_floor(a, now);
+	if(a->target > floor_ms && now - a->last_dropout >= 60000.0 && now - a->last_step >= 60000.0)
 	{
-		a->target = a->target - 10.0 < AUDIO_CUSHION_MIN ? AUDIO_CUSHION_MIN : a->target - 10.0;
+		a->target = a->target - 10.0 < floor_ms ? floor_ms : a->target - 10.0;
 		a->last_step = now;
 	}
+	if(a->target < floor_ms) // a long pause just seen: grow at once
+		a->target = floor_ms;
 	return a->target;
 }
 
@@ -2688,12 +2722,23 @@ static void audio_frame_cb(int16_t *buf, size_t samples, void *user)
 	(void)user;
 	if(!audio_dev || !audio_rate || !audio_channels)
 		return;
+	// Sound waits for the first picture (v1.52). On 2 Dec it started 0.35 s
+	// before the picture, while the connection was still switching over: a
+	// 124 ms pause in delivery then emptied the cushion twice (the drops heard
+	// at the very start). Starting with the picture fills it after that.
+	if(frames_rendered == 0)
+	{
+		audio_last_packet_ms = 0;
+		return;
+	}
 	uint32_t bytes_per_ms = audio_rate * audio_channels * 2 / 1000;
 	uint32_t queued = SDL_GetQueuedAudioSize(audio_dev);
 	double t_now = now_ms();
-	double target_ms = audio_cushion_ms(&audio_cushion, t_now);
 	double gap = audio_last_packet_ms ? t_now - audio_last_packet_ms : 0;
 	audio_last_packet_ms = t_now;
+	if(!audio_filling)
+		audio_cushion_gap(&audio_cushion, gap, t_now);
+	double target_ms = audio_cushion_ms(&audio_cushion, t_now);
 	if(gap < 5000.0 && (LONG)gap > audio_gap_max_ms)
 		audio_gap_max_ms = (LONG)gap;
 	{

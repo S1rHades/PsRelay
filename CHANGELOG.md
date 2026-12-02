@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.52
+
+- **No sound drops at the very start of a stream.** Sound used to start about 0.35 s before the picture, while the connection was still switching over. On 2 Dec a 124 ms pause in delivery at that moment emptied the cushion twice, which were the only two drops in an 8-minute stream. Sound now starts with the first picture.
+- **The sound cushion starts at 80 ms** and holds there for the first minute, instead of starting at 40 ms and growing only after a drop.
+- **The cushion no longer shrinks below what the connection needs.** It never eases below 60% of the longest pause between sound packets in the last 2 minutes (40 to 80 ms). On 2 Dec a 40 ms cushion met 97 ms pauses, and the queue fell to 5 ms from empty.
+- **GPU time per drawing step** is logged (first at 10 s, then every 30 s). This shows which part of the upscaling costs the most, before a lighter picture path is built.
+- Settings: the help for 30 fps explains the trade-off (clearer in motion, less smooth). PXPlay's Standard quality uses 30.
+
 ## v1.51
 
 - **Fix: the PS5's bitrate collapsing with no real packet loss** (2 Dec: 37 → 2 Mbps over 10 minutes).
