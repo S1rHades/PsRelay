@@ -3,7 +3,11 @@
 $ErrorActionPreference = "Stop"
 Set-Location (Join-Path $PSScriptRoot "..")
 python -m pip install -r requirements-dev.txt
+if ($LASTEXITCODE -ne 0) { throw "installing the build requirements failed" }
+# A failing test stops the build (PowerShell's "Stop" doesn't apply to
+# programs' exit codes: v1.40 was built with a test failing).
 python -m pytest -q
+if ($LASTEXITCODE -ne 0) { throw "tests failed: not building" }
 python -m PyInstaller --noconfirm --clean --windowed --name PSRelay --icon assets/psrelay.ico `
   --add-data "psrelay/ui/web;psrelay/ui/web" `
   --collect-all webview `

@@ -13,9 +13,9 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @pytest.mark.skipif(not shutil.which("gcc"), reason="needs gcc")
 def test_audio_drift_resampler_is_exact_at_1x_and_smooth_at_0_3_percent(tmp_path):
-    src = (ROOT / "engine" / "psrelay_engine.c").read_text()
+    src = (ROOT / "engine" / "psrelay_engine.c").read_text(encoding="utf-8")
     part = re.search(r"// AUDIO_SHRINK_BEGIN.*?// AUDIO_SHRINK_END", src, re.S).group(0)
-    main = (ROOT / "tests" / "audio_shrink_main.c").read_text()
+    main = (ROOT / "tests" / "audio_shrink_main.c").read_text(encoding="utf-8")
     c = tmp_path / "t.c"
     c.write_text("#include <stdint.h>\n#include <stddef.h>\n#include <stdio.h>\n#include <stdbool.h>\n#include <math.h>\n" + part + "\n" + main)
     exe = tmp_path / "t"
