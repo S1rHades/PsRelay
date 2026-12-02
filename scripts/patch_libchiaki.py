@@ -313,8 +313,32 @@ def patch_senkusha(src: Path) -> None:
     print("libchiaki: connection test sends 6 pings, 600 ms each at most")
 
 
+# Packet loss reported to the PS5 (2 Dec, v1.50). libchiaki counts sound
+# packets by sequence number every 200 ms: lost = (newest - oldest) - received.
+# When more arrived than the range spans (one late packet from the window
+# before, or a duplicate), it reported the whole range as LOST instead of none,
+# and a 16-bit wrap of the sequence counter made the range enormous. With
+# little video moving (menus, a paused game) sound is most of the traffic, so
+# one late packet reported 27-31% loss; the PS5 then cut its bitrate by about a
+# quarter each time, from 37 down to 2 Mbps with no real loss at all.
+PSTATS_OLD = ("uint64_t seq_diff = stats->seq_max - stats->seq_min; // overflow on purpose if max < min\n"
+              "\tuint64_t seq_lost = stats->seq_received > seq_diff ? seq_diff : seq_diff - stats->seq_received;")
+PSTATS_NEW = ("uint64_t seq_diff = (uint16_t)(stats->seq_max - stats->seq_min); /* PSRelay: 16-bit wrap */\n"
+              "\tuint64_t seq_lost = stats->seq_received >= seq_diff ? 0 : seq_diff - stats->seq_received; /* PSRelay: was seq_diff (all lost) */")
+
+
+def patch_packetstats(src: Path) -> None:
+    p = src / "lib" / "src" / "packetstats.c"
+    if "PSRelay: was seq_diff" in p.read_text(encoding="utf-8"):
+        print("packet stats already patched")
+        return
+    _replace_once(p, PSTATS_OLD, PSTATS_NEW, "sequence loss count")
+    print("libchiaki: late or duplicate sound packets no longer count as lost")
+
+
 if __name__ == "__main__":
     patch_quality(Path(sys.argv[1]))
+    patch_packetstats(Path(sys.argv[1]))
     # patch_senkusha: off since v1.49. Back to libchiaki's own 10 pings x 1 s,
     # as in v1.46, while the v1.48 PSN stalls are looked into.
     patch(Path(sys.argv[1]))

@@ -354,3 +354,34 @@ def test_console_route_is_saved_and_checked():
     assert Console.from_dict({"name": "A", "host": "", "nickname": "A", "duid": "d", "route": "home"}).route == "auto"
     assert Console.from_dict({"name": "A", "host": "192.168.1.2", "nickname": "A", "route": "x"}).route == "auto"
     assert Console.from_dict({"name": "A", "host": "192.168.1.2", "nickname": "A"}).route == "auto"
+
+
+def test_loss_count_patch_reports_no_loss_for_late_packets():
+    """libchiaki's sequence loss formula, before and after PSRelay's patch:
+    a late or duplicate packet made it report the whole window as lost."""
+    import importlib.util, sys
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location("plc", Path(__file__).resolve().parents[1] / "scripts" / "patch_libchiaki.py")
+    m = importlib.util.module_from_spec(spec)
+    argv, sys.argv = sys.argv, ["x"]
+    try:
+        spec.loader.exec_module(m)
+    finally:
+        sys.argv = argv
+    assert "seq_diff : seq_diff - stats->seq_received" in m.PSTATS_OLD
+    assert "? 0 : seq_diff - stats->seq_received" in m.PSTATS_NEW
+
+    def old(seq_min, seq_max, received):
+        diff = (seq_max - seq_min) % (1 << 64)
+        return diff if received > diff else diff - received
+
+    def new(seq_min, seq_max, received):
+        diff = (seq_max - seq_min) & 0xFFFF
+        return 0 if received >= diff else diff - received
+
+    # 20 sound packets in the window plus one late from the window before.
+    assert old(100, 120, 21) == 20 and new(100, 120, 21) == 0
+    # Two really missing: both formulas agree.
+    assert old(100, 120, 18) == 2 and new(100, 120, 18) == 2
+    # The 16-bit counter wraps inside the window.
+    assert new(65530, 4, 10) == 0

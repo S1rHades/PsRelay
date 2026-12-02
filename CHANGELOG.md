@@ -2,6 +2,12 @@
 
 ## v1.51
 
+- **Fix: the PS5's bitrate collapsing with no real packet loss** (2 Dec: 37 → 2 Mbps over 10 minutes).
+  - Every 200 ms libchiaki tells the PS5 how many packets were lost, and the PS5 lowers its bitrate when that number is high.
+  - For sound packets it worked the count out from sequence numbers. When one packet arrived late, or twice, it reported the whole window as lost instead of none.
+  - With little video moving (menus, a paused game), sound is most of the traffic, so one late packet reported 27–31% loss. The PS5 cut its bitrate by about a quarter each time and never recovered.
+  - Late and duplicate packets now count as received. A wrap of the 16-bit sequence counter no longer looks like a huge loss either.
+  - Real loss is still reported as before.
 - **Fewer audio dropouts.** PSRelay kept a fixed ~40 ms of sound queued, so a pause in the sound packets longer than that (short loss bursts on the PSN route) ran the sound out: about 3 to 15 dropouts a minute on 2 Dec. The cushion now adapts:
   - it grows by 20 ms after each dropout, up to 100 ms;
   - it eases back 10 ms a minute once the sound has been clean for a minute;
