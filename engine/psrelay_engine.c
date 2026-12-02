@@ -1066,11 +1066,64 @@ static int upscale_level;
 static uint64_t gpu_draw_ns;
 static double last_gpu_ms = -1; // -1: this GPU/driver gives no timings
 
+// Per-pass GPU time (v1.52): which libplacebo pass the drawing time goes to
+// (chroma/colour conversion, FSR EASU, RCAS, dithering, a copy...), totalled
+// by the pass's description and logged as the top 5 every 30 s. On a Radeon
+// 820M drawing took 12-24 ms against PXPlay's ~3% GPU (2 Dec).
+#define PASS_SLOTS 24
+static struct { char desc[64]; uint64_t ns; uint32_t n; } pass_t[PASS_SLOTS];
+static uint32_t pass_frames;
+
+static void pass_note(const char *desc, uint64_t ns)
+{
+	if(!desc || !*desc)
+		desc = "(unnamed)";
+	for(int i = 0; i < PASS_SLOTS; i++)
+	{
+		if(!pass_t[i].desc[0])
+			snprintf(pass_t[i].desc, sizeof(pass_t[i].desc), "%s", desc);
+		if(!strncmp(pass_t[i].desc, desc, sizeof(pass_t[i].desc) - 1))
+		{
+			pass_t[i].ns += ns;
+			pass_t[i].n++;
+			return;
+		}
+	}
+}
+
+static void pass_log_top(void)
+{
+	if(!pass_frames)
+		return;
+	char line[512];
+	int len = snprintf(line, sizeof(line), "[psrelay] GPU passes over %u frames (ms per frame):", pass_frames);
+	bool used[PASS_SLOTS] = {0};
+	for(int k = 0; k < 5; k++)
+	{
+		int best = -1;
+		for(int i = 0; i < PASS_SLOTS; i++)
+			if(pass_t[i].desc[0] && !used[i] && (best < 0 || pass_t[i].ns > pass_t[best].ns))
+				best = i;
+		if(best < 0 || !pass_t[best].ns)
+			break;
+		used[best] = true;
+		if(len > 0 && len < (int)sizeof(line))
+			len += snprintf(line + len, sizeof(line) - len, " %s %.2f (x%.1f);", pass_t[best].desc,
+					pass_t[best].ns / 1e6 / pass_frames, (double)pass_t[best].n / pass_frames);
+	}
+	fprintf(stderr, "%s\n", line);
+	memset(pass_t, 0, sizeof(pass_t));
+	pass_frames = 0;
+}
+
 static void render_info_cb(void *priv, const struct pl_render_info *info)
 {
 	(void)priv;
 	if(info && info->pass)
+	{
 		gpu_draw_ns += info->pass->last;
+		pass_note(info->pass->shader ? info->pass->shader->description : NULL, info->pass->last);
+	}
 }
 
 // FSR 1.0's sharpening pass (RCAS), for libplacebo as an mpv-style user
@@ -2010,6 +2063,19 @@ static bool present(AVFrame *f)
 	bool drawn = nav_mode ? render_blurred(&img, &target) : render_picture(&img, &target);
 	// Timers report the previous run of each pass; 0 means no timer support.
 	last_gpu_ms = gpu_draw_ns ? gpu_draw_ns / 1e6 : -1;
+	if(gpu_draw_ns)
+	{
+		static double pass_log_at;
+		double t = now_ms();
+		pass_frames++;
+		if(!pass_log_at)
+			pass_log_at = t + 10000.0; // first one 10 s in, then every 30 s
+		else if(t >= pass_log_at)
+		{
+			pass_log_top();
+			pass_log_at = t + 30000.0;
+		}
+	}
 	if(!drawn)
 	{
 		// Never present an undrawn image: draw it again the simplest way.

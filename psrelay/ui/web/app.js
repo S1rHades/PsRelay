@@ -161,7 +161,7 @@
   const STREAM_ROWS = [
     { kind: "header", label: "Picture" },
     { key: "resolution", label: "Stream resolution", help: "What the PS5 sends. 1080p is the most any PS5 sends through PSN; for 2K or 4K, use Upscale to.", kind: "seg", get options() { const r = S.cfg && S.cfg.stream.resolution; return [[720, "720p"], [1080, "1080p"], ...(r === 1440 ? [[1440, "1440p"]] : r === 2160 ? [[2160, "4K"]] : [])]; } },
-    { key: "fps", label: "Frame rate", help: "60 for smooth motion. 30 uses half the bandwidth.", kind: "seg", options: [[30, "30"], [60, "60"]] },
+    { key: "fps", label: "Frame rate", help: "60 for smooth motion. 30 gives each frame twice the data at the same bitrate: clearer in motion, less smooth (PXPlay's Standard uses 30).", kind: "seg", options: [[30, "30"], [60, "60"]] },
     { key: "bitrate_mbps", label: "Bitrate", help: "Higher is sharper. Lower it if the picture breaks up on Wi-Fi.", kind: "range", min: 15, max: 50, step: 5, fmt: (v) => `${v} Mbps` },
     { key: "codec", label: "Video codec", help: "HEVC looks sharper at the same bitrate. HDR needs an HDR screen.", kind: "seg", options: [["h264", "H.264"], ["h265", "HEVC"], ["h265_hdr", "HEVC HDR"]] },
     { key: "upscale_to", label: "Upscale to", help: "Upscales the PS5's 1080p to 2K or 4K with FSR, like PXPlay, never larger than your screen: on a smaller screen it upscales to the screen's size, the most it can show. Steps down by itself if your graphics chip can't keep up.", kind: "seg", options: [["screen", "Screen"], ["1440", "2K"], ["2160", "4K"]] },
