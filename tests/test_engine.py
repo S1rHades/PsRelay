@@ -312,3 +312,45 @@ def test_a_resolution_refused_through_psn_is_remembered(tmp_path, monkeypatch):
     assert con.refused_res_psn == 0 and s2._stream().resolution == 1440
     s2.reconnect()  # the choice applies to that one reconnect only
     assert s2._stream().resolution == 1440
+
+
+def test_connect_via_psn_skips_the_home_network_search(monkeypatch):
+    from psrelay.core import runner
+    from psrelay.core.config import AppConfig, Console
+    cfg = AppConfig()
+    con = Console("PS5", "192.168.1.20", "PS5-1", route="psn")
+    s = runner.StreamSession(cfg, con, lambda e: None, psn_account=SimpleNamespace(remote_ready=True))
+    assert s.report.route == "away"
+    import psrelay.core.engine as eng
+    monkeypatch.setattr(eng, "find_engine", lambda: "engine.exe")
+    searched, went = [], []
+    monkeypatch.setattr(s, "_find_on_lan", lambda net: searched.append(1))
+    import psrelay.core.network as network
+    monkeypatch.setattr(network, "console_awake", lambda host: searched.append(2) or True)
+    monkeypatch.setattr(s, "_start_own_engine_psn", lambda duid: went.append(duid))
+    s._start()
+    assert went == [""] and not searched
+
+
+def test_connect_via_home_never_falls_back_to_psn(monkeypatch):
+    from psrelay.core import runner
+    from psrelay.core.config import AppConfig, Console
+    import psrelay.core.engine as eng, psrelay.core.network as network
+    con = Console("PS5", "192.168.1.20", "PS5-1", route="home")
+    s = runner.StreamSession(AppConfig(), con, lambda e: None, psn_account=SimpleNamespace(remote_ready=True))
+    monkeypatch.setattr(eng, "find_engine", lambda: "engine.exe")
+    monkeypatch.setattr(network, "console_awake", lambda host: None)
+    monkeypatch.setattr(s, "_find_on_lan", lambda net: None)
+    psn, home = [], []
+    monkeypatch.setattr(s, "_start_own_engine_psn", lambda duid: psn.append(1))
+    monkeypatch.setattr(s, "_start_own_engine", lambda: home.append(1))
+    s._start()
+    assert home == [1] and not psn
+
+
+def test_console_route_is_saved_and_checked():
+    from psrelay.core.config import Console
+    assert Console.from_dict({"name": "A", "host": "192.168.1.2", "nickname": "A", "route": "psn"}).route == "psn"
+    assert Console.from_dict({"name": "A", "host": "", "nickname": "A", "duid": "d", "route": "home"}).route == "auto"
+    assert Console.from_dict({"name": "A", "host": "192.168.1.2", "nickname": "A", "route": "x"}).route == "auto"
+    assert Console.from_dict({"name": "A", "host": "192.168.1.2", "nickname": "A"}).route == "auto"

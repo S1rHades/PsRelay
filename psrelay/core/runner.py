@@ -211,7 +211,7 @@ class StreamSession:
                                                            "upscale_to": s.upscale_to})
         if s.exp_launch_rtt_ms or s.exp_start_bitrate:  # an A/B test: record which arm this stream was
             self.report.settings["experiment"] = {"launch_rtt_ms": s.exp_launch_rtt_ms, "start_bitrate": s.exp_start_bitrate}
-        if console.psn_only:
+        if console.psn_only or getattr(console, "route", "auto") == "psn":
             self.report.route = "away"  # even if it fails before a route is chosen
         self._away_restore: dict | None = None
         self.wifi = None  # Wi-Fi performance mode while the stream runs
@@ -330,6 +330,14 @@ class StreamSession:
 
         self._step(1)
         self._step(2)
+        route = getattr(self.console, "route", "auto")
+        if route == "psn":
+            # Chosen in the console's options: straight to PSN, no search of
+            # the home network first.
+            from .applog import log
+
+            log.info("%s: connecting through PSN (chosen in its options)", self.console.name)
+            return self._start_own_engine_psn(self.console.duid)
         if self.console.psn_only:
             # At home after all? Then pair it here once: direct is the fastest
             # route, and PSN between two devices behind the same router often
@@ -351,7 +359,7 @@ class StreamSession:
                 self.console.host = here.host
                 self.on_event({"type": "console_moved", "name": self.console.name, "host": here.host})
                 lan = here.awake
-        if lan is None and self.psn_account:
+        if lan is None and self.psn_account and route != "home":
             return self._start_own_engine_psn("")
         if self.cfg.stream.mtu:
             ok, msg = network.apply_mtu(self.console.host, self.cfg.stream.mtu)
@@ -408,6 +416,13 @@ class StreamSession:
             acc = psn.ensure_fresh(acc)
             if not duid:
                 duid = self._psn_duid(psn, acc)
+                if duid and not self.console.duid:
+                    # Kept, so the next PSN connect skips this lookup.
+                    self.console.duid = duid
+                    try:
+                        self.cfg.save()
+                    except OSError:
+                        pass
         except psn.PSNError as e:
             self._fail(str(e))
             return

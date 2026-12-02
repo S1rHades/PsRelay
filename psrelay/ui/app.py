@@ -140,6 +140,18 @@ class Api:
             cfg.save()
         return _config_for_ui(cfg)
 
+    def set_console_route(self, index, route):
+        """Connect via: "auto", "home" (home network only) or "psn" (PSN only)."""
+        from ..core.config import CONSOLE_ROUTES
+
+        cfg = self._shell.cfg
+        if 0 <= index < len(cfg.consoles) and route in CONSOLE_ROUTES:
+            c = cfg.consoles[index]
+            if route != "home" or c.host:
+                c.route = route
+                cfg.save()
+        return _config_for_ui(cfg)
+
     def discover(self):
         hosts = [c.host for c in self._shell.cfg.consoles if c.host]
         return [d.as_dict() for d in discover(hosts)]

@@ -27,6 +27,7 @@
       validate_pin: async (s) => { const d = s.replace(/\D/g, ""); return d.length === 8 ? { value: d, error: null } : { value: null, error: `The PIN has 8 digits; you entered ${d.length}.` }; },
       add_console: async (name, host, nick) => { cfg.consoles.push({ name: name || nick, host, nickname: nick }); return { ok: true, config: cfg }; },
       remove_console: async (i) => { cfg.consoles.splice(i, 1); return cfg; },
+      set_console_route: async (i, r) => { if (cfg.consoles[i] && (r !== "home" || cfg.consoles[i].host)) cfg.consoles[i].route = r; return cfg; },
       discover: async () => { await new Promise((r) => setTimeout(r, 500)); return [{ host: "192.168.1.20", name: "PS5-123", awake: true, type: "PS5" }, { host: "192.168.1.31", name: "PS5-456", awake: false, type: "PS5" }]; },
       refresh_registered: async () => ({ registered: mockRegistered, chiaki_found: "C:\\chiaki-ng\\chiaki.exe" }),
       open_chiaki_for_registration: async () => ({ ok: true }),

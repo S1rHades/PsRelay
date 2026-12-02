@@ -79,7 +79,10 @@
     $("#carousel").innerHTML =
       cons.map((c, i) => {
         const f = c.host ? S.found[c.host] : null;
-        const status = f ? (f.awake ? ["good", "On"] : ["warn", "Rest mode"]) : S.psn.signed_in ? ["away", c.host ? "Away · via PSN" : "Via PSN"] : ["", c.host ? "Not found yet" : "Sign in to PSN"];
+        const status = c.route === "psn" ? (S.psn.signed_in ? ["away", "Via PSN"] : ["", "Sign in to PSN"])
+          : f ? (f.awake ? ["good", "On"] : ["warn", "Rest mode"])
+          : c.route === "home" ? ["", "Not found yet"]
+          : S.psn.signed_in ? ["away", c.host ? "Away · via PSN" : "Via PSN"] : ["", c.host ? "Not found yet" : "Sign in to PSN"];
         return `<div class="card" id="card-${i}" data-focus data-index="${i}" data-down="#btn-connect">
           <div class="console-art"><img class="ps5-art" src="console.png" alt=""></div>
           <div><div class="name">${esc(c.name)}</div><div class="sub"><span class="dot ${status[0]}"></span>${status[1]}</div></div>
@@ -116,7 +119,7 @@
       const f = c.host ? S.found[c.host] : null;
       const s = S.cfg.stream;
       $("#hero-name").textContent = c.name;
-      $("#hero-meta").innerHTML = `<span class="chip">${c.host ? esc(c.host) : "PSN"}</span><span class="chip">${s.resolution}p · ${s.fps} fps</span><span class="chip">${s.bitrate_mbps} Mbps</span><span class="chip">${codecLabel(s.codec)}</span>${f && !f.awake ? `<span class="chip note">In rest mode: PSRelay wakes it</span>` : ""}${!f && S.psn.signed_in ? `<span class="chip note">${c.host ? "Away: connects" : "Connects"} through PSN</span>` : ""}`;
+      $("#hero-meta").innerHTML = `<span class="chip">${c.host ? esc(c.host) : "PSN"}</span><span class="chip">${s.resolution}p · ${s.fps} fps</span><span class="chip">${s.bitrate_mbps} Mbps</span><span class="chip">${codecLabel(s.codec)}</span>${c.route === "psn" ? `<span class="chip note">Connects through PSN (chosen in Console Options)</span>` : c.route === "home" ? (f && !f.awake ? `<span class="chip note">In rest mode: PSRelay wakes it</span>` : `<span class="chip note">Home network only</span>`) : `${f && !f.awake ? `<span class="chip note">In rest mode: PSRelay wakes it</span>` : ""}${!f && S.psn.signed_in ? `<span class="chip note">${c.host ? "Away: connects" : "Connects"} through PSN</span>` : ""}`}`;
       $("#hero-actions").innerHTML = `<span class="btn primary" id="btn-connect" data-focus data-up="#card-${card.dataset.index}">${GLYPH.play}${S.connecting ? "Resume Stream" : "Connect"}</span>`;
       $("#btn-connect").addEventListener("confirm", () => connect(+card.dataset.index));
     }
@@ -443,14 +446,35 @@
   function openOptions(index) {
     const c = S.cfg.consoles[index];
     const m = $("#modal-options");
-    m.innerHTML = `<h2>${esc(c.name)}</h2><p>${esc(c.host)} · paired as “${esc(c.nickname)}”</p>
+    // Connect via: Automatic, Home network (needs a console paired on it) or PSN.
+    const routes = c.host ? [["auto", "Automatic"], ["home", "Home network"], ["psn", "PSN"]] : [["auto", "Automatic"], ["psn", "PSN"]];
+    const routeHelp = {
+      auto: "Looks for it on your home network first, then connects through PSN if it isn't there.",
+      home: "Only on your home network. Never goes through PSN.",
+      psn: "Always through PSN, from anywhere. Skips the search on your home network, so it connects sooner away from home.",
+    };
+    const cur = routes.some(([k]) => k === c.route) ? c.route : "auto";
+    m.innerHTML = `<h2>${esc(c.name)}</h2><p>${c.host ? `${esc(c.host)} · paired as “${esc(c.nickname)}”` : "Added through PSN"}</p>
+      <div class="list" style="margin:14px 0 4px"><div class="row" data-focus data-stepper id="opt-route"><div><div class="label">Connect via</div><div class="help" id="opt-route-help">${routeHelp[cur]}</div></div>
+        <div class="value"><span class="chev" style="opacity:.8">‹</span><span id="opt-route-val">${routes.find(([k]) => k === cur)[1]}</span><span class="chev" style="opacity:.8">›</span></div></div></div>
       <div class="actions"><span class="btn primary" data-focus id="opt-connect">Connect</span><span class="btn danger" data-focus id="opt-remove">Remove</span><span class="btn" data-focus id="opt-cancel">Cancel</span></div>`;
+    const routeRow = $("#opt-route", m);
+    const step = async (dir) => {
+      const i = routes.findIndex(([k]) => k === (S.cfg.consoles[index].route || "auto"));
+      const next = routes[(Math.max(0, i) + dir + routes.length) % routes.length][0];
+      S.cfg = await api.set_console_route(index, next);
+      $("#opt-route-val", m).textContent = routes.find(([k]) => k === next)[1];
+      $("#opt-route-help", m).textContent = routeHelp[next];
+      renderConsoles();
+    };
+    routeRow.addEventListener("confirm", () => step(1));
+    routeRow.addEventListener("step", (e) => step(e.detail < 0 ? -1 : 1));
     $("#opt-connect", m).addEventListener("confirm", () => { closeModal(m); connect(index); });
     $("#opt-remove", m).addEventListener("confirm", async () => {
       S.cfg = await api.remove_console(index); S.focusIndex = 0; closeModal(m); renderConsoles(); toast(`Removed ${c.name}`);
     });
     $("#opt-cancel", m).addEventListener("confirm", () => closeModal(m));
-    openModal(m, { prompts: [["cross", "Select"], ["circle", "Back"]], onBack: () => closeModal(m) });
+    openModal(m, { prompts: [["dpad", "Change"], ["cross", "Select"], ["circle", "Back"]], onBack: () => closeModal(m) });
   }
 
   // ------------------------------------------------------ button mapping
@@ -877,7 +901,8 @@
     S.playedThis = false;
     conn.step = -1;
     $("#conn-title").textContent = `Connecting to ${S.cfg.consoles[index].name}`;
-    $("#conn-kicker").textContent = S.cfg.consoles[index].duid ? "Remote Play · through PSN" : "Remote Play";
+    const kc = S.cfg.consoles[index];
+    $("#conn-kicker").textContent = !kc.host || kc.route === "psn" ? "Remote Play · through PSN" : "Remote Play";
     const t0 = Date.now();
     clearInterval(conn.timer);
     const tick = () => { if (!S.connecting && !conn.el.classList.contains("show")) return clearInterval(conn.timer); const s = Math.floor((Date.now() - t0) / 1000); $("#conn-elapsed").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
