@@ -114,6 +114,7 @@ class Watchdog:
             # A back-off relaunch may have just spawned one: never leave it orphaned.
             old, self.handle = self.handle, None
             self._fault_times.clear()
+            self._ever_streamed = False
             self.status.recoveries = 0
             self._spawn()
         if old is not None:
@@ -266,7 +267,12 @@ class Watchdog:
         if self.handle is not None:
             self._kill(self.handle)
             self.handle = None
-        self._fault_times = [t for t in self._fault_times if now - t < self.cfg.recovery_window_s]
+        # Only once the stream has played do old faults age out (a drop now
+        # and then mid-stream shouldn't end it). While still connecting,
+        # every failed attempt counts: attempts 35-65 s apart through PSN
+        # never had 3 inside the window and retried forever (2 Dec, v1.48).
+        if getattr(self, "_ever_streamed", False):
+            self._fault_times = [t for t in self._fault_times if now - t < self.cfg.recovery_window_s]
         if len(self._fault_times) >= self.cfg.max_recoveries:
             self._set(State.FAILED, f"{reason}. Gave up after {len(self._fault_times)} reconnects.")
             return
@@ -277,6 +283,8 @@ class Watchdog:
         self._set(State.RECOVERING, f"{reason}. Reconnecting in {delay:g}s")
 
     def _set(self, state: State, reason: str) -> None:
+        if state == State.STREAMING:
+            self._ever_streamed = True
         self.status.state = state
         self.status.reason = reason
         self.status.since = self._clock()

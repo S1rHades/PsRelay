@@ -1008,7 +1008,9 @@
     // for the reconnect choices.)
     if (first || !conn.el.classList.contains("show")) {
       if (conn.el.classList.contains("show")) closeModal(conn.el);
-      clearInterval(conn.timer);
+      // Still connecting (never played): the clock keeps counting from the
+      // first attempt instead of freezing on the retry screen (2 Dec).
+      if (S.playedThis) clearInterval(conn.timer);
       $("#conn-actions").innerHTML = `<span class="btn primary" data-focus id="rc-now">Retry Now</span><span class="btn" data-focus id="rc-end">End Stream</span>`;
       $("#rc-now").addEventListener("confirm", () => api.retry_now());
       $("#rc-end").addEventListener("confirm", () => { api.disconnect(); endReconnecting(); });

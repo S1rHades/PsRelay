@@ -302,3 +302,25 @@ def test_psn_retries_wait_for_the_ps5_to_close_the_old_session():
     run(wd, clock, 2.5)
     assert wd.status.state == State.RECOVERING
     assert wd._relaunch_at - clock.t >= 3.4   # not the usual 1 s
+
+
+def test_never_connecting_gives_up_even_when_attempts_are_far_apart():
+    # Through PSN each failed attempt took 35-65 s, so 3 never fell inside the
+    # 120 s window and v1.48 retried forever. Before the first picture every
+    # attempt counts.
+    dead = dict(rate_kbps=lambda t: 0)
+    wd, clock, launched, _ = make([dead] * 20, handshake_timeout_s=65, max_recoveries=2, recovery_window_s=120)
+    wd.start()
+    run(wd, clock, 600)
+    assert wd.status.state == State.FAILED
+    assert len(launched) == 3
+
+
+def test_drops_after_streaming_still_age_out():
+    # Once it has played, a drop now and then (far apart) keeps reconnecting.
+    crash = lambda: dict(rate_kbps=lambda t: 30000, exit_at=150, exit_code=3)
+    wd, clock, launched, _ = make([crash() for _ in range(5)], max_recoveries=2, recovery_window_s=120)
+    wd.start()
+    run(wd, clock, 620)
+    assert wd.status.state == State.STREAMING
+    assert len(launched) >= 4
