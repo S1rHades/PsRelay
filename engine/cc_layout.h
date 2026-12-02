@@ -340,8 +340,11 @@ static void cc_build(const CcState *s, int W, int H, CcList *l)
 			(6 - s->fsr) / 6.0f, L"sharp");
 	swprintf(b, 96, L"%d Mbps", s->bitrate);
 	cc_stepper_card(l, 3, CC_BITRATE, L"Bitrate \u00B7 next reconnect", b, false);
+	// 2K and 4K: 1080p from the PS5, upscaled on this PC (like PXPlay).
 	if(cc_pictures[s->picture][0] == 2160)
-		swprintf(b, 96, L"4K \u00B7 %d", cc_pictures[s->picture][1]);
+		swprintf(b, 96, L"4K upscaled \u00B7 %d", cc_pictures[s->picture][1]);
+	else if(cc_pictures[s->picture][0] == 1440)
+		swprintf(b, 96, L"2K upscaled \u00B7 %d", cc_pictures[s->picture][1]);
 	else
 		swprintf(b, 96, L"%dp \u00B7 %d", cc_pictures[s->picture][0], cc_pictures[s->picture][1]);
 	cc_stepper_card(l, 4, CC_PICTURE, L"Picture \u00B7 next reconnect", b, true);

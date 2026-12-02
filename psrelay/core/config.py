@@ -28,7 +28,7 @@ ENGINES = ("chiaki", "psrelay")
 ACCENTS = ("blue", "purple", "teal", "green", "orange", "red", "pink", "silver")
 BACKGROUNDS = ("animated", "midnight", "aurora", "nebula", "dusk", "ocean", "carbon", "black")
 DECODERS = ("auto", "vulkan", "d3d11va", "cuda", "none")
-CONFIG_VERSION = 2
+CONFIG_VERSION = 3  # 3: 1440p/4K became "Upscale to" (the PS5 is asked for 1080p)
 
 
 def app_dir() -> Path:
@@ -272,6 +272,13 @@ class AppConfig:
             version = 1
         if version < 2 and cfg.stream.hw_decoder == "d3d11va":
             cfg.stream.hw_decoder = "auto"  # v1 default, not a user choice
+        if version < 3 and cfg.stream.resolution > 1080:
+            # Before v1.47, 1440p and 4K asked the PS5 for that resolution, which
+            # it refuses through PSN (a failed connect every time). What was
+            # meant is PXPlay's 2K/4K: 1080p from the PS5, upscaled on this PC.
+            if cfg.stream.upscale_to == "screen":
+                cfg.stream.upscale_to = str(cfg.stream.resolution)
+            cfg.stream.resolution = 1080
         cfg.watchdog = _load_dc(WatchdogSettings, raw.get("watchdog")).normalised()
         cfg.controls = _load_dc(ControlsSettings, raw.get("controls")).normalised()
         consoles = raw.get("consoles")

@@ -1427,7 +1427,9 @@ static void cc_init(void)
 		if(fabsf(cc_fsr_stops[i] - cfg.fsr_sharpness) < 0.01f)
 			cc.fsr = i;
 	cc.bitrate = cfg.bitrate_kbps / 1000;
-	cc.picture = (cfg.height >= 2160 ? 6 : cfg.height >= 1440 ? 4 : cfg.height >= 1080 ? 2 : 0) + (cfg.fps >= 60 ? 1 : 0);
+	// The picture shown: "Upscale to" when set (1080p from the PS5, built at 2K/4K here).
+	int pic_h = cfg.upscale_to > cfg.height ? cfg.upscale_to : cfg.height;
+	cc.picture = (pic_h >= 2160 ? 6 : pic_h >= 1440 ? 4 : pic_h >= 1080 ? 2 : 0) + (cfg.fps >= 60 ? 1 : 0);
 	cc.stats = cfg.overlay;
 	cc.wifi = cfg.cc_wifi;
 	cc.recovery = cfg.recovery;

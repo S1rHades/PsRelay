@@ -11,6 +11,9 @@
   - Router discovery (UPnP) now runs alongside the PSN session request instead of before it. It took 2.1–2.5 s on every connect and found nothing on most home routers, so this saves about 2 s.
   - The connection test before the stream sends 6 pings and waits at most 0.6 s for each, instead of 10 pings and 1 s each. Through PSN, 2 to 7 of the 10 pings went unanswered, and each one cost a full second.
 - The connection log now times every step, so slow steps can be found.
+- **2K and 4K now always mean 1080p from the PS5, upscaled on this PC**, like PXPlay. The PS5 is never asked for 2K or 4K through PSN.
+  - A saved 1440p or 4K setting from an earlier version becomes Stream resolution 1080p plus Upscale to 2K or 4K. Before, it asked the PS5 for that resolution, got refused, and wasted a connect every time.
+  - The Control Center's Picture choices now read "2K upscaled" and "4K upscaled", and work the same way.
 - The failing first attempt was the PS5 refusing 1440p through PSN on every connect. v1.46 already fixed the cause: Reconnect wiped PSRelay's memory of that refusal.
 
 ## v1.46

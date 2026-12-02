@@ -946,7 +946,13 @@ class Shell:
             elif key == "bitrate":
                 st.bitrate_mbps = int(vals[0])
             elif key == "picture" and len(vals) >= 2:
-                st.resolution, st.fps = int(vals[0]), int(vals[1])
+                h, st.fps = int(vals[0]), int(vals[1])
+                # 2K/4K in the Control Center: 1080p from the PS5, upscaled on
+                # this PC (the PS5 refuses 1440p/4K through PSN).
+                if h > 1080:
+                    st.resolution, st.upscale_to = 1080, str(h)
+                else:
+                    st.resolution, st.upscale_to = h, "screen"
                 if s:
                     s.resolution_chosen()  # the next Reconnect may try a refused resolution again
             elif key == "overlay" and vals[0] in OVERLAY_MODES:

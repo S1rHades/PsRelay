@@ -100,3 +100,16 @@ def test_save_never_writes_the_notice_and_leaves_no_temp_files(tmp_path):
     cfg.save(tmp_path / "config.json")
     assert "load_problem" not in json.loads((tmp_path / "config.json").read_text())
     assert not list(tmp_path.glob(".config-*"))
+
+
+def test_old_1440_setting_becomes_upscale_to_2k(tmp_path):
+    import json
+    from psrelay.core.config import AppConfig
+    p = tmp_path / "config.json"
+    p.write_text(json.dumps({"config_version": 2, "stream": {"resolution": 1440, "upscale": "fsr"}}))
+    cfg = AppConfig.load(p)
+    assert cfg.stream.resolution == 1080 and cfg.stream.upscale_to == "1440"
+    # saved now: a 1440p request chosen later (More streaming options) is kept
+    cfg.stream.resolution = 1440
+    cfg.save(p)
+    assert AppConfig.load(p).stream.resolution == 1440

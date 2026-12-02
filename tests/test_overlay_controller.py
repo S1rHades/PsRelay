@@ -71,6 +71,17 @@ def test_control_center_settings_are_saved(tmp_path, monkeypatch):
     assert sent[-1] == "RECONNECT"
 
 
+def test_control_center_2k_4k_means_upscaled_1080p(tmp_path, monkeypatch):
+    sh, sent, wifi = _cc_shell(tmp_path, monkeypatch)
+    st = sh.cfg.stream
+    sh._cc_event("CCSET", ["picture", "1440", "60"])
+    assert (st.resolution, st.upscale_to, st.fps) == (1080, "1440", 60)  # the PS5 is asked for 1080p
+    sh._cc_event("CCSET", ["picture", "2160", "30"])
+    assert (st.resolution, st.upscale_to, st.fps) == (1080, "2160", 30)
+    sh._cc_event("CCSET", ["picture", "1080", "60"])
+    assert (st.resolution, st.upscale_to) == (1080, "screen")
+
+
 def test_held_button_asks_the_engine_to_open_never_to_toggle(tmp_path, monkeypatch):
     sh, sent, _ = _cc_shell(tmp_path, monkeypatch)
     sh._menu_gesture()
