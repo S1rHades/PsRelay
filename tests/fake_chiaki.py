@@ -43,7 +43,14 @@ def main():
             tmp = a.counter + ".tmp"
             with open(tmp, "w") as f:
                 f.write(str(int(total)))
-            os.replace(tmp, a.counter)
+            # On Windows the replace fails while the test is reading the
+            # counter (PermissionError): skip this update, the next one comes
+            # in 50 ms. It used to end the fake with code 1 instead of the
+            # simulated crash's 3 (test_real_crash_is_relaunched, flaky on CI).
+            try:
+                os.replace(tmp, a.counter)
+            except PermissionError:
+                pass
         time.sleep(0.05)
 
 
