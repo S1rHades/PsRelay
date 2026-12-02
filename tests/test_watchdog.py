@@ -293,3 +293,12 @@ def test_end_while_an_engine_is_starting_never_leaves_it_running():
     assert launched and killed == launched and wd.handle is None
     wd.tick()
     assert len(launched) == 1    # nothing restarts it
+
+
+def test_psn_retries_wait_for_the_ps5_to_close_the_old_session():
+    wd, clock, launched, states = make([dict(rate_kbps=lambda t: 30000, exit_at=2, exit_code=2)])
+    wd.min_retry_s = 4.0
+    wd.start()
+    run(wd, clock, 2.5)
+    assert wd.status.state == State.RECOVERING
+    assert wd._relaunch_at - clock.t >= 3.4   # not the usual 1 s

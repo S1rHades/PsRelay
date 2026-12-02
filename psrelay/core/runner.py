@@ -227,6 +227,7 @@ class StreamSession:
     # The PS5's own encoder ("Nagare"/"AvCap") can refuse 1440p or 4K (seen
     # through PSN): it accepts the request, then quits before any video.
     REFUSED_RES = ("Nagare did not init", "AvCap failed")
+    PSN_SETTLE_S = 4.0
     CC_HINT_STREAMS = 3
 
     def _stream(self):
@@ -459,6 +460,10 @@ class StreamSession:
             on_change=self._on_watchdog,
             video_signal_only=self.mode == "away" or not self.console.host,
         )
+        if self.mode == "away":
+            # The PS5 needs a few seconds to close a PSN session; a new one asked
+            # for at once failed with "Unknown Ctrl Error" (2 Dec, 15:27).
+            self.watchdog.min_retry_s = self.PSN_SETTLE_S
         self.watchdog.start()
         self.watchdog.run_in_background()
 
@@ -673,6 +678,8 @@ class StreamSession:
         old, wd.handle = wd.handle, None
         if old is not None:
             kill_tree(old)
+            if self.mode == "away":
+                time.sleep(self.PSN_SETTLE_S)  # let the PS5 close the old PSN session first
         if self.exe is not None:
             chiaki.apply_stream_settings(chiaki.detect_store(self.exe), self.cfg.stream)
         wd.start()
@@ -693,6 +700,13 @@ class StreamSession:
             self._away_restore = None
 
     def stop(self) -> None:
+        import traceback
+
+        from .applog import log
+
+        caller = traceback.extract_stack(limit=3)[0]
+        log.info("Stream stopped by %s:%d (%s)", caller.name, caller.lineno,
+                 "while connecting" if getattr(self, "_connecting", False) else "while streaming")
         self._cancelled.set()
         self.report.user_stopped = True
         with self._lifecycle:  # an engine being launched right now is either done, or won't start

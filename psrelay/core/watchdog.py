@@ -105,6 +105,7 @@ class Watchdog:
         self._thread: threading.Thread | None = None
         self._lock = threading.RLock()  # tick() vs start() from the UI thread
         self._stopped = False  # the user ended it: never (re)start an engine after this
+        self.min_retry_s = 0.0  # through PSN: give the PS5 time to close the old session first
 
     # ---- public API --------------------------------------------------------
     def start(self) -> None:
@@ -271,7 +272,7 @@ class Watchdog:
             return
         self._fault_times.append(now)
         self.status.recoveries += 1
-        delay = min(8.0, 2 ** (len(self._fault_times) - 1))
+        delay = max(self.min_retry_s, min(8.0, 2 ** (len(self._fault_times) - 1)))
         self._relaunch_at = now + delay
         self._set(State.RECOVERING, f"{reason}. Reconnecting in {delay:g}s")
 
