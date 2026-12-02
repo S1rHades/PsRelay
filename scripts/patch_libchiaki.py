@@ -294,8 +294,28 @@ def patch_quality(src: Path) -> None:
     print("libchiaki: the PS5's bitrate target is kept; launch-spec experiment switches added (off)")
 
 
+# The connection test before the stream (Senkusha) sends 10 pings and waits
+# up to 1 s for each answer. Through PSN only 3-8 of 10 came back (2 Dec logs),
+# so each connect spent several seconds waiting out lost pings. 6 pings and
+# 600 ms (PSN round trips seen: 90-240 ms) measure the same RTT in less time.
+SENKUSHA_OLD = ("#define SENKUSHA_PING_COUNT_DEFAULT 10", "#define EXPECT_PONG_TIMEOUT_MS 1000")
+SENKUSHA_NEW = ("#define SENKUSHA_PING_COUNT_DEFAULT 6 /* PSRelay: was 10 */",
+                "#define EXPECT_PONG_TIMEOUT_MS 600 /* PSRelay: was 1000; PSN round trips are 90-240 ms */")
+
+
+def patch_senkusha(src: Path) -> None:
+    p = src / "lib" / "src" / "senkusha.c"
+    if SENKUSHA_NEW[0] in p.read_text(encoding="utf-8"):
+        print("senkusha already patched")
+        return
+    for old, new in zip(SENKUSHA_OLD, SENKUSHA_NEW):
+        _replace_once(p, old, new, old.split()[1])
+    print("libchiaki: connection test sends 6 pings, 600 ms each at most")
+
+
 if __name__ == "__main__":
     patch_quality(Path(sys.argv[1]))
+    patch_senkusha(Path(sys.argv[1]))
     patch(Path(sys.argv[1]))
     patch_session(Path(sys.argv[1]))
     patch_takion(Path(sys.argv[1]))

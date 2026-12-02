@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.47
+
+- **Connect via** (press Square on a console → Console Options): Automatic, Home network or PSN.
+  - **PSN** connects straight through PSN and doesn't search your home network first.
+  - **Home network** never falls back to PSN.
+  - **Automatic** works as before.
+  - PSRelay also remembers the PS5's PSN ID after the first lookup, so later PSN connects skip that request.
+- **Faster PSN connects** (measured from your 30 Nov – 2 Dec logs):
+  - Router discovery (UPnP) now runs alongside the PSN session request instead of before it. It took 2.1–2.5 s on every connect and found nothing on most home routers, so this saves about 2 s.
+  - The connection test before the stream sends 6 pings and waits at most 0.6 s for each, instead of 10 pings and 1 s each. Through PSN, 2 to 7 of the 10 pings went unanswered, and each one cost a full second.
+- The connection log now times every step, so slow steps can be found.
+- The failing first attempt was the PS5 refusing 1440p through PSN on every connect. v1.46 already fixed the cause: Reconnect wiped PSRelay's memory of that refusal.
+
 ## v1.46
 
 - **Upscale to 2K or 4K, like PXPlay** (Settings → Streaming → Upscale to: Screen / 2K / 4K). The PS5 keeps sending 1080p, which works through PSN, while PSRelay builds the picture at 2560×1440 or 3840×2160 with AMD FSR 1.0 (its upscaler and sharpening).
