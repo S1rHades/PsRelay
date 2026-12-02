@@ -6,7 +6,7 @@ name: Engine
 on:
   push:
     branches: [main]
-    paths: ["engine/**", "scripts/build_engine.sh", "scripts/patch_libchiaki.py", "scripts/engine_selftest.py", ".github/workflows/engine.yml", ".github/actions/build-engine/**"]
+    paths: ["engine/**", "scripts/build_engine.sh", "scripts/patch_libchiaki.py", "scripts/engine_selftest.py", "scripts/engine_blur_preview.py", ".github/workflows/engine.yml", ".github/actions/build-engine/**"]
   workflow_dispatch:
 
 jobs:

@@ -9,7 +9,7 @@ runs:
       id: engine-cache
       with:
         path: dist/engine
-        key: engine-${{ hashFiles('engine/**', 'scripts/build_engine.sh', 'scripts/patch_libchiaki.py', 'scripts/engine_selftest.py', '.github/actions/build-engine/action.yml') }}
+        key: engine-${{ hashFiles('engine/**', 'scripts/build_engine.sh', 'scripts/patch_libchiaki.py', 'scripts/engine_selftest.py', 'scripts/engine_blur_preview.py', '.github/actions/build-engine/action.yml') }}
     - uses: msys2/setup-msys2@v2
       if: steps.engine-cache.outputs.cache-hit != 'true'
       with:
@@ -43,6 +43,8 @@ runs:
         src="color=c=red:s=640x360:r=60,drawbox=x=320:y=0:w=320:h=360:color=blue:t=fill"
         ffmpeg -hide_banner -loglevel error -f lavfi -i "$src" -frames:v 60 -pix_fmt yuv420p -c:v libx265 -x265-params log-level=error -f hevc test.h265
         ffmpeg -hide_banner -loglevel error -f lavfi -i "$src" -frames:v 60 -pix_fmt yuv420p -c:v libx264 -f h264 test.h264
+        # A detailed moving picture (text, edges, gradients) for the Control Center's frosted background.
+        ffmpeg -hide_banner -loglevel error -f lavfi -i "testsrc2=size=1280x720:rate=60" -frames:v 30 -pix_fmt yuv420p -c:v libx265 -x265-params log-level=error -f hevc detail.h265
 
     - name: Self-test on software Vulkan (lavapipe)
       if: steps.engine-cache.outputs.cache-hit != 'true'
@@ -63,6 +65,8 @@ runs:
         python scripts/engine_selftest.py ./dist/engine/psrelay-engine.exe test.h265 h265 --test-window 960x600 --upscale fsr --fit stretch
         # The in-stream Control Center, drawn at the user's screen size (fonts, shapes, layout).
         python scripts/engine_selftest.py ./dist/engine/psrelay-engine.exe test.h265 h265 --test-window 1920x1200 --test-cc control-center.ppm
+        # The frosted background behind the Control Center, on a detailed picture (shown in the log).
+        python scripts/engine_blur_preview.py ./dist/engine/psrelay-engine.exe detail.h265
         # Controller input: a virtual gamepad's buttons, trigger and stick must reach the console's state.
         ./dist/engine/psrelay-engine.exe --test-input | tee input.txt
         grep -q INPUT_OK input.txt

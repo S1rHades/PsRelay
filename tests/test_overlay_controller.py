@@ -196,3 +196,10 @@ def test_parts_without_checksums_are_refused(monkeypatch, tmp_path):
     monkeypatch.setattr(updater, "_open", lambda *a, **k: io.BytesIO(json.dumps(bad).encode()))
     with pytest.raises(updater.UpdateError):
         updater.download_parts(rel, tmp_path)
+
+
+def test_holding_ps_during_a_stream_doesnt_open_the_control_center(tmp_path, monkeypatch):
+    sh, sent, _ = _cc_shell(tmp_path, monkeypatch)
+    sh.overlay_open = False
+    sh._on_action("ps_long")
+    assert sent == []   # only Options opens it (the engine sees that itself)

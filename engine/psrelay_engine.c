@@ -108,6 +108,7 @@ typedef struct {
 	int test_frames;
 	const char *test_dump;
 	const char *test_cc; // open the Control Center and save what it drew (PPM)
+	bool test_blur;      // --test-dump saves the Control Center's frosted background instead
 } Config;
 
 static Config cfg = {
@@ -970,6 +971,8 @@ static bool init_decoder(ChiakiCodec codec)
 // ---------------------------------------------------------------------------
 // Presenting
 // ---------------------------------------------------------------------------
+static bool render_blurred(const struct pl_frame *img, struct pl_frame *target);
+
 static bool dump_frame(AVFrame *f, const char *path)
 {
 	pl_gpu gpu = vk->gpu;
@@ -991,7 +994,8 @@ static bool dump_frame(AVFrame *f, const char *path)
 			.repr = pl_color_repr_rgb,
 			.color = pl_color_space_srgb,
 		};
-		if(pl_render_image(renderer, &img, &target, &pl_render_fast_params))
+		target.crop = (pl_rect2df){ 0, 0, (float)w, (float)h };
+		if(cfg.test_blur ? render_blurred(&img, &target) : pl_render_image(renderer, &img, &target, &pl_render_fast_params))
 		{
 			uint8_t *buf = malloc((size_t)w * h * 4);
 			if(buf && pl_tex_download(gpu, pl_tex_transfer_params(.tex = tex, .ptr = buf)))
@@ -1246,48 +1250,73 @@ static void set_upscale(int level)
 static bool no_image; // set by present(): the swapchain gave no image to draw into
 static pl_tex blur_tex;
 
-// Frosted glass behind the Control Center: the picture is drawn into a
-// texture an eighth of the size, then scaled back up through a gaussian
-// filter, slightly dimmed and desaturated. Two cheap passes, only while the
-// menu is open.
+// Frosted glass behind the Control Center (v1.43). v1.29-1.42 shrank the
+// picture straight to 1/8 size with the fastest scaler (it skips pixels:
+// jagged, shimmering edges) and stretched that back with a short filter
+// (visible blotches). Now it shrinks in two steps, to 1/4 and then 1/16,
+// each with a gaussian filter that averages every pixel (smooth, no
+// shimmer), into 16-bit textures (no banding in dark scenes), then scales
+// back up smoothly with dithering, slightly dimmed and desaturated like the
+// PS5's own menus. Three small passes, only while the menu is open.
+static pl_tex blur_tex2;
+
+static bool blur_target(pl_gpu gpu, pl_tex *tex, int w, int h, struct pl_frame *out)
+{
+	if(!*tex || (*tex)->params.w != w || (*tex)->params.h != h)
+	{
+		pl_tex_destroy(gpu, tex);
+		pl_fmt fmt = pl_find_named_fmt(gpu, "rgba16f");
+		if(!fmt || !(fmt->caps & PL_FMT_CAP_RENDERABLE))
+			fmt = pl_find_named_fmt(gpu, "rgba8");
+		if(fmt)
+			*tex = pl_tex_create(gpu, pl_tex_params(.w = w, .h = h, .format = fmt, .renderable = true, .sampleable = true));
+		if(!*tex)
+			return false;
+	}
+	*out = (struct pl_frame) {
+		.num_planes = 1,
+		.planes = {{ .texture = *tex, .components = 4, .component_mapping = {0, 1, 2, 3} }},
+		.repr = pl_color_repr_rgb,
+		.color = pl_color_space_srgb,
+		.crop = { 0, 0, (float)w, (float)h },
+	};
+	return true;
+}
+
 static bool render_blurred(const struct pl_frame *img, struct pl_frame *target)
 {
 	pl_gpu gpu = vk->gpu;
 	int w = (int)fabsf(pl_rect_w(target->crop)), h = (int)fabsf(pl_rect_h(target->crop));
-	int bw = w / 8 > 16 ? w / 8 : 16, bh = h / 8 > 16 ? h / 8 : 16;
-	if(!blur_tex || blur_tex->params.w != bw || blur_tex->params.h != bh)
-	{
-		pl_tex_destroy(gpu, &blur_tex);
-		pl_fmt fmt = pl_find_named_fmt(gpu, "rgba8");
-		if(fmt)
-			blur_tex = pl_tex_create(gpu, pl_tex_params(.w = bw, .h = bh, .format = fmt,
-					.renderable = true, .sampleable = true));
-		if(!blur_tex)
-			return pl_render_image(renderer, img, target, &render_params);
-	}
-	struct pl_frame small = {
-		.num_planes = 1,
-		.planes = {{ .texture = blur_tex, .components = 4, .component_mapping = {0, 1, 2, 3} }},
-		.repr = pl_color_repr_rgb,
-		.color = pl_color_space_srgb,
-		.crop = { 0, 0, (float)bw, (float)bh },
-	};
-	if(!pl_render_image(renderer, img, &small, &pl_render_fast_params))
+	int w1 = w / 4 > 32 ? w / 4 : 32, h1 = h / 4 > 32 ? h / 4 : 32;
+	int w2 = w / 16 > 16 ? w / 16 : 16, h2 = h / 16 > 16 ? h / 16 : 16;
+	struct pl_frame mid, small;
+	if(!blur_target(gpu, &blur_tex, w1, h1, &mid) || !blur_target(gpu, &blur_tex2, w2, h2, &small))
+		return pl_render_image(renderer, img, target, &render_params);
+	// Shrinking: a gaussian downscaler averages the whole footprint of each
+	// output pixel (anti-aliased), unlike the fast path's bilinear taps.
+	struct pl_render_params down = pl_render_default_params;
+	down.downscaler = &pl_filter_gaussian;
+	down.upscaler = &pl_filter_gaussian;
+	down.peak_detect_params = NULL;
+	down.dither_params = NULL;  // not needed at 16 bits
+	down.sigmoid_params = NULL;
+	if(!pl_render_image(renderer, img, &mid, &down) || !pl_render_image(renderer, &mid, &small, &down))
 		return false;
 	struct pl_color_adjustment adj = pl_color_adjustment_neutral;
-	adj.brightness = -0.12f;
-	adj.saturation = 0.8f;
-	struct pl_render_params bp = pl_render_default_params;
-	bp.upscaler = &pl_filter_gaussian;
-	bp.color_adjustment = &adj;
-	bp.peak_detect_params = NULL;
-	return pl_render_image(renderer, &small, target, &bp);
+	adj.brightness = -0.14f;
+	adj.saturation = 0.82f;
+	struct pl_render_params up = pl_render_default_params;
+	up.upscaler = &pl_filter_gaussian; // the tiny image is already smooth: no ringing, no blotches
+	up.color_adjustment = &adj;
+	up.peak_detect_params = NULL;
+	up.sigmoid_params = NULL;
+	return pl_render_image(renderer, &small, target, &up); // dithered by default: smooth dark gradients
 }
 
 // ---------------------------------------------------------------------------
 // Control Center (v1.35): PSRelay's in-stream menu, drawn by the engine into
 // the stream window itself, over the blurred and dimmed game. Hold Options
-// (or PS, Esc, F1) to open it; Circle, Options, Esc or a click outside it
+// (Start / Menu on other controllers; Esc or F1 on a keyboard) to open it; Circle, Options, Esc or a click outside it
 // close it. The layout, focus and values live in cc_layout.h; this part
 // draws the display list into a texture (rounded shapes here, text and icons
 // with Windows' fonts), blends it over the picture with libplacebo, and
@@ -2571,25 +2600,9 @@ static bool options_gesture(uint32_t *buttons)
 	}
 	if(options_tap_until > now)
 		*buttons |= CHIAKI_CONTROLLER_BUTTON_OPTIONS;
-	// Holding PS works too (the PS5 still gets the PS button as usual).
-	static double ps_down_at;
-	static bool ps_fired;
-	if(*buttons & CHIAKI_CONTROLLER_BUTTON_PS)
-	{
-		if(ps_down_at == 0)
-		{
-			ps_down_at = now;
-			ps_fired = false;
-		}
-		else if(!ps_fired && now - ps_down_at >= cfg.menu_hold_ms)
-		{
-			ps_fired = true;
-			menu_requested();
-		}
-	}
-	else
-		ps_down_at = 0;
-	return options_down_at != 0 || options_tap_until > now || ps_down_at != 0;
+	// Only Options (Start / Menu) opens the Control Center since v1.43: the
+	// PS button always goes to the PS5 as it is, held or not.
+	return options_down_at != 0 || options_tap_until > now;
 }
 
 static bool options_polling;
@@ -2668,17 +2681,16 @@ static bool handle_sdl_event(SDL_Event *e)
 		}
 		case SDL_CONTROLLERBUTTONDOWN:
 		case SDL_CONTROLLERBUTTONUP:
-			if(e->cbutton.button == SDL_CONTROLLER_BUTTON_START || e->cbutton.button == SDL_CONTROLLER_BUTTON_GUIDE)
+			if(e->cbutton.button == SDL_CONTROLLER_BUTTON_START)
 			{
 				// Logged so a Control Center that doesn't open can be traced.
-				static double down_at[2];
-				int k = e->cbutton.button == SDL_CONTROLLER_BUTTON_GUIDE;
+				static double down_at;
 				double t = input_now_ms();
 				if(e->type == SDL_CONTROLLERBUTTONDOWN)
-					down_at[k] = t;
+					down_at = t;
 				else
-					fprintf(stderr, "[psrelay] %s held %.0f ms (Control Center at %d ms)\n", k ? "PS" : "Options",
-							down_at[k] ? t - down_at[k] : -1.0, cfg.menu_hold_ms);
+					fprintf(stderr, "[psrelay] Options held %.0f ms (Control Center at %d ms)\n",
+							down_at ? t - down_at : -1.0, cfg.menu_hold_ms);
 			}
 			if(e->type == SDL_CONTROLLERBUTTONDOWN && hwnd)
 				PostMessageW(hwnd, WM_PAD_ACTIVITY, 0, 0);
@@ -3326,6 +3338,7 @@ int main(int argc, char **argv)
 		else if(!strcmp(a, "--test-frames") && v) { cfg.test_frames = atoi(v); i++; }
 		else if(!strcmp(a, "--test-dump") && v) { cfg.test_dump = v; i++; }
 		else if(!strcmp(a, "--test-cc") && v) { cfg.test_cc = v; i++; }
+		else if(!strcmp(a, "--test-blur")) cfg.test_blur = true;
 		else if(!strcmp(a, "--fit") && v) { cfg.stretch = !strcmp(v, "stretch"); i++; }
 		else if(!strcmp(a, "--upscale") && v) { cfg.upscale = !strcmp(v, "off") ? 0 : !strcmp(v, "enhanced") ? 2 : !strcmp(v, "fsr") ? 3 : 1; i++; }
 		else if(!strcmp(a, "--pacing") && v) { cfg.pacing_adaptive = strcmp(v, "low_latency") != 0; i++; }
@@ -3439,6 +3452,7 @@ int main(int argc, char **argv)
 	for(int i = 0; i < 4; i++)
 		pl_tex_destroy(vk->gpu, &plane_tex[i]);
 	pl_tex_destroy(vk->gpu, &blur_tex);
+	pl_tex_destroy(vk->gpu, &blur_tex2);
 	pl_tex_destroy(vk->gpu, &strip_tex);
 	pl_tex_destroy(vk->gpu, &cc_tex);
 	pl_tex_destroy(vk->gpu, &hint_tex);

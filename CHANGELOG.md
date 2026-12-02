@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.43
+
+- **A smoother, better-looking Control Center background.** The game behind the menu was blurred by shrinking it to 1/8 size the fastest way (skipping pixels), then stretching it back. That left jagged, shimmering edges and blotches. It now shrinks in two smooth steps that average every pixel, keeps 16-bit colour so dark scenes don't band, and scales back up smoothly: a clean frosted glass, gently dimmed, like the PS5's own menus
+- **Only Options opens the Control Center** (Start, or Menu on Xbox controllers; Esc or F1 on a keyboard). Holding the PS button no longer opens it, so the PS button always goes to your PS5
+
 ## v1.42
 
 Easier menus:

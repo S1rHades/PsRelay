@@ -650,7 +650,8 @@ class Shell:
     def _on_action(self, action: str):
         streaming = bool(self.session and self.session.active)
         if action == "ps_long" and streaming:
-            self._menu_gesture()
+            # Only Options opens the Control Center (v1.43, the engine sees it
+            # itself); the PS button belongs to the PS5.
             return
         if self.overlay_open:
             self._push(self.overlay, {"type": "nav", "action": action})
