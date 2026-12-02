@@ -302,3 +302,14 @@ def test_stats_and_summary_carry_the_ps5_target():
         r.feed_line(line.replace("ps_target=38000", f"ps_target={t}"))
     d = r.summary()
     assert d["ps_target_mbps"] == 11.0 and d["ps_target_min_mbps"] == 11.0
+
+
+def test_stats_and_summary_carry_the_audio_cushion():
+    from psrelay.core.report import StreamReport, parse_stats
+    line = "STATS fps=59.8 mbps=20 loss=0 rtt_ms=40 audio_underrun=0 audio_target_ms=40"
+    assert parse_stats(line)["audio_target_ms"] == 40
+    r = StreamReport("PS5")
+    for t in (40, 60, 80, 60, 50):
+        r.feed_line(line.replace("audio_target_ms=40", f"audio_target_ms={t}"))
+    d = r.summary()
+    assert d["audio_target_ms"] == 50 and d["audio_target_max_ms"] == 80

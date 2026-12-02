@@ -1352,13 +1352,10 @@ static bool render_blurred(const struct pl_frame *img, struct pl_frame *target)
 	return pl_render_image(renderer, &tiny, target, &up); // dithered by default: smooth dark gradients
 }
 
-// "Upscale to" 2K/4K (v1.46), like PXPlay: the PS5 still sends 1080p; the
-// picture is built at 2560x1440 or 3840x2160 (FSR's EASU upscaler and RCAS
-// sharpening run at that size), then fitted to the window. On a 2K/4K screen
-// that's simply drawing at its size (no extra step). On a smaller screen
-// (the laptop's 1920x1200) it's supersampling: edges and fine lines come out
-// smoother and crisper. It can't add detail the PS5 didn't send. If drawing
-// gets too slow, it steps down 4K -> 2K -> the window's size (up_cap).
+// "Upscale to" 2K/4K (v1.46), like PXPlay: the PS5 still sends 1080p and
+// FSR (EASU + RCAS) upscales it here. Since v1.51 it upscales to the window,
+// never past it: on a 2K/4K screen that's 2K/4K; on a smaller one, building
+// a bigger picture and shrinking it back cost far more than it showed.
 static int up_cap = -1;          // the height allowed now (-1: not set yet)
 static int up_used;              // the height the last frame was built at (0: the window's)
 static pl_tex up_tex;
@@ -1368,30 +1365,20 @@ static bool render_picture(const struct pl_frame *img, struct pl_frame *target)
 	if(up_cap < 0)
 		up_cap = cfg.upscale_to;
 	int win_h_px = (int)fabsf(pl_rect_h(target->crop));
-	if(up_cap <= 0 || up_cap <= win_h_px + 8) // the window is already that big: draw straight into it
+	// v1.51: the picture is never built taller than the window. On a smaller
+	// screen (1920x1200) 2K was drawn and shrunk back down: no visible gain,
+	// and 24 ms a frame on a Radeon 820M (2 Dec), so it stuttered until the
+	// step-down. FSR upscales the 1080p stream straight to the window, the
+	// most this screen can show; on a 2K/4K screen that is 2K/4K.
+	static int up_logged_h = -1;
+	if(up_cap > win_h_px + 8 && win_h_px > 0 && up_logged_h != win_h_px)
 	{
-		up_used = 0;
-		return pl_render_image(renderer, img, target, &render_params);
+		fprintf(stderr, "[psrelay] %s is larger than this window (%d px tall): upscaling to the window instead\n",
+				up_cap >= 2160 ? "4K" : "2K", win_h_px);
+		up_logged_h = win_h_px;
 	}
-	pl_gpu gpu = vk->gpu;
-	float iw = fabsf(pl_rect_w(img->crop)), ih = fabsf(pl_rect_h(img->crop));
-	int H = up_cap, W = (int)lrintf(H * (ih > 0 ? iw / ih : 16.0f / 9.0f));
-	struct pl_frame big;
-	if(!blur_target(gpu, &up_tex, W, H, &big))
-	{
-		up_used = 0;
-		return pl_render_image(renderer, img, target, &render_params);
-	}
-	up_used = H;
-	if(!pl_render_image(renderer, img, &big, &render_params)) // FSR (EASU + RCAS), colour, at 2K/4K
-		return false;
-	struct pl_render_params fit = pl_render_default_params;
-	fit.downscaler = &pl_filter_mitchell; // sharp without ringing: keeps what FSR built
-	fit.upscaler = &pl_filter_mitchell;
-	fit.peak_detect_params = NULL;
-	fit.sigmoid_params = NULL;
-	fit.info_callback = render_params.info_callback; // both steps count in draw_ms
-	return pl_render_image(renderer, &big, target, &fit);
+	up_used = 0;
+	return pl_render_image(renderer, img, target, &render_params);
 }
 
 // ---------------------------------------------------------------------------
@@ -2333,11 +2320,8 @@ static DWORD WINAPI render_thread(LPVOID arg)
 				fprintf(stderr, "[psrelay] upscaling: %s, overlay: %s\n",
 						upscale_name(upscale_level),
 						strip_mode == 1 ? "top" : strip_mode == 2 ? "side" : "off");
-				if(up_used > 0)
-					fprintf(stderr, "[psrelay] picture built at %dx%d, then fitted to the %dx%d window\n",
-							up_tex ? up_tex->params.w : 0, up_used, (int)win_w, (int)win_h);
-				else if(cfg.upscale_to > 0)
-					fprintf(stderr, "[psrelay] upscale to %dp: the window is already that big, drawing straight into it\n", cfg.upscale_to);
+				if(cfg.upscale_to > 0)
+					fprintf(stderr, "[psrelay] upscale to %dp: FSR upscales straight to the %dx%d window\n", cfg.upscale_to, (int)win_w, (int)win_h);
 				// How the stream tags its colours (untagged or mis-tagged
 				// video looks washed out or crushed).
 				fprintf(stderr, "[psrelay] picture: %s, range %s, matrix %s, primaries %s, transfer %s\n",
@@ -2395,9 +2379,9 @@ static DWORD WINAPI render_thread(LPVOID arg)
 						fr.frame->width, fr.frame->height, win_w, win_h);
 			if(draw_ms > 0)
 				prev_draw = draw_ms;
-			say("STATS fps=%.1f mbps=%.1f loss=%.4f lost=%d net_lost=%d local_drop=%d rtt_ms=%.1f decode=%s res=%dx%d jitter_ms=%.1f pacing_ms=%.1f fec_fail=%d hidden=%d draw_ms=%.1f upscale=%d skipped=%d superseded=%d unshown=%d decode_ms=%.1f pc_ms=%.1f audio_underrun=%ld audio_drop=%ld audio_q_ms=%.0f overlay=%d nav=%d out_h=%d ps_target=%d",
+			say("STATS fps=%.1f mbps=%.1f loss=%.4f lost=%d net_lost=%d local_drop=%d rtt_ms=%.1f decode=%s res=%dx%d jitter_ms=%.1f pacing_ms=%.1f fec_fail=%d hidden=%d draw_ms=%.1f upscale=%d skipped=%d superseded=%d unshown=%d decode_ms=%.1f pc_ms=%.1f audio_underrun=%ld audio_drop=%ld audio_q_ms=%.0f overlay=%d nav=%d out_h=%d ps_target=%d audio_target_ms=%ld",
 					count / secs, mbps, loss, (int)net_lost + (int)local_dropped, (int)net_lost, (int)local_dropped, rtt, hw_decode ? "hw" : "sw", fr.frame->width, fr.frame->height,
-					jitter, waits ? wait_sum / waits : 0.0, (int)fec_failures, (int)frames_hidden, draw_ms, upscale_level, map_failures + render_failures, (int)superseded, unshown, decode_ms_avg, pc_ms_avg, (long)audio_underruns, (long)audio_dropped, audio_queue_ms_avg, (int)strip_mode, nav_mode ? 1 : 0, up_used, ps_target_kbps());
+					jitter, waits ? wait_sum / waits : 0.0, (int)fec_failures, (int)frames_hidden, draw_ms, upscale_level, map_failures + render_failures, (int)superseded, unshown, decode_ms_avg, pc_ms_avg, (long)audio_underruns, (long)audio_dropped, audio_queue_ms_avg, (int)strip_mode, nav_mode ? 1 : 0, up_used, ps_target_kbps(), (long)audio_target_now);
 			count = 0;
 			waits = 0;
 			wait_sum = 0;
@@ -2488,8 +2472,6 @@ static HANDLE sdl_ready;
 static ChiakiOpusDecoder opus;
 static SDL_AudioDeviceID audio_dev;
 static uint32_t audio_rate, audio_channels;
-#define AUDIO_TARGET_MS 40
-#define AUDIO_MAX_MS 120
 static bool audio_filling = true;
 
 static void audio_settings_cb(uint32_t channels, uint32_t rate, void *user)
@@ -2506,7 +2488,7 @@ static void audio_settings_cb(uint32_t channels, uint32_t rate, void *user)
 	audio_dev = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
 	audio_rate = rate;
 	audio_channels = channels;
-	audio_filling = true; // starts once AUDIO_TARGET_MS is queued
+	audio_filling = true; // starts once the cushion (audio_cushion_ms) is queued
 	if(audio_dev)
 	{
 		say("AUDIO %u Hz %u ch", rate, channels);
@@ -2565,6 +2547,44 @@ static size_t audio_resample_stream(AudioResampler *r, const int16_t *in, size_t
 		r->prev[c] = in[(frames - 1) * channels + c];
 	return n;
 }
+// Adaptive cushion (v1.51): how much sound is kept queued ahead. 40 ms
+// covers ordinary jitter; a loss burst on the PSN route longer than that ran
+// the queue dry (about 3 dropouts a minute on 2 Dec). Each dropout raises the
+// cushion by 20 ms, up to 100 ms; after a quiet minute it eases back 10 ms a
+// minute to 40. Sound then lags the picture by at most 60 ms more, inside
+// what viewers notice (ITU-R BT.1359).
+#define AUDIO_CUSHION_MIN 40.0
+#define AUDIO_CUSHION_MAX 100.0
+typedef struct { double target, last_dropout, last_step; } AudioCushion;
+
+static void audio_cushion_dropout(AudioCushion *a, double now)
+{
+	if(a->target < AUDIO_CUSHION_MIN)
+		a->target = AUDIO_CUSHION_MIN;
+	a->target = a->target + 20.0 > AUDIO_CUSHION_MAX ? AUDIO_CUSHION_MAX : a->target + 20.0;
+	a->last_dropout = a->last_step = now;
+}
+
+static double audio_cushion_ms(AudioCushion *a, double now)
+{
+	if(a->target < AUDIO_CUSHION_MIN)
+		a->target = AUDIO_CUSHION_MIN;
+	if(a->target > AUDIO_CUSHION_MIN && now - a->last_dropout >= 60000.0 && now - a->last_step >= 60000.0)
+	{
+		a->target = a->target - 10.0 < AUDIO_CUSHION_MIN ? AUDIO_CUSHION_MIN : a->target - 10.0;
+		a->last_step = now;
+	}
+	return a->target;
+}
+
+// Fade the first `ramp` frames in from silence (sound resuming after a
+// dropout starts mid-waveform: a click without it).
+static void audio_fade_in(int16_t *buf, size_t frames, uint32_t channels, size_t ramp)
+{
+	for(size_t i = 0; i < frames && i < ramp; i++)
+		for(uint32_t c = 0; c < channels; c++)
+			buf[i * channels + c] = (int16_t)((double)buf[i * channels + c] * (double)i / (double)ramp);
+}
 // AUDIO_SHRINK_END
 
 // The queue only grows on its own: packets that arrive in a burst after a
@@ -2579,6 +2599,9 @@ static double audio_last_packet_ms;
 // 2% jumps (34 cents: a wobble on music).
 static AudioResampler audio_rs;
 static double audio_level_slow;
+static AudioCushion audio_cushion;
+static bool audio_fade_next;
+static volatile LONG audio_target_now = 40;
 #define AUDIO_MAX_SPEEDUP 0.003
 
 static void audio_frame_cb(int16_t *buf, size_t samples, void *user)
@@ -2589,6 +2612,7 @@ static void audio_frame_cb(int16_t *buf, size_t samples, void *user)
 	uint32_t bytes_per_ms = audio_rate * audio_channels * 2 / 1000;
 	uint32_t queued = SDL_GetQueuedAudioSize(audio_dev);
 	double t_now = now_ms();
+	double target_ms = audio_cushion_ms(&audio_cushion, t_now);
 	double gap = audio_last_packet_ms ? t_now - audio_last_packet_ms : 0;
 	audio_last_packet_ms = t_now;
 	if(!audio_filling && queued == 0)
@@ -2596,11 +2620,17 @@ static void audio_frame_cb(int16_t *buf, size_t samples, void *user)
 		// The PS5 sometimes sends no sound for a while (menus, a paused
 		// game): running out then isn't an underrun anyone hears.
 		if(gap < 150.0)
+		{
 			InterlockedIncrement(&audio_underruns);
+			audio_cushion_dropout(&audio_cushion, t_now);
+			target_ms = audio_cushion.target;
+		}
 		audio_filling = true;
+		audio_fade_next = true;
 		SDL_PauseAudioDevice(audio_dev, 1);
 	}
-	if(!audio_filling && queued > AUDIO_MAX_MS * bytes_per_ms)
+	audio_target_now = (LONG)target_ms;
+	if(!audio_filling && queued > (target_ms + 80.0) * bytes_per_ms)
 	{
 		InterlockedIncrement(&audio_dropped);
 		return;
@@ -2610,7 +2640,7 @@ static void audio_frame_cb(int16_t *buf, size_t samples, void *user)
 	{
 		double lvl = bytes_per_ms ? (double)queued / bytes_per_ms : 0;
 		audio_level_slow = audio_level_slow ? audio_level_slow * 0.993 + lvl * 0.007 : lvl;
-		speedup = (audio_level_slow - AUDIO_TARGET_MS) * (AUDIO_MAX_SPEEDUP / 25.0);
+		speedup = (audio_level_slow - target_ms) * (AUDIO_MAX_SPEEDUP / 25.0);
 		speedup = speedup > AUDIO_MAX_SPEEDUP ? AUDIO_MAX_SPEEDUP : speedup < -AUDIO_MAX_SPEEDUP ? -AUDIO_MAX_SPEEDUP : speedup;
 	}
 	// Control Center volume (this PC only; the PS5's own volume is unchanged).
@@ -2628,12 +2658,17 @@ static void audio_frame_cb(int16_t *buf, size_t samples, void *user)
 		samples = audio_resample_stream(&audio_rs, buf, samples, audio_channels, 1.0 + speedup, paced, (8192 + 64) / audio_channels);
 		buf = paced;
 	}
+	if(audio_fade_next && buf == paced)
+	{
+		audio_fade_in(buf, samples, audio_channels, audio_rate / 200); // 5 ms
+		audio_fade_next = false;
+	}
 	uint32_t len = (uint32_t)(samples * audio_channels * sizeof(int16_t));
 	SDL_QueueAudio(audio_dev, buf, len);
 	queued += len;
 	double q = bytes_per_ms ? (double)queued / bytes_per_ms : 0;
 	audio_queue_ms_avg = audio_queue_ms_avg ? audio_queue_ms_avg * 0.98 + q * 0.02 : q;
-	if(audio_filling && queued >= AUDIO_TARGET_MS * bytes_per_ms)
+	if(audio_filling && queued >= target_ms * bytes_per_ms)
 	{
 		audio_filling = false;
 		SDL_PauseAudioDevice(audio_dev, 0);

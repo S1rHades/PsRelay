@@ -84,9 +84,10 @@ def main():
     assert "READY" in p.stdout and "FIRST_FRAME" in p.stdout, "engine didn't render"
     assert "TEST_OK" in p.stdout, "engine didn't finish the test"
     if "--upscale-to" in extra:
-        h = extra[extra.index("--upscale-to") + 1]
-        w = {"1440": "2560", "2160": "3840"}[h]
-        assert f"picture built at {w}x{h}" in p.stderr, f"the picture wasn't built at {w}x{h}"
+        # v1.51: never built taller than the window; a 2K/4K choice on a
+        # smaller window upscales straight to the window and says so.
+        assert "is larger than this window" in p.stderr, "2K/4K on a small window didn't fall back to the window's size"
+        assert "picture built at" not in p.stderr, "the picture was built larger than the window"
     if "fsr" in extra:
         # libplacebo must accept and run the FSR 1.0 (RCAS) shader, not fall back.
         assert "FSR sharpening couldn't be set up" not in p.stderr, "FSR shader was rejected"

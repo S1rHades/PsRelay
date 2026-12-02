@@ -177,7 +177,7 @@ def parse_stats(line: str) -> dict | None:
             except ValueError:
                 pass
         elif k in ("lost", "fec_fail", "hidden", "net_lost", "local_drop", "upscale", "skipped", "superseded", "unshown",
-                   "audio_underrun", "audio_drop", "out_h", "ps_target"):
+                   "audio_underrun", "audio_drop", "out_h", "ps_target", "audio_target_ms"):
             out[k] = int(v) if v.lstrip("-").isdigit() else 0
         elif k in ("decode", "res"):
             out[k] = v
@@ -328,6 +328,9 @@ class StreamReport:
             "frames_lost": int(last.get("lost", 0)) if last else None,
             "net_lost": int(last["net_lost"]) if "net_lost" in last else None,
             "audio_underruns": int(last["audio_underrun"]) if "audio_underrun" in last else None,
+            # The audio cushion at the end (v1.51: 40 ms, more after dropouts), and its highest.
+            "audio_target_ms": int(last["audio_target_ms"]) if "audio_target_ms" in last else None,
+            "audio_target_max_ms": max((x["audio_target_ms"] for x in self.stats if "audio_target_ms" in x), default=None),
             # "Upscale to": the size the picture was built at in the end (after any step-down), 0 = the screen's.
             "upscaled_to": int(last["out_h"]) if "out_h" in last else None,
             # What the PS5 said it was aiming for (kbps -> Mbps), middle of the stream and lowest while playing.
@@ -428,8 +431,8 @@ def grade(s: dict) -> tuple[str, list[str]]:
                     "so fewer are lost, with no loss of picture.")
     ur = s.get("audio_underruns")
     if ur and s.get("played_s") and ur / max(1.0, s["played_s"] / 60) > 2:
-        tips.append("Sound ran out a few times a minute (late packets on the network). A steadier connection helps; "
-                    "the sound now waits a moment to refill instead of crackling.")
+        tips.append("Sound ran out a few times a minute (packets lost or late on the network). PSRelay kept a bigger "
+                    "sound cushion after each one; a steadier connection (cable or 5 GHz) helps most.")
     if s.get("decode") == "sw":
         score -= 10
         tips.append("Video was decoded in software, not on the graphics chip. Close any other streaming app (like PXPlay) "

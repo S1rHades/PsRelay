@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.51
+
+- **Fewer audio dropouts.** PSRelay kept a fixed ~40 ms of sound queued, so a pause in the sound packets longer than that (short loss bursts on the PSN route) ran the sound out: about 3 to 15 dropouts a minute on 2 Dec. The cushion now adapts:
+  - it grows by 20 ms after each dropout, up to 100 ms;
+  - it eases back 10 ms a minute once the sound has been clean for a minute;
+  - the limit before old sound is skipped grows with it, so the burst that follows a pause is played instead of dropped.
+  Sound lags the picture by at most 60 ms more, and only after dropouts.
+- **No click when sound resumes:** it fades in over 5 ms instead of starting mid-waveform.
+- **Upscale to 2K/4K never builds a picture larger than your screen.** On a 1920×1200 screen, 2K was drawn at 2560×1440 and shrunk back down. That took 24 ms a frame on a Radeon 820M, longer than the 16.7 ms a frame gets at 60 fps, and it stuttered until PSRelay stepped it down. FSR now upscales the 1080p stream straight to your window. On a 2K or 4K screen that is still 2K or 4K.
+- The stream summary records the audio cushion, and STATS carries `audio_target_ms`.
+
 ## v1.50
 
 - **Stops retrying a connection that never started.** The reconnect limit only counted failures from the last 2 minutes. Through PSN each failed attempt takes 35–65 s, so the count never reached the limit and PSRelay kept retrying forever (19 attempts on 2 Dec). Until the stream has shown a picture, every failed attempt now counts, and PSRelay stops after the limit and says why. Once a stream is playing, an occasional drop still reconnects as before.
