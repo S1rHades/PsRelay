@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.44
+
+From the stream on 2 December: two freezes of about a minute each, where the connection from the PS5 collapsed (only 1-2 Mbps arriving, hundreds of packets lost every few seconds):
+- **Freezes no longer made worse by PSRelay.** During those collapses PSRelay asked the PS5 for fresh keyframes (full pictures, a big burst of data), which only added to the overload and stretched the freeze out. It now never asks while packets are still being lost: if the picture is still damaged once the loss stops, it asks then, and at most every 3 seconds. Waiting frames are thrown away only when they've really waited too long (a quarter of a second), not just because a burst of them arrived at once
+- **1440p/4K through PSN isn't retried every time.** Your PS5 refuses 1440p through PSN, and each try added about a minute and a half to connecting. PSRelay now remembers this for that console, connects at 1080p straight away and says so. To try again, choose the resolution in the Control Center and press Reconnect
+
 ## v1.43
 
 - **A smoother, better-looking Control Center background.** The game behind the menu was blurred by shrinking it to 1/8 size the fastest way (skipping pixels), then stretching it back. That left jagged, shimmering edges and blotches. It now shrinks in three smooth steps that average every pixel, keeps 16-bit colour so dark scenes don't band, and scales back up smoothly: a clean frosted glass, gently dimmed, like the PS5's own menus

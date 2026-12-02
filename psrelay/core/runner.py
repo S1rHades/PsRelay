@@ -232,6 +232,15 @@ class StreamSession:
         import dataclasses
 
         s = self.cfg.stream.normalised()
+        refused = getattr(self.console, "refused_res_psn", 0)
+        if self.mode == "away" and refused and s.resolution >= refused and not self._res_cap:
+            self._res_cap = 1080  # refused before through PSN: don't spend a connect on it
+            from .applog import log
+
+            log.info("The PS5 refused %sp through PSN before: streaming at 1080p", refused)
+            self.on_event({"type": "notice", "level": "info", "long": True,
+                           "text": f"Your PS5 doesn't stream {'4K' if refused == 2160 else f'{refused}p'} through PSN, so PSRelay uses 1080p. "
+                                   "To try again, pick it in the Control Center and Reconnect."})
         if self._res_cap and s.resolution > self._res_cap:
             s = dataclasses.replace(s, resolution=self._res_cap)
         return s
@@ -532,6 +541,12 @@ class StreamSession:
 
                 self._res_cap = 1080
                 self._res_fallback_pending = True
+                if self.mode == "away" and hasattr(self.console, "refused_res_psn"):
+                    self.console.refused_res_psn = asked  # remembered: next time start at 1080p
+                    try:
+                        self.cfg.save()
+                    except OSError:
+                        pass
                 self.report.settings["resolution"] = 1080
                 label = "4K" if asked == 2160 else f"{asked}p"
                 log.info("The PS5 couldn't start video at %s: reconnecting at 1080p", label)
@@ -618,6 +633,12 @@ class StreamSession:
         # allow it now, or the user picked a different one).
         self._res_cap = None
         self._res_fallback_pending = False
+        if getattr(self.console, "refused_res_psn", 0):
+            self.console.refused_res_psn = 0  # the user asked again: try it
+            try:
+                self.cfg.save()
+            except OSError:
+                pass
         wd = self.watchdog
         # Detach the old engine before asking it to quit: it exits cleanly
         # (code 0) within a few seconds, and if the watchdog saw that it would

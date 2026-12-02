@@ -137,6 +137,9 @@ class Console:
     host: str
     nickname: str  # the console's name as registered in chiaki-ng ("chiaki list")
     duid: str = ""  # PSN device ID: set for consoles added from the PSN account
+    # The PS5 refused this resolution (or higher) through PSN: start there at
+    # 1080p instead of trying again every time (each try cost ~1.5 min).
+    refused_res_psn: int = 0
 
     @property
     def psn_only(self) -> bool:
@@ -155,7 +158,12 @@ class Console:
         if err or not nickname:
             return None
         name = str(d.get("name", "")).strip() or nickname
-        return cls(name=name[:40], host=host, nickname=nickname, duid=duid)
+        try:
+            refused = int(d.get("refused_res_psn", 0) or 0)
+        except (TypeError, ValueError):
+            refused = 0
+        return cls(name=name[:40], host=host, nickname=nickname, duid=duid,
+                   refused_res_psn=refused if refused in (1440, 2160) else 0)
 
 
 @dataclass

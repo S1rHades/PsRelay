@@ -2084,7 +2084,10 @@ static DWORD WINAPI render_thread(LPVOID arg)
 				static double last_idr_ask;
 				// A keyframe is a big burst of data: ask only when damage clearly
 				// lasts (round trip + 250 ms), and at most every 3 s.
-				if(damaged && held > rtt + 250.0 && arrival - last_idr_ask > 3000.0 && session_running)
+				// Not while packets are still being lost: the keyframe would be
+				// lost too, and its burst of data deepens the collapse (2 Dec:
+				// two minute-long loss bursts on the PSN route).
+				if(damaged && held > rtt + 250.0 && arrival - last_idr_ask > 3000.0 && arrival - last_loss_ms > 400.0 && session_running)
 				{
 					last_idr_ask = arrival;
 					want_idr = true;
@@ -2976,7 +2979,8 @@ static bool video_sample_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost, 
 		local_dropped += n;
 		frames_lost += n;
 		queue_flushes++;
-		want_idr = true;
+		if(now_ms() - last_loss_ms > 400.0) // mid-loss, the render thread asks once it's over
+			want_idr = true;
 		if(cfg.hide_broken && !hold_broken)
 		{
 			hold_since = now_ms();

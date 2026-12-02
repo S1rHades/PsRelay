@@ -1,4 +1,5 @@
 """PSRelay's own engine: what it's told, and when PSRelay uses it."""
+from types import SimpleNamespace
 
 import time
 
@@ -282,3 +283,26 @@ def test_cancel_while_waking_the_ps5_stops_before_the_engine_starts(monkeypatch)
     assert not s.active
     s._fail("PS5 didn't answer")
     assert not any(e.get("state") == "failed" for e in events)  # no failure screen after a cancel
+
+
+def test_a_resolution_refused_through_psn_is_remembered(tmp_path, monkeypatch):
+    from psrelay.core import runner
+    from psrelay.core.config import AppConfig, Console
+    cfg = AppConfig()
+    monkeypatch.setattr(cfg, "save", lambda *a: None)
+    cfg.stream.resolution = 1440
+    con = Console("PS5", "", "PS5-1", duid="d")
+    events = []
+    s = runner.StreamSession(cfg, con, events.append)
+    s.mode = "away"
+    s._engine_line("QUIT 2 Nagare did not init! AvCap failed\n")
+    assert con.refused_res_psn == 1440
+    # next stream: straight to 1080p, with a note
+    s2 = runner.StreamSession(cfg, con, events.append)
+    s2.mode = "away"
+    assert s2._stream().resolution == 1080
+    assert any("doesn't stream 1440p" in e.get("text", "") for e in events)
+    # a manual Reconnect tries again
+    s2.watchdog = SimpleNamespace(handle=None, start=lambda: None, _thread=SimpleNamespace(is_alive=lambda: True))
+    s2.reconnect()
+    assert con.refused_res_psn == 0 and s2._stream().resolution == 1440
