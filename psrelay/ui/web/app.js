@@ -157,10 +157,11 @@
   const isFsr = () => S.cfg && S.cfg.stream.upscale === "fsr";
   const STREAM_ROWS = [
     { kind: "header", label: "Picture" },
-    { key: "resolution", label: "Resolution", help: "Above your screen's size adds detail (like supersampling) but needs 40+ Mbps. If the PS5 refuses, PSRelay uses 1080p.", kind: "seg", options: [[720, "720p"], [1080, "1080p"], [1440, "1440p"], [2160, "4K"]] },
+    { key: "resolution", label: "Stream resolution", help: "What the PS5 sends. 1080p is the most any PS5 sends through PSN; for 2K or 4K, use Upscale to.", kind: "seg", get options() { const r = S.cfg && S.cfg.stream.resolution; return [[720, "720p"], [1080, "1080p"], ...(r === 1440 ? [[1440, "1440p"]] : r === 2160 ? [[2160, "4K"]] : [])]; } },
     { key: "fps", label: "Frame rate", help: "60 for smooth motion. 30 uses half the bandwidth.", kind: "seg", options: [[30, "30"], [60, "60"]] },
     { key: "bitrate_mbps", label: "Bitrate", help: "Higher is sharper. Lower it if the picture breaks up on Wi-Fi.", kind: "range", min: 15, max: 50, step: 5, fmt: (v) => `${v} Mbps` },
     { key: "codec", label: "Video codec", help: "HEVC looks sharper at the same bitrate. HDR needs an HDR screen.", kind: "seg", options: [["h264", "H.264"], ["h265", "HEVC"], ["h265_hdr", "HEVC HDR"]] },
+    { key: "upscale_to", label: "Upscale to", help: "Builds the picture at 2K or 4K with FSR, like PXPlay. On a 2K/4K screen it fills it sharply; on a smaller one it smooths edges. Steps down by itself if your graphics chip can't keep up.", kind: "seg", options: [["screen", "Screen"], ["1440", "2K"], ["2160", "4K"]] },
     { key: "upscale", label: "Sharpening & scaling", help: "FSR 1.0 is AMD's upscaler and sharpener: the crispest. Steps down by itself on a slow graphics chip.", kind: "seg", options: [["off", "Off"], ["sharp", "Sharp"], ["enhanced", "Enhanced"], ["fsr", "FSR 1.0"]] },
     { key: "fsr_sharpness", label: "FSR strength", help: "Stronger shows more detail, but also more compression blocks.", kind: "range", values: [0, 0.2, 0.5, 1, 1.5, 2], fmt: (v) => ({ 0: "Strongest", 0.2: "Strong (AMD default)", 0.5: "Medium", 1: "Light", 1.5: "Lighter", 2: "Lightest" })[v] ?? String(v), when: isFsr },
     { key: "fsr_denoise", label: "FSR grain filter", help: "On keeps grain and compression noise soft. Off sharpens everything.", kind: "seg", options: [[true, "On"], [false, "Off"]], when: isFsr },
@@ -171,6 +172,7 @@
     { key: "recovery", label: "Hide glitches", help: "Keeps the last good picture while frames are damaged, instead of showing smears.", kind: "seg", options: [["off", "Off"], ["smart", "On"], ["strong", "Strong"]] },
     { key: "overlay", label: "Performance overlay", help: "Live numbers in the corner of the stream. Also in the Control Center.", kind: "seg", options: [["off", "Off"], ["top", "Top line"], ["side", "Side"]] },
     { kind: "expander", key: "more", label: "More streaming options", help: "Frame pacing and thread priority, for troubleshooting." },
+    { key: "resolution", label: "Ask the PS5 for", help: "Asks the PS5 itself to send 1440p or 4K (at home only: through PSN it refuses, and PSRelay uses 1080p).", kind: "seg", options: [[720, "720p"], [1080, "1080p"], [1440, "1440p"], [2160, "4K"]], adv: true },
     { key: "pacing", label: "Frame pacing", help: "Adaptive evens out an uneven network with a little buffering. Only used in Smooth mode.", kind: "seg", options: [["adaptive", "Adaptive"], ["low_latency", "Off"]], adv: true },
     { key: "boost", label: "Priority boost", help: "Game priority for the stream's threads. Leave on unless another program misbehaves.", kind: "seg", options: [[false, "Off"], [true, "On"]], adv: true },
   ];
@@ -986,7 +988,7 @@
         ${tile("Packet loss", loss != null ? `${loss}%` : null, sm.loss_avg_pct != null ? "average" : "highest", lossCls)}
         ${upm != null ? tile("Freezes", `${upm} / min`, "short pauses while the picture was repaired", upmCls) : tile("Frames lost", sm.frames_lost, lostSub)}
         ${tile("Reconnects", sm.reconnects ?? 0, sm.reconnects ? "automatic" : "none needed", sm.reconnects ? "warn" : "good")}
-        ${tile("Picture", sm.resolution ? sm.resolution.replace("x", " × ") : `${st.resolution || "?"}p`, `${codecLabel(st.codec || "")}${sm.decode ? ` · ${sm.decode === "hw" ? "hardware" : "software"} decode` : ""}`)}
+        ${tile("Picture", sm.resolution ? sm.resolution.replace("x", " × ") : `${st.resolution || "?"}p`, `${codecLabel(st.codec || "")}${sm.decode ? ` · ${sm.decode === "hw" ? "hardware" : "software"} decode` : ""}${sm.upscaled_to ? ` · upscaled to ${sm.upscaled_to === 2160 ? "4K" : "2K"}` : ""}${st.upscale_to && st.upscale_to !== "screen" && sm.upscaled_to != null && String(sm.upscaled_to) !== st.upscale_to ? ` (stepped down from ${st.upscale_to === "2160" ? "4K" : "2K"})` : ""}`)}
         ${sm.pc_ms != null ? tile("PC latency", `${sm.pc_ms} ms`, sm.decode === "sw" && sm.decode_ms != null ? `decode ${sm.decode_ms} ms · after the network` : "from the network to your screen") : tile("Connect time", sm.connect_s != null ? `${sm.connect_s} s` : null, "until the first frame")}
       </div>
       ${(sm.tips || []).length ? `<ul class="db-tips">${sm.tips.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>` : ""}

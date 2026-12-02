@@ -76,6 +76,7 @@ typedef struct {
 	float fsr_sharpness; // FSR RCAS, AMD's units: stops of reduction from the strongest (0 = strongest, 2 = light)
 	bool fsr_denoise;    // FSR RCAS noise filter (AMD's FSR_RCAS_DENOISE): off sharpens more, compression noise too
 	bool stretch;        // picture fit: fill the window (stretch) instead of keeping the 16:9 shape
+	int upscale_to;      // build the picture this tall (1440 = 2K, 2160 = 4K) with FSR, then fit it to the window; 0: the window's size
 	bool vivid;          // colour: a little more saturation and contrast (else accurate)
 	bool cc_hint;        // show the "hold Options for the Control Center" hint (first streams)
 	bool hide_broken; // keep the last good picture after an unrecoverable frame
@@ -169,6 +170,7 @@ static void read_stdin_config(void)
 		else if(!strcmp(k, "fsr_sharpness")) { cfg.fsr_sharpness = (float)atof(v); if(cfg.fsr_sharpness < 0) cfg.fsr_sharpness = 0; if(cfg.fsr_sharpness > 2) cfg.fsr_sharpness = 2; }
 		else if(!strcmp(k, "fsr_denoise")) cfg.fsr_denoise = atoi(v) != 0;
 		else if(!strcmp(k, "fit")) cfg.stretch = !strcmp(v, "stretch");
+		else if(!strcmp(k, "upscale_to")) cfg.upscale_to = atoi(v) == 2160 ? 2160 : atoi(v) == 1440 ? 1440 : 0;
 		else if(!strcmp(k, "color")) cfg.vivid = !strcmp(v, "vivid");
 		else if(!strcmp(k, "cc_hint")) cfg.cc_hint = atoi(v) != 0;
 		else if(!strcmp(k, "hide_broken")) cfg.hide_broken = atoi(v) != 0;
@@ -982,6 +984,7 @@ static bool init_decoder(ChiakiCodec codec)
 // Presenting
 // ---------------------------------------------------------------------------
 static bool render_blurred(const struct pl_frame *img, struct pl_frame *target);
+static bool render_picture(const struct pl_frame *img, struct pl_frame *target);
 
 static bool dump_frame(AVFrame *f, const char *path)
 {
@@ -1005,7 +1008,7 @@ static bool dump_frame(AVFrame *f, const char *path)
 			.color = pl_color_space_srgb,
 		};
 		target.crop = (pl_rect2df){ 0, 0, (float)w, (float)h };
-		if(cfg.test_blur ? render_blurred(&img, &target) : pl_render_image(renderer, &img, &target, &pl_render_fast_params))
+		if(cfg.test_blur ? render_blurred(&img, &target) : render_picture(&img, &target)) // as a stream draws it
 		{
 			uint8_t *buf = malloc((size_t)w * h * 4);
 			if(buf && pl_tex_download(gpu, pl_tex_transfer_params(.tex = tex, .ptr = buf)))
@@ -1324,6 +1327,48 @@ static bool render_blurred(const struct pl_frame *img, struct pl_frame *target)
 	up.peak_detect_params = NULL;
 	up.sigmoid_params = NULL;
 	return pl_render_image(renderer, &tiny, target, &up); // dithered by default: smooth dark gradients
+}
+
+// "Upscale to" 2K/4K (v1.46), like PXPlay: the PS5 still sends 1080p; the
+// picture is built at 2560x1440 or 3840x2160 (FSR's EASU upscaler and RCAS
+// sharpening run at that size), then fitted to the window. On a 2K/4K screen
+// that's simply drawing at its size (no extra step). On a smaller screen
+// (the laptop's 1920x1200) it's supersampling: edges and fine lines come out
+// smoother and crisper. It can't add detail the PS5 didn't send. If drawing
+// gets too slow, it steps down 4K -> 2K -> the window's size (up_cap).
+static int up_cap = -1;          // the height allowed now (-1: not set yet)
+static int up_used;              // the height the last frame was built at (0: the window's)
+static pl_tex up_tex;
+
+static bool render_picture(const struct pl_frame *img, struct pl_frame *target)
+{
+	if(up_cap < 0)
+		up_cap = cfg.upscale_to;
+	int win_h_px = (int)fabsf(pl_rect_h(target->crop));
+	if(up_cap <= 0 || up_cap <= win_h_px + 8) // the window is already that big: draw straight into it
+	{
+		up_used = 0;
+		return pl_render_image(renderer, img, target, &render_params);
+	}
+	pl_gpu gpu = vk->gpu;
+	float iw = fabsf(pl_rect_w(img->crop)), ih = fabsf(pl_rect_h(img->crop));
+	int H = up_cap, W = (int)lrintf(H * (ih > 0 ? iw / ih : 16.0f / 9.0f));
+	struct pl_frame big;
+	if(!blur_target(gpu, &up_tex, W, H, &big))
+	{
+		up_used = 0;
+		return pl_render_image(renderer, img, target, &render_params);
+	}
+	up_used = H;
+	if(!pl_render_image(renderer, img, &big, &render_params)) // FSR (EASU + RCAS), colour, at 2K/4K
+		return false;
+	struct pl_render_params fit = pl_render_default_params;
+	fit.downscaler = &pl_filter_mitchell; // sharp without ringing: keeps what FSR built
+	fit.upscaler = &pl_filter_mitchell;
+	fit.peak_detect_params = NULL;
+	fit.sigmoid_params = NULL;
+	fit.info_callback = render_params.info_callback; // both steps count in draw_ms
+	return pl_render_image(renderer, &big, target, &fit);
 }
 
 // ---------------------------------------------------------------------------
@@ -1933,7 +1978,7 @@ static bool present(AVFrame *f)
 		}
 	}
 	gpu_draw_ns = 0;
-	bool drawn = nav_mode ? render_blurred(&img, &target) : pl_render_image(renderer, &img, &target, &render_params);
+	bool drawn = nav_mode ? render_blurred(&img, &target) : render_picture(&img, &target);
 	// Timers report the previous run of each pass; 0 means no timer support.
 	last_gpu_ms = gpu_draw_ns ? gpu_draw_ns / 1e6 : -1;
 	if(!drawn)
@@ -2202,11 +2247,24 @@ static DWORD WINAPI render_thread(LPVOID arg)
 		// present() takes includes waiting for vsync, which isn't slowness.
 		if(last_gpu_ms >= 0)
 			draw_ms = draw_ms * 0.9 + last_gpu_ms * 0.1;
-		if(!cfg.test_file && last_gpu_ms >= 0 && upscale_level > 0 && draw_ms > frame_ms * 0.8 && ++slow_draws > cfg.fps * 3)
+		if(!cfg.test_file && last_gpu_ms >= 0 && (upscale_level > 0 || up_used > 0) && draw_ms > frame_ms * 0.8 && ++slow_draws > cfg.fps * 3)
 		{
-			set_upscale(upscale_level == 3 ? 1 : upscale_level - 1);
-			fprintf(stderr, "[psrelay] drawing took %.1f ms of a %.1f ms frame: upscaling lowered to %s\n",
-					draw_ms, frame_ms, upscale_name(upscale_level));
+			if(up_used > 0)
+			{
+				// "Upscale to" first: 4K -> 2K -> the window's size (this run only).
+				int was = up_used;
+				up_cap = up_used == 2160 ? 1440 : 0;
+				fprintf(stderr, "[psrelay] upscaling to %s is too slow on this graphics chip (%.1f ms of %.1f): using %s\n",
+						was == 2160 ? "4K" : "2K", draw_ms, frame_ms, up_cap == 1440 ? "2K" : "the window's size");
+				say("NOTICE Your graphics chip can't build the picture at %s fast enough, so PSRelay uses %s for this stream.",
+						was == 2160 ? "4K" : "2K", up_cap == 1440 ? "2K" : "your screen's size");
+			}
+			else
+			{
+				set_upscale(upscale_level == 3 ? 1 : upscale_level - 1);
+				fprintf(stderr, "[psrelay] drawing took %.1f ms of a %.1f ms frame: upscaling lowered to %s\n",
+						draw_ms, frame_ms, upscale_name(upscale_level));
+			}
 			slow_draws = 0;
 			draw_ms = 0;
 		}
@@ -2226,6 +2284,11 @@ static DWORD WINAPI render_thread(LPVOID arg)
 				fprintf(stderr, "[psrelay] upscaling: %s, overlay: %s\n",
 						upscale_name(upscale_level),
 						strip_mode == 1 ? "top" : strip_mode == 2 ? "side" : "off");
+				if(up_used > 0)
+					fprintf(stderr, "[psrelay] picture built at %dx%d, then fitted to the %dx%d window\n",
+							up_tex ? up_tex->params.w : 0, up_used, (int)win_w, (int)win_h);
+				else if(cfg.upscale_to > 0)
+					fprintf(stderr, "[psrelay] upscale to %dp: the window is already that big, drawing straight into it\n", cfg.upscale_to);
 				// How the stream tags its colours (untagged or mis-tagged
 				// video looks washed out or crushed).
 				fprintf(stderr, "[psrelay] picture: %s, range %s, matrix %s, primaries %s, transfer %s\n",
@@ -2274,9 +2337,9 @@ static DWORD WINAPI render_thread(LPVOID arg)
 						fr.frame->width, fr.frame->height, win_w, win_h);
 			if(draw_ms > 0)
 				prev_draw = draw_ms;
-			say("STATS fps=%.1f mbps=%.1f loss=%.4f lost=%d net_lost=%d local_drop=%d rtt_ms=%.1f decode=%s res=%dx%d jitter_ms=%.1f pacing_ms=%.1f fec_fail=%d hidden=%d draw_ms=%.1f upscale=%d skipped=%d superseded=%d unshown=%d decode_ms=%.1f pc_ms=%.1f audio_underrun=%ld audio_drop=%ld audio_q_ms=%.0f overlay=%d nav=%d",
+			say("STATS fps=%.1f mbps=%.1f loss=%.4f lost=%d net_lost=%d local_drop=%d rtt_ms=%.1f decode=%s res=%dx%d jitter_ms=%.1f pacing_ms=%.1f fec_fail=%d hidden=%d draw_ms=%.1f upscale=%d skipped=%d superseded=%d unshown=%d decode_ms=%.1f pc_ms=%.1f audio_underrun=%ld audio_drop=%ld audio_q_ms=%.0f overlay=%d nav=%d out_h=%d",
 					count / secs, mbps, loss, (int)net_lost + (int)local_dropped, (int)net_lost, (int)local_dropped, rtt, hw_decode ? "hw" : "sw", fr.frame->width, fr.frame->height,
-					jitter, waits ? wait_sum / waits : 0.0, (int)fec_failures, (int)frames_hidden, draw_ms, upscale_level, map_failures + render_failures, (int)superseded, unshown, decode_ms_avg, pc_ms_avg, (long)audio_underruns, (long)audio_dropped, audio_queue_ms_avg, (int)strip_mode, nav_mode ? 1 : 0);
+					jitter, waits ? wait_sum / waits : 0.0, (int)fec_failures, (int)frames_hidden, draw_ms, upscale_level, map_failures + render_failures, (int)superseded, unshown, decode_ms_avg, pc_ms_avg, (long)audio_underruns, (long)audio_dropped, audio_queue_ms_avg, (int)strip_mode, nav_mode ? 1 : 0, up_used);
 			count = 0;
 			waits = 0;
 			wait_sum = 0;
@@ -3385,6 +3448,7 @@ int main(int argc, char **argv)
 		else if(!strcmp(a, "--test-cc") && v) { cfg.test_cc = v; i++; }
 		else if(!strcmp(a, "--test-blur")) cfg.test_blur = true;
 		else if(!strcmp(a, "--fit") && v) { cfg.stretch = !strcmp(v, "stretch"); i++; }
+		else if(!strcmp(a, "--upscale-to") && v) { cfg.upscale_to = atoi(v) == 2160 ? 2160 : atoi(v) == 1440 ? 1440 : 0; i++; }
 		else if(!strcmp(a, "--upscale") && v) { cfg.upscale = !strcmp(v, "off") ? 0 : !strcmp(v, "enhanced") ? 2 : !strcmp(v, "fsr") ? 3 : 1; i++; }
 		else if(!strcmp(a, "--pacing") && v) { cfg.pacing_adaptive = strcmp(v, "low_latency") != 0; i++; }
 		else if(!strcmp(a, "--test-window") && v) { sscanf(v, "%dx%d", &test_w, &test_h); i++; }
@@ -3499,6 +3563,7 @@ int main(int argc, char **argv)
 	pl_tex_destroy(vk->gpu, &blur_tex);
 	pl_tex_destroy(vk->gpu, &blur_tex2);
 	pl_tex_destroy(vk->gpu, &blur_tex3);
+	pl_tex_destroy(vk->gpu, &up_tex);
 	pl_tex_destroy(vk->gpu, &strip_tex);
 	pl_tex_destroy(vk->gpu, &cc_tex);
 	pl_tex_destroy(vk->gpu, &hint_tex);

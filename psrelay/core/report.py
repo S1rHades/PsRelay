@@ -167,7 +167,7 @@ def parse_stats(line: str) -> dict | None:
             except ValueError:
                 pass
         elif k in ("lost", "fec_fail", "hidden", "net_lost", "local_drop", "upscale", "skipped", "superseded", "unshown",
-                   "audio_underrun", "audio_drop"):
+                   "audio_underrun", "audio_drop", "out_h"):
             out[k] = int(v) if v.lstrip("-").isdigit() else 0
         elif k in ("decode", "res"):
             out[k] = v
@@ -318,6 +318,8 @@ class StreamReport:
             "frames_lost": int(last.get("lost", 0)) if last else None,
             "net_lost": int(last["net_lost"]) if "net_lost" in last else None,
             "audio_underruns": int(last["audio_underrun"]) if "audio_underrun" in last else None,
+            # "Upscale to": the size the picture was built at in the end (after any step-down), 0 = the screen's.
+            "upscaled_to": int(last["out_h"]) if "out_h" in last else None,
             "audio_dropped": int(last["audio_drop"]) if "audio_drop" in last else None,
             "local_dropped": int(last["local_drop"]) if "local_drop" in last else None,
             "unrepaired_per_min": round(int(last.get("fec_fail", 0)) / minutes, 2) if last and self.first_frame else None,

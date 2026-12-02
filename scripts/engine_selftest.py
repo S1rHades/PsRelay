@@ -83,6 +83,10 @@ def main():
     print(p.stderr[-4000:], file=sys.stderr)
     assert "READY" in p.stdout and "FIRST_FRAME" in p.stdout, "engine didn't render"
     assert "TEST_OK" in p.stdout, "engine didn't finish the test"
+    if "--upscale-to" in extra:
+        h = extra[extra.index("--upscale-to") + 1]
+        w = {"1440": "2560", "2160": "3840"}[h]
+        assert f"picture built at {w}x{h}" in p.stderr, f"the picture wasn't built at {w}x{h}"
     if "fsr" in extra:
         # libplacebo must accept and run the FSR 1.0 (RCAS) shader, not fall back.
         assert "FSR sharpening couldn't be set up" not in p.stderr, "FSR shader was rejected"

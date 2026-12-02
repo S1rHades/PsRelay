@@ -207,7 +207,8 @@ class StreamSession:
 
         s = cfg.stream.normalised()
         self.report = StreamReport(console.name, settings={"resolution": s.resolution, "fps": s.fps,
-                                                           "bitrate_mbps": s.bitrate_mbps, "codec": s.codec})
+                                                           "bitrate_mbps": s.bitrate_mbps, "codec": s.codec,
+                                                           "upscale_to": s.upscale_to})
         if console.psn_only:
             self.report.route = "away"  # even if it fails before a route is chosen
         self._away_restore: dict | None = None

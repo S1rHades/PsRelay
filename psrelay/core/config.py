@@ -44,6 +44,7 @@ RECOVERY_MODES = ("off", "smart", "strong")
 
 
 UPSCALE_MODES = ("off", "sharp", "enhanced", "fsr")
+UPSCALE_TO = ("screen", "1440", "2160")  # the 1080p stream drawn at the screen's size, 2K or 4K
 FSR_SHARPNESS = (0.0, 0.2, 0.5, 1.0, 1.5, 2.0)  # stops, strongest first
 
 
@@ -63,6 +64,7 @@ class StreamSettings:
     upscale: str = "sharp"  # "off" (bilinear), "sharp" (EWA Lanczos sharp), "enhanced" (+ debanding), "fsr" (sharp + FSR 1.0 RCAS)
     fsr_sharpness: float = 0.2  # FSR 1.0 RCAS in AMD's stops: 0 strongest ... 2 light (AMD's default 0.2)
     fsr_denoise: bool = True  # FSR's noise filter (off: sharper, compression noise sharpened too)
+    upscale_to: str = "screen"  # "screen", "1440" or "2160": build the picture at 2K/4K (FSR), like PXPlay
     fit: str = "fit"  # picture fit: "fit" (keep 16:9, bars if needed) or "stretch" (fill the screen)
     color: str = "accurate"  # "accurate" (as the PS5 sends it) or "vivid" (a bit more saturation and contrast)
     hide_broken: bool = True  # keep the last good picture after a frame FEC couldn't repair
@@ -95,6 +97,7 @@ class StreamSettings:
         s.fsr_sharpness = min(FSR_SHARPNESS, key=lambda x: abs(x - v))
         s.fsr_denoise = bool(self.fsr_denoise)
         s.fit = self.fit if self.fit in ("fit", "stretch") else "fit"
+        s.upscale_to = str(self.upscale_to) if str(self.upscale_to) in UPSCALE_TO else "screen"
         s.color = self.color if self.color in ("accurate", "vivid") else "accurate"
         s.hide_broken = bool(self.hide_broken)
         s.overlay = self.overlay if self.overlay in OVERLAY_MODES else "off"

@@ -82,3 +82,20 @@ def test_picture_fit_colour_and_fsr_noise_filter_reach_the_engine():
     assert (d["fit"], d["color"], d["fsr_denoise"]) == ("stretch", "vivid", 0)
     s = StreamSettings(fit="zoom", color="neon").normalised()
     assert (s.fit, s.color, s.fsr_denoise) == ("fit", "accurate", True)
+
+
+def test_upscale_to_2k_and_4k_reaches_the_engine_and_the_ps5_still_sends_1080p():
+    from psrelay.core.config import StreamSettings
+    from psrelay.core import engine
+    for choice, h in (("screen", 0), ("1440", 1440), ("2160", 2160)):
+        d = engine._stream_lines(StreamSettings(upscale_to=choice).normalised())
+        assert d["upscale_to"] == h and d["height"] == 1080   # the PS5 is still asked for 1080p
+    assert StreamSettings(upscale_to="8k").normalised().upscale_to == "screen"
+
+
+def test_summary_reports_the_size_the_picture_was_built_at():
+    from psrelay.core.report import StreamReport
+    r = StreamReport("PS5", engine="psrelay", settings={"upscale_to": "2160"})
+    r.feed_line("FIRST_FRAME 1920x1080 decode=hw")
+    r.feed_line("STATS fps=59 mbps=20 out_h=1440")
+    assert r.summary()["upscaled_to"] == 1440
