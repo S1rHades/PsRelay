@@ -1253,12 +1253,12 @@ static pl_tex blur_tex;
 // Frosted glass behind the Control Center (v1.43). v1.29-1.42 shrank the
 // picture straight to 1/8 size with the fastest scaler (it skips pixels:
 // jagged, shimmering edges) and stretched that back with a short filter
-// (visible blotches). Now it shrinks in two steps, to 1/4 and then 1/16,
+// (visible blotches). Now it shrinks in three steps, to 1/4, 1/12 and 1/32,
 // each with a gaussian filter that averages every pixel (smooth, no
 // shimmer), into 16-bit textures (no banding in dark scenes), then scales
 // back up smoothly with dithering, slightly dimmed and desaturated like the
 // PS5's own menus. Three small passes, only while the menu is open.
-static pl_tex blur_tex2;
+static pl_tex blur_tex2, blur_tex3;
 
 static bool blur_target(pl_gpu gpu, pl_tex *tex, int w, int h, struct pl_frame *out)
 {
@@ -1288,9 +1288,11 @@ static bool render_blurred(const struct pl_frame *img, struct pl_frame *target)
 	pl_gpu gpu = vk->gpu;
 	int w = (int)fabsf(pl_rect_w(target->crop)), h = (int)fabsf(pl_rect_h(target->crop));
 	int w1 = w / 4 > 32 ? w / 4 : 32, h1 = h / 4 > 32 ? h / 4 : 32;
-	int w2 = w / 16 > 16 ? w / 16 : 16, h2 = h / 16 > 16 ? h / 16 : 16;
-	struct pl_frame mid, small;
-	if(!blur_target(gpu, &blur_tex, w1, h1, &mid) || !blur_target(gpu, &blur_tex2, w2, h2, &small))
+	int w2 = w / 12 > 16 ? w / 12 : 16, h2 = h / 12 > 16 ? h / 12 : 16;
+	int w3 = w / 32 > 8 ? w / 32 : 8, h3 = h / 32 > 8 ? h / 32 : 8;
+	struct pl_frame mid, small, tiny;
+	if(!blur_target(gpu, &blur_tex, w1, h1, &mid) || !blur_target(gpu, &blur_tex2, w2, h2, &small)
+			|| !blur_target(gpu, &blur_tex3, w3, h3, &tiny))
 		return pl_render_image(renderer, img, target, &render_params);
 	// Shrinking: a gaussian downscaler averages the whole footprint of each
 	// output pixel (anti-aliased), unlike the fast path's bilinear taps.
@@ -1300,17 +1302,18 @@ static bool render_blurred(const struct pl_frame *img, struct pl_frame *target)
 	down.peak_detect_params = NULL;
 	down.dither_params = NULL;  // not needed at 16 bits
 	down.sigmoid_params = NULL;
-	if(!pl_render_image(renderer, img, &mid, &down) || !pl_render_image(renderer, &mid, &small, &down))
+	if(!pl_render_image(renderer, img, &mid, &down) || !pl_render_image(renderer, &mid, &small, &down)
+			|| !pl_render_image(renderer, &small, &tiny, &down))
 		return false;
 	struct pl_color_adjustment adj = pl_color_adjustment_neutral;
-	adj.brightness = -0.14f;
-	adj.saturation = 0.82f;
+	adj.brightness = -0.18f;
+	adj.saturation = 0.85f;
 	struct pl_render_params up = pl_render_default_params;
 	up.upscaler = &pl_filter_gaussian; // the tiny image is already smooth: no ringing, no blotches
 	up.color_adjustment = &adj;
 	up.peak_detect_params = NULL;
 	up.sigmoid_params = NULL;
-	return pl_render_image(renderer, &small, target, &up); // dithered by default: smooth dark gradients
+	return pl_render_image(renderer, &tiny, target, &up); // dithered by default: smooth dark gradients
 }
 
 // ---------------------------------------------------------------------------
@@ -3453,6 +3456,7 @@ int main(int argc, char **argv)
 		pl_tex_destroy(vk->gpu, &plane_tex[i]);
 	pl_tex_destroy(vk->gpu, &blur_tex);
 	pl_tex_destroy(vk->gpu, &blur_tex2);
+	pl_tex_destroy(vk->gpu, &blur_tex3);
 	pl_tex_destroy(vk->gpu, &strip_tex);
 	pl_tex_destroy(vk->gpu, &cc_tex);
 	pl_tex_destroy(vk->gpu, &hint_tex);
