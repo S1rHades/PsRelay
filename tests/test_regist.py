@@ -62,12 +62,23 @@ def test_reason_codes_come_from_chiaki_ng():
 class FakePS5:
     def __init__(self, pin: int, reply_code: int = 200):
         self.pin, self.reply_code = pin, reply_code
-        self.udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self.udp.bind(("127.0.0.1", 0))
-        self.port = self.udp.getsockname()[1]
-        self.tcp = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        self.tcp.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        self.tcp.bind(("127.0.0.1", self.port))
+        # The same port number for UDP and TCP, like a PS5. A free UDP port can
+        # still be refused for TCP on Windows (ranges reserved by Hyper-V/WinNAT:
+        # WinError 10013 on a CI runner), so try a few until both bind.
+        for _ in range(50):
+            self.udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            self.udp.bind(("127.0.0.1", 0))
+            self.port = self.udp.getsockname()[1]
+            self.tcp = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            self.tcp.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                self.tcp.bind(("127.0.0.1", self.port))
+                break
+            except OSError:
+                self.tcp.close()
+                self.udp.close()
+        else:
+            raise OSError("no port free for both UDP and TCP")
         self.tcp.listen(1)
         self.got_account = None
         threading.Thread(target=self._udp, daemon=True).start()
