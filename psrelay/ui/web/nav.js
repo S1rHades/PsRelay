@@ -153,6 +153,31 @@
     const layer = top();
     if (el && layer && layer.root.contains(el)) {
       setFocus(el, { mouse: true });
+      // Settings with a value (data-stepper): the mouse does what Left/Right
+      // does on the controller. ‹ goes back, › forward, and clicking one of
+      // the options (Off / On, a colour) picks it. Anywhere else on the row
+      // steps forward, like Cross.
+      if (el.dataset.stepper !== undefined) {
+        const chev = ev.target.closest(".chev");
+        if (chev && el.contains(chev)) {
+          const chevs = [...el.querySelectorAll(".chev")];
+          el.dispatchEvent(new CustomEvent("step", { detail: chevs.indexOf(chev) === 0 && chevs.length > 1 ? -1 : 1 }));
+          return;
+        }
+        const opt = ev.target.closest(".seg > span, .swatches > .swatch");
+        if (opt && el.contains(opt)) {
+          const all = [...opt.parentElement.children];
+          const from = all.findIndex((x) => x.classList.contains("on"));
+          const to = all.indexOf(opt);
+          if (from >= 0 && to !== from) {
+            // One step at a time, so each row's own rules (and saving) apply.
+            for (let i = 0; i < Math.abs(to - from); i++) el.dispatchEvent(new CustomEvent("step", { detail: to > from ? 1 : -1 }));
+          } else if (from < 0) {
+            el.dispatchEvent(new CustomEvent("step", { detail: 1 }));
+          }
+          return;
+        }
+      }
       el.dispatchEvent(new CustomEvent("confirm", { bubbles: true }));
     }
   });

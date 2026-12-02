@@ -228,9 +228,11 @@ class Gamepad:
                 last_battery = now
                 self._read_battery(pads)
 
-            # 120 Hz in menus for crisp navigation; 30 Hz while streaming
-            # (only the PS gesture matters then, and it costs ~nothing).
-            self._stop.wait(1 / 30 if self.streaming else 1 / 120)
+            # 120 Hz in menus for crisp navigation. While streaming the engine
+            # reads the controller itself and PSRelay ignores every button here
+            # (the Control Center opens from the engine), so 4 Hz is plenty to
+            # keep the event queue drained and the battery level fresh.
+            self._stop.wait(1 / 4 if self.streaming else 1 / 120)
 
     def _read_battery(self, pads, announce: bool = False):
         before = (self.battery.get("connected"), self.battery.get("name"))

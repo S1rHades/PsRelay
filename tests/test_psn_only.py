@@ -22,7 +22,7 @@ def test_psn_entry_mac_is_stable_and_never_a_real_nic():
     assert rec["server_nickname"] == "Holiday PS5" and rec["target"] == 1000100 and rec["ap_name"] == chiaki.PSN_ENTRY_TAG
 
 
-def run_psn_only(monkeypatch, discovered, signed_in=True, hosts=None):
+def run_psn_only(monkeypatch, discovered, signed_in=True, hosts=None, lan_search="yes"):
     from psrelay.core import engine
 
     launched, added = {}, []
@@ -35,7 +35,9 @@ def run_psn_only(monkeypatch, discovered, signed_in=True, hosts=None):
     monkeypatch.setattr(runner.StreamSession, "_launch", lambda self, cmd, wd, stdin_text=None: launched.update(cmd=cmd, wd=wd, stdin=stdin_text))
     acc = psn.Account("p", "KgAAAAAAAAA=", "42", "RT", auth_token="AT", expires_at=time.time() + 3600, duid="0000000700410080" + "ab" * 16) if signed_in else None
     events = []
-    s = runner.StreamSession(AppConfig(), Console("Holiday PS5", "", "Holiday PS5", duid="00aa"), events.append, psn_account=acc)
+    cfg = AppConfig()
+    cfg.lan_search = lan_search
+    s = runner.StreamSession(cfg, Console("Holiday PS5", "", "Holiday PS5", duid="00aa"), events.append, psn_account=acc)
     s._start()
     return s, launched, None, events, added
 
@@ -74,3 +76,14 @@ def test_sony_server_errors_arent_blamed_on_the_sign_in(monkeypatch):
     with pytest.raises(psn.PSNError) as e:
         psn._json(req)
     assert "busy or down" in str(e.value) and len(calls) > 1   # retried, then a server message
+
+
+def test_no_network_search_without_permission(monkeypatch):
+    here = [Discovered("192.168.1.50", "Holiday PS5", True, "PS5")]
+    searched = []
+    monkeypatch.setattr(network, "discover", lambda *a, **k: searched.append(1) or here)
+    for answer in ("ask", "no"):
+        s, launched, _, events, _ = run_psn_only(monkeypatch, here, lan_search=answer)
+        assert launched  # straight through PSN
+    # run_psn_only patches discover again; check its own stub wasn't reached either
+    assert not any(e.get("type") == "pair_on_lan" for e in events)

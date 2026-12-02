@@ -390,7 +390,10 @@ class StreamSession:
               "Sign-ins from before v1.13 are missing the PC ID that PSN connections need.")
 
     def _find_on_lan(self, network):
-        """The console on the local network, found by name (broadcast + address sweep)."""
+        """The console on the local network, found by name (broadcast + address sweep).
+        Only with the user's permission to search the local network."""
+        if getattr(self.cfg, "lan_search", "yes") != "yes":
+            return None
         names = {self.console.nickname.casefold(), self.console.name.casefold()}
         try:
             return next((d for d in network.discover() if d.name.casefold() in names), None)
@@ -707,8 +710,6 @@ class StreamSession:
             kill_tree(old)
             if self.mode == "away":
                 time.sleep(self.PSN_SETTLE_S)  # let the PS5 close the old PSN session first
-        if self.exe is not None:
-            chiaki.apply_stream_settings(chiaki.detect_store(self.exe), self.cfg.stream)
         wd.start()
         if wd._thread is None or not wd._thread.is_alive():
             wd.run_in_background()

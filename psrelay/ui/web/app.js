@@ -180,6 +180,7 @@
     { key: "boost", label: "Priority boost", help: "Game priority for the stream's threads. Leave on unless another program misbehaves.", kind: "seg", options: [[false, "Off"], [true, "On"]], adv: true },
   ];
   const ADV_ROWS = [
+    { group: "root", key: "lan_search", label: "Look for consoles on this network", help: "PSRelay sends a short discovery message to the devices on your home network to find PS5s, the way Sony's Remote Play app does. Nothing leaves your network. Off: only consoles you add, and PSN.", kind: "seg", options: [["no", "Off"], ["yes", "On"]] },
     { group: "stream", key: "wifi_mode", label: "Wi-Fi performance mode", help: "While you stream, Windows stops scanning for other networks in the background (each scan briefly takes the adapter off your network: a hitch about once a minute) and puts the adapter in media-streaming mode. Undone automatically when the stream ends. No effect on a cable.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
     { group: "stream", key: "hw_decoder", label: "Video decoder", help: "Hardware decodes on the graphics chip with Vulkan Video, straight into the picture with no extra copy. Software is a last resort for driver problems.", kind: "seg", options: [["auto", "Hardware"], ["none", "Software"]] },
     { group: "stream", key: "mtu", label: "Network MTU", help: "Lower (e.g. 1450) stops packet fragmentation on some routers or VPNs. Needs admin; resets on reboot.", kind: "range", values: [null, 1400, 1410, 1420, 1430, 1440, 1450, 1460, 1470, 1480, 1490, 1500], fmt: (v) => (v == null ? "Auto" : String(v)) },
@@ -311,7 +312,7 @@
     { group: "action", key: "mapping", label: "Button mapping", help: "Choose a button, then press the one you want for it. Saved per controller.", kind: "mapping" },
   ];
   const pick = (keys) => keys.map((k) => ADV_ROWS.find((r) => r.key === k));
-  const NET_ROWS = pick(["wifi_mode", "hw_decoder", "mtu", "stall_timeout_s", "handshake_timeout_s", "max_recoveries"]);
+  const NET_ROWS = pick(["lan_search", "wifi_mode", "hw_decoder", "mtu", "stall_timeout_s", "handshake_timeout_s", "max_recoveries"]);
   const LOOK_ROWS = pick(["accent", "background"]);
   const SYS_ROWS = pick(["diagnostics", "software_update", "update_access", "reset"]);
   const ENG_ROWS = pick(["chiaki_path"]);
@@ -441,6 +442,32 @@
     el.classList.remove("show");
     if (!document.querySelector(".modal.show")) $("#modal-scrim").classList.remove("show");
     if (NAV.top() && NAV.top().root === el) NAV.pop();
+  }
+
+  // Permission to look for consoles on the local network. Asked once (the
+  // answer is saved, and Settings → Network & Recovery changes it), and again
+  // when the user starts a search themselves after saying no (force).
+  function askLanSearch(force) {
+    const v = S.cfg && S.cfg.lan_search;
+    if (v === "yes") return Promise.resolve(true);
+    if (v === "no" && !force) return Promise.resolve(false);
+    const m = $("#modal-lan");
+    return new Promise((resolve) => {
+      const done = async (ok) => {
+        closeModal(m);
+        try { S.cfg = await api.set_lan_search(ok); } catch {}
+        renderConsoles();
+        if (ok) refreshFound();
+        resolve(ok);
+      };
+      m.innerHTML = `<h2>Look for your PS5 on this network?</h2>
+        <p>To find PlayStation consoles at home, PSRelay sends a short discovery message to the devices on your local network, the way Sony's Remote Play app does. Nothing leaves your network, and nothing is read from the other devices.</p>
+        <p style="color:var(--text-3)">You can change this any time in Settings → Network &amp; Recovery. Without it, PSRelay connects to the consoles you add and through PSN.</p>
+        <div class="actions"><span class="btn primary" data-focus id="lan-yes">Allow</span><span class="btn" data-focus id="lan-no">Not Now</span></div>`;
+      $("#lan-yes", m).addEventListener("confirm", () => done(true));
+      $("#lan-no", m).addEventListener("confirm", () => done(false));
+      openModal(m, { prompts: [["cross", "Select"], ["circle", "Not Now"]], onBack: () => done(false) });
+    });
   }
 
   function openOptions(index) {
@@ -588,8 +615,9 @@
   function go(step) { P.step = step; P.msg = ""; renderPair(); }
 
   async function scan() {
+    const allowed = await askLanSearch(true);
     P.scanning = true; renderPair();
-    try { P.found = await api.discover(); } catch { P.found = []; }
+    try { P.found = allowed ? await api.discover(true) : []; } catch { P.found = []; }
     P.account = [];
     if (S.psn.signed_in && api.psn_consoles) {
       try { const r = await api.psn_consoles(); P.account = (r.consoles || []).filter((c) => !P.found.some((f) => f.name === c.name)); } catch {}
@@ -845,8 +873,18 @@
   const fmtField = (k, v) => k === "resolution" ? `${v}p` : k === "fps" ? `${v} fps` : k === "bitrate_mbps" ? `${v} Mbps` : k === "codec" ? codecLabel(v) : k === "mtu" ? (v == null ? "Auto" : String(v)) : String(v);
   const REASON_KEY = { bitrate_mbps: "bitrate" };
 
-  async function openCheck() {
+  function openCheck() {
     const m = $("#modal-check");
+    const name = esc((S.cfg.consoles[S.cfg.last_console] || {}).name || "your console");
+    m.innerHTML = `<h2>Check this PC?</h2>
+      <p>PSRelay will read your graphics card and processor models, which network adapter you're on (Wi-Fi band, signal and speed), and send 10 pings to ${name}. It takes a few seconds, changes nothing, and nothing is sent anywhere.</p>
+      <div class="actions"><span class="btn primary" data-focus id="ck-start">Start Check</span><span class="btn" data-focus id="ck-cancel">Cancel</span></div>`;
+    $("#ck-start", m).addEventListener("confirm", () => runCheck(m));
+    $("#ck-cancel", m).addEventListener("confirm", () => closeModal(m));
+    openModal(m, { prompts: [["cross", "Select"], ["circle", "Cancel"]], onBack: () => closeModal(m) });
+  }
+  async function runCheck(m) {
+    if (NAV.top() && NAV.top().root === m) NAV.pop();
     m.innerHTML = `<h2>Recommended settings for this PC</h2>
       <p>Looking at your graphics card, your connection to ${esc((S.cfg.consoles[S.cfg.last_console] || {}).name || "your console")} and how steady it is. This takes a few seconds.</p>
       <div class="progress"><i style="transform:scaleX(.6);transition:transform 3s linear"></i></div>`;
@@ -1160,15 +1198,19 @@
     } catch {}
     setTimeout(pollTelemetry, 2000);
   }
+  // Every 15 s on the home screen (never while streaming), and only with
+  // permission: a broadcast plus a message to each console already added.
+  async function refreshFound() {
+    if (document.body.classList.contains("streaming") || !S.cfg || S.cfg.lan_search !== "yes" || !S.cfg.consoles.length) return;
+    try {
+      const list = await api.discover();
+      const before = JSON.stringify(S.found);
+      S.found = {}; list.forEach((d) => (S.found[d.host] = d));
+      if (JSON.stringify(S.found) !== before && NAV.top() === base && S.tab === "consoles") renderConsoles();
+    } catch {}
+  }
   async function pollDiscovery() {
-    if (!document.body.classList.contains("streaming") && S.cfg && S.cfg.consoles.length) {
-      try {
-        const list = await api.discover();
-        const before = JSON.stringify(S.found);
-        S.found = {}; list.forEach((d) => (S.found[d.host] = d));
-        if (JSON.stringify(S.found) !== before && NAV.top() === base && S.tab === "consoles") renderConsoles();
-      } catch {}
-    }
+    await refreshFound();
     setTimeout(pollDiscovery, 15000);
   }
 
@@ -1188,6 +1230,8 @@
     if (api.psn_state) { try { S.psn = await api.psn_state(); } catch {} }
     NAV.renderPrompts();
     pollTelemetry();
+    // Consoles added on the home network: ask (once) before looking for them.
+    if (S.cfg.lan_search === "ask" && S.cfg.consoles.some((c) => c.host)) setTimeout(() => askLanSearch(false), 600);
     setTimeout(pollDiscovery, 300);
   });
 })();

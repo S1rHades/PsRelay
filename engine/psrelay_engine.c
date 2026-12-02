@@ -477,11 +477,24 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 				return 0;
 			}
 			break;
+		// Right-click: the Control Center for the mouse, as Esc is for the
+		// keyboard and holding Options for the controller (the PS5 gets no
+		// mouse input, so nothing in the game is lost). Right-click again, or
+		// the mouse's Back button, goes back.
 		case WM_RBUTTONDOWN:
 			if(cc_is_open())
+				cc_key_input("circle");
+			else
+			{
+				fprintf(stderr, "[psrelay] right-click: Control Center\n");
+				menu_requested();
+			}
+			return 0;
+		case WM_XBUTTONDOWN:
+			if(cc_is_open() && GET_XBUTTON_WPARAM(wp) == XBUTTON1)
 			{
 				cc_key_input("circle");
-				return 0;
+				return TRUE;
 			}
 			break;
 		case WM_MOUSEWHEEL:
@@ -1948,8 +1961,8 @@ static bool present(AVFrame *f)
 						CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, L"Segoe UI");
 				if(f)
 				{
-					text_texture(gpu, fam == 1 ? L"Hold MENU for the Control Center   \u00B7   or press Esc"
-							: L"Hold OPTIONS for the Control Center   \u00B7   or press Esc", f, 22, 10, 210, &hint_tex, &hint_w, &hint_h);
+					text_texture(gpu, fam == 1 ? L"Hold MENU for the Control Center   \u00B7   or press Esc, or right-click"
+							: L"Hold OPTIONS for the Control Center   \u00B7   or press Esc, or right-click", f, 22, 10, 210, &hint_tex, &hint_w, &hint_h);
 					DeleteObject(f);
 				}
 			}
@@ -2035,10 +2048,13 @@ static void wait_until(double target_ms)
 	if(!timer)
 		timer = CreateWaitableTimerExW(NULL, NULL, 0x00000002 /* HIGH_RESOLUTION */, TIMER_ALL_ACCESS);
 	double left = target_ms - now_ms();
-	if(left > 1.2 && timer)
+	// The high-resolution timer wakes within ~0.5 ms, so only the last
+	// ~0.4 ms is spent spinning (was up to ~1.2 ms per frame: needless CPU
+	// time, heat and battery on a laptop).
+	if(left > 0.6 && timer)
 	{
 		LARGE_INTEGER due;
-		due.QuadPart = -(LONGLONG)((left - 0.8) * 10000.0); // 100 ns units, relative
+		due.QuadPart = -(LONGLONG)((left - 0.4) * 10000.0); // 100 ns units, relative
 		SetWaitableTimer(timer, &due, 0, NULL, NULL, FALSE);
 		WaitForSingleObject(timer, (DWORD)left + 5);
 	}
@@ -2224,6 +2240,14 @@ static DWORD WINAPI render_thread(LPVOID arg)
 
 		if(frames_rendered == 0)
 			SendMessageW(hwnd, WM_APP + 1, 0, 0);
+		// Minimised: nothing can be seen, so draw nothing (saves the GPU's
+		// work and power). Frames still decode, so the picture is current the
+		// moment the window comes back.
+		else if(!cfg.test_file && IsIconic(hwnd))
+		{
+			av_frame_free(&fr.frame);
+			continue;
+		}
 		bool shown = present(fr.frame);
 		last_present = now_ms();
 		// The swapchain keeps giving no image while the window is on screen:

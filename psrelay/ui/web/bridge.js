@@ -6,7 +6,7 @@
 
   function mock() {
     const cfg = {
-      chiaki_path: "", chiaki_extra_args: ["--fullscreen"], exit_on_stream_end: true, ps_long_press_ms: 600,
+      chiaki_path: "", lan_search: "ask", chiaki_extra_args: ["--fullscreen"], exit_on_stream_end: true, ps_long_press_ms: 600,
       stream: { bitrate_mbps: 30, resolution: 1080, fps: 60, codec: "h265", hw_decoder: "auto", mtu: null, renderer: "vulkan", window: "app", engine: "chiaki", pacing: "adaptive", upscale: "sharp", fsr_sharpness: 0.2, fsr_denoise: true, fit: "fit", upscale_to: "screen", color: "accurate", hide_broken: true, overlay: "off", recovery: "smart", present: "smooth", boost: true, wifi_mode: true },
       watchdog: { handshake_timeout_s: 25, stall_timeout_s: 4, stall_min_kbps: 300, hang_timeout_s: 5, max_recoveries: 3, recovery_window_s: 120 },
       consoles: [{ name: "Living Room PS5", host: "192.168.1.20", nickname: "PS5-123" }, { name: "Bedroom PS5", host: "192.168.1.31", nickname: "PS5-456" }],
@@ -27,8 +27,9 @@
       validate_pin: async (s) => { const d = s.replace(/\D/g, ""); return d.length === 8 ? { value: d, error: null } : { value: null, error: `The PIN has 8 digits; you entered ${d.length}.` }; },
       add_console: async (name, host, nick) => { cfg.consoles.push({ name: name || nick, host, nickname: nick }); return { ok: true, config: cfg }; },
       remove_console: async (i) => { cfg.consoles.splice(i, 1); return cfg; },
+      set_lan_search: async (ok) => { cfg.lan_search = ok ? "yes" : "no"; return cfg; },
       set_console_route: async (i, r) => { if (cfg.consoles[i] && (r !== "home" || cfg.consoles[i].host)) cfg.consoles[i].route = r; return cfg; },
-      discover: async () => { await new Promise((r) => setTimeout(r, 500)); return [{ host: "192.168.1.20", name: "PS5-123", awake: true, type: "PS5" }, { host: "192.168.1.31", name: "PS5-456", awake: false, type: "PS5" }]; },
+      discover: async () => { await new Promise((r) => setTimeout(r, 500)); if (cfg.lan_search !== "yes") return []; return [{ host: "192.168.1.20", name: "PS5-123", awake: true, type: "PS5" }, { host: "192.168.1.31", name: "PS5-456", awake: false, type: "PS5" }]; },
       refresh_registered: async () => ({ registered: mockRegistered, chiaki_found: "C:\\chiaki-ng\\chiaki.exe" }),
       open_chiaki_for_registration: async () => ({ ok: true }),
       open_chiaki_download: async () => ({ ok: true }),

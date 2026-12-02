@@ -152,9 +152,21 @@ class Api:
                 cfg.save()
         return _config_for_ui(cfg)
 
-    def discover(self):
-        hosts = [c.host for c in self._shell.cfg.consoles if c.host]
-        return [d.as_dict() for d in discover(hosts)]
+    def discover(self, full: bool = False):
+        """Consoles on the local network, only with the user's permission.
+        full: also message every address on the network (Add Console's
+        search); otherwise only broadcasts and the consoles already added."""
+        cfg = self._shell.cfg
+        if cfg.lan_search != "yes":
+            return []
+        hosts = [c.host for c in cfg.consoles if c.host]
+        return [d.as_dict() for d in discover(hosts, sweep=bool(full))]
+
+    def set_lan_search(self, allowed):
+        cfg = self._shell.cfg
+        cfg.lan_search = "yes" if allowed else "no"
+        cfg.save()
+        return _config_for_ui(cfg)
 
     def refresh_registered(self):
         self._shell.refresh_chiaki()
@@ -251,6 +263,8 @@ class Api:
             cfg.accent = data["accent"]
         if data.get("background") in BACKGROUNDS:
             cfg.background = data["background"]
+        if data.get("lan_search") in ("yes", "no"):
+            cfg.lan_search = data["lan_search"]
         if "dualsense_haptics" in data:
             cfg.dualsense_haptics = bool(data["dualsense_haptics"])
         if "chiaki_path" in data:
@@ -687,9 +701,10 @@ class Shell:
         self.cfg.save()
         self.psn_state()  # make sure the saved account is loaded
         self.session = StreamSession(self.cfg, console, self._on_stream_event, psn_account=self._psn_account or None)
-        self.latency = LatencyMonitor(console.host) if console.host else None  # PSN-only: no LAN address to ping
-        if self.latency:
-            self.latency.start()
+        # No ping to the console during the stream: its result only showed in
+        # the home screen's status bar, which isn't on screen while streaming
+        # (and the engine measures the connection itself).
+        self.latency = None
         self.session.start()
         self._embed_stream()
         return {"ok": True}

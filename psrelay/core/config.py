@@ -207,6 +207,10 @@ class AppConfig:
     consoles: list[Console] = field(default_factory=list)
     last_console: int = 0
     cc_hints_shown: int = 0  # streams that showed the "hold Options for the Control Center" hint
+    # Looking for consoles on the local network (discovery messages to the
+    # devices on it) only with the user's permission: "ask" until they choose,
+    # then "yes" or "no" (Settings → Network & Recovery can change it).
+    lan_search: str = "ask"
 
     # ---- persistence -------------------------------------------------------
     # Set when config.json couldn't be read in full: a copy was kept and the
@@ -285,6 +289,7 @@ class AppConfig:
         cfg.consoles = [c for c in (Console.from_dict(d) for d in (consoles if isinstance(consoles, list) else []) if isinstance(d, dict)) if c]
         cfg.last_console = clamp(raw.get("last_console", 0), 0, max(0, len(cfg.consoles) - 1), 0)
         cfg.cc_hints_shown = clamp(raw.get("cc_hints_shown", 0), 0, 99, 0)
+        cfg.lan_search = raw.get("lan_search") if raw.get("lan_search") in ("ask", "yes", "no") else "ask"
         return cfg
 
     def save(self, path: Path | None = None) -> None:
