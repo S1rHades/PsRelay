@@ -2283,6 +2283,12 @@ static DWORD WINAPI render_thread(LPVOID arg)
 		// present() takes includes waiting for vsync, which isn't slowness.
 		if(last_gpu_ms >= 0)
 			draw_ms = draw_ms * 0.9 + last_gpu_ms * 0.1;
+		// Slow drawing must last (about 3 s more slow frames than fast ones):
+		// the count used to add up every slow frame of the whole stream, so a
+		// stream drawing near the limit lost FSR after a few minutes without a
+		// word (2 Dec, v1.50: FSR -> enhanced -> plain at ~23:28).
+		if(!cfg.test_file && last_gpu_ms >= 0 && draw_ms <= frame_ms * 0.8 && slow_draws > 0)
+			slow_draws--;
 		if(!cfg.test_file && last_gpu_ms >= 0 && (upscale_level > 0 || up_used > 0) && draw_ms > frame_ms * 0.8 && ++slow_draws > cfg.fps * 3)
 		{
 			if(up_used > 0)
@@ -2297,9 +2303,12 @@ static DWORD WINAPI render_thread(LPVOID arg)
 			}
 			else
 			{
+				const char *was_name = upscale_name(upscale_level);
 				set_upscale(upscale_level == 3 ? 1 : upscale_level - 1);
 				fprintf(stderr, "[psrelay] drawing took %.1f ms of a %.1f ms frame: upscaling lowered to %s\n",
 						draw_ms, frame_ms, upscale_name(upscale_level));
+				say("NOTICE Your graphics chip couldn't keep up with %s, so PSRelay uses %s for this stream.",
+						was_name, upscale_name(upscale_level));
 			}
 			slow_draws = 0;
 			draw_ms = 0;
@@ -2379,9 +2388,10 @@ static DWORD WINAPI render_thread(LPVOID arg)
 						fr.frame->width, fr.frame->height, win_w, win_h);
 			if(draw_ms > 0)
 				prev_draw = draw_ms;
-			say("STATS fps=%.1f mbps=%.1f loss=%.4f lost=%d net_lost=%d local_drop=%d rtt_ms=%.1f decode=%s res=%dx%d jitter_ms=%.1f pacing_ms=%.1f fec_fail=%d hidden=%d draw_ms=%.1f upscale=%d skipped=%d superseded=%d unshown=%d decode_ms=%.1f pc_ms=%.1f audio_underrun=%ld audio_drop=%ld audio_q_ms=%.0f overlay=%d nav=%d out_h=%d ps_target=%d audio_target_ms=%ld",
+			say("STATS fps=%.1f mbps=%.1f loss=%.4f lost=%d net_lost=%d local_drop=%d rtt_ms=%.1f decode=%s res=%dx%d jitter_ms=%.1f pacing_ms=%.1f fec_fail=%d hidden=%d draw_ms=%.1f upscale=%d skipped=%d superseded=%d unshown=%d decode_ms=%.1f pc_ms=%.1f audio_underrun=%ld audio_drop=%ld audio_q_ms=%.0f overlay=%d nav=%d out_h=%d ps_target=%d audio_target_ms=%ld audio_gap_max_ms=%ld audio_q_min_ms=%ld",
 					count / secs, mbps, loss, (int)net_lost + (int)local_dropped, (int)net_lost, (int)local_dropped, rtt, hw_decode ? "hw" : "sw", fr.frame->width, fr.frame->height,
-					jitter, waits ? wait_sum / waits : 0.0, (int)fec_failures, (int)frames_hidden, draw_ms, upscale_level, map_failures + render_failures, (int)superseded, unshown, decode_ms_avg, pc_ms_avg, (long)audio_underruns, (long)audio_dropped, audio_queue_ms_avg, (int)strip_mode, nav_mode ? 1 : 0, up_used, ps_target_kbps(), (long)audio_target_now);
+					jitter, waits ? wait_sum / waits : 0.0, (int)fec_failures, (int)frames_hidden, draw_ms, upscale_level, map_failures + render_failures, (int)superseded, unshown, decode_ms_avg, pc_ms_avg, (long)audio_underruns, (long)audio_dropped, audio_queue_ms_avg, (int)strip_mode, nav_mode ? 1 : 0, up_used, ps_target_kbps(), (long)audio_target_now,
+					(long)InterlockedExchange(&audio_gap_max_ms, 0), (long)InterlockedExchange(&audio_q_min_ms, -1));
 			count = 0;
 			waits = 0;
 			wait_sum = 0;
@@ -2602,6 +2612,9 @@ static double audio_level_slow;
 static AudioCushion audio_cushion;
 static bool audio_fade_next;
 static volatile LONG audio_target_now = 40;
+// Per STATS interval (v1.51): the longest pause between sound packets and the
+// lowest queue level, to tell a pause in delivery from a slow drain.
+static volatile LONG audio_gap_max_ms, audio_q_min_ms = -1;
 #define AUDIO_MAX_SPEEDUP 0.003
 
 static void audio_frame_cb(int16_t *buf, size_t samples, void *user)
@@ -2615,6 +2628,13 @@ static void audio_frame_cb(int16_t *buf, size_t samples, void *user)
 	double target_ms = audio_cushion_ms(&audio_cushion, t_now);
 	double gap = audio_last_packet_ms ? t_now - audio_last_packet_ms : 0;
 	audio_last_packet_ms = t_now;
+	if(gap < 5000.0 && (LONG)gap > audio_gap_max_ms)
+		audio_gap_max_ms = (LONG)gap;
+	{
+		LONG qms = bytes_per_ms ? (LONG)(queued / bytes_per_ms) : 0;
+		if(!audio_filling && (audio_q_min_ms < 0 || qms < audio_q_min_ms))
+			audio_q_min_ms = qms;
+	}
 	if(!audio_filling && queued == 0)
 	{
 		// The PS5 sometimes sends no sound for a while (menus, a paused

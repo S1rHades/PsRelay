@@ -9,7 +9,8 @@
   Sound lags the picture by at most 60 ms more, and only after dropouts.
 - **No click when sound resumes:** it fades in over 5 ms instead of starting mid-waveform.
 - **Upscale to 2K/4K never builds a picture larger than your screen.** On a 1920×1200 screen, 2K was drawn at 2560×1440 and shrunk back down. That took 24 ms a frame on a Radeon 820M, longer than the 16.7 ms a frame gets at 60 fps, and it stuttered until PSRelay stepped it down. FSR now upscales the 1080p stream straight to your window. On a 2K or 4K screen that is still 2K or 4K.
-- The stream summary records the audio cushion, and STATS carries `audio_target_ms`.
+- **FSR no longer switches itself off quietly partway through a stream.** The check for slow drawing added up every slow frame of the whole stream, so on a graphics chip near its limit FSR stepped down to plain scaling after a few minutes without saying anything (2 Dec, at about 23:28). Slow drawing now has to be sustained, about 3 s more slow frames than fast ones, and a step-down tells you.
+- The stream summary records the audio cushion. STATS carries `audio_target_ms`, plus the longest pause between sound packets and the lowest queue level in each interval, which show why the sound ran out.
 
 ## v1.50
 
