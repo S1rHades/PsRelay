@@ -2278,7 +2278,7 @@ static DWORD WINAPI render_thread(LPVOID arg)
 	boost_thread("render");
 	(void)arg;
 	const double frame_ms = 1000.0 / (cfg.fps > 0 ? cfg.fps : 60);
-	double last_stats = now_ms(), last_arrival = 0, last_present = 0;
+	double last_stats = now_ms(), last_arrival = 0, last_present = 0, last_due = 0;
 	double jitter = 0, wait_sum = 0, draw_ms = 0, last_strip = now_ms();
 	int count = 0, waits = 0, slow_draws = 0, count1 = 0, unshown = 0;
 	double no_image_since = 0;
@@ -2305,15 +2305,19 @@ static DWORD WINAPI render_thread(LPVOID arg)
 		last_shown_ms = (long long)now_ms(); // a new picture arrived (freeze guard)
 
 
-		// How evenly frames arrive: deviation from the expected interval, smoothed.
+		// How evenly frames arrive: deviation from the expected interval,
+		// smoothed. Measured on when each picture came off the network (v1.57):
+		// this thread's own wake-up time also carried its present/vsync stalls,
+		// which inflated the jitter and with it the pacing buffer below.
 		double arrival = now_ms();
+		double net_arrival = taken_arrived_ms > 0 ? taken_arrived_ms : arrival;
 		if(last_arrival > 0)
 		{
-			double dev = fabs((arrival - last_arrival) - frame_ms);
+			double dev = fabs((net_arrival - last_arrival) - frame_ms);
 			if(dev < 250)
 				jitter = jitter * 0.95 + dev * 0.05;
 		}
-		last_arrival = arrival;
+		last_arrival = net_arrival;
 
 		// Smart frame recovery (v1.41: judged frame by frame; see hold_decide).
 		static FrameHold fhold; // (also judges a newer frame taken while pacing, below)
@@ -2348,14 +2352,20 @@ static DWORD WINAPI render_thread(LPVOID arg)
 		// Pacing only helps with mailbox: FIFO modes already wait for the
 		// refresh (pacing on top waited twice), and immediate shows frames the
 		// moment they're drawn (spacing them out only adds delay).
-		if(cfg.pacing_adaptive && present_mode_used == VK_PRESENT_MODE_MAILBOX_KHR && last_present > 0)
+		// The rhythm is the previous frame's due time + one frame (v1.57). It
+		// was the time the previous present() returned, which includes drawing
+		// and the swap: each wait then grew by that much and settled at the
+		// cap, adding 2x jitter to every frame on a steady network.
+		double due = arrival;
+		if(cfg.pacing_adaptive && present_mode_used == VK_PRESENT_MODE_MAILBOX_KHR && last_due > 0)
 		{
 			double cap = fmin(jitter * 2.0, frame_ms * 0.75);
-			double target = last_present + frame_ms;
+			double target = last_due + frame_ms;
 			if(target > arrival + cap)
 				target = arrival + cap;
 			if(target > arrival + 0.5)
 			{
+				due = target;
 				wait_until(target);
 				wait_sum += target - arrival;
 				waits++;
@@ -2397,6 +2407,7 @@ static DWORD WINAPI render_thread(LPVOID arg)
 		}
 		bool shown = present(fr.frame);
 		last_present = now_ms();
+		last_due = due;
 		// The swapchain keeps giving no image while the window is on screen:
 		// nothing reaches the display (a black or frozen stream while frames
 		// still arrive). Resize it after 1 s, rebuild it after 3 s.
@@ -2441,13 +2452,18 @@ static DWORD WINAPI render_thread(LPVOID arg)
 		// a laptop's integrated graphics)? Drawing would fall behind: step
 		// down one level, once per level. Only on real GPU timings: the time
 		// present() takes includes waiting for vsync, which isn't slowness.
-		if(last_gpu_ms >= 0)
+		// While the Control Center is open the picture is drawn blurred (four
+		// passes): that's the menu's cost, not the upscaler's, and it must not
+		// step the upscaling down for the rest of the stream (v1.57).
+		if(nav_mode)
+			slow_draws = 0;
+		else if(last_gpu_ms >= 0)
 			draw_ms = draw_ms * 0.9 + last_gpu_ms * 0.1;
 		// Slow drawing must last: about 3 s of slow frames in a row (a fast
 		// frame starts the count again, below). It used to add up every slow
 		// frame of the whole stream, so a stream drawing near the limit lost
 		// FSR after a few minutes without a word (2 Dec, v1.50).
-		if(!cfg.test_file && last_gpu_ms >= 0 && (upscale_level > 0 || up_used > 0) && draw_ms > frame_ms * 0.8 && ++slow_draws > cfg.fps * 3)
+		if(!cfg.test_file && !nav_mode && last_gpu_ms >= 0 && (upscale_level > 0 || up_used > 0) && draw_ms > frame_ms * 0.8 && ++slow_draws > cfg.fps * 3)
 		{
 			if(up_used > 0)
 			{
@@ -3783,6 +3799,28 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
 
 static int test_w = 640, test_h = 360;
 
+// Windows 11 may run a process in "efficiency mode" (EcoQoS: slower cores,
+// coarse timers), e.g. on battery or when its window isn't in front. That
+// costs the network, decode and audio threads (only the render thread is
+// marked as a multimedia task). Opt out, like a game would (v1.57). Looked up
+// at run time: older Windows has no SetProcessInformation.
+static void no_power_throttling(void)
+{
+	typedef struct { ULONG Version, ControlMask, StateMask; } Throttle;
+	typedef BOOL (WINAPI *SetInfo)(HANDLE, int, LPVOID, DWORD);
+	SetInfo set = (SetInfo)(void *)GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "SetProcessInformation");
+	if(!set)
+		return;
+	// ProcessPowerThrottling = 4; EXECUTION_SPEED 0x1 | IGNORE_TIMER_RESOLUTION 0x4;
+	// StateMask 0 = not throttled.
+	Throttle s = { 1, 0x1 | 0x4, 0 };
+	if(!set(GetCurrentProcess(), 4, &s, sizeof(s)))
+	{
+		s.ControlMask = 0x1; // before Windows 11 only execution speed is known
+		set(GetCurrentProcess(), 4, &s, sizeof(s));
+	}
+}
+
 int main(int argc, char **argv)
 {
 	// Here, not in WinMain: MinGW's startup calls main() directly when the
@@ -3816,6 +3854,7 @@ int main(int argc, char **argv)
 		cfg.test_codec = AV_CODEC_ID_HEVC;
 
 	chiaki_log_init(&engine_log, CHIAKI_LOG_ALL & ~CHIAKI_LOG_VERBOSE, log_cb, NULL);
+	no_power_throttling();
 	if(chiaki_lib_init() != CHIAKI_ERR_SUCCESS)
 	{
 		say("QUIT 1 couldn't initialise the protocol library");

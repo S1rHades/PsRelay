@@ -1,5 +1,23 @@
 # Changelog
 
+## v1.57
+
+Engine tuning from a read-only audit of its per-frame path, each item checked against the code. Nothing here has been measured on a stream yet.
+
+The audit found that the hot path was already efficient where it counts:
+- hardware-decoded frames go to the graphics chip with no copies;
+- no per-frame waits for the GPU or cache flushes;
+- a swapchain depth of 1;
+- the decoder is set for low latency.
+
+What it changes:
+- **Fix: smooth pacing (mailbox mode) added a delay to every frame, even on a steady network.**
+  - Each frame waited for one frame interval after the previous present() had *returned*, which included drawing and the swap. So the wait grew a little every frame and settled at its maximum (2 x jitter, up to 3/4 of a frame).
+  - The rhythm now follows the frames' own schedule. On a steady network there's no wait, as the setting always meant.
+- **Fix: jitter was measured on the wrong clock.** It used the time the render thread woke up, which also includes its own present and vsync stalls. That inflated the jitter in the overlay and the pacing buffer above. It now uses when each picture arrived from the network.
+- **Fix: drawing the Control Center's blur could permanently lower upscaling.** The menu draws the picture blurred in four passes, and that time counted as the upscaler being too slow. About 3 s in the menu on a weak graphics chip could step FSR down for the rest of the stream. The menu's drawing no longer counts.
+- **The engine opts out of Windows power throttling ("efficiency mode").** Windows 11 can run a background or battery-powered process on slower cores with coarse timers. Only the render thread was protected; the network, decode and sound threads weren't.
+
 ## v1.56
 
 A second round of fixes from a code audit, each one checked against the source. None has been measured on a stream yet.
