@@ -80,8 +80,16 @@ typedef struct
 	int asked;        // Mbps this stream asked for
 	// Header.
 	wchar_t console[64], route[96], pad[40], band[16], clock[8];
-	int pad_family; // 0 PlayStation, 1 Xbox, 2 other (button hints)
+	int pad_family; // 0 PlayStation, 1 Xbox, 2 other, 3 Nintendo Switch (button hints)
+	// Two-step End stream: the first Cross arms it ("Press again"), the
+	// second ends the stream. Anything else disarms it; the engine also
+	// disarms it after a few seconds.
+	bool end_armed;
+	// Bitrate (1) / Picture (2) changed here: they apply on Reconnect.
+	int apply_pending;
 } CcState;
+#define CC_PENDING_BITRATE 1
+#define CC_PENDING_PICTURE 2
 
 // ---------------------------------------------------------------------------
 // Display list
@@ -223,6 +231,7 @@ static void cc_hit(CcList *l, int item, int part, float x, float y, float w, flo
 #define CC_RED 0xDC2626D9u
 #define CC_KNOB 0xFFFFFF24u // rgba(255,255,255,.14)
 #define CC_WARN 0xFBBF24FFu // amber: something worth noticing
+#define CC_ACCENT 0x8DB8FFFFu // light blue: a next step to take
 
 static void cc_focus_ring(CcList *l, float x, float y, float w, float h, float r, bool blue)
 {
@@ -233,9 +242,16 @@ static void cc_focus_ring(CcList *l, float x, float y, float w, float h, float r
 	cc_ring(l, x, y, w, h, r, 4, c);
 }
 
+#define CC_CAPTION 18 // card captions and round-button labels (design px)
+
+static void cc_card_caption_c(CcList *l, int i, const wchar_t *text, uint32_t rgba)
+{
+	cc_text(l, cc_card_x[i] + 30, CC_CARD_Y + 28, CC_CAPTION, false, CC_LEFT, rgba, text);
+}
+
 static void cc_card_caption(CcList *l, int i, const wchar_t *text)
 {
-	cc_text(l, cc_card_x[i] + 30, CC_CARD_Y + 30, 15, false, CC_LEFT, CC_TEXT2, text);
+	cc_card_caption_c(l, i, text, CC_TEXT2);
 }
 
 static void cc_slider_card(CcList *l, const CcState *s, int i, int item, const wchar_t *caption, const wchar_t *value,
@@ -253,10 +269,11 @@ static void cc_slider_card(CcList *l, const CcState *s, int i, int item, const w
 	(void)s;
 }
 
-static void cc_stepper_card(CcList *l, int i, int item, const wchar_t *caption, const wchar_t *value, bool arrows)
+static void cc_stepper_card(CcList *l, int i, int item, const wchar_t *caption, const wchar_t *value, bool arrows,
+		bool pending)
 {
 	float x = cc_card_x[i];
-	cc_card_caption(l, i, caption);
+	cc_card_caption_c(l, i, pending ? L"Reconnect to apply" : caption, pending ? CC_ACCENT : CC_TEXT2);
 	cc_text(l, x + 30, CC_CARD_Y + 88, 32, true, CC_LEFT, CC_WHITE, value);
 	for(int k = 0; k < 2; k++)
 	{
@@ -294,7 +311,7 @@ static void cc_build(const CcState *s, int W, int H, CcList *l)
 	cc_fill(l, 120, 100, 44, 44, 22, CC_KNOB);
 	cc_icon(l, 142, 122, 18, CC_WHITE, L"play");
 	cc_text(l, 180, 92, 24, true, CC_LEFT, CC_WHITE, s->console[0] ? s->console : L"PS5");
-	cc_text(l, 180, 128, 16, false, CC_LEFT, CC_TEXT2, s->route);
+	cc_text(l, 180, 126, 18, false, CC_LEFT, CC_TEXT2, s->route);
 	cc_text(l, 1800, 106, 24, true, CC_RIGHT, CC_WHITE, s->clock);
 	if(s->pad[0] && s->band[0])
 		swprintf(b, 96, L"%ls   \u00B7   %ls", s->pad, s->band);
@@ -317,21 +334,21 @@ static void cc_build(const CcState *s, int W, int H, CcList *l)
 	{
 		swprintf(b, 96, k == 1 ? L"%.1f" : k == 0 ? L"%.1f" : L"%.0f", vals[k]);
 		cc_text(l, vx[k], CC_CARD_Y + 88, 40, true, CC_LEFT, CC_WHITE, b);
-		cc_text(l, vx[k], CC_CARD_Y + 140, 15, false, CC_LEFT, CC_TEXT2, units[k]);
+		cc_text(l, vx[k], CC_CARD_Y + 140, CC_CAPTION, false, CC_LEFT, CC_TEXT2, units[k]);
 	}
 	// What the PS5 is aiming for: low after a network hiccup (it can stay
 	// there; Reconnect resets it), which explains a soft picture.
 	if(s->ps_target > 0 && s->asked > 0)
 	{
 		swprintf(b, 96, L"PS5 aiming for %.0f of %d Mbps", s->ps_target, s->asked);
-		cc_text(l, 150, CC_CARD_Y + 186, 15, false, CC_LEFT,
+		cc_text(l, 150, CC_CARD_Y + 186, 17, false, CC_LEFT,
 				s->ps_target < s->asked * 0.55 ? CC_WARN : CC_TEXT2, b);
 	}
 	if(s->lost > 0)
 		swprintf(b, 96, L"%d frame%ls lost so far", s->lost, s->lost == 1 ? L"" : L"s");
 	else
 		swprintf(b, 96, L"No frames lost so far");
-	cc_text(l, 150, CC_CARD_Y + (s->ps_target > 0 && s->asked > 0 ? 212 : 202), 15, false, CC_LEFT, CC_TEXT2, b);
+	cc_text(l, 150, CC_CARD_Y + (s->ps_target > 0 && s->asked > 0 ? 212 : 202), 17, false, CC_LEFT, CC_TEXT2, b);
 
 	swprintf(b, 96, L"%d%%", s->volume);
 	cc_slider_card(l, s, 1, CC_VOLUME, L"Volume", b, s->volume / 100.0f, s->volume ? L"volume" : L"mute");
@@ -339,7 +356,7 @@ static void cc_build(const CcState *s, int W, int H, CcList *l)
 	cc_slider_card(l, s, 2, CC_FSR, s->fsr_on ? L"FSR sharpness" : L"FSR sharpness \u00B7 Settings", b,
 			(6 - s->fsr) / 6.0f, L"sharp");
 	swprintf(b, 96, L"%d Mbps", s->bitrate);
-	cc_stepper_card(l, 3, CC_BITRATE, L"Bitrate \u00B7 next reconnect", b, false);
+	cc_stepper_card(l, 3, CC_BITRATE, L"Bitrate \u00B7 next reconnect", b, false, s->apply_pending & CC_PENDING_BITRATE);
 	// 2K and 4K: 1080p from the PS5, upscaled on this PC (like PXPlay).
 	if(cc_pictures[s->picture][0] == 2160)
 		swprintf(b, 96, L"4K upscaled \u00B7 %d", cc_pictures[s->picture][1]);
@@ -347,14 +364,14 @@ static void cc_build(const CcState *s, int W, int H, CcList *l)
 		swprintf(b, 96, L"2K upscaled \u00B7 %d", cc_pictures[s->picture][1]);
 	else
 		swprintf(b, 96, L"%dp \u00B7 %d", cc_pictures[s->picture][0], cc_pictures[s->picture][1]);
-	cc_stepper_card(l, 4, CC_PICTURE, L"Picture \u00B7 next reconnect", b, true);
+	cc_stepper_card(l, 4, CC_PICTURE, L"Picture \u00B7 next reconnect", b, true, s->apply_pending & CC_PENDING_PICTURE);
 	for(int i = 1; i < 5; i++)
 		cc_hit(l, CC_VOLUME + i - 1, 0, cc_card_x[i], CC_CARD_Y, cc_card_w[i], CC_CARD_H);
 
 	// Controls row, PS5-style: round buttons, the focused one a little bigger.
 	cc_fill(l, 418, CC_CTRL_Y, 1, CC_CTRL_D, 0, 0xFFFFFF2Eu);
 	cc_fill(l, 1041, CC_CTRL_Y, 1, CC_CTRL_D, 0, 0xFFFFFF2Eu);
-	static const wchar_t *const stats_names[3] = {L"Stats", L"Stats \u00B7 Top", L"Stats \u00B7 Side"};
+	static const wchar_t *const stats_names[3] = {L"Overlay", L"Overlay \u00B7 Top", L"Overlay \u00B7 Side"};
 	static const wchar_t *const rec_names[3] = {L"Recovery \u00B7 Off", L"Recovery", L"Recovery \u00B7 Strong"};
 	for(int k = 0; k < 7; k++)
 	{
@@ -372,14 +389,16 @@ static void cc_build(const CcState *s, int W, int H, CcList *l)
 			case CC_WIFI: icon = L"wifi"; label = L"Wi-Fi mode"; if(s->wifi) bg = CC_GREEN; break;
 			case CC_RECOVERY: icon = L"shield"; label = rec_names[s->recovery]; if(s->recovery) bg = CC_BLUE; break;
 			case CC_FULLSCREEN: icon = L"fullscreen"; label = L"Full screen"; if(s->fullscreen) bg = CC_BLUE; break;
-			case CC_END: icon = L"power"; label = L"End stream"; bg = CC_RED; break;
+			case CC_END: icon = L"power"; label = s->end_armed ? L"Press again" : L"End stream"; bg = CC_RED; break;
 		}
 		cc_fill(l, cx - d / 2, cy - d / 2, d, d, d / 2, bg);
 		cc_ring(l, cx - d / 2, cy - d / 2, d, d, d / 2, 1, 0xFFFFFF14u);
 		if(sel)
 			cc_focus_ring(l, cx - d / 2, cy - d / 2, d, d, d / 2, false);
 		cc_icon(l, cx, cy, sel ? 38 : 34, CC_WHITE, icon);
-		cc_text(l, cx, CC_CTRL_Y + CC_CTRL_D + 20, 16, sel, CC_CENTER, sel ? CC_WHITE : CC_TEXT3, label);
+		if(sel && item == CC_END && s->end_armed)
+			cc_ring(l, cx - d / 2 - 8, cy - d / 2 - 8, d + 16, d + 16, d / 2 + 8, 3, CC_RED | 0xFFu);
+		cc_text(l, cx, CC_CTRL_Y + CC_CTRL_D + 20, CC_CAPTION, sel, CC_CENTER, sel ? CC_WHITE : CC_TEXT3, label);
 		cc_hit(l, item, 0, cx - 73, CC_CTRL_Y - 6, 146, CC_CTRL_D + 54);
 	}
 
@@ -389,20 +408,27 @@ static void cc_build(const CcState *s, int W, int H, CcList *l)
 		int i = s->focus + 1;
 		cc_focus_ring(l, cc_card_x[i], CC_CARD_Y, cc_card_w[i], CC_CARD_H, 30, s->adjusting);
 		if(s->adjusting)
-			cc_text(l, cc_card_x[i] + cc_card_w[i] - 26, CC_CARD_Y + 30, 15, true, CC_RIGHT, 0x8DB8FFFFu, L"\u25C0 \u25B6");
+			cc_text(l, cc_card_x[i] + cc_card_w[i] - 26, CC_CARD_Y + 28, CC_CAPTION, true, CC_RIGHT, CC_ACCENT, L"\u25C0 \u25B6");
 	}
 
-	// Button hints, matching the controller in use.
-	bool ps = s->pad_family == 0;
+	// Button hints, matching the controller in use. A Switch pad's confirm
+	// button is B and its back button A (by position, like the app's glyphs).
+	bool ps = s->pad_family == 0, sw = s->pad_family == 3;
+	const wchar_t *ok = ps ? L"cross" : sw ? L"B" : L"A", *back = ps ? L"circle" : sw ? L"A" : L"B";
 	if(s->adjusting)
 	{
-		cc_hint(l, 1440, ps ? L"cross" : L"A", L"Done", ps);
+		cc_hint(l, 1440, ok, L"Done", ps);
 		cc_hint(l, 1600, L"lr", L"Change", true);
+	}
+	else if(s->end_armed && s->focus == CC_END)
+	{
+		cc_hint(l, 1400, ok, L"End stream", ps);
+		cc_hint(l, 1600, back, L"Cancel", ps);
 	}
 	else
 	{
-		cc_hint(l, 1462, ps ? L"cross" : L"A", L"Select", ps);
-		cc_hint(l, 1590, ps ? L"circle" : L"B", L"Back", ps);
+		cc_hint(l, 1462, ok, L"Select", ps);
+		cc_hint(l, 1590, back, L"Back", ps);
 		cc_hint(l, 1708, L"menu", L"Close", true);
 	}
 	if(!s->pad[0]) // mouse and keyboard only: controller players have the button hints
@@ -437,14 +463,14 @@ static CcAction cc_adjust(CcState *s, int item, int dir)
 			s->bitrate += dir * 5;
 			s->bitrate = s->bitrate < 15 ? 15 : s->bitrate > 50 ? 50 : s->bitrate;
 			if(s->bitrate != before)
-				a.what = CC_DO_SET;
+				a.what = CC_DO_SET, s->apply_pending |= CC_PENDING_BITRATE;
 			break;
 		case CC_PICTURE:
 			before = s->picture;
 			s->picture += dir;
 			s->picture = s->picture < 0 ? 0 : s->picture > CC_PICTURES - 1 ? CC_PICTURES - 1 : s->picture;
 			if(s->picture != before)
-				a.what = CC_DO_SET;
+				a.what = CC_DO_SET, s->apply_pending |= CC_PENDING_PICTURE;
 			break;
 	}
 	return a;
@@ -457,13 +483,23 @@ static CcAction cc_activate(CcState *s, int item)
 	{
 		case CC_VOLUME:
 		case CC_FSR:
+			s->adjusting = !s->adjusting;
+			break;
 		case CC_BITRATE:
 		case CC_PICTURE:
+			// Done with a change that needs a reconnect: go straight to Reconnect.
+			if(s->adjusting && (s->apply_pending & (item == CC_BITRATE ? CC_PENDING_BITRATE : CC_PENDING_PICTURE)))
+				s->focus = CC_RECONNECT;
 			s->adjusting = !s->adjusting;
 			break;
 		case CC_RESUME: a.what = CC_DO_CLOSE; break;
 		case CC_RECONNECT: a.what = CC_DO_RECONNECT; break;
-		case CC_END: a.what = CC_DO_END; break;
+		case CC_END:
+			// Ask first, like the PS5's own Power menu: Cross again to end.
+			if(s->end_armed)
+				a.what = CC_DO_END;
+			s->end_armed = !s->end_armed;
+			break;
 		case CC_STATS: s->stats = (s->stats + 1) % 3; a.what = CC_DO_SET; break;
 		case CC_WIFI: s->wifi = !s->wifi; a.what = CC_DO_SET; break;
 		case CC_RECOVERY: s->recovery = (s->recovery + 1) % 3; a.what = CC_DO_SET; break;
@@ -472,7 +508,9 @@ static CcAction cc_activate(CcState *s, int item)
 	return a;
 }
 
-// Nearest item in the other row, by horizontal position.
+// The item in the other row. Up from a button: the nearest card. Down from a
+// card: the nearest button under that card, never End stream; with none
+// (Bitrate, Picture), Reconnect, which is what applies their changes.
 static int cc_other_row(int item)
 {
 	float x;
@@ -480,13 +518,14 @@ static int cc_other_row(int item)
 		x = cc_card_x[item + 1] + cc_card_w[item + 1] / 2;
 	else
 		x = cc_ctrl_cx[item - CC_FIRST_CONTROL];
-	int best = 0;
+	int best = CC_RECONNECT;
 	float bd = 1e9f;
 	if(item < CC_FIRST_CONTROL)
 		for(int k = 0; k < 7; k++)
 		{
-			float d = cc_ctrl_cx[k] > x ? cc_ctrl_cx[k] - x : x - cc_ctrl_cx[k];
-			if(d < bd)
+			float c = cc_ctrl_cx[k], x0 = cc_card_x[item + 1], x1 = x0 + cc_card_w[item + 1];
+			float d = c > x ? c - x : x - c;
+			if(CC_FIRST_CONTROL + k != CC_END && c >= x0 && c <= x1 && d < bd)
 				bd = d, best = CC_FIRST_CONTROL + k;
 		}
 	else
@@ -505,10 +544,16 @@ static CcAction cc_key(CcState *s, const char *key)
 {
 	CcAction a = {CC_DO_NOTHING, s->focus};
 	bool card = s->focus < CC_FIRST_CONTROL;
+	bool armed = s->end_armed;
+	if(strcmp(key, "cross"))
+		s->end_armed = false; // any other key cancels End stream
 	if(!strcmp(key, "options"))
 		return (CcAction){CC_DO_CLOSE, s->focus};
 	if(!strcmp(key, "circle"))
 	{
+		if(armed)
+			return (CcAction){CC_DO_REDRAW, s->focus}; // only cancels
+
 		if(s->adjusting)
 		{
 			s->adjusting = false;
@@ -566,6 +611,8 @@ static const CcHit *cc_hit_test(const CcList *l, float x, float y)
 static CcAction cc_click(CcState *s, const CcList *l, float x, float y)
 {
 	const CcHit *t = cc_hit_test(l, x, y);
+	if(!t || t->item != CC_END)
+		s->end_armed = false;
 	if(!t)
 	{
 		// The header is part of the menu too; everything else is "outside".
@@ -620,6 +667,7 @@ __attribute__((unused)) static bool cc_hover(CcState *s, const CcList *l, float 
 		return false;
 	s->focus = t->item;
 	s->adjusting = false;
+	s->end_armed = false;
 	return true;
 }
 
@@ -629,6 +677,7 @@ __attribute__((unused)) static CcAction cc_wheel(CcState *s, const CcList *l, fl
 	if(!t || t->item >= CC_FIRST_CONTROL)
 		return (CcAction){CC_DO_NOTHING, s->focus};
 	s->focus = t->item;
+	s->end_armed = false;
 	CcAction a = cc_adjust(s, t->item, dir);
 	if(a.what == CC_DO_NOTHING)
 		a.what = CC_DO_REDRAW;

@@ -1,5 +1,33 @@
 # Changelog
 
+## v1.59
+
+Menu and navigation changes from a design review of the app and the in-stream Control Center. PXPlay's behaviour couldn't be checked for these (its manual and store pages weren't reachable), so they follow the PS5's own menus instead. Not yet tried on real hardware.
+
+**Nothing ends by accident**
+- **End stream asks first.** The first Cross shows "Press again"; the second ends the stream. Anything else (Circle, moving, or 3 seconds) cancels it. The PS5's own Power button opens a menu rather than acting at once.
+- **Down from a card never lands on End stream.** From Bitrate or Picture it goes to Reconnect, which is what applies them.
+- **Circle on the reconnecting screen no longer ends the stream.** It reminds you that End Stream is there.
+- **Remove console, Sign Out and Remove Token ask first**, with Cancel focused, like Restore defaults already did.
+
+**One language, true help**
+- The same names everywhere: **Recovery** (was "Hide glitches"), **Wi-Fi mode**, and the Control Center's **Overlay** (was "Stats").
+- **Volume** is now in Settings → Streaming, under Sound.
+- The Controls help said to hold Options "for about a second" (or PS); it's just over half a second, and Options only.
+- **Nintendo Switch controllers** get their own button hints in the Control Center (B to select, A for back).
+
+**Fewer presses**
+- After changing Bitrate or Picture in the Control Center, the card says **"Reconnect to apply"**, and Cross takes you straight to Reconnect (13 presses down to 8).
+- **L1 / R1** (Q / E on a keyboard) switch Settings categories.
+- Settings reopens on the setting you last used.
+- Streaming and Network & Recovery say plainly that changes apply to your next stream.
+
+**Motion and legibility**
+- The Control Center now slides away as gently as it arrives. With Windows' animations turned off it appears and disappears at once, and the app's moving background holds still.
+- Dialogs open faster (260 ms).
+- A press with nowhere to go gives a small bump, so it never looks ignored.
+- Bigger Control Center captions and labels, and brighter, larger help text in Settings.
+
 ## v1.58
 
 - **Priority boost now covers libchiaki's network and sound threads.**

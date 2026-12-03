@@ -1,6 +1,6 @@
 """Renders engine/cc_layout.h's display list with PIL: a preview of the in-stream
 Control Center (icons approximated; Windows draws them with Segoe MDL2 Assets).
-Usage: python tests/cc_preview.py <harness> W H out.png [background.png] [focus] [adjusting]"""
+Usage: python tests/cc_preview.py <harness> W H out.png [background.png] [focus] [adjusting] [end_armed] [pending] [family]"""
 import json, subprocess, sys
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
@@ -16,8 +16,10 @@ def rgba(v):
     return ((v >> 24) & 255, (v >> 16) & 255, (v >> 8) & 255, v & 255)
 
 
-def render(harness, W, H, out, bg=None, focus=None, adjusting=None):
-    args = [harness, "layout", str(W), str(H)] + ([str(focus)] if focus is not None else []) + ([str(int(adjusting))] if adjusting else [])
+def render(harness, W, H, out, bg=None, focus=None, adjusting=None, end_armed=0, pending=0, family=0):
+    args = [harness, "layout", str(W), str(H)]
+    if focus is not None:
+        args += [str(focus), str(int(bool(adjusting))), str(end_armed), str(pending), str(family)]
     items = [json.loads(x) for x in subprocess.run(args, capture_output=True, text=True, check=True).stdout.splitlines()]
     base = Image.open(bg).convert("RGB").resize((W, H)) if bg else Image.new("RGB", (W, H), (30, 60, 70))
     base = base.filter(ImageFilter.GaussianBlur(28)).point(lambda p: int(p * 0.62))  # the engine's blurred, dimmed stream
@@ -54,4 +56,5 @@ def render(harness, W, H, out, bg=None, focus=None, adjusting=None):
 if __name__ == "__main__":
     a = sys.argv
     render(a[1], int(a[2]), int(a[3]), a[4], a[5] if len(a) > 5 and a[5] != "-" else None,
-           int(a[6]) if len(a) > 6 else None, len(a) > 7 and a[7] == "1")
+           int(a[6]) if len(a) > 6 else None, len(a) > 7 and a[7] == "1",
+           *(int(x) for x in a[8:11]))

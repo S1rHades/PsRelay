@@ -19,8 +19,10 @@ def harness(tmp_path_factory):
     return str(exe)
 
 
-def layout(h, w, ht, focus=None):
-    args = [h, "layout", str(w), str(ht)] + ([str(focus)] if focus is not None else [])
+def layout(h, w, ht, focus=None, adjusting=0, end_armed=0, pending=0, family=0):
+    args = [h, "layout", str(w), str(ht)]
+    if focus is not None:
+        args += [str(focus), str(adjusting), str(end_armed), str(pending), str(family)]
     return [json.loads(x) for x in subprocess.run(args, capture_output=True, text=True, check=True).stdout.splitlines()]
 
 
@@ -44,14 +46,14 @@ def test_everything_fits_on_screen(harness, size):
 
 
 def test_controller_moves_between_rows_and_adjusts_cards(harness):
-    s = keys(harness, "up right right cross right right cross down left cross circle")
+    s = keys(harness, "up right right cross right right cross right right right right cross circle")
     assert s[0]["focus"] == "0"                         # Up from Resume: the Volume card
     assert s[3]["adjusting"] == "1"                     # Cross on Bitrate: adjust mode
     assert [x["bitrate"] for x in s[4:6]] == ["35", "40"]
     assert s[4]["what"] == "5"                          # a setting changed
-    assert s[6]["adjusting"] == "0"                     # Cross again: done
-    assert s[8]["focus"] == "9" and s[9]["fullscreen"] == "1"
-    assert s[10]["what"] == "2"                         # Circle closes
+    assert s[6]["adjusting"] == "0" and s[6]["focus"] == "5"   # Cross again: done, on Reconnect
+    assert s[10]["focus"] == "9" and s[11]["fullscreen"] == "1"
+    assert s[12]["what"] == "2"                         # Circle closes
 
 
 def test_circle_while_adjusting_only_leaves_adjust_mode(harness):
@@ -60,10 +62,72 @@ def test_circle_while_adjusting_only_leaves_adjust_mode(harness):
     assert s[3]["what"] == "2"
 
 
-def test_options_closes_and_end_stream_asks_to_end(harness):
+def test_options_closes_and_end_stream_asks_first(harness):
     assert keys(harness, "options")[0]["what"] == "2"
-    s = keys(harness, "right right right right right right cross")
-    assert s[-1]["focus"] == "10" and s[-1]["what"] == "4"
+    s = keys(harness, "right right right right right right cross cross")
+    assert s[-2]["focus"] == "10" and s[-2]["what"] == "1" and s[-2]["end_armed"] == "1"  # "Press again"
+    assert s[-1]["what"] == "4"                                                           # ends
+
+
+def test_anything_else_cancels_end_stream(harness):
+    end = "right " * 6
+    s = keys(harness, end + "cross circle")
+    assert s[-1]["what"] == "1" and s[-1]["end_armed"] == "0"   # Circle only cancels; the menu stays
+    s = keys(harness, end + "cross left right cross")
+    assert s[-1]["what"] == "1" and s[-1]["end_armed"] == "1"   # moving away cancelled; this arms again
+    s = keys(harness, end + "cross up")
+    assert s[-1]["end_armed"] == "0"
+    s = keys(harness, end + "cross options")
+    assert s[-1]["what"] == "2" and s[-1]["end_armed"] == "0"
+
+
+def test_down_from_a_card_never_lands_on_end_stream(harness):
+    # Cards: 0 Volume, 1 FSR, 2 Bitrate, 3 Picture. Buttons: 4 Resume, 5 Reconnect, 7 Wi-Fi, 9 Full screen.
+    downs = {"": "7", "right ": "9", "right right ": "5", "right right right ": "5"}
+    for path, want in downs.items():
+        s = keys(harness, "up " + path + "down")
+        assert s[-1]["focus"] == want, (path, s[-1])
+
+
+def test_bitrate_change_leads_to_reconnect(harness):
+    s = keys(harness, "up right right cross right cross cross")
+    assert s[4]["apply_pending"] == "1"
+    assert s[5]["focus"] == "5" and s[5]["adjusting"] == "0"   # Done: straight to Reconnect
+    assert s[6]["what"] == "3"                                 # and Cross reconnects
+    # No change: Cross just finishes adjusting, focus stays.
+    s = keys(harness, "up right right cross cross")
+    assert s[-1]["focus"] == "2" and s[-1]["apply_pending"] == "0"
+
+
+def texts(items):
+    return [d["text"] for d in items if d.get("kind") == 2]
+
+
+def test_captions_say_what_to_do(harness):
+    t = texts(layout(harness, 1920, 1200, focus=2, pending=1))
+    assert t.count("Reconnect to apply") == 1 and "Picture \u00b7 next reconnect" in t
+    t = texts(layout(harness, 1920, 1200, focus=10, end_armed=1))
+    assert "Press again" in t and "End stream" in t and "Cancel" in t   # label, and the Cross hint
+    assert "Overlay \u00b7 Top" in texts(layout(harness, 1920, 1200, focus=4))
+
+
+@pytest.mark.parametrize("family,ok,back", [(1, "A", "B"), (2, "A", "B"), (3, "B", "A")])
+def test_button_hints_match_the_controller(harness, family, ok, back):
+    items = layout(harness, 1920, 1200, focus=4, family=family)
+    t = texts(items)
+    i = t.index("Select")
+    assert t[i - 1] == ok and t[i + 1] == back
+
+
+def test_bigger_text_doesnt_collide(harness):
+    """Round-button labels at their widest (focused, bold) stay clear of their
+    neighbours, estimating 0.56 em per character."""
+    items = layout(harness, 1920, 1200, focus=8)
+    labels = [d for d in items if d.get("kind") == 2 and abs(d["y"] - 1036) < 4]
+    assert len(labels) == 7
+    spans = sorted((d["x"] - len(d["text"]) * d["size"] * 0.28, d["x"] + len(d["text"]) * d["size"] * 0.28) for d in labels)
+    for a, b in zip(spans, spans[1:]):
+        assert a[1] < b[0], (a, b)
 
 
 def test_values_stay_in_range(harness):
@@ -87,7 +151,10 @@ def test_mouse_click_outside_closes_inside_acts(harness):
     assert plus["what"] == "5" and plus["bitrate"] == "35"
     vol = click(harness, 1920, 1200, 594 + 222 * 0.8, 829)          # 80% along the volume bar
     assert vol["volume"] == "80"
-    assert click(harness, 1920, 1200, 1133, 968)["what"] == "4"     # End stream
+    end = click(harness, 1920, 1200, 1133, 968)                     # End stream: asks first
+    assert end["what"] == "1" and end["end_armed"] == "1"
+    assert subprocess.run([harness, "click", "1920", "1200", "1133", "968", "twice"], capture_output=True,
+                          text=True, check=True).stdout.startswith("what=4")
 
 
 def test_preview_renders(harness, tmp_path):

@@ -126,5 +126,5 @@ class WifiPerformanceMode:
 
     def describe(self) -> str:
         if self.adapters:
-            return f"Wi-Fi performance mode on ({self.band or 'band unknown'})"
-        return f"Wi-Fi performance mode not applied{': ' + self.error if self.error else ''}"
+            return f"Wi-Fi mode on ({self.band or 'band unknown'})"
+        return f"Wi-Fi mode not applied{': ' + self.error if self.error else ''}"

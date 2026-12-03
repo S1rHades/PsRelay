@@ -56,14 +56,16 @@
     <div class="set-panels" data-scroll-col data-nav-group>
       <div class="set-panel" data-panel="streaming">
         <h2>Streaming</h2><p class="lead">How your next stream looks and feels. Not sure what to pick? Start with <b>Recommended settings for this PC</b>.</p>
+        <p class="applies">Changes save by themselves and apply to your next stream.</p>
         <div class="list" id="stream-list"></div>
       </div>
       <div class="set-panel" data-panel="network" hidden>
         <h2>Network & Recovery</h2><p class="lead">The defaults suit most home networks. Change these only if you see stutter or drop-outs.</p>
+        <p class="applies">Changes save by themselves and apply to your next stream.</p>
         <div class="list" id="net-list"></div>
       </div>
       <div class="set-panel" data-panel="controls" hidden>
-        <h2>Controls</h2><p class="lead">While streaming, hold <b>Options</b> (or <b>PS</b>) for about a second to open the Control Center; a short Options press still reaches the game. Button mappings are applied inside PSRelay's engine, so they add no input delay.</p>
+        <h2>Controls</h2><p class="lead">While streaming, hold <b>Options</b> for just over half a second to open the Control Center; a short press still reaches the game. Button mappings are applied inside PSRelay's engine, so they add no input delay.</p>
         <div class="list" id="ctrl-list"></div>
       </div>
       <div class="set-panel" data-panel="consoles" hidden>
@@ -113,6 +115,7 @@
 <div class="modal" id="modal-lan" role="dialog" aria-label="Look for consoles on this network"></div>
 <div class="modal" id="modal-map" role="dialog" aria-label="Button mapping"></div>
 <div class="modal debrief" id="modal-debrief" role="dialog" aria-label="Stream summary"></div>
+<div class="modal confirm" id="modal-confirm" role="alertdialog" aria-label="Are you sure?"></div>
 
 <!-- On-screen keyboard -->
 <div class="scrim osk-scrim" id="osk-scrim"></div>

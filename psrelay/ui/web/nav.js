@@ -89,6 +89,18 @@
     }
     if (best) setFocus(best);
     else if (layer.onEdge) layer.onEdge(dir);
+    else nudge(cur, dir);
+  }
+
+  // Nothing that way: the focused item bumps the edge (120 ms, 4 px), so a
+  // press never looks ignored. Reduced motion: a brief brightness flash.
+  function nudge(el, dir) {
+    if (!el) return;
+    el.classList.remove("nudge-up", "nudge-down", "nudge-left", "nudge-right");
+    void el.offsetWidth; // restart the animation
+    el.classList.add(`nudge-${dir}`);
+    clearTimeout(el._nudgeT);
+    el._nudgeT = setTimeout(() => el.classList.remove(`nudge-${dir}`), 160);
   }
 
   function push(layer) {
@@ -183,7 +195,7 @@
   });
 
   window.NAV = {
-    push, pop, top, action, setFocus, move, focusables,
+    push, pop, top, action, setFocus, move, focusables, nudge,
     onChange(f) { listeners.change.push(f); },
     keyHook: null,
     promptsEl: null,

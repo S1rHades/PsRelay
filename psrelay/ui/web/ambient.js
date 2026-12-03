@@ -19,10 +19,16 @@
       parts.push({ x: Math.random(), y: Math.random(), r: 0.4 + Math.random() * 1.4, v: 0.00002 + Math.random() * 0.00006, a: 0.15 + Math.random() * 0.45 });
     }
   }
+  // "Reduce motion" (Windows: Settings → Accessibility → Visual effects →
+  // Animation effects off): one still frame, no loop.
+  const reduced = window.matchMedia ? matchMedia("(prefers-reduced-motion: reduce)") : { matches: false };
   function frame(now) {
     raf = requestAnimationFrame(frame);
     if (now - last < 33) return; // 30 fps is plenty for ambience
     const dt = Math.min(64, now - last); last = now; t += dt;
+    draw(dt);
+  }
+  function draw(dt) {
     ctx.clearRect(0, 0, w, h);
     for (let k = 0; k < 3; k++) {
       ctx.beginPath();
@@ -47,10 +53,15 @@
     }
     ctx.globalAlpha = 1;
   }
-  function start() { if (!running && !document.hidden && !document.body.classList.contains("streaming") && !document.body.classList.contains("bg-still")) { running = true; last = performance.now(); raf = requestAnimationFrame(frame); } }
+  function start() {
+    if (running || document.hidden || document.body.classList.contains("streaming") || document.body.classList.contains("bg-still")) return;
+    if (reduced.matches) { t = 4000; draw(0); return; } // a still frame
+    running = true; last = performance.now(); raf = requestAnimationFrame(frame);
+  }
   function stop() { running = false; cancelAnimationFrame(raf); }
 
-  addEventListener("resize", resize);
+  addEventListener("resize", () => { resize(); if (reduced.matches) start(); });
+  if (reduced.addEventListener) reduced.addEventListener("change", () => { stop(); start(); });
   document.addEventListener("visibilitychange", () => (document.hidden ? stop() : start()));
   resize(); seed();
   window.AMBIENT = { start, stop };

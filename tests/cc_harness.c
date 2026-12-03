@@ -1,5 +1,6 @@
 // Test harness for engine/cc_layout.h (compiled by tests/test_control_center.py).
-//   cc_harness layout W H [focus] [adjusting]  -> the display list as JSON lines
+//   cc_harness layout W H [focus] [adjusting] [end_armed] [apply_pending] [pad_family]
+//                                               -> the display list as JSON lines
 //   cc_harness keys "down right cross ..."      -> state after each key
 //   cc_harness click W H x y                    -> the action a click gives
 #include "../engine/cc_layout.h"
@@ -32,6 +33,9 @@ int main(int argc, char **argv)
 	{
 		if(argc > 4) s.focus = atoi(argv[4]);
 		if(argc > 5) s.adjusting = atoi(argv[5]);
+		if(argc > 6) s.end_armed = atoi(argv[6]);
+		if(argc > 7) s.apply_pending = atoi(argv[7]);
+		if(argc > 8) s.pad_family = atoi(argv[8]);
 		cc_build(&s, atoi(argv[2]), atoi(argv[3]), &l);
 		for(int i = 0; i < l.n; i++)
 		{
@@ -50,8 +54,8 @@ int main(int argc, char **argv)
 		while(k)
 		{
 			CcAction a = cc_key(&s, k);
-			printf("%s focus=%d adjusting=%d what=%d item=%d volume=%d fsr=%d bitrate=%d picture=%d stats=%d wifi=%d recovery=%d fullscreen=%d\n",
-					k, s.focus, s.adjusting, a.what, a.item, s.volume, s.fsr, s.bitrate, s.picture, s.stats, s.wifi, s.recovery, s.fullscreen);
+			printf("%s focus=%d adjusting=%d what=%d item=%d volume=%d fsr=%d bitrate=%d picture=%d stats=%d wifi=%d recovery=%d fullscreen=%d end_armed=%d apply_pending=%d\n",
+					k, s.focus, s.adjusting, a.what, a.item, s.volume, s.fsr, s.bitrate, s.picture, s.stats, s.wifi, s.recovery, s.fullscreen, s.end_armed, s.apply_pending);
 			k = strtok(NULL, " ");
 		}
 		return 0;
@@ -60,7 +64,10 @@ int main(int argc, char **argv)
 	{
 		cc_build(&s, atoi(argv[2]), atoi(argv[3]), &l);
 		CcAction a = cc_click(&s, &l, (float)atof(argv[4]), (float)atof(argv[5]));
-		printf("what=%d item=%d focus=%d volume=%d bitrate=%d\n", a.what, a.item, s.focus, s.volume, s.bitrate);
+		// A second click at the same spot (End stream asks first).
+		if(argc > 6 && !strcmp(argv[6], "twice"))
+			a = cc_click(&s, &l, (float)atof(argv[4]), (float)atof(argv[5]));
+		printf("what=%d item=%d focus=%d volume=%d bitrate=%d end_armed=%d\n", a.what, a.item, s.focus, s.volume, s.bitrate, s.end_armed);
 		return 0;
 	}
 	return 2;

@@ -172,8 +172,10 @@
     { key: "color", label: "Picture colour", help: "Accurate is exactly what the PS5 sends. Vivid adds a little colour and contrast.", kind: "seg", options: [["accurate", "Accurate"], ["vivid", "Vivid"]] },
     { kind: "header", label: "Smoothness" },
     { key: "present", label: "Lowest lag", help: "On shows each frame the moment it's ready (about 20 ms sooner here) but can tear in fast motion.", kind: "seg", options: [["smooth", "Off"], ["immediate", "On"]] },
-    { key: "recovery", label: "Hide glitches", help: "Keeps the last good picture while frames are damaged, instead of showing smears.", kind: "seg", options: [["off", "Off"], ["smart", "On"], ["strong", "Strong"]] },
+    { key: "recovery", label: "Recovery", help: "Hides glitches: keeps the last good picture while frames are damaged, instead of showing smears.", kind: "seg", options: [["off", "Off"], ["smart", "On"], ["strong", "Strong"]] },
     { key: "overlay", label: "Performance overlay", help: "Live numbers in the corner of the stream. Also in the Control Center.", kind: "seg", options: [["off", "Off"], ["top", "Top line"], ["side", "Side"]] },
+    { kind: "header", label: "Sound" },
+    { key: "volume", label: "Volume", help: "The stream's sound on this PC. Also in the Control Center, while you play.", kind: "range", min: 0, max: 100, step: 5, fmt: (v) => `${v}%` },
     { kind: "expander", key: "more", label: "More streaming options", help: "Frame pacing and thread priority, for troubleshooting." },
     { key: "resolution", label: "Ask the PS5 for", help: "Asks the PS5 itself to send 1440p or 4K (at home only: through PSN it refuses, and PSRelay uses 1080p).", kind: "seg", options: [[720, "720p"], [1080, "1080p"], [1440, "1440p"], [2160, "4K"]], adv: true },
     { key: "pacing", label: "Frame pacing", help: "Adaptive evens out an uneven network with a little buffering. Only used in Smooth mode.", kind: "seg", options: [["adaptive", "Adaptive"], ["low_latency", "Off"]], adv: true },
@@ -181,7 +183,7 @@
   ];
   const ADV_ROWS = [
     { group: "root", key: "lan_search", label: "Look for consoles on this network", help: "PSRelay sends a short discovery message to the devices on your home network to find PS5s, the way Sony's Remote Play app does. Nothing leaves your network. Off: only consoles you add, and PSN.", kind: "seg", options: [["no", "Off"], ["yes", "On"]] },
-    { group: "stream", key: "wifi_mode", label: "Wi-Fi performance mode", help: "While you stream, Windows stops scanning for other networks in the background (each scan briefly takes the adapter off your network: a hitch about once a minute) and puts the adapter in media-streaming mode. Undone automatically when the stream ends. No effect on a cable.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
+    { group: "stream", key: "wifi_mode", label: "Wi-Fi mode", help: "While you stream, Windows stops scanning for other networks in the background (each scan briefly takes the adapter off your network: a hitch about once a minute) and puts the adapter in media-streaming mode. Undone automatically when the stream ends. No effect on a cable.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
     { group: "stream", key: "hw_decoder", label: "Video decoder", help: "Hardware decodes on the graphics chip with Vulkan Video, straight into the picture with no extra copy. Software is a last resort for driver problems.", kind: "seg", options: [["auto", "Hardware"], ["none", "Software"]] },
     { group: "stream", key: "mtu", label: "Network MTU", help: "Lower (e.g. 1450) stops packet fragmentation on some routers or VPNs. Needs admin; resets on reboot.", kind: "range", values: [null, 1400, 1410, 1420, 1430, 1440, 1450, 1460, 1470, 1480, 1490, 1500], fmt: (v) => (v == null ? "Auto" : String(v)) },
     { group: "watchdog", key: "stall_timeout_s", label: "Stall detection", help: "Reconnect when no video arrives for this long.", kind: "range", min: 2, max: 10, step: 1, fmt: (v) => `${v} s` },
@@ -350,24 +352,39 @@
   // Asks first, then resets every stream and reconnect setting to what a new
   // install has (the defaults come from PSRelay itself, so new settings are
   // always included). Consoles, controls and appearance are kept.
-  function resetDefaults() {
-    const m = $("#modal-options");
-    m.innerHTML = `<h2>Restore default settings?</h2><p>Streaming and reconnect settings go back to how they were when PSRelay was installed. Your consoles, PSN sign-in, button mapping and appearance stay as they are.</p>
-      <div class="actions"><span class="btn danger" data-focus id="rd-yes">Restore Defaults</span><span class="btn" data-focus id="rd-no">Cancel</span></div>`;
-    $("#rd-no", m).addEventListener("confirm", () => closeModal(m));
-    $("#rd-yes", m).addEventListener("confirm", async () => {
-      const r = await api.restore_defaults();
-      closeModal(m);
-      if (!r || !r.ok) return toast((r && r.error) || "Couldn't restore the defaults.", "warn");
-      S.cfg = r.config; rerender("st"); rerender("adv");
-      toast("Default settings restored");
+  async function resetDefaults() {
+    const ok = await askConfirm({
+      title: "Restore default settings?",
+      body: "Streaming and reconnect settings go back to how they were when PSRelay was installed. Your consoles, PSN sign-in, button mapping and appearance stay as they are.",
+      yes: "Restore Defaults",
     });
-    openModal(m, { prompts: [["cross", "Select"], ["circle", "Back"]], onBack: () => closeModal(m) });
-    NAV.setFocus($("#rd-no", m), { instant: true }); // a stray Cross mustn't wipe settings
+    if (!ok) return;
+    const r = await api.restore_defaults();
+    if (!r || !r.ok) return toast((r && r.error) || "Couldn't restore the defaults.", "warn");
+    S.cfg = r.config; rerender("st"); rerender("adv");
+    toast("Default settings restored");
+  }
+
+  // Asks before anything that can't be undone, on top of whatever dialog is
+  // open. Cancel has focus first, so a stray Cross never confirms (the PS5's
+  // own Power menu asks too). Resolves true only for the danger button.
+  function askConfirm({ title, body, yes }) {
+    const m = $("#modal-confirm");
+    const under = [...document.querySelectorAll(".modal.show")].filter((x) => x !== m);
+    return new Promise((resolve) => {
+      const done = (ok) => { closeModal(m); under.forEach((x) => x.classList.remove("under")); resolve(ok); };
+      m.innerHTML = `<h2>${esc(title)}</h2><p>${esc(body)}</p>
+        <div class="actions"><span class="btn danger" data-focus id="cf-yes">${esc(yes)}</span><span class="btn" data-focus id="cf-no">Cancel</span></div>`;
+      $("#cf-yes", m).addEventListener("confirm", () => done(true));
+      $("#cf-no", m).addEventListener("confirm", () => done(false));
+      under.forEach((x) => x.classList.add("under"));
+      openModal(m, { prompts: [["cross", "Select"], ["circle", "Cancel"]], onBack: () => done(false), initial: "#cf-no" });
+    });
   }
 
   // ------------------------------------------------------- settings page
   let curCat = "streaming";
+  let lastRow = null; // the setting last focused, so Settings reopens on it
   const catEl = (c) => $(`.set-cat[data-cat="${c}"]`);
   function showCat(cat) {
     curCat = cat;
@@ -404,11 +421,15 @@
     $("#settings").classList.add("show");
     NAV.push({
       root: $("#settings"),
-      initial: `.set-cat[data-cat="${curCat}"]`,
+      // Back where you left off (this session), or on the category.
+      initial: lastRow && $(`.set-panel[data-panel="${curCat}"] #${lastRow}`) ? `#${lastRow}` : `.set-cat[data-cat="${curCat}"]`,
       prompts: (el) => el && el.classList.contains("set-cat")
         ? [["cross", "Open"], ["circle", "Back"]]
         : [["dpad", "Change"], ["cross", "Select"], ["circle", "Back"]],
-      onFocus: (el) => { if (el.classList.contains("set-cat") && el.dataset.cat !== curCat) showCat(el.dataset.cat); },
+      onFocus: (el) => {
+        if (el.classList.contains("set-cat")) { if (el.dataset.cat !== curCat) showCat(el.dataset.cat); }
+        else if (el.id) lastRow = el.id;
+      },
       onBack: () => {
         const f = NAV.top().focused;
         if (f && !f.classList.contains("set-cat")) NAV.setFocus(catEl(curCat));
@@ -417,6 +438,13 @@
       onAction: (a, el) => {
         if (!el) return false;
         const inNav = el.classList.contains("set-cat");
+        // L1 / R1: the previous / next category, from anywhere on the page.
+        if (a === "l1" || a === "r1") {
+          const cats = [...document.querySelectorAll(".set-cat")];
+          const to = cats[cats.indexOf(catEl(curCat)) + (a === "r1" ? 1 : -1)];
+          if (to) NAV.setFocus(to); else NAV.nudge(catEl(curCat), a === "r1" ? "down" : "up");
+          return true;
+        }
         if (inNav && (a === "right" || a === "cross")) { const t = firstInPanel(); if (t) NAV.setFocus(t); return true; }
         // Left from a plain row returns to the category list (steppers use Left to change value).
         if (!inNav && a === "left" && el.dataset.stepper === undefined) { NAV.setFocus(catEl(curCat)); return true; }
@@ -498,6 +526,8 @@
     routeRow.addEventListener("step", (e) => step(e.detail < 0 ? -1 : 1));
     $("#opt-connect", m).addEventListener("confirm", () => { closeModal(m); connect(index); });
     $("#opt-remove", m).addEventListener("confirm", async () => {
+      const ok = await askConfirm({ title: `Remove ${c.name}?`, body: "To play on it from this PC again, you'll need to add it again.", yes: "Remove" });
+      if (!ok) return;
       S.cfg = await api.remove_console(index); S.focusIndex = 0; closeModal(m); renderConsoles(); toast(`Removed ${c.name}`);
     });
     $("#opt-cancel", m).addEventListener("confirm", () => closeModal(m));
@@ -564,7 +594,9 @@
         <div class="field"><div class="flabel">Account ID (used for pairing)</div><div class="fvalue" style="font-size:18px">${esc(P0.account_id)}</div></div>
         <div class="actions"><span class="btn primary" data-focus id="ps-copy">Copy Account ID</span><span class="btn danger" data-focus id="ps-out">Sign Out</span><span class="btn" data-focus id="ps-close">Close</span></div>`;
       $("#ps-copy", m).addEventListener("confirm", async () => { try { await navigator.clipboard.writeText(P0.account_id); toast("Account ID copied"); } catch { toast("Couldn't copy. Select the ID above instead.", "warn"); } });
-      $("#ps-out", m).addEventListener("confirm", async () => { S.psn = await api.psn_sign_out(); closeModal(m); renderConsolesPanel(); toast("Signed out of PlayStation Network"); });
+      $("#ps-out", m).addEventListener("confirm", async () => {
+        if (!(await askConfirm({ title: "Sign out of PlayStation Network?", body: "To play through PSN or pair a console again, you'll sign in again on Sony's page.", yes: "Sign Out" }))) return;
+        S.psn = await api.psn_sign_out(); closeModal(m); renderConsolesPanel(); toast("Signed out of PlayStation Network"); });
     } else {
       m.innerHTML = `<h2>${P0.signed_in ? "Sign in once more" : "Sign in to PlayStation Network"}</h2>
         ${P0.signed_in ? "<p>To play through PSN, away from home, PSN needs a sign-in tied to this PC. Your earlier sign-in doesn't have that. This is needed once.</p>" : ""}
@@ -863,7 +895,9 @@
       S.update = { ...S.update, ...r }; closeModal(m); toast("Token saved. Checking for updates…"); api.check_update(); rerender("adv");
     });
     const clear = $("#tok-clear", m);
-    if (clear) clear.addEventListener("confirm", async () => { S.update = { ...S.update, ...(await api.clear_token()) }; closeModal(m); toast("Token removed"); rerender("adv"); });
+    if (clear) clear.addEventListener("confirm", async () => {
+      if (!(await askConfirm({ title: "Remove the update token?", body: "Update checks that need it stop working until you paste a token again.", yes: "Remove Token" }))) return;
+      S.update = { ...S.update, ...(await api.clear_token()) }; closeModal(m); toast("Token removed"); rerender("adv"); });
     $("#tok-close", m).addEventListener("confirm", () => closeModal(m));
     openModal(m, { prompts: [["cross", "Select"], ["circle", "Close"]], onBack: () => closeModal(m) });
   }
@@ -1014,7 +1048,9 @@
       $("#conn-actions").innerHTML = `<span class="btn primary" data-focus id="rc-now">Retry Now</span><span class="btn" data-focus id="rc-end">End Stream</span>`;
       $("#rc-now").addEventListener("confirm", () => api.retry_now());
       $("#rc-end").addEventListener("confirm", () => { api.disconnect(); endReconnecting(); });
-      openModal(conn.el, { prompts: [["cross", "Select"], ["circle", "End Stream"]], onBack: () => { api.disconnect(); endReconnecting(); } });
+      // Circle doesn't end the stream here: a Back press mid-reconnect is too
+      // easy to make by accident. End Stream is one press away.
+      openModal(conn.el, { prompts: [["cross", "Select"]], onBack: () => toast("Still reconnecting. Choose End Stream to stop.") });
       NAV.setFocus($("#rc-now"), { instant: true });
     }
   }

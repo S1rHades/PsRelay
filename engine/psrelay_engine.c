@@ -1549,6 +1549,8 @@ static atomic_bool cc_dirty;
 static atomic_bool fsr_rebuild;  // FSR sharpness changed: rebuild the shader (render thread)
 static atomic_int audio_gain_pct = 100;
 static double cc_anim_t0;
+static double cc_end_armed_ms; // when End stream was armed (disarms after 3 s)
+static bool cc_animate = true; // Windows "Show animations" (read when the menu opens)
 static int cc_w = 1920, cc_h = 1200;
 static pl_tex cc_tex;
 static uint8_t *cc_px;
@@ -1607,6 +1609,9 @@ static void cc_set_open(bool open)
 	{
 		cc.focus = CC_RESUME;
 		cc.adjusting = false;
+		cc.end_armed = false;
+		BOOL anim = TRUE;
+		cc_animate = !SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &anim, 0) || anim;
 		cc_closing = false;
 		cc_visible = true;
 		nav_mode = true; // the game gets an idle pad; the picture blurs
@@ -1616,6 +1621,7 @@ static void cc_set_open(bool open)
 	else if(!open && was)
 	{
 		cc.adjusting = false;
+		cc.end_armed = false;
 		cc_closing = true;
 		cc_anim_t0 = now_ms();
 		cc_dirty = true;
@@ -1647,6 +1653,9 @@ static void cc_do(CcAction a)
 	}
 	if(a.what == CC_DO_RECONNECT)
 	{
+		AcquireSRWLockExclusive(&cc_lock);
+		cc.apply_pending = 0; // the reconnect applies them
+		ReleaseSRWLockExclusive(&cc_lock);
 		cc_set_open(false);
 		say("CCACT reconnect");
 		return;
@@ -1658,6 +1667,8 @@ static void cc_do(CcAction a)
 		return;
 	}
 	AcquireSRWLockExclusive(&cc_lock);
+	if(cc.end_armed && a.item == CC_END)
+		cc_end_armed_ms = now_ms();
 	CcState s = cc;
 	cc_relayout();
 	ReleaseSRWLockExclusive(&cc_lock);
@@ -1753,6 +1764,8 @@ static void cc_live(double fps, double mbps, double rtt, int lost, int target_kb
 	cc.lost = lost;
 	cc.ps_target = target_kbps / 1000.0;
 	cc.asked = cfg.bitrate_kbps / 1000;
+	if(cc.end_armed && now_ms() - cc_end_armed_ms > 3000)
+		cc.end_armed = false; // not confirmed: back to "End stream"
 	cc_relayout();
 	ReleaseSRWLockExclusive(&cc_lock);
 }
@@ -1989,11 +2002,12 @@ static bool cc_dump(const char *path)
 }
 
 // How far the menu is slid down (pixels): it rises into place when it
-// opens and sinks away when it closes, over 180 ms. Returns false once it has
+// opens and sinks the same distance when it closes, over 180 ms (at once
+// when Windows' "Show animations" is off). Returns false once it has
 // finished closing (render thread).
 static bool cc_slide(float *dy)
 {
-	double t = (now_ms() - cc_anim_t0) / 180.0;
+	double t = cc_animate ? (now_ms() - cc_anim_t0) / 180.0 : 1; // "Show animations" off: no slide
 	if(t > 1)
 		t = 1;
 	double e = 1 - (1 - t) * (1 - t) * (1 - t); // ease out
@@ -2007,7 +2021,7 @@ static bool cc_slide(float *dy)
 			nav_mode = false;
 			return false;
 		}
-		*dy = (float)(e * dist * 3);
+		*dy = (float)(e * dist); // the same distance it rose
 	}
 	else
 		*dy = (float)((1 - e) * dist);
@@ -2988,10 +3002,17 @@ static void open_pad(int index)
 				// For the Control Center's header and button hints.
 				SDL_GameControllerType t = SDL_GameControllerGetType(pads[i]);
 				AcquireSRWLockExclusive(&cc_lock);
+				bool nintendo = t == SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_PRO;
+#if SDL_VERSION_ATLEAST(2, 24, 0)
+				nintendo = nintendo || t == SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_LEFT
+						|| t == SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT
+						|| t == SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_PAIR;
+#endif
 				cc.pad_family = (t == SDL_CONTROLLER_TYPE_PS4 || t == SDL_CONTROLLER_TYPE_PS5 || t == SDL_CONTROLLER_TYPE_PS3) ? 0
-						: (t == SDL_CONTROLLER_TYPE_XBOX360 || t == SDL_CONTROLLER_TYPE_XBOXONE) ? 1 : 2;
+						: (t == SDL_CONTROLLER_TYPE_XBOX360 || t == SDL_CONTROLLER_TYPE_XBOXONE) ? 1 : nintendo ? 3 : 2;
 				const char *nm = t == SDL_CONTROLLER_TYPE_PS5 ? "DualSense" : t == SDL_CONTROLLER_TYPE_PS4 ? "DUALSHOCK 4"
-						: cc.pad_family == 1 ? "Xbox controller" : "Controller";
+						: cc.pad_family == 1 ? "Xbox controller" : t == SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_PRO ? "Switch Pro Controller"
+						: nintendo ? "Joy-Con" : "Controller";
 				cc_widen(cc.pad, 40, nm);
 				cc_dirty = true;
 				ReleaseSRWLockExclusive(&cc_lock);
