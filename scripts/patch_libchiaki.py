@@ -336,7 +336,86 @@ def patch_packetstats(src: Path) -> None:
     print("libchiaki: late or duplicate sound packets no longer count as lost")
 
 
+# Sound frames (3 Dec, v1.53). Each sound packet carries its new 10 ms frame
+# plus backup (FEC) copies of the frames just before it. libchiaki handled the
+# new frame first, and with fewer than 3 frames waiting it gave up on a missing
+# earlier frame at once: Opus invented a replacement (concealment) and the real
+# backup copy, next in the same packet, was thrown away as too late. A packet
+# that was merely out of order lost its sound the same way. These drops never
+# showed as underruns. Now:
+#  - backup copies are handled before the new frame, so one lost packet costs nothing;
+#  - a missing frame is waited for until 4 newer frames (40 ms) are in, never at once;
+#  - room for 16 frames instead of 8, so waiting never pushes newer frames out;
+#  - psrelay_audio_concealed / psrelay_audio_late count invented frames and real
+#    frames that arrived after being invented (the engine logs both in STATS).
+AREC_H_OLD = "\t} jitter_buffer[8];"
+AREC_H_NEW = "\t} jitter_buffer[16]; /* PSRelay: was 8 */"
+AREC_DEF_OLD = "#define CHIAKI_AUDIO_JITTER_BUFFER_SIZE 8\n"
+AREC_DEF_NEW = ("#define CHIAKI_AUDIO_JITTER_BUFFER_SIZE 16 /* PSRelay: was 8 */\n"
+                "#define PSRELAY_AUDIO_CONCEAL_WAIT 4 /* PSRelay: newer frames in before a missing one is invented */\n"
+                "volatile long psrelay_audio_concealed, psrelay_audio_late;\n"
+                "static ChiakiSeqNum16 psrelay_concealed_idx[16];\n"
+                "static bool psrelay_concealed_set[16];\n"
+                "static unsigned psrelay_concealed_n;\n")
+AREC_LOOP_OLD = ("\tfor(size_t i = 0; i < source_units_count + fec_units_count; i++)\n"
+                 "\t{\n"
+                 "\t\tChiakiSeqNum16 frame_index;\n")
+AREC_LOOP_NEW = ("\tfor(size_t j = 0; j < source_units_count + fec_units_count; j++)\n"
+                 "\t{\n"
+                 "\t\t/* PSRelay: backup copies of earlier frames first, then the new frames */\n"
+                 "\t\tsize_t i = j < fec_units_count ? source_units_count + j : j - fec_units_count;\n"
+                 "\t\tChiakiSeqNum16 frame_index;\n")
+AREC_LATE_OLD = ("\t\t\tif(audio_receiver->next_frame_index_valid && chiaki_seq_num_16_lt(frame_index, audio_receiver->next_frame_index))\n"
+                 "\t\t\t\tgoto unlock_and_exit;\n")
+AREC_LATE_NEW = ("\t\t\tif(audio_receiver->next_frame_index_valid && chiaki_seq_num_16_lt(frame_index, audio_receiver->next_frame_index))\n"
+                 "\t\t\t{\n"
+                 "\t\t\t\tfor(int k = 0; k < 16; k++) /* PSRelay: the real frame came after it was invented */\n"
+                 "\t\t\t\t\tif(psrelay_concealed_set[k] && psrelay_concealed_idx[k] == frame_index)\n"
+                 "\t\t\t\t\t{\n"
+                 "\t\t\t\t\t\tpsrelay_concealed_set[k] = false;\n"
+                 "\t\t\t\t\t\tpsrelay_audio_late++;\n"
+                 "\t\t\t\t\t}\n"
+                 "\t\t\t\tgoto unlock_and_exit;\n"
+                 "\t\t\t}\n")
+AREC_WAIT_OLD = ("\t\t\t\t\tif(audio_receiver->jitter_buffer_count >= CHIAKI_AUDIO_JITTER_PREFILL)\n"
+                 "\t\t\t\t\t{\n"
+                 "\t\t\t\t\t\tChiakiSeqNum16 required_lookahead = audio_receiver->next_frame_index + CHIAKI_AUDIO_JITTER_PREFILL;\n"
+                 "\t\t\t\t\t\tcan_conceal_loss = chiaki_seq_num_16_gt(audio_receiver->jitter_buffer[newest].frame_index, required_lookahead - 1);\n"
+                 "\t\t\t\t\t}\n"
+                 "\t\t\t\t\telse\n"
+                 "\t\t\t\t\t{\n"
+                 "\t\t\t\t\t\tcan_conceal_loss = true;\n"
+                 "\t\t\t\t\t}\n")
+AREC_WAIT_NEW = ("\t\t\t\t\t/* PSRelay: always wait for 4 newer frames (was: at once with fewer than 3 waiting) */\n"
+                 "\t\t\t\t\tChiakiSeqNum16 required_lookahead = audio_receiver->next_frame_index + PSRELAY_AUDIO_CONCEAL_WAIT;\n"
+                 "\t\t\t\t\tcan_conceal_loss = chiaki_seq_num_16_gt(audio_receiver->jitter_buffer[newest].frame_index, required_lookahead - 1);\n")
+AREC_CONC_OLD = ("\t\t\t\tif(can_conceal_loss)\n"
+                 "\t\t\t\t{\n")
+AREC_CONC_NEW = ("\t\t\t\tif(can_conceal_loss)\n"
+                 "\t\t\t\t{\n"
+                 "\t\t\t\t\tpsrelay_audio_concealed++; /* PSRelay */\n"
+                 "\t\t\t\t\tpsrelay_concealed_idx[psrelay_concealed_n % 16] = audio_receiver->next_frame_index;\n"
+                 "\t\t\t\t\tpsrelay_concealed_set[psrelay_concealed_n % 16] = true;\n"
+                 "\t\t\t\t\tpsrelay_concealed_n++;\n")
+
+
+def patch_audio(src: Path) -> None:
+    c = src / "lib" / "src" / "audioreceiver.c"
+    if "PSRELAY_AUDIO_CONCEAL_WAIT" in c.read_text(encoding="utf-8"):
+        print("sound frames already patched")
+        return
+    _replace_once(src / "lib" / "include" / "chiaki" / "audioreceiver.h", AREC_H_OLD, AREC_H_NEW, "jitter buffer size")
+    for old, new, what in ((AREC_DEF_OLD, AREC_DEF_NEW, "jitter buffer define"),
+                           (AREC_LOOP_OLD, AREC_LOOP_NEW, "sound unit loop"),
+                           (AREC_LATE_OLD, AREC_LATE_NEW, "late frame check"),
+                           (AREC_WAIT_OLD, AREC_WAIT_NEW, "concealment wait"),
+                           (AREC_CONC_OLD, AREC_CONC_NEW, "concealment")):
+        _replace_once(c, old, new, what)
+    print("libchiaki: sound backup copies used before giving up on a frame; missing frames waited for 40 ms")
+
+
 if __name__ == "__main__":
+    patch_audio(Path(sys.argv[1]))
     patch_quality(Path(sys.argv[1]))
     patch_packetstats(Path(sys.argv[1]))
     # patch_senkusha: off since v1.49. Back to libchiaki's own 10 pings x 1 s,

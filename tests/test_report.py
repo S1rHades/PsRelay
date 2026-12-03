@@ -313,3 +313,15 @@ def test_stats_and_summary_carry_the_audio_cushion():
         r.feed_line(line.replace("audio_target_ms=40", f"audio_target_ms={t}"))
     d = r.summary()
     assert d["audio_target_ms"] == 50 and d["audio_target_max_ms"] == 80
+
+
+def test_concealed_sound_frames_are_read_and_add_up_across_reconnects():
+    from psrelay.core.report import StreamReport, parse_stats
+    line = "STATS fps=30 mbps=20 loss=0 rtt_ms=40 audio_underrun=0 audio_concealed=3 audio_late=1"
+    assert parse_stats(line)["audio_concealed"] == 3 and parse_stats(line)["audio_late"] == 1
+    r = StreamReport("PS5")
+    r.feed_line(line)
+    r.feed_line("READY")  # a reconnect: the new engine counts from zero
+    r.feed_line(line.replace("audio_concealed=3", "audio_concealed=2"))
+    d = r.summary()
+    assert d["audio_concealed"] == 5 and d["audio_late"] == 2

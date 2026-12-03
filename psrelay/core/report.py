@@ -177,7 +177,8 @@ def parse_stats(line: str) -> dict | None:
             except ValueError:
                 pass
         elif k in ("lost", "fec_fail", "hidden", "net_lost", "local_drop", "upscale", "skipped", "superseded", "unshown",
-                   "audio_underrun", "audio_drop", "out_h", "ps_target", "audio_target_ms", "audio_gap_max_ms", "audio_q_min_ms"):
+                   "audio_underrun", "audio_drop", "out_h", "ps_target", "audio_target_ms", "audio_gap_max_ms", "audio_q_min_ms",
+                   "audio_concealed", "audio_late"):
             out[k] = int(v) if v.lstrip("-").isdigit() else 0
         elif k in ("decode", "res"):
             out[k] = v
@@ -215,7 +216,7 @@ class StreamReport:
     # Counters the engine keeps from the start of its run. A reconnect starts
     # a new engine run at zero, so the summary adds the runs together.
     RUN_TOTALS = ("lost", "net_lost", "local_drop", "fec_fail", "hidden", "skipped", "superseded", "unshown",
-                  "audio_underrun", "audio_drop")
+                  "audio_underrun", "audio_drop", "audio_concealed", "audio_late")
 
     def feed_line(self, line: str) -> None:
         line = line.strip()
@@ -338,6 +339,9 @@ class StreamReport:
             "ps_target_min_mbps": (round(min(x["ps_target"] for x in self.stats if x.get("fps", 0) > 0 and x.get("ps_target", 0) > 0) / 1000.0, 1)
                                    if any(x.get("fps", 0) > 0 and x.get("ps_target", 0) > 0 for x in self.stats) else None),
             "audio_dropped": int(last["audio_drop"]) if "audio_drop" in last else None,
+            # 10 ms sound frames that never arrived in time and were filled in by Opus (v1.53).
+            "audio_concealed": int(last["audio_concealed"]) if "audio_concealed" in last else None,
+            "audio_late": int(last["audio_late"]) if "audio_late" in last else None,
             "local_dropped": int(last["local_drop"]) if "local_drop" in last else None,
             "unrepaired_per_min": round(int(last.get("fec_fail", 0)) / minutes, 2) if last and self.first_frame else None,
             "draw_ms": round(sum(s.get("draw_ms", 0) for s in self.stats) / len(self.stats), 1) if self.stats and "draw_ms" in last else None,

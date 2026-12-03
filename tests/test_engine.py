@@ -385,3 +385,54 @@ def test_loss_count_patch_reports_no_loss_for_late_packets():
     assert old(100, 120, 18) == 2 and new(100, 120, 18) == 2
     # The 16-bit counter wraps inside the window.
     assert new(65530, 4, 10) == 0
+
+
+def _chiaki_src():
+    import os
+    from pathlib import Path
+    for c in (os.environ.get("CHIAKI_SRC"), Path(__file__).resolve().parents[1] / "build" / "chiaki-ng-src"):
+        if c and (Path(c) / "lib" / "src" / "audioreceiver.c").exists():
+            return Path(c)
+    return None
+
+
+def test_sound_backup_copies_are_used_before_a_frame_is_invented(tmp_path):
+    """Feeds sound packets (1 new frame + 2 backup copies, like the PS5's) into
+    libchiaki's real receiver, patched by scripts/patch_libchiaki.py. A lost or
+    out-of-order packet must cost nothing; only frames with no copy left are
+    invented. Needs a chiaki-ng v1.10.1 checkout (CHIAKI_SRC or build/)."""
+    import importlib.util, shutil, subprocess, sys
+    from pathlib import Path
+    import pytest
+    src = _chiaki_src()
+    if src is None or shutil.which("gcc") is None:
+        pytest.skip("no chiaki-ng source or gcc")
+    shutil.copytree(src / "lib", tmp_path / "lib")
+    spec = importlib.util.spec_from_file_location("plc", Path(__file__).resolve().parents[1] / "scripts" / "patch_libchiaki.py")
+    m = importlib.util.module_from_spec(spec)
+    argv, sys.argv = sys.argv, ["x"]
+    try:
+        spec.loader.exec_module(m)
+    finally:
+        sys.argv = argv
+    m.patch_audio(tmp_path)
+    exe = tmp_path / "h"
+    subprocess.run(["gcc", "-O1", "-w", f"-I{tmp_path}/lib/include", "-DPATCHED", "-DLATE=psrelay_audio_late",
+                    str(tmp_path / "lib" / "src" / "audioreceiver.c"),
+                    str(Path(__file__).with_name("audioreceiver_harness.c")), "-o", str(exe)], check=True)
+
+    def run(order):
+        out = subprocess.run([str(exe), ",".join(map(str, order))], capture_output=True, text=True, check=True).stdout
+        return {k: int(v) for k, v in (x.split("=") for x in out.split("|")[0].split())}
+
+    base = list(range(100, 131))
+    lost1 = [f for f in base if f != 115]
+    swap = base[:15] + [116, 115] + base[17:]
+    lost3 = [f for f in base if f not in (115, 116, 117)]
+    late3 = lost3[:lost3.index(121) + 1] + [115, 116, 117] + lost3[lost3.index(121) + 1:]
+    assert run(base)["concealed"] == 0
+    assert run(lost1)["concealed"] == 0          # the next packet's copy is used
+    assert run(swap)["concealed"] == 0           # out of order: waited for
+    assert run(lost3)["concealed"] == 1          # only the frame with no copy left
+    r = run(late3)
+    assert r["concealed"] == 1 and r["late"] == 1  # came 60 ms late: invented, counted

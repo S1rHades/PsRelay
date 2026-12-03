@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.53
+
+- **Fix: sound dropped when a packet was lost or arrived out of order, even with a backup copy on hand.**
+  - Each sound packet from the PS5 carries a new 10 ms frame, plus backup copies of the two frames before it. One lost packet should therefore cost nothing.
+  - libchiaki (the PS5 protocol library from chiaki-ng v1.10.1) handled the new frame before the backup copies. It then gave up on the missing frame at once and had Opus invent a replacement. The real copy, next in the same packet, was thrown away as too late.
+  - A packet that was only out of order lost its sound the same way.
+  - These short blips never showed as dropouts in PSRelay's stats, which is why sound could cut out with zero underruns logged.
+  - Now the backup copies are used first. A frame that is still missing is waited for until 4 newer frames have arrived (40 ms) before it is invented.
+  - Tested on libchiaki's own code:
+    - stock: one lost packet, two packets swapped, or a packet 20 ms late each cost a frame, and three lost in a row cost three;
+    - now: none of these costs a frame, except the one frame with no copy left when three are lost in a row.
+- STATS carry `audio_concealed` (sound frames invented because the real one was missing) and `audio_late` (real frames that came after that). The stream summary has both.
+
 ## v1.52
 
 - **No sound drops at the very start of a stream.** Sound used to start about 0.35 s before the picture, while the connection was still switching over. On 2 Dec a 124 ms pause in delivery at that moment emptied the cushion twice, which were the only two drops in an 8-minute stream. Sound now starts with the first picture.
