@@ -82,6 +82,7 @@ typedef struct {
 	bool stretch;        // picture fit: fill the window (stretch) instead of keeping the 16:9 shape
 	int upscale_to;      // build the picture this tall (1440 = 2K, 2160 = 4K) with FSR, then fit it to the window; 0: the window's size
 	bool vivid;          // colour: a little more saturation and contrast (else accurate)
+	int chroma_scaler;   // test only (--chroma-scaler): -1 as the upscale level sets it, 0 bilinear, 1 EWA Lanczos sharp
 	bool cc_hint;        // show the "hold Options for the Control Center" hint (first streams)
 	bool hide_broken; // keep the last good picture after an unrecoverable frame
 	int menu_hold_ms; // hold Options this long: PSRelay's Control Center (0 = off)
@@ -121,7 +122,7 @@ typedef struct {
 } Config;
 
 static Config cfg = {
-	.pacing_adaptive = true, .upscale = 1, .fsr_sharpness = 0.2f, .fsr_denoise = true, .hide_broken = true, .menu_hold_ms = 600, .recovery = 1, .boost = true, .cc_volume = 100,
+	.pacing_adaptive = true, .chroma_scaler = -1, .upscale = 1, .fsr_sharpness = 0.2f, .fsr_denoise = true, .hide_broken = true, .menu_hold_ms = 600, .recovery = 1, .boost = true, .cc_volume = 100,
 	.ps5 = true, .width = 1920, .height = 1080, .fps = 60, .bitrate_kbps = 30000,
 	.codec = CHIAKI_CODEC_H265, .decoder = "vulkan",
 };
@@ -1331,6 +1332,13 @@ static void set_upscale(int level)
 			render_params.num_hooks = nh;
 		}
 	}
+	// The colour planes come at half size (4:2:0). Without plane_upscaler
+	// libplacebo enlarges them with the main upscaler: EWA Lanczos sharp cost
+	// 5.2 ms a frame on a Radeon 820M (3 Dec), the most of any pass.
+	if(cfg.chroma_scaler == 0)
+		render_params.plane_upscaler = &pl_filter_bilinear;
+	else if(cfg.chroma_scaler == 1)
+		render_params.plane_upscaler = &pl_filter_ewa_lanczossharp;
 	// Vivid colour: a touch more saturation and contrast (Accurate: as sent).
 	static struct pl_color_adjustment vivid;
 	if(cfg.vivid)
@@ -3695,6 +3703,7 @@ int main(int argc, char **argv)
 		else if(!strcmp(a, "--test-cc") && v) { cfg.test_cc = v; i++; }
 		else if(!strcmp(a, "--test-blur")) cfg.test_blur = true;
 		else if(!strcmp(a, "--fit") && v) { cfg.stretch = !strcmp(v, "stretch"); i++; }
+		else if(!strcmp(a, "--chroma-scaler") && v) { cfg.chroma_scaler = !strcmp(v, "bilinear") ? 0 : !strcmp(v, "ewa") ? 1 : -1; i++; }
 		else if(!strcmp(a, "--upscale-to") && v) { cfg.upscale_to = atoi(v) == 2160 ? 2160 : atoi(v) == 1440 ? 1440 : 0; i++; }
 		else if(!strcmp(a, "--upscale") && v) { cfg.upscale = !strcmp(v, "off") ? 0 : !strcmp(v, "enhanced") ? 2 : !strcmp(v, "fsr") ? 3 : 1; i++; }
 		else if(!strcmp(a, "--pacing") && v) { cfg.pacing_adaptive = strcmp(v, "low_latency") != 0; i++; }

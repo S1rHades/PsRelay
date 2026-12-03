@@ -45,12 +45,27 @@ def show(name, w, h, data):
 
 def main():
     engine, video = sys.argv[1], sys.argv[2]
+    if len(sys.argv) > 3 and sys.argv[3] == "--chroma":
+        return chroma(engine, video)
     for name, extra in (("screen", []), ("2k", ["--upscale-to", "1440"]), ("4k", ["--upscale-to", "2160"])):
         (w, h, px), err = draw(engine, video, f"up-{name}.ppm", extra)
         built = [l for l in err.splitlines() if "picture built at" in l or "upscale to" in l]
         print(f"{name}: {w}x{h} {built[:1]}")
         show(name, *crop_zoom(w, h, px))
     print("UPSCALE PREVIEW PASSED")
+
+
+def chroma(engine, video):
+    """Colour planes (half size in the stream) enlarged two ways, on a 1080p
+    picture in a 1920x1200 window with FSR, like the laptop: crops of coloured
+    text and of fine red/blue stripes, each pixel shown 2x2."""
+    for name in ("ewa", "bilinear"):
+        (w, h, px), _ = draw(engine, video, f"chroma-{name}.ppm",
+                             ["--test-window", "1920x1200", "--chroma-scaler", name])
+        print(f"chroma {name}: {w}x{h}")
+        show(f"chroma-{name}-text", *crop_zoom(w, h, px, cx=0.25, cy=0.50))
+        show(f"chroma-{name}-stripes", *crop_zoom(w, h, px, cx=0.75, cy=0.50))
+    print("CHROMA PREVIEW PASSED")
 
 
 if __name__ == "__main__":
