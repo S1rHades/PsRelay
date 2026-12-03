@@ -1550,6 +1550,7 @@ static atomic_bool fsr_rebuild;  // FSR sharpness changed: rebuild the shader (r
 static atomic_int audio_gain_pct = 100;
 static double cc_anim_t0;
 static double cc_end_armed_ms; // when End stream was armed (disarms after 3 s)
+static bool cc_end_was_armed;  // for the engine log: armed / cancelled, once each
 static bool cc_animate = true; // Windows "Show animations" (read when the menu opens)
 static int cc_w = 1920, cc_h = 1200;
 static pl_tex cc_tex;
@@ -1610,6 +1611,7 @@ static void cc_set_open(bool open)
 		cc.focus = CC_RESUME;
 		cc.adjusting = false;
 		cc.end_armed = false;
+		cc_end_was_armed = false;
 		BOOL anim = TRUE;
 		cc_animate = !SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &anim, 0) || anim;
 		cc_closing = false;
@@ -1622,6 +1624,7 @@ static void cc_set_open(bool open)
 	{
 		cc.adjusting = false;
 		cc.end_armed = false;
+		cc_end_was_armed = false;
 		cc_closing = true;
 		cc_anim_t0 = now_ms();
 		cc_dirty = true;
@@ -1648,6 +1651,8 @@ static void cc_do(CcAction a)
 		return;
 	if(a.what == CC_DO_CLOSE)
 	{
+		if(cc_end_was_armed) // closed with Options or a click outside
+			fprintf(stderr, "[psrelay] End stream cancelled\n");
 		cc_set_open(false);
 		return;
 	}
@@ -1669,9 +1674,16 @@ static void cc_do(CcAction a)
 	AcquireSRWLockExclusive(&cc_lock);
 	if(cc.end_armed && a.item == CC_END)
 		cc_end_armed_ms = now_ms();
+	bool armed_now = cc.end_armed, was = cc_end_was_armed;
+	cc_end_was_armed = armed_now;
 	CcState s = cc;
 	cc_relayout();
 	ReleaseSRWLockExclusive(&cc_lock);
+	// The engine log shows the two-step End stream (a press, never per frame).
+	if(armed_now && !was)
+		fprintf(stderr, "[psrelay] End stream armed: press again to end\n");
+	else if(!armed_now && was)
+		fprintf(stderr, "[psrelay] End stream cancelled\n");
 	if(a.what != CC_DO_SET)
 		return;
 	switch(a.item)
@@ -1765,7 +1777,11 @@ static void cc_live(double fps, double mbps, double rtt, int lost, int target_kb
 	cc.ps_target = target_kbps / 1000.0;
 	cc.asked = cfg.bitrate_kbps / 1000;
 	if(cc.end_armed && now_ms() - cc_end_armed_ms > 3000)
+	{
 		cc.end_armed = false; // not confirmed: back to "End stream"
+		cc_end_was_armed = false;
+		fprintf(stderr, "[psrelay] End stream cancelled (3 s)\n");
+	}
 	cc_relayout();
 	ReleaseSRWLockExclusive(&cc_lock);
 }

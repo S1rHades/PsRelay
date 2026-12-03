@@ -78,3 +78,8 @@ def test_motion():
 
 def test_end_stream_disarms_after_three_seconds():
     assert "cc_end_armed_ms > 3000" in ENGINE
+
+
+def test_end_stream_arming_is_logged():
+    for line in ("End stream armed: press again to end", "End stream cancelled\\n", "End stream cancelled (3 s)"):
+        assert line in ENGINE, line
