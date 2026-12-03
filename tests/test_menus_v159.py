@@ -83,3 +83,9 @@ def test_end_stream_disarms_after_three_seconds():
 def test_end_stream_arming_is_logged():
     for line in ("End stream armed: press again to end", "End stream cancelled\\n", "End stream cancelled (3 s)"):
         assert line in ENGINE, line
+
+
+def test_live_rtt_used_everywhere():
+    assert ENGINE.count("live_rtt_ms()") >= 4
+    assert "session.rtt_us / 1000.0 : 0," not in ENGINE.replace("rtt_start_ms", "")
+    assert "video_late=%llu rtt_start_ms=%.1f" in ENGINE

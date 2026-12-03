@@ -41,7 +41,8 @@ def patched(tmp_path):
     m = _patcher()
     # Same order as the build: patch_lost touches videoreceiver.c first.
     for name in ("patch_audio", "patch_quality", "patch_packetstats", "patch", "patch_session",
-                 "patch_takion", "patch_upnp", "patch_lost", "patch_decoder", "patch_video", "patch_net"):
+                 "patch_takion", "patch_upnp", "patch_lost", "patch_decoder", "patch_video", "patch_net",
+                 "patch_rtt", "patch_psn_wait"):
         fn = getattr(m, name, None)
         if fn is not None:
             try:
@@ -142,8 +143,9 @@ def test_video_packets_pushed_out_of_a_full_queue_are_handed_on_in_order(patched
 def test_patch_net_applies_to_the_real_source_and_is_idempotent(patched):
     root, m = patched
     t = (root / "lib" / "src" / "takion.c").read_text(encoding="utf-8")
-    assert t.count("psrelay_gap_since(queue, now)") == 2
-    assert "psrelay_late_cb = takion_av_overflow" in t
+    assert "psrelay_gap_since" not in t  # v1.60: libchiaki's own wait per gap again
+    assert "psrelay_late_cb = takion_av_late" in t and "psrelay_video_late++" in t
+    assert "psrelay_video_late" in (root / "lib" / "include" / "chiaki" / "takion.h").read_text(encoding="utf-8")
     assert "a resend of one we have" in t
     m.patch_net(root)
     assert (root / "lib" / "src" / "takion.c").read_text(encoding="utf-8") == t
@@ -268,7 +270,6 @@ static void push(int seq)
 {
   TakionAVPacketEntry *e = calloc(1, sizeof(*e));
   e->buf = malloc(1); e->packet.packet_index = seq;
-  e->psrelay_arrived_us = chiaki_time_now_monotonic_us();
   chiaki_reorder_queue_push(&q, seq, e);
   takion_av_queue_flush_with_timeout(&tk, &q, &wait_start, &wait_seq);
 }
@@ -283,28 +284,83 @@ int main(void)
   int ok = n_got == 0;                    /* waiting for 0 */
   usleep(25000);
   push(4);
-  /* Both gaps have been known for 25 ms: both waits are over at once.
-     (Before: only 1 came out here, and 3 and 4 waited another 16 ms.) */
-  ok &= n_got == 3 && got[0] == 1 && got[1] == 3 && got[2] == 4;
-  /* A fresh gap is still waited for. */
+  /* 0's wait is over: 1 comes out. 2 gets a full wait of its own from now
+     (v1.60, libchiaki's timing: v1.56-v1.59 gave it none, and a packet held
+     up a little longer than its neighbours missed its frame). */
+  ok &= n_got == 1 && got[0] == 1;
+  usleep(8000);
+  push(5);
+  ok &= n_got == 1;                       /* still waiting for 2 */
+  usleep(20000);
   push(6);
-  ok &= n_got == 3;
-  usleep(25000);
-  push(7);
-  ok &= n_got == 5 && got[3] == 6 && got[4] == 7;
+  ok &= n_got == 5 && got[1] == 3 && got[2] == 4 && got[3] == 5 && got[4] == 6;
   printf("%%s n=%%d\n", ok ? "OK" : "WRONG", n_got);
   return ok ? 0 : 1;
 }
 """
 
 
-def test_reorder_waits_run_from_when_a_gap_was_known_not_one_after_another(patched, tmp_path):
+def test_each_reorder_gap_gets_its_own_full_wait(patched, tmp_path):
     import re
     root, _ = patched
     t = (root / "lib" / "src" / "takion.c").read_text(encoding="utf-8")
     entry = re.search(r"typedef struct\n\{\n\tuint8_t base_type;.*?\} TakionAVPacketEntry;", t, re.S).group(0)
-    code = t[t.index("/* PSRelay: a gap is known"):t.index("static void takion_av_queues_flush_with_timeout")]
+    code = t[t.index("/**\n * Pull and dispatch all in-order entries"):t.index("static void takion_av_queues_flush_with_timeout")]
     code = code.replace("CHIAKI_LOGD(takion->log,", "if(0) printf(")
     src = root / "lib" / "src"
     _run_c(tmp_path, "gap", GAP_MAIN % {"entry": entry, "code": code},
            src / "reorderqueue.c", src / "time.c", src / "log.c")
+
+
+RTT_MAIN = r"""
+#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
+#include <chiaki/takionsendbuffer.h>
+#include <chiaki/takion.h>
+ChiakiErrorCode chiaki_takion_send_raw(ChiakiTakion *t, const uint8_t *b, size_t s) { return CHIAKI_ERR_SUCCESS; }
+int main(void)
+{
+  ChiakiTakionSendBuffer b;
+  if(chiaki_takion_send_buffer_init(&b, NULL, 16)) return 1;
+  int ok = b.psrelay_rtt_us == 0;
+  chiaki_takion_send_buffer_push(&b, 1, malloc(4), 4);
+  usleep(20000);
+  chiaki_takion_send_buffer_ack(&b, 1, NULL, NULL);
+  uint64_t r1 = b.psrelay_rtt_us;
+  ok &= r1 >= 19000 && r1 < 80000 && b.psrelay_rtt_samples == 1;
+  chiaki_takion_send_buffer_push(&b, 2, malloc(4), 4);
+  chiaki_takion_send_buffer_push(&b, 3, malloc(4), 4);
+  usleep(4000);
+  chiaki_takion_send_buffer_ack(&b, 3, NULL, NULL); /* acks 2 as well: only 3, acked by name, is a sample */
+  ok &= b.psrelay_rtt_samples == 2 && b.psrelay_rtt_us < r1;
+  printf("%s %llu %llu\n", ok ? "OK" : "WRONG", (unsigned long long)r1, (unsigned long long)b.psrelay_rtt_us);
+  chiaki_takion_send_buffer_fini(&b);
+  return ok ? 0 : 1;
+}
+"""
+
+
+def test_live_round_trip_from_acks(patched, tmp_path):
+    root, m = patched
+    c = (root / "lib" / "src" / "takionsendbuffer.c").read_text(encoding="utf-8")
+    m.patch_rtt(root)
+    assert (root / "lib" / "src" / "takionsendbuffer.c").read_text(encoding="utf-8") == c  # idempotent
+    src = root / "lib" / "src"
+    code = RTT_MAIN
+    cfile = tmp_path / "rtt.c"
+    cfile.write_text(code, encoding="utf-8")
+    exe = tmp_path / "rtt"
+    subprocess.run(["gcc", "-O1", "-w", f"-I{root}/lib/include", str(cfile), str(src / "takionsendbuffer.c"),
+                    str(src / "time.c"), str(src / "log.c"), str(src / "thread.c"), "-lpthread", "-o", str(exe)], check=True)
+    out = subprocess.run([str(exe)], capture_output=True, text=True)
+    assert out.returncode == 0 and "OK" in out.stdout, out.stdout
+
+
+def test_psn_start_waits_longer_and_logs_notifications(patched):
+    root, m = patched
+    h = (root / "lib" / "src" / "remote" / "holepunch.c").read_text(encoding="utf-8")
+    assert "#define SESSION_START_TIMEOUT_SEC 50" in h
+    assert 'CHIAKI_LOGI(session->log, "PSN notification: %s"' in h and '"PS5 joined"' in h
+    m.patch_psn_wait(root)
+    assert (root / "lib" / "src" / "remote" / "holepunch.c").read_text(encoding="utf-8") == h

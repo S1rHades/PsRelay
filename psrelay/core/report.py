@@ -171,14 +171,14 @@ def parse_stats(line: str) -> dict | None:
     out = {}
     for part in line.split()[1:]:
         k, _, v = part.partition("=")
-        if k in ("fps", "mbps", "loss", "rtt_ms", "jitter_ms", "pacing_ms", "draw_ms", "decode_ms", "pc_ms", "audio_q_ms"):
+        if k in ("fps", "mbps", "loss", "rtt_ms", "jitter_ms", "pacing_ms", "draw_ms", "decode_ms", "pc_ms", "audio_q_ms", "rtt_start_ms"):
             try:
                 out[k] = float(v)
             except ValueError:
                 pass
         elif k in ("lost", "fec_fail", "hidden", "net_lost", "local_drop", "upscale", "skipped", "superseded", "unshown",
                    "audio_underrun", "audio_drop", "out_h", "ps_target", "audio_target_ms", "audio_gap_max_ms", "audio_q_min_ms",
-                   "audio_concealed", "audio_late"):
+                   "audio_concealed", "audio_late", "video_late"):
             out[k] = int(v) if v.lstrip("-").isdigit() else 0
         elif k in ("decode", "res"):
             out[k] = v
@@ -328,7 +328,7 @@ class StreamReport:
             # how the network was; one bad snapshot isn't a lossy stream.
             "loss_avg_pct": round(sum(loss) / len(loss) * 100, 2) if loss else None,
             "loss_max_pct": round(max(loss) * 100, 2) if loss else None,
-            "rtt_ms": round(sum(rtt) / len(rtt), 1) if rtt else None,  # measured when connecting
+            "rtt_ms": round(sum(rtt) / len(rtt), 1) if rtt else None,  # average over the stream (live since v1.60)
             "frames_lost": int(last.get("lost", 0)) if last else None,
             "net_lost": int(last["net_lost"]) if "net_lost" in last else None,
             "audio_underruns": int(last["audio_underrun"]) if "audio_underrun" in last else None,
@@ -447,7 +447,7 @@ def grade(s: dict) -> tuple[str, list[str]]:
     rtt = s.get("rtt_ms")
     if rtt is not None and rtt > 40:
         score -= 10
-        tips.append(f"Round trip to the console was {rtt:g} ms (measured when connecting). Through PSN that's normal; at home, try a cable.")
+        tips.append(f"Round trip to the console averaged {rtt:g} ms. Through PSN that's normal; at home, try a cable.")
     if not s.get("played"):
         return "None", tips
     g = "Excellent" if score >= 90 else "Good" if score >= 75 else "Fair" if score >= 55 else "Poor"

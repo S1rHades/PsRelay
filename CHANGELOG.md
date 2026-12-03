@@ -1,5 +1,26 @@
 # Changelog
 
+## v1.60
+
+From tonight's v1.59 stream logs. Not yet tried on a stream.
+
+**Fewer quarter-second freezes (the stutter on v1.59)**
+- The stutter was the picture freezing for about 270 ms about once a minute. Each freeze came from a video frame missing two pieces at once, more than the PS5's one spare piece per frame can repair. Drawing, decoding and frame rate were as good as v1.54.
+- v1.56 changed how long the engine waits for a video packet that arrives out of order. A second gap right after a first one got no wait at all, so a packet held up a little longer than its neighbours (common through PSN) could miss its frame. v1.60 goes back to libchiaki's own timing: every gap gets its full wait. That costs at most 16 ms, and only in that rare case.
+- A new `video_late` count in the stream stats shows how many packets still arrive after their wait, so the next logs show whether this was the cause.
+
+**Live round-trip time**
+- libchiaki measured the round trip once, while connecting, and never again. The "ms" in the overlay and the Control Center, the stream report, and smart recovery's keyframe timing all used that one number for the whole stream.
+- It's now measured all the time, from how long the PS5 takes to acknowledge PSRelay's own messages (about once a second), and smoothed. The connect-time value is still in the stats, as `rtt_start_ms`.
+
+**Connecting through PSN while the PS5 is in rest mode**
+- A PS5 waking from rest took about 30 s to join the connection, then longer than libchiaki's next 30 s wait to send its connection details. The attempt failed, and each retry made a new connection that the waking console ignored. PXPlay, tried a few minutes later, waited it out and connected.
+- Each wait is now 50 s. The connecting screen says it can take a minute or two from rest mode.
+- The engine log now names each step the PS5 reaches ("PS5 joined", "PS5 connection data"; never their contents), so any future failure shows how far the console got.
+
+**Also**
+- The engine log notes when End stream is armed and when it's cancelled.
+
 ## v1.59
 
 Menu and navigation changes from a design review of the app and the in-stream Control Center. PXPlay's behaviour couldn't be checked for these (its manual and store pages weren't reachable), so they follow the PS5's own menus instead. Not yet tried on real hardware.

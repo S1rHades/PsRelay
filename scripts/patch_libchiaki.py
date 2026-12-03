@@ -549,51 +549,25 @@ FP_REPORT_NEW = ("\tuint64_t expected = frame_processor->units_source_expected +
                  "\t\texpected = received;\n"
                  "\tchiaki_packet_stats_push_generation")
 
-# 2. The reorder wait (16 ms for a missing video packet) started when the
-#    queue reached the gap, not when the packets behind it arrived: two gaps
-#    close together cost two 16 ms waits back to back. Each packet now carries
-#    its arrival time and a gap's wait starts at the first packet behind it.
-TK_ENTRY_OLD = "\tChiakiTakionAVPacket packet;\n} TakionAVPacketEntry;"
-TK_ENTRY_NEW = "\tChiakiTakionAVPacket packet;\n\tint64_t psrelay_arrived_us; /* PSRelay */\n} TakionAVPacketEntry;"
-TK_STAMP_OLD = "\tentry->buf_size = buf_size;\n\tentry->packet = packet;\n\n\tchiaki_reorder_queue_push(queue, packet.packet_index, entry);\n"
-TK_STAMP_NEW = ("\tentry->buf_size = buf_size;\n\tentry->packet = packet;\n"
-                "\tentry->psrelay_arrived_us = chiaki_time_now_monotonic_us(); /* PSRelay */\n"
-                "\n\tchiaki_reorder_queue_push(queue, packet.packet_index, entry);\n")
+# 2. (v1.56 to v1.59 started a gap's 16 ms reorder wait from when the first
+#    packet behind it arrived, so a second gap right after a first got no wait
+#    at all. v1.60 is back to libchiaki's own timing, one full wait per gap: a
+#    packet held up a little longer than its neighbours (common through PSN)
+#    still makes it into its frame instead of costing a damaged frame and a
+#    quarter-second freeze.) Packets that arrive after their wait are counted,
+#    so the engine's STATS show whether waits are too short.
+TK_STRUCT_OLD = "\tbool enable_dualsense;\n} ChiakiTakion;"
+TK_STRUCT_NEW = ("\tbool enable_dualsense;\n"
+                 "\tvolatile uint64_t psrelay_video_late; /* PSRelay: video packets that came after their reorder wait */\n"
+                 "} ChiakiTakion;")
 TK_GAP_FN_OLD = "/**\n * Pull and dispatch all in-order entries from the given AV queue."
 TK_GAP_FN_NEW = (
-    "/* PSRelay: a gap is known from when the first packet behind it arrived */\n"
-    "static int64_t psrelay_gap_since(ChiakiReorderQueue *queue, int64_t now)\n"
+    "/* PSRelay: a video packet that came after its reorder wait: counted, then passed on */\n"
+    "static void takion_av_late(uint64_t seq_num, void *elem_user, void *cb_user)\n"
     "{\n"
-    "\tfor(uint64_t i = 0; i < queue->count; i++)\n"
-    "\t{\n"
-    "\t\tuint64_t seq;\n"
-    "\t\tvoid *user;\n"
-    "\t\tif(chiaki_reorder_queue_peek(queue, i, &seq, &user))\n"
-    "\t\t{\n"
-    "\t\t\tint64_t t = ((TakionAVPacketEntry *)user)->psrelay_arrived_us;\n"
-    "\t\t\treturn t > 0 && t <= now ? t : now;\n"
-    "\t\t}\n"
-    "\t}\n"
-    "\treturn now;\n"
+    "\t((ChiakiTakion *)cb_user)->psrelay_video_late++;\n"
+    "\ttakion_av_overflow(seq_num, elem_user, cb_user);\n"
     "}\n\n" + TK_GAP_FN_OLD)
-TK_NEWGAP_OLD = ("\t\t\t\t// A genuinely new gap appeared; start a fresh timeout window.\n"
-                 "\t\t\t\t*head_wait_start_us = now;\n"
-                 "\t\t\t\t*head_wait_seq_num = queue->begin;\n"
-                 "\t\t\t\tbreak;\n")
-TK_NEWGAP_NEW = ("\t\t\t\t// A genuinely new gap appeared; start a fresh timeout window.\n"
-                 "\t\t\t\t*head_wait_start_us = psrelay_gap_since(queue, now); /* PSRelay: from when it was known */\n"
-                 "\t\t\t\t*head_wait_seq_num = queue->begin;\n")
-TK_FIRSTGAP_OLD = ("\t\tif(*head_wait_start_us == 0)\n"
-                   "\t\t{\n"
-                   "\t\t\t*head_wait_start_us = now;\n"
-                   "\t\t\t*head_wait_seq_num = queue->begin;\n"
-                   "\t\t\tbreak;\n"
-                   "\t\t}\n")
-TK_FIRSTGAP_NEW = ("\t\tif(*head_wait_start_us == 0)\n"
-                   "\t\t{\n"
-                   "\t\t\t*head_wait_start_us = psrelay_gap_since(queue, now); /* PSRelay: from when it was known */\n"
-                   "\t\t\t*head_wait_seq_num = queue->begin;\n"
-                   "\t\t}\n")
 
 # 3. A video packet that came just after that wait gave up was freed, and its
 #    frame counted it as lost in the report to the PS5 (and, if the frame was
@@ -620,7 +594,7 @@ RQ_LATE_NEW = ("\tif(lt(seq_num, queue->begin))\n"
                "\t\tgoto drop_it;\n"
                "\t}\n")
 TK_LATE_SET_OLD = "\t\tqueue->psrelay_overflow_cb = takion_av_overflow; /* PSRelay */\n"
-TK_LATE_SET_NEW = TK_LATE_SET_OLD + "\t\tqueue->psrelay_late_cb = takion_av_overflow; /* PSRelay: late packets too */\n"
+TK_LATE_SET_NEW = TK_LATE_SET_OLD + "\t\tqueue->psrelay_late_cb = takion_av_late; /* PSRelay: late packets too, counted */\n"
 
 # 4. A control message the PS5 resent (because our acknowledgement was lost)
 #    was dropped as already delivered and never acknowledged again, so the PS5
@@ -640,11 +614,8 @@ def patch_net(src: Path) -> None:
     _replace_once(fp, FP_ALLOC_OLD, FP_ALLOC_NEW, "pretend FEC unit")
     _replace_once(fp, FP_REPORT_OLD, FP_REPORT_NEW, "frame loss report")
     t = src / "lib" / "src" / "takion.c"
-    _replace_once(t, TK_ENTRY_OLD, TK_ENTRY_NEW, "AV packet entry")
-    _replace_once(t, TK_STAMP_OLD, TK_STAMP_NEW, "AV packet push")
+    _replace_once(src / "lib" / "include" / "chiaki" / "takion.h", TK_STRUCT_OLD, TK_STRUCT_NEW, "takion struct")
     _replace_once(t, TK_GAP_FN_OLD, TK_GAP_FN_NEW, "AV queue flush")
-    _replace_once(t, TK_NEWGAP_OLD, TK_NEWGAP_NEW, "new reorder gap")
-    _replace_once(t, TK_FIRSTGAP_OLD, TK_FIRSTGAP_NEW, "first reorder gap")
     _replace_once(t, TK_LATE_SET_OLD, TK_LATE_SET_NEW, "video queue late packets")
     _replace_once(t, TK_DACK_OLD, TK_DACK_NEW, "data packet ack")
     _replace_once(src / "lib" / "include" / "chiaki" / "reorderqueue.h", RQ_H2_OLD, RQ_H2_NEW, "reorder queue late field")
@@ -652,7 +623,84 @@ def patch_net(src: Path) -> None:
     _replace_once(rq, RQ_INIT2_OLD, RQ_INIT2_NEW, "reorder queue late init")
     _replace_once(rq, RQ_LATE_OLD, RQ_LATE_NEW, "reorder queue late packet")
     _replace_once(rq, RQ_PEEK_OLD, RQ_PEEK_NEW, "reorder queue peek")
-    print("libchiaki: no pretend FEC loss; reorder waits from arrival; late video packets passed on; resent data acked")
+    print("libchiaki: no pretend FEC loss; late video packets passed on and counted; resent data acked")
+
+
+# Live round trip (v1.60). libchiaki measures the round trip once, while
+# connecting (senkusha), and never again: the engine's rtt_ms, the overlay,
+# the Control Center and smart recovery's keyframe timing all used that one
+# number for the whole stream. Every reliable message PSRelay sends (a
+# heartbeat about once a second, corrupt-frame reports, keyframe requests) is
+# acked by the PS5: time each one sent once and acked (a resent one can't be
+# timed: Karn's rule) and keep a smoothed value, like TCP's SRTT (7/8 old,
+# 1/8 new). 0 until the first sample.
+SB_H_OLD = "\tChiakiMutex mutex;\n\tChiakiCond cond;\n\tbool should_stop;\n\tChiakiThread thread;\n} ChiakiTakionSendBuffer;"
+SB_H_NEW = ("\tChiakiMutex mutex;\n\tChiakiCond cond;\n\tbool should_stop;\n\tChiakiThread thread;\n"
+            "\tvolatile uint64_t psrelay_rtt_us; /* PSRelay: smoothed round trip from acks, 0 until measured */\n"
+            "\tvolatile uint64_t psrelay_rtt_samples;\n"
+            "} ChiakiTakionSendBuffer;")
+SB_PKT_OLD = "\tuint64_t last_send_ms; // chiaki_time_now_monotonic_ms()\n"
+SB_PKT_NEW = SB_PKT_OLD + "\tuint64_t psrelay_sent_us; /* PSRelay: first send, for the round trip */\n"
+SB_INIT_OLD = "\tsend_buffer->packets_size = size;\n\tsend_buffer->packets_count = 0;\n"
+SB_INIT_NEW = SB_INIT_OLD + "\tsend_buffer->psrelay_rtt_us = 0;\n\tsend_buffer->psrelay_rtt_samples = 0;\n"
+SB_PUSH_OLD = "\tpacket->last_send_ms = chiaki_time_now_monotonic_ms();\n\tpacket->buf = buf;\n"
+SB_PUSH_NEW = "\tpacket->psrelay_sent_us = chiaki_time_now_monotonic_us();\n\tpacket->last_send_ms = packet->psrelay_sent_us / 1000;\n\tpacket->buf = buf;\n"
+SB_ACK_OLD = ("\t\t\tif(acked_seq_nums && acked_seq_nums_count)\n"
+              "\t\t\t\tacked_seq_nums[(*acked_seq_nums_count)++] = send_buffer->packets[i].seq_num;\n")
+SB_ACK_NEW = ("\t\t\t/* PSRelay: the packet acked by name, sent only once: a round-trip sample */\n"
+              "\t\t\tif(send_buffer->packets[i].seq_num == seq_num && send_buffer->packets[i].tries == 0)\n"
+              "\t\t\t{\n"
+              "\t\t\t\tuint64_t psrelay_rtt = chiaki_time_now_monotonic_us() - send_buffer->packets[i].psrelay_sent_us;\n"
+              "\t\t\t\tif(psrelay_rtt < 5000000)\n"
+              "\t\t\t\t{\n"
+              "\t\t\t\t\tuint64_t r = send_buffer->psrelay_rtt_us;\n"
+              "\t\t\t\t\tsend_buffer->psrelay_rtt_us = r ? (r * 7 + psrelay_rtt) / 8 : psrelay_rtt;\n"
+              "\t\t\t\t\tsend_buffer->psrelay_rtt_samples++;\n"
+              "\t\t\t\t}\n"
+              "\t\t\t}\n") + SB_ACK_OLD
+
+
+def patch_rtt(src: Path) -> None:
+    h = src / "lib" / "include" / "chiaki" / "takionsendbuffer.h"
+    if "psrelay_rtt_us" in h.read_text(encoding="utf-8"):
+        print("live round trip already patched")
+        return
+    _replace_once(h, SB_H_OLD, SB_H_NEW, "send buffer struct")
+    c = src / "lib" / "src" / "takionsendbuffer.c"
+    _replace_once(c, SB_PKT_OLD, SB_PKT_NEW, "send buffer packet")
+    _replace_once(c, SB_INIT_OLD, SB_INIT_NEW, "send buffer init")
+    _replace_once(c, SB_PUSH_OLD, SB_PUSH_NEW, "send buffer push")
+    _replace_once(c, SB_ACK_OLD, SB_ACK_NEW, "send buffer ack")
+    print("libchiaki: live round trip from acks")
+
+
+# A PS5 waking from rest through PSN (3 Dec, 22:48): it joined the session
+# after about 30 s, then needed longer than libchiaki's second 30 s wait to
+# send its connection data, so the attempt failed; each retry then made a new
+# session the waking console ignored. PXPlay, at the same time, waited it out.
+# Each wait is 50 s now (the app allows 150 s for a PSN start), and every PSN
+# notification is logged by name (never its contents) so a failure shows how
+# far the console got.
+HP_START_OLD = "#define SESSION_START_TIMEOUT_SEC 30"
+HP_START_NEW = "#define SESSION_START_TIMEOUT_SEC 50 /* PSRelay: was 30; a PS5 waking from rest needs longer */"
+HP_NOTIF_OLD = '            CHIAKI_LOGV(session->log, "Received notification of type %d", type);\n'
+HP_NOTIF_NEW = ('            CHIAKI_LOGI(session->log, "PSN notification: %s", /* PSRelay: how far the console got */\n'
+                '                type == NOTIFICATION_TYPE_SESSION_CREATED ? "session created"\n'
+                '                : type == NOTIFICATION_TYPE_MEMBER_CREATED ? "PS5 joined"\n'
+                '                : type == NOTIFICATION_TYPE_CUSTOM_DATA1_UPDATED ? "PS5 connection data"\n'
+                '                : type == NOTIFICATION_TYPE_SESSION_MESSAGE_CREATED ? "session message"\n'
+                '                : type == NOTIFICATION_TYPE_MEMBER_DELETED ? "member left"\n'
+                '                : type == NOTIFICATION_TYPE_SESSION_DELETED ? "session deleted" : "other");\n')
+
+
+def patch_psn_wait(src: Path) -> None:
+    p = src / "lib" / "src" / "remote" / "holepunch.c"
+    if HP_START_NEW in p.read_text(encoding="utf-8"):
+        print("PSN start wait already patched")
+        return
+    _replace_once(p, HP_START_OLD, HP_START_NEW, "session start timeout")
+    _replace_once(p, HP_NOTIF_OLD, HP_NOTIF_NEW, "notification log")
+    print("libchiaki: PSN start waits 50 s per step; notifications logged")
 
 
 if __name__ == "__main__":
@@ -669,3 +717,5 @@ if __name__ == "__main__":
     patch_decoder(Path(sys.argv[1]))
     patch_video(Path(sys.argv[1]))  # after patch_lost (same file)
     patch_net(Path(sys.argv[1]))  # after patch_video (builds on its queue field)
+    patch_rtt(Path(sys.argv[1]))
+    patch_psn_wait(Path(sys.argv[1]))

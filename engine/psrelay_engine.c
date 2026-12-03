@@ -1765,6 +1765,17 @@ static int ps_target_kbps(void)
 	return (int)(t > 1000000u ? t / 1000u : t);
 }
 
+// The round trip now (v1.60): libchiaki measures it once while connecting;
+// the patched send buffer keeps a smoothed value from the PS5's acks (about
+// one a second). Until the first ack: the connect-time measurement.
+static double live_rtt_ms(void)
+{
+	if(!session_running)
+		return 0;
+	uint64_t r = session.stream_connection.takion.send_buffer.psrelay_rtt_us;
+	return (r ? r : session.rtt_us) / 1000.0;
+}
+
 static void cc_live(double fps, double mbps, double rtt, int lost, int target_kbps)
 {
 	if(!cc_is_open())
@@ -2384,7 +2395,7 @@ static DWORD WINAPI render_thread(LPVOID arg)
 
 		// Smart frame recovery (v1.41: judged frame by frame; see hold_decide).
 		static FrameHold fhold; // (also judges a newer frame taken while pacing, below)
-		double hold_rtt = session_running ? session.rtt_us / 1000.0 : 0;
+		double hold_rtt = live_rtt_ms();
 		double hold_cap = cfg.recovery >= 2 ? 500.0 : 250.0;
 		if(cfg.hide_broken)
 		{
@@ -2584,9 +2595,9 @@ static DWORD WINAPI render_thread(LPVOID arg)
 		if(secs1 >= 1.0)
 		{
 			uint64_t b1 = (uint64_t)InterlockedExchange64(&video_bytes_1s, 0);
-			strip_set(count1 / secs1, b1 * 8.0 / secs1 / 1e6, session_running ? session.rtt_us / 1000.0 : 0,
+			strip_set(count1 / secs1, b1 * 8.0 / secs1 / 1e6, live_rtt_ms(),
 					(int)net_lost, (int)local_dropped, draw_ms, hw_decode);
-			cc_live(count1 / secs1, b1 * 8.0 / secs1 / 1e6, session_running ? session.rtt_us / 1000.0 : 0,
+			cc_live(count1 / secs1, b1 * 8.0 / secs1 / 1e6, live_rtt_ms(),
 					(int)net_lost + (int)local_dropped, ps_target_kbps());
 			count1 = 0;
 			// The PS5 changing its target by more than a fifth: worth a log line
@@ -2612,7 +2623,7 @@ static DWORD WINAPI render_thread(LPVOID arg)
 				uint64_t bytes = (uint64_t)InterlockedExchange64(&video_bytes, 0);
 				mbps = secs > 0 ? bytes * 8.0 / secs / 1e6 : 0;
 				loss = session.stream_connection.congestion_control.packet_loss;
-				rtt = session.rtt_us / 1000.0;
+				rtt = live_rtt_ms();
 			}
 			// A sudden rise in drawing time with no change in the picture (seen
 			// on v1.29: 4.5 -> 10.6 ms and staying there) says something else
@@ -2625,10 +2636,11 @@ static DWORD WINAPI render_thread(LPVOID arg)
 						fr.frame->width, fr.frame->height, win_w, win_h);
 			if(draw_ms > 0)
 				prev_draw = draw_ms;
-			say("STATS fps=%.1f mbps=%.1f loss=%.4f lost=%d net_lost=%d local_drop=%d rtt_ms=%.1f decode=%s res=%dx%d jitter_ms=%.1f pacing_ms=%.1f fec_fail=%d hidden=%d draw_ms=%.1f upscale=%d skipped=%d superseded=%d unshown=%d decode_ms=%.1f pc_ms=%.1f audio_underrun=%ld audio_drop=%ld audio_q_ms=%.0f overlay=%d nav=%d out_h=%d ps_target=%d audio_target_ms=%ld audio_gap_max_ms=%ld audio_q_min_ms=%ld audio_concealed=%ld audio_late=%ld",
+			say("STATS fps=%.1f mbps=%.1f loss=%.4f lost=%d net_lost=%d local_drop=%d rtt_ms=%.1f decode=%s res=%dx%d jitter_ms=%.1f pacing_ms=%.1f fec_fail=%d hidden=%d draw_ms=%.1f upscale=%d skipped=%d superseded=%d unshown=%d decode_ms=%.1f pc_ms=%.1f audio_underrun=%ld audio_drop=%ld audio_q_ms=%.0f overlay=%d nav=%d out_h=%d ps_target=%d audio_target_ms=%ld audio_gap_max_ms=%ld audio_q_min_ms=%ld audio_concealed=%ld audio_late=%ld video_late=%llu rtt_start_ms=%.1f",
 					count / secs, mbps, loss, (int)net_lost + (int)local_dropped, (int)net_lost, (int)local_dropped, rtt, hw_decode ? "hw" : "sw", fr.frame->width, fr.frame->height,
 					jitter, waits ? wait_sum / waits : 0.0, (int)fec_failures, (int)frames_hidden, draw_ms, upscale_level, map_failures + render_failures, (int)superseded, unshown, decode_ms_avg, pc_ms_avg, (long)audio_underruns, (long)audio_dropped, audio_queue_ms_avg, (int)strip_mode, nav_mode ? 1 : 0, up_used, ps_target_kbps(), (long)audio_target_now,
-					(long)InterlockedExchange(&audio_gap_max_ms, 0), (long)InterlockedExchange(&audio_q_min_ms, -1), (long)psrelay_audio_concealed, (long)psrelay_audio_late);
+					(long)InterlockedExchange(&audio_gap_max_ms, 0), (long)InterlockedExchange(&audio_q_min_ms, -1), (long)psrelay_audio_concealed, (long)psrelay_audio_late,
+					(unsigned long long)(session_running ? session.stream_connection.takion.psrelay_video_late : 0), session_running ? session.rtt_us / 1000.0 : 0.0);
 			count = 0;
 			waits = 0;
 			wait_sum = 0;
@@ -3671,7 +3683,7 @@ static DWORD WINAPI session_thread(LPVOID arg)
 		}
 		if(err == CHIAKI_ERR_SUCCESS)
 		{
-			say("STATUS Waiting for your PS5 to answer");
+			say("STATUS Waiting for your PS5 to answer (from rest mode this can take a minute or two)");
 			err = chiaki_holepunch_session_start(holepunch, duid, cfg.ps5 ? CHIAKI_HOLEPUNCH_CONSOLE_TYPE_PS5 : CHIAKI_HOLEPUNCH_CONSOLE_TYPE_PS4);
 			PHASE("PS5 answer");
 		}
