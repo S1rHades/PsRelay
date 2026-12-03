@@ -1,5 +1,20 @@
 # Changelog
 
+## v1.55
+
+Fixes from a code audit, each one checked against the source. None of them has been measured on a stream yet.
+
+- **Fix: on Smart recovery over PSN, a fresh keyframe was never asked for.**
+  - A damaged picture is held for up to 250 ms (Smart) while PSRelay waits for a clean one.
+  - A keyframe was only requested once damage had lasted the round trip + 250 ms (340 to 410 ms over PSN), so the hold always ended first and the request never went out. Smearing then lasted until the PS5 refreshed on its own.
+  - Now the request goes out just before the hold ends (or at round trip + 250 ms, if that is sooner), still at most once every 3 s and not while packets are still being lost.
+- **Fix: lasting damage played as a slideshow.** After a hold ended, the next damaged frame started a new 250 ms hold, so about 4 frames a second were shown. Now, once a hold has run its course, damaged frames are shown (as intended) until a clean frame or keyframe arrives.
+- **Fix: keyframe requests were not rate-limited after decode errors.** Every frame that failed to decode asked the PS5 for a keyframe, which could be one request per frame. Each keyframe is a large burst of data. Requests now go out at most once a second.
+- **Fix: the same corrupt frames were reported to the PS5 again and again.** libchiaki reports from the last complete frame onward, and that only moves on success, so while frames kept failing every new frame re-sent the same range, a bit longer each time. Now only frames not reported yet are reported.
+- **Fix: video packets that had arrived were thrown away when the reorder queue filled.** After a long loss burst, the packets waiting behind the gap were freed instead of passed on, leaving error correction less to rebuild the frame from than had actually arrived. They are now passed on in order. Duplicates and too-old packets are still dropped.
+- **Fix: the sound-packet counter was updated without its lock** while the 200 ms loss report to the PS5 read and reset it.
+- Tests: the recovery decision is compiled from the engine source and checked; the libchiaki fixes are checked against the real chiaki-ng v1.10.1 code (corrupt reports sent once, including across frame-number wrap and after a long clean spell; overflowed packets handed on in order, duplicates still dropped).
+
 ## v1.54
 
 - **Lighter drawing: the colour layers are enlarged with Spline36 instead of EWA Lanczos.**

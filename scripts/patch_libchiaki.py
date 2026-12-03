@@ -414,7 +414,124 @@ def patch_audio(src: Path) -> None:
     print("libchiaki: sound backup copies used before giving up on a frame; missing frames waited for 40 ms")
 
 
+# Video (3 Dec, v1.55), found in a read-only audit and checked against the code.
+#
+# 1. Corrupt-frame reports to the PS5 repeated. libchiaki reports frames from
+#    the last COMPLETE frame onward, and that only moves on success: after a
+#    failed frame, the next frame's arrival reported the same frames again, and
+#    while frames kept failing every new frame re-sent the same start with a
+#    growing end. Now only frames not reported yet are reported.
+VREC_HELPER_OLD = "static ChiakiErrorCode chiaki_video_receiver_flush_frame(ChiakiVideoReceiver *video_receiver);\n"
+VREC_HELPER_NEW = VREC_HELPER_OLD + (
+    "\n"
+    "/* PSRelay: frames already reported to the PS5 as corrupt end here. Narrows\n"
+    "   start..end to the frames not reported yet; false if there are none. Only a\n"
+    "   start up to 1000 frames behind counts as a repeat: frame numbers wrap every\n"
+    "   ~18 min at 60 fps, so a report after a long clean spell is always sent. */\n"
+    "static ChiakiSeqNum16 psrelay_corrupt_end;\n"
+    "static bool psrelay_corrupt_valid;\n"
+    "static bool psrelay_unreported(ChiakiSeqNum16 *start, ChiakiSeqNum16 end)\n"
+    "{\n"
+    "\tif(psrelay_corrupt_valid && (ChiakiSeqNum16)(psrelay_corrupt_end - *start) < 1000)\n"
+    "\t\t*start = (ChiakiSeqNum16)(psrelay_corrupt_end + 1);\n"
+    "\tif(chiaki_seq_num_16_gt(*start, end))\n"
+    "\t\treturn false;\n"
+    "\tpsrelay_corrupt_end = end;\n"
+    "\tpsrelay_corrupt_valid = true;\n"
+    "\treturn true;\n"
+    "}\n")
+VREC_GAP_OLD = ("\t\t\tCHIAKI_LOGW(video_receiver->log, \"Detected missing or corrupt frame(s) from %d to %d\", next_frame_expected, (int)frame_index);\n"
+                "\t\t\terr = stream_connection_send_corrupt_frame(&video_receiver->session->stream_connection, next_frame_expected, frame_index - 1);\n")
+VREC_GAP_NEW = ("\t\t\tChiakiSeqNum16 psrelay_start = next_frame_expected; /* PSRelay: only frames not reported yet */\n"
+                "\t\t\terr = CHIAKI_ERR_SUCCESS;\n"
+                "\t\t\tif(psrelay_unreported(&psrelay_start, (ChiakiSeqNum16)(frame_index - 1)))\n"
+                "\t\t\t{\n"
+                "\t\t\t\tCHIAKI_LOGW(video_receiver->log, \"Detected missing or corrupt frame(s) from %d to %d\", psrelay_start, (int)frame_index);\n"
+                "\t\t\t\terr = stream_connection_send_corrupt_frame(&video_receiver->session->stream_connection, psrelay_start, frame_index - 1);\n"
+                "\t\t\t}\n")
+VREC_INIT_OLD = "\tvideo_receiver->session = session;\n\tvideo_receiver->log = session->log;\n"
+VREC_INIT_NEW = VREC_INIT_OLD + "\tpsrelay_corrupt_valid = false; /* PSRelay: a new session reports afresh */\n"
+VREC_FEC_OLD ="\t\t\tstream_connection_send_corrupt_frame(&video_receiver->session->stream_connection, next_frame_expected, video_receiver->frame_index_cur);\n"
+VREC_FEC_NEW = ("\t\t\tChiakiSeqNum16 psrelay_start = next_frame_expected; /* PSRelay: only frames not reported yet */\n"
+                "\t\t\tif(psrelay_unreported(&psrelay_start, (ChiakiSeqNum16)video_receiver->frame_index_cur))\n"
+                "\t\t\t\tstream_connection_send_corrupt_frame(&video_receiver->session->stream_connection, psrelay_start, video_receiver->frame_index_cur);\n")
+
+# 2. Video packets that DID arrive were thrown away when the reorder queue
+#    (64 packets, less than one 1080p frame) overflowed: after a long loss
+#    burst, the packets waiting behind the gap were freed instead of passed on,
+#    so FEC had less to rebuild the frame from than had arrived. Only the
+#    overflow path changes; duplicates and too-old packets are still dropped.
+RQ_H_OLD = "\tChiakiReorderQueueDropCb drop_cb;\n\tvoid *drop_cb_user;\n} ChiakiReorderQueue;"
+RQ_H_NEW = ("\tChiakiReorderQueueDropCb drop_cb;\n\tvoid *drop_cb_user;\n"
+            "\tChiakiReorderQueueDropCb psrelay_overflow_cb; /* PSRelay: set entries pushed out by overflow are handed here, not dropped */\n"
+            "} ChiakiReorderQueue;")
+RQ_INIT_OLD = "\tqueue->drop_cb = NULL;\n\tqueue->drop_cb_user = NULL;\n"
+RQ_INIT_NEW = RQ_INIT_OLD + "\tqueue->psrelay_overflow_cb = NULL;\n"
+RQ_OVER_OLD = ("\t\t\tif(entry->set && queue->drop_cb)\n"
+               "\t\t\t\tqueue->drop_cb(queue->begin, entry->user, queue->drop_cb_user);\n"
+               "\t\t\tqueue->begin = add(queue->begin, 1);\n")
+RQ_OVER_NEW = ("\t\t\tif(entry->set && queue->psrelay_overflow_cb) /* PSRelay: hand on what arrived */\n"
+               "\t\t\t\tqueue->psrelay_overflow_cb(queue->begin, entry->user, queue->drop_cb_user);\n"
+               "\t\t\telse if(entry->set && queue->drop_cb)\n"
+               "\t\t\t\tqueue->drop_cb(queue->begin, entry->user, queue->drop_cb_user);\n"
+               "\t\t\tqueue->begin = add(queue->begin, 1);\n")
+TAKION_OVER_OLD = ("\tTakionAVPacketEntry *entry = elem_user;\n"
+                   "\tfree(entry->buf);\n"
+                   "\tfree(entry);\n"
+                   "}\n")
+TAKION_OVER_NEW = TAKION_OVER_OLD + (
+    "\n"
+    "/* PSRelay: a packet pushed out of the full video queue had arrived: pass it on */\n"
+    "static void takion_av_overflow(uint64_t seq_num, void *elem_user, void *cb_user)\n"
+    "{\n"
+    "\t(void)seq_num;\n"
+    "\tChiakiTakion *takion = cb_user;\n"
+    "\tTakionAVPacketEntry *entry = elem_user;\n"
+    "\tif(takion->cb)\n"
+    "\t{\n"
+    "\t\tChiakiTakionEvent event = { 0 };\n"
+    "\t\tevent.type = CHIAKI_TAKION_EVENT_TYPE_AV;\n"
+    "\t\tevent.av = &entry->packet;\n"
+    "\t\ttakion->cb(&event, takion->cb_user);\n"
+    "\t}\n"
+    "\tfree(entry->buf);\n"
+    "\tfree(entry);\n"
+    "}\n")
+TAKION_SET_OLD = "\t\tchiaki_reorder_queue_set_drop_cb(queue, takion_av_drop, takion);\n"
+TAKION_SET_NEW = TAKION_SET_OLD + "\t\tqueue->psrelay_overflow_cb = takion_av_overflow; /* PSRelay */\n"
+
+# 3. The sound-packet counter (the loss the PS5 is told every 200 ms) was
+#    updated without its lock while the report read and reset it.
+PSEQ_OLD = ("\tstats->seq_received++;\n"
+            "\tif(chiaki_seq_num_16_gt(seq_num, stats->seq_max))\n"
+            "\t\tstats->seq_max = seq_num;\n")
+PSEQ_NEW = ("\tchiaki_mutex_lock(&stats->mutex); /* PSRelay: the 200 ms report reads and resets these */\n"
+            + PSEQ_OLD +
+            "\tchiaki_mutex_unlock(&stats->mutex);\n")
+
+
+def patch_video(src: Path) -> None:
+    v = src / "lib" / "src" / "videoreceiver.c"
+    if "psrelay_unreported" in v.read_text(encoding="utf-8"):
+        print("video fixes already patched")
+        return
+    _replace_once(v, VREC_HELPER_OLD, VREC_HELPER_NEW, "video receiver prototype")
+    _replace_once(v, VREC_INIT_OLD, VREC_INIT_NEW, "video receiver init")
+    _replace_once(v, VREC_GAP_OLD, VREC_GAP_NEW, "missing-frame report")
+    _replace_once(v, VREC_FEC_OLD, VREC_FEC_NEW, "FEC-failure report")
+    _replace_once(src / "lib" / "include" / "chiaki" / "reorderqueue.h", RQ_H_OLD, RQ_H_NEW, "reorder queue struct")
+    rq = src / "lib" / "src" / "reorderqueue.c"
+    _replace_once(rq, RQ_INIT_OLD, RQ_INIT_NEW, "reorder queue init")
+    _replace_once(rq, RQ_OVER_OLD, RQ_OVER_NEW, "reorder queue overflow")
+    t = src / "lib" / "src" / "takion.c"
+    _replace_once(t, TAKION_OVER_OLD, TAKION_OVER_NEW, "takion AV drop")
+    _replace_once(t, TAKION_SET_OLD, TAKION_SET_NEW, "takion video queue setup")
+    _replace_once(src / "lib" / "src" / "packetstats.c", PSEQ_OLD, PSEQ_NEW, "sound packet count")
+    print("libchiaki: corrupt frames reported once; overflowed video packets passed on; sound count locked")
+
+
 if __name__ == "__main__":
+    patch_video(Path(sys.argv[1]))
     patch_audio(Path(sys.argv[1]))
     patch_quality(Path(sys.argv[1]))
     patch_packetstats(Path(sys.argv[1]))

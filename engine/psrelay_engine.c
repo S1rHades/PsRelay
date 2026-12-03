@@ -254,8 +254,65 @@ static AVBufferRef *vk_hw_dev;
 static pl_tex plane_tex[4];
 
 static atomic_int frames_rendered;
-static atomic_bool hold_broken;
+static atomic_bool hold_broken; // set by other threads after a loss: the render thread starts a hold
 static double hold_since;
+
+// HOLD_DECIDE_BEGIN (compiled on its own by tests/test_frame_hold.py)
+// Smart frame recovery, one frame at a time. After a loss the frames that
+// refer to the missing picture decode with smears: keep the last good picture
+// while frames are damaged and show the first clean one at once. The cap
+// (1/4 s, 1/2 s on Strong) stops a long freeze: past it, damaged frames show
+// until a clean frame or keyframe (v1.55: before, each damaged frame after the
+// cap started a fresh hold, a ~4 fps slideshow while damage lasted).
+// A keyframe is asked for once damage clearly lasts: after the round trip +
+// 250 ms, or just before the cap ends the hold, whichever comes first (v1.55:
+// on PSN, round trip + 250 ms came after the 250 ms cap, so it never asked);
+// at most every 3 s, and not while packets are still being lost (the
+// keyframe's burst would be lost too and deepen the collapse, 2 Dec).
+typedef struct
+{
+	bool holding;       // the last good picture stays on screen
+	bool cap_spent;     // a hold reached its cap: damaged frames show until a clean one
+	double since;       // when this damage episode began (ms)
+	double last_idr_ask;
+} FrameHold;
+
+static bool hold_decide(FrameHold *h, bool damaged, bool keyframe, double arrival, double frame_ms,
+		double cap, double rtt, double last_loss_ms, bool *ask_idr)
+{
+	*ask_idr = false;
+	if(keyframe || !damaged)
+		h->cap_spent = false;
+	if(damaged && !keyframe && !h->holding && !h->cap_spent)
+	{
+		h->since = arrival;
+		h->holding = true;
+	}
+	if(!h->holding && !h->cap_spent)
+		return false;
+	double held = arrival - h->since;
+	double ask_after = rtt + 250.0 < cap - frame_ms ? rtt + 250.0 : cap - frame_ms;
+	if(damaged && !keyframe && held >= ask_after && arrival - h->last_idr_ask > 3000.0 && arrival - last_loss_ms > 400.0)
+	{
+		h->last_idr_ask = arrival;
+		*ask_idr = true;
+	}
+	if(!h->holding)
+		return false; // past the cap: shown
+	if(keyframe || (!damaged && held >= frame_ms * 0.5))
+	{
+		h->holding = false;
+		return false;
+	}
+	if(held >= cap)
+	{
+		h->holding = false;
+		h->cap_spent = damaged;
+		return false;
+	}
+	return true;
+}
+// HOLD_DECIDE_END
 static atomic_int fec_failures, frames_hidden;
 static int map_failures, render_failures; // render thread only
 static struct pl_render_params render_params;
@@ -2243,46 +2300,30 @@ static DWORD WINAPI render_thread(LPVOID arg)
 		}
 		last_arrival = arrival;
 
-		// Smart frame recovery (v1.41: judged frame by frame). After a loss the
-		// frames that refer to the missing picture decode with smears. Keep
-		// the last good picture while frames are damaged, and show the first
-		// clean one at once: frames the PS5 or libchiaki already re-referenced
-		// to good data are no longer frozen for a fixed time. The cap (1/4 s,
-		// 1/2 s on Strong) stops a long freeze: past it, frames show anyway.
-		// If damage clearly outlasts the round trip, ask the PS5 for a fresh
-		// keyframe (at most every 3 s).
+		// Smart frame recovery (v1.41: judged frame by frame; see hold_decide).
 		if(cfg.hide_broken)
 		{
-			bool damaged = taken_damaged;
-			if(damaged && !hold_broken)
+			static FrameHold fhold;
+			if(hold_broken) // a loss seen on another thread (network, decode queue)
 			{
-				hold_since = arrival;
-				hold_broken = true;
+				if(!fhold.holding && !fhold.cap_spent)
+				{
+					fhold.holding = true;
+					fhold.since = hold_since;
+				}
+				hold_broken = false;
 			}
-			if(hold_broken)
+			double cap = cfg.recovery >= 2 ? 500.0 : 250.0;
+			double rtt = session_running ? session.rtt_us / 1000.0 : 0;
+			bool ask_idr;
+			bool hide = hold_decide(&fhold, taken_damaged, is_keyframe(fr.frame), arrival, frame_ms, cap, rtt, last_loss_ms, &ask_idr);
+			if(ask_idr && session_running)
+				want_idr = true;
+			if(hide)
 			{
-				double held = arrival - hold_since;
-				double cap = cfg.recovery >= 2 ? 500.0 : 250.0;
-				double rtt = session_running ? session.rtt_us / 1000.0 : 0;
-				static double last_idr_ask;
-				// A keyframe is a big burst of data: ask only when damage clearly
-				// lasts (round trip + 250 ms), and at most every 3 s.
-				// Not while packets are still being lost: the keyframe would be
-				// lost too, and its burst of data deepens the collapse (2 Dec:
-				// two minute-long loss bursts on the PSN route).
-				if(damaged && held > rtt + 250.0 && arrival - last_idr_ask > 3000.0 && arrival - last_loss_ms > 400.0 && session_running)
-				{
-					last_idr_ask = arrival;
-					want_idr = true;
-				}
-				if(is_keyframe(fr.frame) || (!damaged && held >= frame_ms * 0.5) || held >= cap)
-					hold_broken = false;
-				else
-				{
-					frames_hidden++;
-					av_frame_free(&fr.frame);
-					continue;
-				}
+				frames_hidden++;
+				av_frame_free(&fr.frame);
+				continue;
 			}
 		}
 
@@ -2371,12 +2412,10 @@ static DWORD WINAPI render_thread(LPVOID arg)
 		// present() takes includes waiting for vsync, which isn't slowness.
 		if(last_gpu_ms >= 0)
 			draw_ms = draw_ms * 0.9 + last_gpu_ms * 0.1;
-		// Slow drawing must last (about 3 s more slow frames than fast ones):
-		// the count used to add up every slow frame of the whole stream, so a
-		// stream drawing near the limit lost FSR after a few minutes without a
-		// word (2 Dec, v1.50: FSR -> enhanced -> plain at ~23:28).
-		if(!cfg.test_file && last_gpu_ms >= 0 && draw_ms <= frame_ms * 0.8 && slow_draws > 0)
-			slow_draws--;
+		// Slow drawing must last: about 3 s of slow frames in a row (a fast
+		// frame starts the count again, below). It used to add up every slow
+		// frame of the whole stream, so a stream drawing near the limit lost
+		// FSR after a few minutes without a word (2 Dec, v1.50).
 		if(!cfg.test_file && last_gpu_ms >= 0 && (upscale_level > 0 || up_used > 0) && draw_ms > frame_ms * 0.8 && ++slow_draws > cfg.fps * 3)
 		{
 			if(up_used > 0)
@@ -3331,6 +3370,20 @@ static bool video_sample_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost, 
 	return true;
 }
 
+// Every keyframe request goes through here (decode thread only): at most one a
+// second, libchiaki's own retry interval. Before v1.55 each frame that failed
+// to decode asked again, and libchiaki doesn't limit them: after a loss that
+// could be one request per frame, each answered with a big keyframe burst.
+static void request_idr_limited(void)
+{
+	static double last_sent;
+	double t = now_ms();
+	if(t - last_sent < 1000.0)
+		return;
+	last_sent = t;
+	chiaki_session_request_idr(&session);
+}
+
 static DWORD WINAPI decode_thread(LPVOID arg)
 {
 	(void)arg;
@@ -3355,12 +3408,12 @@ static DWORD WINAPI decode_thread(LPVOID arg)
 			continue;
 		}
 		if(atomic_exchange(&want_idr, false) && session_running)
-			chiaki_session_request_idr(&session);
+			request_idr_limited();
 		decode_damage = false;
 		bool ok = chiaki_ffmpeg_decoder_video_sample_cb(f.data, f.size, f.lost, f.recovered, &decoder);
 		free(f.data);
 		if(!ok && session_running)
-			chiaki_session_request_idr(&session); // what libchiaki would do after a failed frame
+			request_idr_limited(); // what libchiaki would do after a failed frame
 		int32_t dropped = 0;
 		ChiakiFfmpegFrame fr = chiaki_ffmpeg_decoder_pull_frame(&decoder, &dropped);
 		// The decoder's count includes the network losses we handed it with
