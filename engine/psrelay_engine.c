@@ -1334,8 +1334,12 @@ static void set_upscale(int level)
 	}
 	// The colour planes come at half size (4:2:0). Without plane_upscaler
 	// libplacebo enlarges them with the main upscaler: EWA Lanczos sharp cost
-	// 5.2 ms a frame on a Radeon 820M (3 Dec), the most of any pass.
-	if(cfg.chroma_scaler == 0)
+	// 5.2 ms of 8.4 ms a frame on a Radeon 820M (3 Dec), the most of any pass.
+	// Spline36 (separable) looked the same in the preview (v1.54, the user's
+	// choice over bilinear, which softened fine colour detail).
+	if(cfg.chroma_scaler == -1 && level != 0)
+		render_params.plane_upscaler = &pl_filter_spline36;
+	else if(cfg.chroma_scaler == 0)
 		render_params.plane_upscaler = &pl_filter_bilinear;
 	else if(cfg.chroma_scaler == 1)
 		render_params.plane_upscaler = &pl_filter_ewa_lanczossharp;

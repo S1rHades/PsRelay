@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.54
+
+- **Lighter drawing: the colour layers are enlarged with Spline36 instead of EWA Lanczos.**
+  - The PS5 sends colour at half resolution, and PSRelay enlarges it on your graphics chip.
+  - PSRelay never chose a filter for that step, so libplacebo used the most expensive one it has, the same as for the picture itself.
+  - On 3 Dec that took 5.2 ms of the 8.4 ms each frame took to draw on a Radeon 820M, more than everything else together.
+  - Spline36 looked the same in a zoomed preview of coloured game text and red/blue edges. Bilinear was cheaper still, but softened fine colour detail.
+  - The saving will be measured on the next stream (the "GPU passes" line).
+- **Fix: hand-edited experiment settings were undone.** The `exp_*` keys in config.json (for A/B tests; not in Settings) were written back with the old value when a stream started, if PSRelay was open while the file was edited. config.json now wins for those keys.
+
 ## v1.53
 
 - **Fix: sound dropped when a packet was lost or arrived out of order, even with a backup copy on hand.**
