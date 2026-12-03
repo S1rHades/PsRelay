@@ -56,14 +56,16 @@ def main():
 
 
 def chroma(engine, video):
-    """Colour planes (half size in the stream) enlarged two ways, on a 1080p
-    picture in a 1920x1200 window with FSR, like the laptop: crops of coloured
-    text and of fine red/blue stripes, each pixel shown 2x2."""
-    for name in ("ewa", "bilinear"):
+    """Colour planes (half size in the stream) enlarged three ways, on a 1080p
+    still (tests/assets/chroma-test.png) in a 1920x1200 window, like the
+    laptop: crops of coloured HUD text, red/blue text and 3 px red/blue
+    stripes, each pixel shown 2x2."""
+    for name in ("ewa", "spline", "bilinear"):
         (w, h, px), _ = draw(engine, video, f"chroma-{name}.ppm",
                              ["--test-window", "1920x1200", "--chroma-scaler", name])
         print(f"chroma {name}: {w}x{h}")
-        show(f"chroma-{name}-text", *crop_zoom(w, h, px, cx=0.25, cy=0.50))
+        show(f"chroma-{name}-hud", *crop_zoom(w, h, px, cx=0.25, cy=0.36))
+        show(f"chroma-{name}-redblue", *crop_zoom(w, h, px, cx=0.25, cy=0.60))
         show(f"chroma-{name}-stripes", *crop_zoom(w, h, px, cx=0.75, cy=0.50))
     print("CHROMA PREVIEW PASSED")
 
