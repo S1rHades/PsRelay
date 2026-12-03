@@ -205,6 +205,7 @@ class StreamSession:
         self._exe = None
         from .report import StreamReport
 
+        cfg.refresh_experiments()  # an exp_* edit made while PSRelay was open counts
         s = cfg.stream.normalised()
         self.report = StreamReport(console.name, settings={"resolution": s.resolution, "fps": s.fps,
                                                            "bitrate_mbps": s.bitrate_mbps, "codec": s.codec,

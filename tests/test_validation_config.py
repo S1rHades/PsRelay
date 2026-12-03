@@ -113,3 +113,26 @@ def test_old_1440_setting_becomes_upscale_to_2k(tmp_path):
     cfg.stream.resolution = 1440
     cfg.save(p)
     assert AppConfig.load(p).stream.resolution == 1440
+
+
+def test_an_experiment_edited_in_the_file_survives_a_save_by_the_open_app(tmp_path):
+    """3 Dec: exp_launch_rtt_ms set to 2 in config.json while PSRelay was open
+    was written back to 0 when a stream started. The file wins for exp_* keys."""
+    import json
+    from psrelay.core.config import AppConfig
+    p = tmp_path / "config.json"
+    cfg = AppConfig()
+    cfg.save(p)                         # the app's copy: rtt 0
+    d = json.loads(p.read_text(encoding="utf-8"))
+    d["stream"]["exp_launch_rtt_ms"] = 2  # edited by hand while the app is open
+    d["stream"]["fps"] = 30
+    p.write_text(json.dumps(d), encoding="utf-8")
+    cfg.stream.fps = 60                 # a setting the app does own changes
+    cfg.save(p)
+    d = json.loads(p.read_text(encoding="utf-8"))
+    assert d["stream"]["exp_launch_rtt_ms"] == 2 and cfg.stream.exp_launch_rtt_ms == 2
+    assert d["stream"]["fps"] == 60     # the app's own settings still win
+    d["stream"]["exp_launch_rtt_ms"] = 9999  # out of range: normalised, not trusted
+    p.write_text(json.dumps(d), encoding="utf-8")
+    cfg.refresh_experiments(p)
+    assert cfg.stream.exp_launch_rtt_ms == 0

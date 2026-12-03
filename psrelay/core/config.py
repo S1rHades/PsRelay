@@ -292,9 +292,31 @@ class AppConfig:
         cfg.lan_search = raw.get("lan_search") if raw.get("lan_search") in ("ask", "yes", "no") else "ask"
         return cfg
 
+    def refresh_experiments(self, path: Path | None = None) -> None:
+        """The experiment keys (exp_*) are only ever edited in config.json, never
+        in Settings, so the file wins: re-read them before saving and at stream
+        start. Before v1.54 the app wrote its in-memory copy back when a stream
+        started, undoing an edit made while it was open (3 Dec: rtt 2 -> 0)."""
+        path = path or app_dir() / "config.json"
+        try:
+            st = json.loads(path.read_text(encoding="utf-8")).get("stream")
+        except (OSError, ValueError, AttributeError):
+            return
+        if not isinstance(st, dict):
+            return
+        probe = StreamSettings()
+        for k in EXPERIMENT_KEYS:
+            if k in st:
+                setattr(probe, k, st[k])
+        probe = probe.normalised()
+        for k in EXPERIMENT_KEYS:
+            if k in st:
+                setattr(self.stream, k, getattr(probe, k))
+
     def save(self, path: Path | None = None) -> None:
         path = path or app_dir() / "config.json"
         path.parent.mkdir(parents=True, exist_ok=True)
+        self.refresh_experiments(path)
         data = {k: v for k, v in asdict(self).items() if k != "load_problem"}
         text = json.dumps(data, indent=2)
         # Atomic write: a crash mid-save must never leave a half-written config.
@@ -312,6 +334,8 @@ class AppConfig:
                     pass
                 raise
 
+
+EXPERIMENT_KEYS = ("exp_launch_rtt_ms", "exp_start_bitrate")
 
 import threading as _threading
 
