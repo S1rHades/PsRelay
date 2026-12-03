@@ -8,6 +8,7 @@ A second round of fixes from a code audit, each one checked against the source. 
 - **Fix: frames sent with no error-correction data counted as a lost packet.** libchiaki gives such a frame a pretend error-correction unit that can never arrive. It then told the PS5 one packet was lost for every such frame, even when the frame arrived complete. That's the same kind of false loss report the PS5 cuts the bitrate on. It's left out now. Tested on libchiaki's own code: a complete 5-unit frame now reports 0 lost (it was 1).
 - **Fix: waits for missing video packets stacked up.** A missing packet is waited for up to 16 ms. That wait started when the queue reached the gap, not when the packets behind it arrived, so two losses close together cost two waits back to back. It now starts when the gap is first known.
 - **Fix: a video packet arriving just after that wait was thrown away** and counted as lost, even if its frame was still being built. It's passed on now. Older frames and duplicate units are still ignored by the receiver.
+- libchiaki's queue lookup (`peek`) now accepts an empty slot for its result. Its own crypt re-check passed one, which would crash if that path ever ran.
 - **Fix: a control message the PS5 resent was never acknowledged again**, so it kept resending it. It's acknowledged now.
 
 **Engine**

@@ -230,7 +230,9 @@ int main(void)
   q.begin = 1; q.count = 2;
   uint64_t s; void *e; while(chiaki_reorder_queue_pull(&q, &s, &e)) free(e);
   chiaki_reorder_queue_push(&q, 0, malloc(1));      /* 0 turns up after all */
-  int ok = n_late == 1 && late[0] == 0 && n_drop == 0;
+  chiaki_reorder_queue_push(&q, 3, malloc(1));
+  void *pu; int peek_ok = chiaki_reorder_queue_peek(&q, 0, NULL, &pu) && !chiaki_reorder_queue_peek(&q, 1, NULL, NULL); /* NULL is safe */
+  int ok = peek_ok && n_late == 1 && late[0] == 0 && n_drop == 0;
   chiaki_reorder_queue_push(&q, 4, malloc(1));
   chiaki_reorder_queue_push(&q, 4, malloc(1));      /* a duplicate in the queue: still dropped */
   ok &= n_drop == 1 && n_late == 1;
@@ -244,3 +246,65 @@ int main(void)
 def test_a_video_packet_arriving_after_its_wait_is_handed_on(patched, tmp_path):
     root, _ = patched
     _run_c(tmp_path, "late", LATE_MAIN, root / "lib" / "src" / "reorderqueue.c")
+
+
+GAP_MAIN = r"""
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <chiaki/takion.h>
+#include <chiaki/reorderqueue.h>
+#include <chiaki/time.h>
+#define TAKION_AV_REORDER_TIMEOUT_US 16000
+%(entry)s
+%(code)s
+static int got[16], n_got;
+static void cb(ChiakiTakionEvent *e, void *u) { got[n_got++] = e->av->packet_index; }
+static ChiakiTakion tk;
+static ChiakiReorderQueue q;
+static int64_t wait_start; static uint64_t wait_seq;
+static void push(int seq)
+{
+  TakionAVPacketEntry *e = calloc(1, sizeof(*e));
+  e->buf = malloc(1); e->packet.packet_index = seq;
+  e->psrelay_arrived_us = chiaki_time_now_monotonic_us();
+  chiaki_reorder_queue_push(&q, seq, e);
+  takion_av_queue_flush_with_timeout(&tk, &q, &wait_start, &wait_seq);
+}
+int main(void)
+{
+  ChiakiLog log; chiaki_log_init(&log, 0, NULL, NULL);
+  memset(&tk, 0, sizeof(tk)); tk.cb = cb; tk.log = &log;
+  chiaki_reorder_queue_init_16(&q, 6, 0);
+  chiaki_reorder_queue_set_drop_strategy(&q, CHIAKI_REORDER_QUEUE_DROP_STRATEGY_BEGIN);
+  /* 0 and 2 are lost; 1 and 3 arrive together. */
+  push(1); push(3);
+  int ok = n_got == 0;                    /* waiting for 0 */
+  usleep(25000);
+  push(4);
+  /* Both gaps have been known for 25 ms: both waits are over at once.
+     (Before: only 1 came out here, and 3 and 4 waited another 16 ms.) */
+  ok &= n_got == 3 && got[0] == 1 && got[1] == 3 && got[2] == 4;
+  /* A fresh gap is still waited for. */
+  push(6);
+  ok &= n_got == 3;
+  usleep(25000);
+  push(7);
+  ok &= n_got == 5 && got[3] == 6 && got[4] == 7;
+  printf("%%s n=%%d\n", ok ? "OK" : "WRONG", n_got);
+  return ok ? 0 : 1;
+}
+"""
+
+
+def test_reorder_waits_run_from_when_a_gap_was_known_not_one_after_another(patched, tmp_path):
+    import re
+    root, _ = patched
+    t = (root / "lib" / "src" / "takion.c").read_text(encoding="utf-8")
+    entry = re.search(r"typedef struct\n\{\n\tuint8_t base_type;.*?\} TakionAVPacketEntry;", t, re.S).group(0)
+    code = t[t.index("/* PSRelay: a gap is known"):t.index("static void takion_av_queues_flush_with_timeout")]
+    code = code.replace("CHIAKI_LOGD(takion->log,", "if(0) printf(")
+    src = root / "lib" / "src"
+    _run_c(tmp_path, "gap", GAP_MAIN % {"entry": entry, "code": code},
+           src / "reorderqueue.c", src / "time.c", src / "log.c")

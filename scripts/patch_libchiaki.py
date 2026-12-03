@@ -566,8 +566,9 @@ TK_GAP_FN_NEW = (
     "{\n"
     "\tfor(uint64_t i = 0; i < queue->count; i++)\n"
     "\t{\n"
+    "\t\tuint64_t seq;\n"
     "\t\tvoid *user;\n"
-    "\t\tif(chiaki_reorder_queue_peek(queue, i, NULL, &user))\n"
+    "\t\tif(chiaki_reorder_queue_peek(queue, i, &seq, &user))\n"
     "\t\t{\n"
     "\t\t\tint64_t t = ((TakionAVPacketEntry *)user)->psrelay_arrived_us;\n"
     "\t\t\treturn t > 0 && t <= now ? t : now;\n"
@@ -601,6 +602,11 @@ TK_FIRSTGAP_NEW = ("\t\tif(*head_wait_start_us == 0)\n"
 RQ_H2_OLD = "\tChiakiReorderQueueDropCb psrelay_overflow_cb;"
 RQ_H2_NEW = ("\tChiakiReorderQueueDropCb psrelay_late_cb; /* PSRelay: entries older than the queue start are handed here, not dropped */\n"
              + RQ_H2_OLD)
+# peek() wrote through seq_num without a check, and libchiaki's own crypt
+# re-check passes NULL: made safe for NULL.
+RQ_PEEK_OLD = "\t*seq_num = seq_num_val;\n\t*user = entry->user;\n\treturn true;\n"
+RQ_PEEK_NEW = ("\tif(seq_num) /* PSRelay: callers may pass NULL */\n\t\t*seq_num = seq_num_val;\n"
+               "\tif(user)\n\t\t*user = entry->user;\n\treturn true;\n")
 RQ_INIT2_OLD = "\tqueue->psrelay_overflow_cb = NULL;\n"
 RQ_INIT2_NEW = RQ_INIT2_OLD + "\tqueue->psrelay_late_cb = NULL;\n"
 RQ_LATE_OLD = "\tif(lt(seq_num, queue->begin))\n\t\tgoto drop_it;\n"
@@ -645,6 +651,7 @@ def patch_net(src: Path) -> None:
     rq = src / "lib" / "src" / "reorderqueue.c"
     _replace_once(rq, RQ_INIT2_OLD, RQ_INIT2_NEW, "reorder queue late init")
     _replace_once(rq, RQ_LATE_OLD, RQ_LATE_NEW, "reorder queue late packet")
+    _replace_once(rq, RQ_PEEK_OLD, RQ_PEEK_NEW, "reorder queue peek")
     print("libchiaki: no pretend FEC loss; reorder waits from arrival; late video packets passed on; resent data acked")
 
 
