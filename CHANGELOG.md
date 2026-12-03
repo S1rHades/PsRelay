@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.58
+
+- **Priority boost now covers libchiaki's network and sound threads.**
+  - With "Priority boost" on (the default), the engine's render, decode and input threads already ran as game threads under Windows' multimedia scheduler.
+  - The thread that receives packets, rebuilds frames and hands them to the decoder didn't, and neither did the one that decodes sound. Both ran at normal priority, so a busy PC could delay a frame or a sound packet before the boosted threads ever saw it.
+  - Both are now boosted, once each, the first time they deliver data. Off still means off.
+
 ## v1.57
 
 Engine tuning from a read-only audit of its per-frame path, each item checked against the code. Nothing here has been measured on a stream yet.

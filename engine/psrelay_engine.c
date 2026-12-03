@@ -2279,6 +2279,17 @@ static void boost_thread(const char *what)
 	}
 }
 
+// For libchiaki's own threads, from their callbacks: once per thread (audio
+// and video may come on the same one).
+static void boost_once(const char *what)
+{
+	static _Thread_local bool done;
+	if(done)
+		return;
+	done = true;
+	boost_thread(what);
+}
+
 static double taken_arrived_ms; // render thread: arrival time of the picture it holds
 
 static ChiakiFfmpegFrame take_latest(void)
@@ -2846,6 +2857,7 @@ static bool audio_fade_next;
 static void audio_frame_cb(int16_t *buf, size_t samples, void *user)
 {
 	(void)user;
+	boost_once("audio"); // libchiaki's audio thread (v1.57)
 	if(!audio_dev || !audio_rate || !audio_channels)
 		return;
 	// Sound waits for the first picture (v1.52). On 2 Dec it started 0.35 s
@@ -3391,6 +3403,9 @@ static void event_cb(ChiakiEvent *e, void *user)
 static bool video_sample_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost, bool frame_recovered, void *user)
 {
 	(void)user;
+	// libchiaki's receive thread (packets -> frames -> here) ran at normal
+	// priority while the decode and render threads it feeds were boosted (v1.57).
+	boost_once("network");
 	InterlockedExchangeAdd64(&video_bytes, (LONG64)buf_size);
 	InterlockedExchangeAdd64(&video_bytes_1s, (LONG64)buf_size);
 	if(frames_lost > 0)

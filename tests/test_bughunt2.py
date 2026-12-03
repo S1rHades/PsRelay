@@ -111,3 +111,11 @@ def test_control_center_fonts_are_made_once_not_per_draw():
     ENGINE2 = (ROOT / "engine" / "psrelay_engine.c").read_text(encoding="utf-8")
     g = re.search(r"static void cc_glyphs\(const CcDraw \*d, HDC dc\)\n\{.*?\n\}", ENGINE2, re.S).group(0)
     assert "CreateFontW" not in g and "DeleteObject(font)" not in g and "cc_font(" in g
+
+
+def test_libchiaki_network_and_audio_threads_get_the_priority_boost():
+    E = (ROOT / "engine" / "psrelay_engine.c").read_text(encoding="utf-8")
+    assert E.index("static void boost_once(") < E.index("static void audio_frame_cb(")
+    a = E[E.index("static void audio_frame_cb("):][:400]
+    v = E[E.index("static bool video_sample_cb("):][:600]
+    assert 'boost_once("audio")' in a and 'boost_once("network")' in v
