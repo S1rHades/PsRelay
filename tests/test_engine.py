@@ -302,7 +302,7 @@ def test_a_resolution_refused_through_psn_is_remembered(tmp_path, monkeypatch):
     s2.mode = "away"
     assert s2._stream().resolution == 1080
     assert any("doesn't stream 1440p" in e.get("text", "") for e in events)
-    s2.watchdog = SimpleNamespace(handle=None, start=lambda: None, _thread=SimpleNamespace(is_alive=lambda: True))
+    s2.watchdog = SimpleNamespace(handle=None, start=lambda: None, start_unless_stopped=lambda: True, _thread=SimpleNamespace(is_alive=lambda: True))
     # a plain Reconnect (to restore a bitrate stuck low) keeps 1080p: no wasted connect
     s2.reconnect()
     assert con.refused_res_psn == 1440 and s2._stream().resolution == 1080

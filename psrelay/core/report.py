@@ -299,9 +299,12 @@ class StreamReport:
     def summary(self) -> dict:
         end = self.ended or time.time()
         played_s = max(0.0, end - self.first_frame) if self.first_frame else 0.0
-        fps = [s["fps"] for s in self.stats if "fps" in s]
+        # Samples with a picture: before the first frame (and while
+        # reconnecting) the engine reports fps 0, which isn't dropped frames.
+        playing = [s for s in self.stats if s.get("fps", 0) > 0]
+        fps = [s["fps"] for s in playing]
         mbps = [s["mbps"] for s in self.stats if s.get("mbps")]
-        loss = [s["loss"] for s in self.stats if "loss" in s]
+        loss = [s["loss"] for s in playing if "loss" in s]
         minutes = max(played_s / 60.0, 1 / 6)
         rtt = [s["rtt_ms"] for s in self.stats if s.get("rtt_ms")]
         last = self.stats[-1] if self.stats else {}
@@ -344,12 +347,12 @@ class StreamReport:
             "audio_late": int(last["audio_late"]) if "audio_late" in last else None,
             "local_dropped": int(last["local_drop"]) if "local_drop" in last else None,
             "unrepaired_per_min": round(int(last.get("fec_fail", 0)) / minutes, 2) if last and self.first_frame else None,
-            "draw_ms": round(sum(s.get("draw_ms", 0) for s in self.stats) / len(self.stats), 1) if self.stats and "draw_ms" in last else None,
+            "draw_ms": round(sum(s.get("draw_ms", 0) for s in playing) / len(playing), 1) if playing and "draw_ms" in last else None,
             # Latency on this PC: network arrival -> decoded, and -> on its way to the display.
             "decode_ms": _avg_playing(self.stats, "decode_ms") if "decode_ms" in last else None,
             "pc_ms": _avg_playing(self.stats, "pc_ms") if "pc_ms" in last else None,
             "jitter_ms": round(max(s.get("jitter_ms", 0) for s in self.stats), 1) if self.stats else None,
-            "pacing_ms": round(sum(s.get("pacing_ms", 0) for s in self.stats) / len(self.stats), 1) if self.stats else None,
+            "pacing_ms": round(sum(s.get("pacing_ms", 0) for s in playing) / len(playing), 1) if playing else None,
             "fec_failures": int(last.get("fec_fail", 0)) if last else None,
             "frames_hidden": int(last.get("hidden", 0)) if last else None,
             "decode": last.get("decode"),

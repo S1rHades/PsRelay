@@ -530,8 +530,125 @@ def patch_video(src: Path) -> None:
     print("libchiaki: corrupt frames reported once; overflowed video packets passed on; sound count locked")
 
 
+# Network (3 Dec, v1.56), from a second audit, checked against the code.
+#
+# 1. A frame sent with no error-correction (FEC) units gets a pretend one, so
+#    the FEC maths has a slot. That unit can never arrive, and it was counted
+#    as a lost packet in the loss report to the PS5 for every such frame (the
+#    report the PS5 cuts the bitrate on). It's left out of the report now.
+FP_H_OLD = "\tunsigned int units_fec_expected;\n"
+FP_H_NEW = FP_H_OLD + "\tunsigned int psrelay_fec_phantom; /* PSRelay: 1 if units_fec_expected was padded from 0 */\n"
+FP_ALLOC_OLD = ("\tif(frame_processor->units_fec_expected < 1)\n"
+                "\t\tframe_processor->units_fec_expected = 1;\n")
+FP_ALLOC_NEW = ("\tframe_processor->psrelay_fec_phantom = frame_processor->units_fec_expected < 1 ? 1 : 0; /* PSRelay */\n"
+                + FP_ALLOC_OLD)
+FP_REPORT_OLD = "\tuint64_t expected = frame_processor->units_source_expected + frame_processor->units_fec_expected;\n\tchiaki_packet_stats_push_generation"
+FP_REPORT_NEW = ("\tuint64_t expected = frame_processor->units_source_expected + frame_processor->units_fec_expected\n"
+                 "\t\t- frame_processor->psrelay_fec_phantom; /* PSRelay: the pretend FEC unit never comes */\n"
+                 "\tif(received > expected) /* PSRelay: never a negative (huge) loss */\n"
+                 "\t\texpected = received;\n"
+                 "\tchiaki_packet_stats_push_generation")
+
+# 2. The reorder wait (16 ms for a missing video packet) started when the
+#    queue reached the gap, not when the packets behind it arrived: two gaps
+#    close together cost two 16 ms waits back to back. Each packet now carries
+#    its arrival time and a gap's wait starts at the first packet behind it.
+TK_ENTRY_OLD = "\tChiakiTakionAVPacket packet;\n} TakionAVPacketEntry;"
+TK_ENTRY_NEW = "\tChiakiTakionAVPacket packet;\n\tint64_t psrelay_arrived_us; /* PSRelay */\n} TakionAVPacketEntry;"
+TK_STAMP_OLD = "\tentry->buf_size = buf_size;\n\tentry->packet = packet;\n\n\tchiaki_reorder_queue_push(queue, packet.packet_index, entry);\n"
+TK_STAMP_NEW = ("\tentry->buf_size = buf_size;\n\tentry->packet = packet;\n"
+                "\tentry->psrelay_arrived_us = chiaki_time_now_monotonic_us(); /* PSRelay */\n"
+                "\n\tchiaki_reorder_queue_push(queue, packet.packet_index, entry);\n")
+TK_GAP_FN_OLD = "/**\n * Pull and dispatch all in-order entries from the given AV queue."
+TK_GAP_FN_NEW = (
+    "/* PSRelay: a gap is known from when the first packet behind it arrived */\n"
+    "static int64_t psrelay_gap_since(ChiakiReorderQueue *queue, int64_t now)\n"
+    "{\n"
+    "\tfor(uint64_t i = 0; i < queue->count; i++)\n"
+    "\t{\n"
+    "\t\tvoid *user;\n"
+    "\t\tif(chiaki_reorder_queue_peek(queue, i, NULL, &user))\n"
+    "\t\t{\n"
+    "\t\t\tint64_t t = ((TakionAVPacketEntry *)user)->psrelay_arrived_us;\n"
+    "\t\t\treturn t > 0 && t <= now ? t : now;\n"
+    "\t\t}\n"
+    "\t}\n"
+    "\treturn now;\n"
+    "}\n\n" + TK_GAP_FN_OLD)
+TK_NEWGAP_OLD = ("\t\t\t\t// A genuinely new gap appeared; start a fresh timeout window.\n"
+                 "\t\t\t\t*head_wait_start_us = now;\n"
+                 "\t\t\t\t*head_wait_seq_num = queue->begin;\n"
+                 "\t\t\t\tbreak;\n")
+TK_NEWGAP_NEW = ("\t\t\t\t// A genuinely new gap appeared; start a fresh timeout window.\n"
+                 "\t\t\t\t*head_wait_start_us = psrelay_gap_since(queue, now); /* PSRelay: from when it was known */\n"
+                 "\t\t\t\t*head_wait_seq_num = queue->begin;\n")
+TK_FIRSTGAP_OLD = ("\t\tif(*head_wait_start_us == 0)\n"
+                   "\t\t{\n"
+                   "\t\t\t*head_wait_start_us = now;\n"
+                   "\t\t\t*head_wait_seq_num = queue->begin;\n"
+                   "\t\t\tbreak;\n"
+                   "\t\t}\n")
+TK_FIRSTGAP_NEW = ("\t\tif(*head_wait_start_us == 0)\n"
+                   "\t\t{\n"
+                   "\t\t\t*head_wait_start_us = psrelay_gap_since(queue, now); /* PSRelay: from when it was known */\n"
+                   "\t\t\t*head_wait_seq_num = queue->begin;\n"
+                   "\t\t}\n")
+
+# 3. A video packet that came just after that wait gave up was freed, and its
+#    frame counted it as lost in the report to the PS5 (and, if the frame was
+#    still being built, error correction had one unit less). It's passed on
+#    now: the receiver ignores packets of older frames and duplicate units.
+RQ_H2_OLD = "\tChiakiReorderQueueDropCb psrelay_overflow_cb;"
+RQ_H2_NEW = ("\tChiakiReorderQueueDropCb psrelay_late_cb; /* PSRelay: entries older than the queue start are handed here, not dropped */\n"
+             + RQ_H2_OLD)
+RQ_INIT2_OLD = "\tqueue->psrelay_overflow_cb = NULL;\n"
+RQ_INIT2_NEW = RQ_INIT2_OLD + "\tqueue->psrelay_late_cb = NULL;\n"
+RQ_LATE_OLD = "\tif(lt(seq_num, queue->begin))\n\t\tgoto drop_it;\n"
+RQ_LATE_NEW = ("\tif(lt(seq_num, queue->begin))\n"
+               "\t{\n"
+               "\t\tif(queue->psrelay_late_cb) /* PSRelay: came after its wait: hand it on */\n"
+               "\t\t{\n"
+               "\t\t\tqueue->psrelay_late_cb(seq_num, user, queue->drop_cb_user);\n"
+               "\t\t\treturn;\n"
+               "\t\t}\n"
+               "\t\tgoto drop_it;\n"
+               "\t}\n")
+TK_LATE_SET_OLD = "\t\tqueue->psrelay_overflow_cb = takion_av_overflow; /* PSRelay */\n"
+TK_LATE_SET_NEW = TK_LATE_SET_OLD + "\t\tqueue->psrelay_late_cb = takion_av_overflow; /* PSRelay: late packets too */\n"
+
+# 4. A control message the PS5 resent (because our acknowledgement was lost)
+#    was dropped as already delivered and never acknowledged again, so the PS5
+#    kept resending it. It's acknowledged now.
+TK_DACK_OLD = "\tchiaki_reorder_queue_push(&takion->data_queue, seq_num, entry);\n\ttakion_flush_data_queue(takion);\n"
+TK_DACK_NEW = ("\tif(chiaki_seq_num_32_lt(seq_num, (ChiakiSeqNum32)takion->data_queue.begin)) /* PSRelay: a resend of one we have */\n"
+               "\t\tchiaki_takion_send_message_data_ack(takion, (uint32_t)seq_num);\n"
+               + TK_DACK_OLD)
+
+
+def patch_net(src: Path) -> None:
+    fp = src / "lib" / "src" / "frameprocessor.c"
+    if "psrelay_fec_phantom" in fp.read_text(encoding="utf-8"):
+        print("network fixes already patched")
+        return
+    _replace_once(src / "lib" / "include" / "chiaki" / "frameprocessor.h", FP_H_OLD, FP_H_NEW, "frame processor struct")
+    _replace_once(fp, FP_ALLOC_OLD, FP_ALLOC_NEW, "pretend FEC unit")
+    _replace_once(fp, FP_REPORT_OLD, FP_REPORT_NEW, "frame loss report")
+    t = src / "lib" / "src" / "takion.c"
+    _replace_once(t, TK_ENTRY_OLD, TK_ENTRY_NEW, "AV packet entry")
+    _replace_once(t, TK_STAMP_OLD, TK_STAMP_NEW, "AV packet push")
+    _replace_once(t, TK_GAP_FN_OLD, TK_GAP_FN_NEW, "AV queue flush")
+    _replace_once(t, TK_NEWGAP_OLD, TK_NEWGAP_NEW, "new reorder gap")
+    _replace_once(t, TK_FIRSTGAP_OLD, TK_FIRSTGAP_NEW, "first reorder gap")
+    _replace_once(t, TK_LATE_SET_OLD, TK_LATE_SET_NEW, "video queue late packets")
+    _replace_once(t, TK_DACK_OLD, TK_DACK_NEW, "data packet ack")
+    _replace_once(src / "lib" / "include" / "chiaki" / "reorderqueue.h", RQ_H2_OLD, RQ_H2_NEW, "reorder queue late field")
+    rq = src / "lib" / "src" / "reorderqueue.c"
+    _replace_once(rq, RQ_INIT2_OLD, RQ_INIT2_NEW, "reorder queue late init")
+    _replace_once(rq, RQ_LATE_OLD, RQ_LATE_NEW, "reorder queue late packet")
+    print("libchiaki: no pretend FEC loss; reorder waits from arrival; late video packets passed on; resent data acked")
+
+
 if __name__ == "__main__":
-    patch_video(Path(sys.argv[1]))
     patch_audio(Path(sys.argv[1]))
     patch_quality(Path(sys.argv[1]))
     patch_packetstats(Path(sys.argv[1]))
@@ -543,3 +660,5 @@ if __name__ == "__main__":
     patch_upnp(Path(sys.argv[1]))
     patch_lost(Path(sys.argv[1]))
     patch_decoder(Path(sys.argv[1]))
+    patch_video(Path(sys.argv[1]))  # after patch_lost (same file)
+    patch_net(Path(sys.argv[1]))  # after patch_video (builds on its queue field)

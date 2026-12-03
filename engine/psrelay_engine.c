@@ -127,14 +127,26 @@ static Config cfg = {
 	.codec = CHIAKI_CODEC_H265, .decoder = "vulkan",
 };
 
+// One whole line per call, written in one go: say() runs on many threads
+// (render, input, libchiaki's), and a QUIT merged into a STATS line would be
+// misread by PSRelay.
 static void say(const char *fmt, ...)
 {
+	static SRWLOCK lock = SRWLOCK_INIT;
+	char buf[4096];
 	va_list ap;
 	va_start(ap, fmt);
-	vfprintf(stdout, fmt, ap);
+	int n = vsnprintf(buf, sizeof(buf) - 1, fmt, ap);
 	va_end(ap);
-	fputc('\n', stdout);
+	if(n < 0)
+		return;
+	if(n > (int)sizeof(buf) - 2)
+		n = (int)sizeof(buf) - 2;
+	buf[n++] = '\n';
+	AcquireSRWLockExclusive(&lock);
+	fwrite(buf, 1, (size_t)n, stdout);
 	fflush(stdout);
+	ReleaseSRWLockExclusive(&lock);
 }
 
 static size_t hex_to_bytes(const char *hex, uint8_t *out, size_t max)
@@ -407,11 +419,14 @@ static void engine_quit(int code, const char *text)
 {
 	// One QUIT line per run: the first reason is the real one (a later
 	// "stopped" from libchiaki is only the consequence).
+	// The exit code follows the same first reason: PSRelay goes by it, and a
+	// normal end (0) overwritten by a later error looked like a crash.
 	static atomic_bool said;
-	if(!exit_code)
-		exit_code = code;
 	if(!atomic_exchange(&said, true))
+	{
+		exit_code = code;
 		say("QUIT %d %s", code, text ? text : "");
+	}
 	running = false;
 	internal_close = true;
 	if(hwnd)
@@ -2301,9 +2316,11 @@ static DWORD WINAPI render_thread(LPVOID arg)
 		last_arrival = arrival;
 
 		// Smart frame recovery (v1.41: judged frame by frame; see hold_decide).
+		static FrameHold fhold; // (also judges a newer frame taken while pacing, below)
+		double hold_rtt = session_running ? session.rtt_us / 1000.0 : 0;
+		double hold_cap = cfg.recovery >= 2 ? 500.0 : 250.0;
 		if(cfg.hide_broken)
 		{
-			static FrameHold fhold;
 			if(hold_broken) // a loss seen on another thread (network, decode queue)
 			{
 				if(!fhold.holding && !fhold.cap_spent)
@@ -2313,10 +2330,8 @@ static DWORD WINAPI render_thread(LPVOID arg)
 				}
 				hold_broken = false;
 			}
-			double cap = cfg.recovery >= 2 ? 500.0 : 250.0;
-			double rtt = session_running ? session.rtt_us / 1000.0 : 0;
 			bool ask_idr;
-			bool hide = hold_decide(&fhold, taken_damaged, is_keyframe(fr.frame), arrival, frame_ms, cap, rtt, last_loss_ms, &ask_idr);
+			bool hide = hold_decide(&fhold, taken_damaged, is_keyframe(fr.frame), arrival, frame_ms, hold_cap, hold_rtt, last_loss_ms, &ask_idr);
 			if(ask_idr && session_running)
 				want_idr = true;
 			if(hide)
@@ -2350,6 +2365,22 @@ static DWORD WINAPI render_thread(LPVOID arg)
 					av_frame_free(&fr.frame);
 					superseded++;
 					fr = newer;
+					// Smart recovery judges this one too (v1.56): before, a damaged
+					// frame taken here was shown without being checked.
+					if(cfg.hide_broken)
+					{
+						bool ask_idr;
+						if(hold_decide(&fhold, taken_damaged, is_keyframe(fr.frame), now_ms(), frame_ms, hold_cap, hold_rtt, last_loss_ms, &ask_idr))
+						{
+							if(ask_idr && session_running)
+								want_idr = true;
+							frames_hidden++;
+							av_frame_free(&fr.frame);
+							continue;
+						}
+						if(ask_idr && session_running)
+							want_idr = true;
+					}
 				}
 			}
 		}
@@ -3177,6 +3208,14 @@ static DWORD WINAPI input_thread(LPVOID arg)
 				changed |= handle_sdl_event(&e);
 			while(SDL_PollEvent(&e));
 		}
+		// The Control Center opened or closed (on any thread): the game gets an
+		// idle pad at once, and the real one back on close, not only at the
+		// next input change (a held stick kept the character running).
+		static bool nav_sent;
+		bool nav_flip = nav_mode != nav_sent;
+		nav_sent = nav_mode;
+		if(nav_flip)
+			changed = true;
 		if(changed || options_polling)
 		{
 			uint32_t before = pad_state.buttons;

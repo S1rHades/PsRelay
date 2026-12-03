@@ -120,6 +120,15 @@ class Watchdog:
         if old is not None:
             self._kill(old)
 
+    def start_unless_stopped(self) -> bool:
+        """start(), unless the user ended the stream (a manual Reconnect takes
+        seconds; End Stream pressed meanwhile must win)."""
+        with self._lock:
+            if self._stopped:
+                return False
+            self.start()
+            return True
+
     def stop_by_user(self) -> None:
         # Set first, without waiting: an engine the watchdog thread is starting
         # right now (a reconnect through PSN can take seconds) sees it and is

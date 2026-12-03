@@ -751,7 +751,19 @@ class Shell:
             self._enter_stream_mode()
         elif evt.get("type") == "watchdog" and evt.get("state") in ("stopped", "failed"):
             self._leave_stream_mode()
+            self._save_cc_changes()
             self._debrief()
+
+    def _save_cc_changes(self):
+        """Control Center changes made during the stream, saved once at its end."""
+        if not getattr(self, "_cfg_dirty", False):
+            return
+        self._cfg_dirty = False
+        try:
+            self.cfg.save()
+        except OSError:
+            pass
+        self._push(self.main, {"type": "config", "config": _config_for_ui(self.cfg)})
 
     def _debrief(self):
         """Save this stream's summary; after a stream that played, show it."""
@@ -985,6 +997,12 @@ class Shell:
             else:
                 return
         except (ValueError, IndexError):
+            return
+        if s is not None:
+            # Streaming: no disk or UI work per change (each volume step sent
+            # one). Kept in memory (the next Reconnect uses it) and saved once
+            # when the stream ends.
+            self._cfg_dirty = True
             return
         self.cfg.save()
         self._push(self.main, {"type": "config", "config": _config_for_ui(self.cfg)})

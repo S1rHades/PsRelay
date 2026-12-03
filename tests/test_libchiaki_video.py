@@ -41,7 +41,7 @@ def patched(tmp_path):
     m = _patcher()
     # Same order as the build: patch_lost touches videoreceiver.c first.
     for name in ("patch_audio", "patch_quality", "patch_packetstats", "patch", "patch_session",
-                 "patch_takion", "patch_upnp", "patch_lost", "patch_video"):
+                 "patch_takion", "patch_upnp", "patch_lost", "patch_decoder", "patch_video", "patch_net"):
         fn = getattr(m, name, None)
         if fn is not None:
             try:
@@ -137,3 +137,110 @@ int main(void)
 def test_video_packets_pushed_out_of_a_full_queue_are_handed_on_in_order(patched, tmp_path):
     root, _ = patched
     _run_c(tmp_path, "reorder", REORDER_MAIN, root / "lib" / "src" / "reorderqueue.c")
+
+
+def test_patch_net_applies_to_the_real_source_and_is_idempotent(patched):
+    root, m = patched
+    t = (root / "lib" / "src" / "takion.c").read_text(encoding="utf-8")
+    assert t.count("psrelay_gap_since(queue, now)") == 2
+    assert "psrelay_late_cb = takion_av_overflow" in t
+    assert "a resend of one we have" in t
+    m.patch_net(root)
+    assert (root / "lib" / "src" / "takion.c").read_text(encoding="utf-8") == t
+
+
+FRAME_MAIN = r"""
+#include <stdio.h>
+#include <string.h>
+#include <chiaki/frameprocessor.h>
+#include <chiaki/packetstats.h>
+#include <chiaki/fec.h>
+ChiakiErrorCode chiaki_fec_decode(uint8_t *b, size_t u, size_t s, unsigned int k, unsigned int m, const unsigned int *e, size_t n) { return CHIAKI_ERR_UNKNOWN; }
+static uint8_t data[64];
+static ChiakiTakionAVPacket pkt(int unit, int total, int fec)
+{
+  ChiakiTakionAVPacket p; memset(&p, 0, sizeof(p));
+  p.is_video = true; p.unit_index = unit; p.units_in_frame_total = total; p.units_in_frame_fec = fec;
+  p.data = data; p.data_size = sizeof(data);
+  return p;
+}
+int main(void)
+{
+  ChiakiLog log; chiaki_log_init(&log, 0, NULL, NULL);
+  ChiakiFrameProcessor fp; chiaki_frame_processor_init(&fp, &log);
+  ChiakiPacketStats st; chiaki_packet_stats_init(&st);
+  uint64_t rx, lost; int ok = 1;
+  /* A frame of 5 units with no error-correction units, all of them arriving. */
+  ChiakiTakionAVPacket p = pkt(0, 5, 0);
+  ok &= chiaki_frame_processor_alloc_frame(&fp, &p) == CHIAKI_ERR_SUCCESS;
+  for(int i = 0; i < 5; i++) { p = pkt(i, 5, 0); chiaki_frame_processor_put_unit(&fp, &p); }
+  chiaki_frame_processor_report_packet_stats(&fp, &st);
+  chiaki_packet_stats_get(&st, true, &rx, &lost);
+  ok &= rx == 5 && lost == 0;               /* stock libchiaki: lost == 1 */
+  /* 6 source + 2 error-correction units, one source unit missing: 1 lost. */
+  p = pkt(0, 8, 2);
+  ok &= chiaki_frame_processor_alloc_frame(&fp, &p) == CHIAKI_ERR_SUCCESS;
+  for(int i = 0; i < 8; i++) if(i != 3) { p = pkt(i, 8, 2); chiaki_frame_processor_put_unit(&fp, &p); }
+  chiaki_frame_processor_report_packet_stats(&fp, &st);
+  chiaki_packet_stats_get(&st, true, &rx, &lost);
+  ok &= rx == 7 && lost == 1;
+  printf("%s rx=%llu lost=%llu\n", ok ? "OK" : "WRONG", (unsigned long long)rx, (unsigned long long)lost);
+  return ok ? 0 : 1;
+}
+"""
+
+
+def test_a_frame_with_no_error_correction_units_reports_no_phantom_loss(patched, tmp_path):
+    root, _ = patched
+    stub = tmp_path / "stub"
+    stub.mkdir()
+    (stub / "jerasure.h").write_text("")
+    (stub / "cauchy.h").write_text("")
+    c = tmp_path / "fp.c"
+    c.write_text(FRAME_MAIN, encoding="utf-8")
+    exe = tmp_path / "fp"
+    src = root / "lib" / "src"
+    r = subprocess.run(["gcc", "-O1", "-w", "-fpermissive", f"-I{stub}", f"-I{root}/lib/include", str(c),
+                        str(src / "frameprocessor.c"), str(src / "packetstats.c"), str(src / "log.c"),
+                        str(src / "thread.c"), "-lpthread", "-o", str(exe)], capture_output=True, text=True)
+    if r.returncode != 0:
+        pytest.skip("frame processor does not build alone here: " + r.stderr[-300:])
+    out = subprocess.run([str(exe)], capture_output=True, text=True)
+    assert out.returncode == 0 and "OK" in out.stdout, out.stdout
+
+
+LATE_MAIN = r"""
+#include <stdio.h>
+#include <stdlib.h>
+#include <chiaki/reorderqueue.h>
+static int late[8], n_late, n_drop;
+static void on_late(uint64_t seq, void *e, void *u) { late[n_late++] = (int)seq; free(e); }
+static void on_drop(uint64_t seq, void *e, void *u) { n_drop++; free(e); }
+int main(void)
+{
+  ChiakiReorderQueue q;
+  chiaki_reorder_queue_init_16(&q, 3, 0);
+  chiaki_reorder_queue_set_drop_strategy(&q, CHIAKI_REORDER_QUEUE_DROP_STRATEGY_BEGIN);
+  chiaki_reorder_queue_set_drop_cb(&q, on_drop, NULL);
+  q.psrelay_late_cb = on_late;
+  chiaki_reorder_queue_push(&q, 1, malloc(1));
+  chiaki_reorder_queue_push(&q, 2, malloc(1));
+  /* The wait for 0 gave up: the queue moves past it (as takion does). */
+  chiaki_reorder_queue_drop(&q, 0);
+  q.begin = 1; q.count = 2;
+  uint64_t s; void *e; while(chiaki_reorder_queue_pull(&q, &s, &e)) free(e);
+  chiaki_reorder_queue_push(&q, 0, malloc(1));      /* 0 turns up after all */
+  int ok = n_late == 1 && late[0] == 0 && n_drop == 0;
+  chiaki_reorder_queue_push(&q, 4, malloc(1));
+  chiaki_reorder_queue_push(&q, 4, malloc(1));      /* a duplicate in the queue: still dropped */
+  ok &= n_drop == 1 && n_late == 1;
+  chiaki_reorder_queue_fini(&q);
+  printf("%s\n", ok ? "OK" : "WRONG");
+  return ok ? 0 : 1;
+}
+"""
+
+
+def test_a_video_packet_arriving_after_its_wait_is_handed_on(patched, tmp_path):
+    root, _ = patched
+    _run_c(tmp_path, "late", LATE_MAIN, root / "lib" / "src" / "reorderqueue.c")

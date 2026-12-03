@@ -1,5 +1,30 @@
 # Changelog
 
+## v1.56
+
+A second round of fixes from a code audit, each one checked against the source. None has been measured on a stream yet.
+
+**Network (libchiaki, the PS5 protocol library)**
+- **Fix: frames sent with no error-correction data counted as a lost packet.** libchiaki gives such a frame a pretend error-correction unit that can never arrive. It then told the PS5 one packet was lost for every such frame, even when the frame arrived complete. That's the same kind of false loss report the PS5 cuts the bitrate on. It's left out now. Tested on libchiaki's own code: a complete 5-unit frame now reports 0 lost (it was 1).
+- **Fix: waits for missing video packets stacked up.** A missing packet is waited for up to 16 ms. That wait started when the queue reached the gap, not when the packets behind it arrived, so two losses close together cost two waits back to back. It now starts when the gap is first known.
+- **Fix: a video packet arriving just after that wait was thrown away** and counted as lost, even if its frame was still being built. It's passed on now. Older frames and duplicate units are still ignored by the receiver.
+- **Fix: a control message the PS5 resent was never acknowledged again**, so it kept resending it. It's acknowledged now.
+
+**Engine**
+- **Fix: frame pacing could show a damaged frame without Smart recovery checking it.** This happened when a newer frame replaced the held one during the pacing wait. Smart recovery now checks that frame too.
+- **Fix: output lines from different threads could run together**, which made a quit reason or a stats line unreadable to PSRelay. Each line is now written in one go.
+- **Fix: opening the Control Center didn't release a held stick or trigger**, so the character kept moving until some input changed. The game now gets an idle controller the moment the menu opens, and the real one back when it closes.
+- **Fix: a normal end could be reported as a crash.** A later error could overwrite the exit code of a stream that had ended normally, and PSRelay would then reconnect. The first reason now sets both the quit message and the exit code.
+
+**App**
+- **Fix: pressing End Stream during a Reconnect could bring the stream back.**
+- **Fix: the frame-rate grade counted the connecting time as 0 fps.** A 6-minute PSN stream could get a lower grade and a false "Frames were dropped" tip. The averages and minimum now use only the time with a picture.
+- **The summary grades against the settings in use after a Control Center change and Reconnect**, not the ones the stream started with.
+- **Fix: deleting an `exp_*` key from config.json didn't end that experiment.** The key now goes back to its default.
+- **No disk or interface work while streaming.**
+  - Control Center changes (each volume step, for example) are kept in memory and saved once, when the stream ends.
+  - The first-frame save no longer runs on the thread that reads the engine's output.
+
 ## v1.55
 
 Fixes from a code audit, each one checked against the source. None of them has been measured on a stream yet.

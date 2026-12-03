@@ -630,10 +630,9 @@ class StreamSession:
                 self._t0 = None  # connected: stop timing
                 if self.cfg.cc_hints_shown < self.CC_HINT_STREAMS:  # this stream showed the hint
                     self.cfg.cc_hints_shown += 1
-                    try:
-                        self.cfg.save()
-                    except OSError:
-                        pass
+                    # Not on this thread: it drains the engine's output, and a
+                    # stall here would stall the stream.
+                    threading.Thread(target=self._save_quietly, daemon=True).start()
         # PSRelay's engine says what it's doing while connecting through PSN.
         if line.startswith("STATUS ") and self.watchdog and self.watchdog.status.state == State.STARTING:
             self._step(4, line[7:].strip())
@@ -683,6 +682,12 @@ class StreamSession:
         """The user picked a resolution in the Control Center (applies at the next Reconnect)."""
         self._res_chosen = True
 
+    def _save_quietly(self) -> None:
+        try:
+            self.cfg.save()
+        except OSError:
+            pass
+
     def reconnect(self) -> None:
         """Manual reconnect from the Control Center (also applies new settings)."""
         if self.watchdog is None:
@@ -711,7 +716,15 @@ class StreamSession:
             kill_tree(old)
             if self.mode == "away":
                 time.sleep(self.PSN_SETTLE_S)  # let the PS5 close the old PSN session first
-        wd.start()
+        # End Stream pressed during those seconds wins: never start it again
+        # (wd.start() clears the "ended by the user" flag).
+        if self._cancelled.is_set():
+            return
+        s = self._stream()  # the report grades against what now streams
+        self.report.settings.update({"resolution": s.resolution, "fps": s.fps,
+                                     "bitrate_mbps": s.bitrate_mbps, "upscale_to": s.upscale_to})
+        if not wd.start_unless_stopped():
+            return
         if wd._thread is None or not wd._thread.is_alive():
             wd.run_in_background()
 

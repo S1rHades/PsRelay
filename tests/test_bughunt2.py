@@ -1,0 +1,85 @@
+"""v1.56 fixes from the second bug hunt (Python side, plus source checks of
+the engine fixes, which build only on Windows)."""
+
+import json
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_end_stream_during_a_reconnect_is_not_undone():
+    from psrelay.core.config import WatchdogSettings
+    from psrelay.core.watchdog import Watchdog
+    spawned = []
+    wd = Watchdog(WatchdogSettings(), launch=lambda: spawned.append(1) or object(), kill=lambda h: None)
+    wd.stop_by_user()
+    assert wd.start_unless_stopped() is False and spawned == []
+    wd2 = Watchdog(WatchdogSettings(), launch=lambda: spawned.append(1) or object(), kill=lambda h: None)
+    assert wd2.start_unless_stopped() is True and spawned == [1]
+
+
+def test_frame_rate_grade_ignores_the_seconds_before_the_picture():
+    from psrelay.core.report import StreamReport
+    r = StreamReport("PS5", engine="psrelay", settings={"fps": 60, "bitrate_mbps": 30, "resolution": 1080, "codec": "h265"})
+    r.on_watchdog("starting", "Connecting", 0, 0)
+    for _ in range(10):  # a PSN connect: STATS on a timer, no picture yet
+        r.feed_line("STATS fps=0.0 mbps=0.0 loss=0.0000 lost=0 rtt_ms=0 decode=hw res=0x0 draw_ms=0.0 pacing_ms=0.0")
+    r.feed_line("FIRST_FRAME 1920x1080 decode=hw")
+    for _ in range(60):
+        r.feed_line("STATS fps=59.9 mbps=28.0 loss=0.0010 lost=0 rtt_ms=30 decode=hw res=1920x1080 draw_ms=6.0 pacing_ms=1.0")
+    r.user_stopped = True
+    r.on_watchdog("stopped", "Stream ended", 0, 0)
+    s = r.summary()
+    assert s["fps_avg"] == 59.9 and s["fps_min"] == 59.9   # was 51.4 and 0
+    assert s["draw_ms"] == 6.0 and s["pacing_ms"] == 1.0
+    assert s["grade"] == "Excellent"
+
+
+def test_a_removed_experiment_key_ends_the_experiment(tmp_path):
+    from psrelay.core.config import AppConfig
+    p = tmp_path / "config.json"
+    cfg = AppConfig()
+    cfg.stream.exp_launch_rtt_ms = 2
+    cfg.save(p)
+    d = json.loads(p.read_text(encoding="utf-8"))
+    del d["stream"]["exp_launch_rtt_ms"]  # the A/B test is over
+    p.write_text(json.dumps(d), encoding="utf-8")
+    cfg.save(p)                           # e.g. a volume change in the open app
+    assert cfg.stream.exp_launch_rtt_ms == 0
+    assert json.loads(p.read_text(encoding="utf-8"))["stream"]["exp_launch_rtt_ms"] == 0
+
+
+def test_control_center_changes_are_saved_at_the_end_of_the_stream_not_during_it():
+    src = (ROOT / "psrelay" / "ui" / "app.py").read_text(encoding="utf-8")
+    cc = src[src.index('if kind != "CCSET"'):src.index("def toggle_overlay")]
+    # streaming: marked, then return before any save or UI push
+    assert cc.index("self._cfg_dirty = True") < cc.index("self.cfg.save()")
+    assert "self._save_cc_changes()" in src
+    run = (ROOT / "psrelay" / "core" / "runner.py").read_text(encoding="utf-8")
+    ff = run[run.index('if line.startswith("FIRST_FRAME")'):run.index("PSRelay's engine says what it's doing")]
+    assert "self.cfg.save()" not in ff and "_save_quietly" in ff  # not on the log-pump thread
+
+
+ENGINE = (ROOT / "engine" / "psrelay_engine.c").read_text(encoding="utf-8")
+
+
+def test_engine_judges_a_frame_taken_while_pacing():
+    pacing = ENGINE[ENGINE.index("ChiakiFfmpegFrame newer = take_latest();"):]
+    pacing = pacing[:pacing.index("if(frames_rendered == 0)")]
+    assert "hold_decide(&fhold, taken_damaged" in pacing and "frames_hidden++" in pacing
+
+
+def test_engine_writes_each_output_line_in_one_locked_call():
+    say = re.search(r"static void say\(const char \*fmt, \.\.\.\)\n\{.*?\n\}", ENGINE, re.S).group(0)
+    assert "AcquireSRWLockExclusive" in say and "fwrite(buf" in say and "vfprintf(stdout" not in say
+
+
+def test_engine_exit_code_follows_the_first_quit_reason():
+    q = re.search(r"static void engine_quit\(int code, const char \*text\)\n\{.*?\n\}", ENGINE, re.S).group(0)
+    assert "if(!exit_code)" not in q
+    assert q.index("atomic_exchange(&said, true)") < q.index("exit_code = code")
+
+
+def test_engine_sends_the_pad_when_the_control_center_opens_or_closes():
+    assert "bool nav_flip = nav_mode != nav_sent;" in ENGINE and "if(nav_flip)\n\t\t\tchanged = true;" in ENGINE

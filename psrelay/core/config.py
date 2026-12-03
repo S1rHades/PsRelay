@@ -304,14 +304,13 @@ class AppConfig:
             return
         if not isinstance(st, dict):
             return
-        probe = StreamSettings()
+        probe = StreamSettings()  # a key not in the file: its default (the experiment ended)
         for k in EXPERIMENT_KEYS:
             if k in st:
                 setattr(probe, k, st[k])
         probe = probe.normalised()
         for k in EXPERIMENT_KEYS:
-            if k in st:
-                setattr(self.stream, k, getattr(probe, k))
+            setattr(self.stream, k, getattr(probe, k))
 
     def save(self, path: Path | None = None) -> None:
         path = path or app_dir() / "config.json"
