@@ -104,3 +104,10 @@ def test_control_center_blur_never_steps_the_upscaler_down():
 def test_engine_opts_out_of_power_throttling_at_start():
     main = ENGINE[ENGINE.index("int main(int argc, char **argv)\n{"):]
     assert main.index("no_power_throttling();") < main.index("chiaki_lib_init()")
+
+
+def test_control_center_fonts_are_made_once_not_per_draw():
+    import re
+    ENGINE2 = (ROOT / "engine" / "psrelay_engine.c").read_text(encoding="utf-8")
+    g = re.search(r"static void cc_glyphs\(const CcDraw \*d, HDC dc\)\n\{.*?\n\}", ENGINE2, re.S).group(0)
+    assert "CreateFontW" not in g and "DeleteObject(font)" not in g and "cc_font(" in g

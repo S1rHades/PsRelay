@@ -16,6 +16,7 @@ What it changes:
   - The rhythm now follows the frames' own schedule. On a steady network there's no wait, as the setting always meant.
 - **Fix: jitter was measured on the wrong clock.** It used the time the render thread woke up, which also includes its own present and vsync stalls. That inflated the jitter in the overlay and the pacing buffer above. It now uses when each picture arrived from the network.
 - **Fix: drawing the Control Center's blur could permanently lower upscaling.** The menu draws the picture blurred in four passes, and that time counted as the upscaler being too slow. About 3 s in the menu on a weak graphics chip could step FSR down for the rest of the stream. The menu's drawing no longer counts.
+- **The Control Center's text is lighter to draw.** While the menu is open it redraws every second (live stats) and on each key press, and each redraw made and threw away a Windows font for every text item and icon. Fonts are now made once and reused.
 - **The engine opts out of Windows power throttling ("efficiency mode").** Windows 11 can run a background or battery-powered process on slower cores with coarse timers. Only the render thread was protected; the network, decode and sound threads weren't.
 
 ## v1.56

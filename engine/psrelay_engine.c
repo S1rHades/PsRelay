@@ -1832,15 +1832,38 @@ static const wchar_t *cc_icon_glyph(const wchar_t *name)
 
 // Text and icons: drawn white-on-black with GDI into a small bitmap, whose
 // brightness is how much of each pixel the glyphs cover.
+// The Control Center's fonts, made once per size/weight/face (v1.57): it is
+// redrawn every second while open and on each key press, and made a new
+// Windows font for every text item and icon each time. Render thread only.
+static HFONT cc_font(int px, bool bold, bool icon)
+{
+	static struct { int px; bool bold, icon; HFONT f; } cache[32];
+	static int n, next;
+	for(int i = 0; i < n; i++)
+		if(cache[i].px == px && cache[i].bold == bold && cache[i].icon == icon)
+			return cache[i].f;
+	HFONT f = CreateFontW(-px, 0, 0, 0, bold ? FW_SEMIBOLD : FW_NORMAL, FALSE, FALSE, FALSE,
+			DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH,
+			icon ? L"Segoe MDL2 Assets" : L"Segoe UI");
+	if(!f)
+		return NULL;
+	int slot = n < 32 ? n++ : (next++ % 32); // full (window resized many times): reuse the oldest
+	if(cache[slot].f) // (a new slot is empty; a reused one held a font not selected anywhere)
+		DeleteObject(cache[slot].f);
+	cache[slot].px = px;
+	cache[slot].bold = bold;
+	cache[slot].icon = icon;
+	cache[slot].f = f;
+	return f;
+}
+
 static void cc_glyphs(const CcDraw *d, HDC dc)
 {
 	bool icon = d->kind == CC_ICON;
 	const wchar_t *text = icon ? cc_icon_glyph(d->text) : d->text;
 	if(!text[0])
 		return;
-	HFONT font = CreateFontW(-(int)(d->size + 0.5f), 0, 0, 0, d->bold ? FW_SEMIBOLD : FW_NORMAL, FALSE, FALSE, FALSE,
-			DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH,
-			icon ? L"Segoe MDL2 Assets" : L"Segoe UI");
+	HFONT font = cc_font((int)(d->size + 0.5f), d->bold, icon);
 	if(!font)
 		return;
 	HGDIOBJ oldf = SelectObject(dc, font);
@@ -1896,8 +1919,7 @@ static void cc_glyphs(const CcDraw *d, HDC dc)
 	}
 	if(bmp)
 		DeleteObject(bmp);
-	SelectObject(dc, oldf);
-	DeleteObject(font);
+	SelectObject(dc, oldf); // (the font is kept: cc_font's cache)
 }
 
 // Render thread: draw the menu again if anything changed, and upload it.
