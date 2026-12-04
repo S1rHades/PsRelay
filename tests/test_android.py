@@ -95,3 +95,12 @@ def test_windows_updater_ignores_the_apk():
     from psrelay.core import updater
 
     assert not updater.ASSET_RE.match("PSRelay-v1.63-androidtv.apk")
+
+
+def test_no_class_name_in_xml_is_relative_to_the_app_id():
+    # The app ID (io.psrelay.tv) differs from the code's package
+    # (com.metallic.chiaki), so ".main.X" in a layout resolves to the wrong
+    # class and crashes on start (caught by CI's start-up test, v1.63).
+    for xml in (SRC / "res").rglob("*.xml"):
+        text = read(xml)
+        assert not re.search(r'(layout_behavior|android:fragment|class)="\.', text), xml
