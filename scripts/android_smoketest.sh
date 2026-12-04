@@ -29,6 +29,9 @@ if ! grep -q "libchiaki-jni loaded: " logcat.txt; then
 	exit 1
 fi
 grep "libchiaki-jni loaded: " logcat.txt | tail -1
-# PSRelay's libchiaki fixes are compiled in (patch_libchiaki.py's congestion hold).
-unzip -p "$APK" lib/x86_64/libchiaki-jni.so | strings | grep -q "psrelay_loss_held" || { echo "libchiaki-jni.so lacks PSRelay's patches"; exit 1; }
+# PSRelay's libchiaki fixes are compiled in (a log line patch_libchiaki.py adds).
+# (Through a file: grep -q quitting early would break the pipe under pipefail.)
+unzip -p "$APK" lib/x86_64/libchiaki-jni.so > libchiaki-jni.so
+strings libchiaki-jni.so > libchiaki-strings.txt
+grep -c "PSRelay: launch spec" libchiaki-strings.txt > /dev/null || { echo "libchiaki-jni.so lacks PSRelay's patches"; exit 1; }
 echo "PSRelay started (pid $PID) with libchiaki-jni.so loaded"

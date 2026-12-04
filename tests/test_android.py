@@ -23,7 +23,8 @@ def test_the_apk_uses_psrelays_patched_libchiaki():
     ref = re.search(r'CHIAKI_REF="\$\{CHIAKI_REF:-(v[\d.]+)\}"', script).group(1)
     assert ref in engine
     # The start-up test checks the patches are really in the library.
-    assert "psrelay_loss_held" in read(ROOT / "scripts" / "android_smoketest.sh")
+    assert "PSRelay: launch spec" in read(ROOT / "scripts" / "android_smoketest.sh")
+    assert "PSRelay: launch spec" in read(ROOT / "scripts" / "patch_libchiaki.py")
 
 
 def test_app_identity_and_tv_launcher():
