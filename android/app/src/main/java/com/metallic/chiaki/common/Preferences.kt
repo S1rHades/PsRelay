@@ -41,12 +41,14 @@ class Preferences(context: Context)
 
 	companion object
 	{
-		val resolutionDefault = Resolution.RES_720P
+		// PSRelay: 1080p, 60 fps, H.265 at 40 Mbps out of the box, as on Windows.
+		val resolutionDefault = Resolution.RES_1080P
 		val resolutionAll = Resolution.values()
 		val fpsDefault = FPS.FPS_60
 		val fpsAll = FPS.values()
 		val codecDefault = Codec.CODEC_H265
 		val codecAll = Codec.values()
+		const val bitrateDefault = 40000
 	}
 
 	private val sharedPreferences = PreferenceManager.getDefaultSharedPreferences(context)
@@ -118,7 +120,7 @@ class Preferences(context: Context)
 	var bitrate
 		get() = sharedPreferences.getInt(bitrateKey, 0).let { if(it == 0) null else validateBitrate(it) }
 		set(value) { sharedPreferences.edit().putInt(bitrateKey, if(value != null) validateBitrate(value) else 0).apply() }
-	val bitrateAuto get() = videoProfileDefaultBitrate.bitrate
+	val bitrateAuto get() = bitrateDefault
 	private val _bitrateAutoFlow by lazy { MutableStateFlow(bitrateAuto) }
 	val bitrateAutoFlow: StateFlow<Int> get() = _bitrateAutoFlow.asStateFlow()
 
@@ -129,7 +131,7 @@ class Preferences(context: Context)
 		}  ?: codecDefault
 		set(value) { sharedPreferences.edit().putString(codecKey, value.value).apply() }
 
-	private val videoProfileDefaultBitrate get() = ConnectVideoProfile.preset(resolution.preset, fps.preset, codec.codec)
+	private val videoProfileDefaultBitrate get() = ConnectVideoProfile.preset(resolution.preset, fps.preset, codec.codec).copy(bitrate = bitrateDefault)
 	val videoProfile get() = videoProfileDefaultBitrate.let {
 		val bitrate = bitrate
 		if(bitrate == null)

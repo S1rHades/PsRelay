@@ -2,6 +2,7 @@ package com.metallic.chiaki.session
 
 import android.content.Context
 import android.hardware.*
+import android.util.Log
 import android.view.*
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleObserver
@@ -120,8 +121,30 @@ class StreamInput(val context: Context, val preferences: Preferences)
 		controllerStateChangedCallback?.let { it(controllerState) }
 	}
 
+	// PSRelay: what Android reports for each controller, once, so a log from
+	// real hardware shows how a DualSense or the Shield controller is mapped.
+	private val describedDevices = mutableSetOf<Int>()
+	var lastControllerName: String? = null
+		private set
+
+	private fun describe(device: InputDevice?)
+	{
+		if(device == null || device.isVirtual)
+			return
+		if(device.sources and (InputDevice.SOURCE_GAMEPAD or InputDevice.SOURCE_JOYSTICK) == 0)
+			return
+		lastControllerName = device.name
+		if(!describedDevices.add(device.id))
+			return
+		val axes = device.motionRanges.joinToString(" ") {
+			"${MotionEvent.axisToString(it.axis)}[${it.min},${it.max}]"
+		}
+		Log.i("PSRelay", "controller \"${device.name}\" vendor=0x%04x product=0x%04x axes: %s".format(device.vendorId, device.productId, axes))
+	}
+
 	fun dispatchKeyEvent(event: KeyEvent): Boolean
 	{
+		describe(event.device)
 		//Log.i("StreamSession", "key event $event")
 		if(event.action != KeyEvent.ACTION_DOWN && event.action != KeyEvent.ACTION_UP)
 			return false
@@ -134,6 +157,31 @@ class StreamInput(val context: Context, val preferences: Preferences)
 			}
 			KeyEvent.KEYCODE_BUTTON_R2 -> {
 				keyControllerState.r2State = if(event.action == KeyEvent.ACTION_DOWN) UByte.MAX_VALUE else 0U
+				return true
+			}
+		}
+
+		// PSRelay: the D-pad on controllers that send it as keys, not as a hat
+		// axis (the hat is read in onGenericMotionEvent). Only from a gamepad,
+		// so a TV remote's D-pad doesn't press buttons on the PS5.
+		val gamepadDpad = event.source and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD
+		if(gamepadDpad)
+		{
+			val dpadMask: UInt = when(event.keyCode)
+			{
+				KeyEvent.KEYCODE_DPAD_LEFT -> ControllerState.BUTTON_DPAD_LEFT
+				KeyEvent.KEYCODE_DPAD_RIGHT -> ControllerState.BUTTON_DPAD_RIGHT
+				KeyEvent.KEYCODE_DPAD_UP -> ControllerState.BUTTON_DPAD_UP
+				KeyEvent.KEYCODE_DPAD_DOWN -> ControllerState.BUTTON_DPAD_DOWN
+				else -> 0U
+			}
+			if(dpadMask != 0U)
+			{
+				keyControllerState.buttons = if(event.action == KeyEvent.ACTION_DOWN)
+					keyControllerState.buttons or dpadMask
+				else
+					keyControllerState.buttons and dpadMask.inv()
+				controllerStateUpdated()
 				return true
 			}
 		}
@@ -177,6 +225,7 @@ class StreamInput(val context: Context, val preferences: Preferences)
 	{
 		if(event.source and InputDevice.SOURCE_CLASS_JOYSTICK != InputDevice.SOURCE_CLASS_JOYSTICK)
 			return false
+		describe(event.device)
 		fun Float.signedAxis() = (this * Short.MAX_VALUE).toInt().toShort()
 		fun Float.unsignedAxis() = (this * UByte.MAX_VALUE.toFloat()).toUInt().toUByte()
 		motionControllerState.leftX = event.getAxisValue(MotionEvent.AXIS_X).signedAxis()

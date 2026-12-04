@@ -169,6 +169,8 @@ class StreamActivity : AppCompatActivity()
 	override fun onDestroy()
 	{
 		super.onDestroy()
+		uiVisibilityHandler.removeCallbacks(openMenuRunnable)
+		streamMenu?.dismiss()
 		controlsJob?.cancel()
 	}
 
@@ -344,7 +346,66 @@ class StreamActivity : AppCompatActivity()
 
 	private fun adjustStreamViewAspect() = adjustSurfaceViewAspect()
 
-	override fun dispatchKeyEvent(event: KeyEvent) = viewModel.input.dispatchKeyEvent(event) || super.dispatchKeyEvent(event)
+	// PSRelay: the in-stream menu. Hold Options (0.6 s, as on Windows) or press
+	// Back on the Shield remote; a short Options press still reaches the PS5.
+	private val openMenuRunnable = Runnable {
+		// The PS5 shouldn't see Options held down while the menu is open.
+		viewModel.input.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BUTTON_START))
+		showStreamMenu()
+	}
+	private var menuPrompts = ButtonPrompts.XBOX
+
+	override fun dispatchKeyEvent(event: KeyEvent): Boolean
+	{
+		event.device?.let { menuPrompts = ButtonPrompts.forDevice(it) }
+		when(event.keyCode)
+		{
+			KeyEvent.KEYCODE_BUTTON_START -> {
+				if(event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0)
+					uiVisibilityHandler.postDelayed(openMenuRunnable, StreamMenu.HOLD_MS)
+				else if(event.action == KeyEvent.ACTION_UP)
+					uiVisibilityHandler.removeCallbacks(openMenuRunnable)
+			}
+			KeyEvent.KEYCODE_BACK -> {
+				if(event.action == KeyEvent.ACTION_UP && !event.isCanceled)
+					showStreamMenu()
+				return true
+			}
+		}
+		return viewModel.input.dispatchKeyEvent(event) || super.dispatchKeyEvent(event)
+	}
+
+	@Deprecated("Back opens the stream menu instead of ending the stream")
+	override fun onBackPressed() = showStreamMenu()
+
+	private var streamMenu: androidx.appcompat.app.AlertDialog? = null
+
+	private fun showStreamMenu()
+	{
+		if(streamMenu?.isShowing == true || dialog != null)
+			return
+		val menu = StreamMenu(this, menuPrompts)
+		val dialog = MaterialAlertDialogBuilder(this)
+			.setTitle(viewModel.input.lastControllerName?.let { getString(R.string.psrelay_stream_menu_title_controller, it) }
+				?: getString(R.string.psrelay_stream_menu_title))
+			.setAdapter(menu.adapter, null)
+			.setOnDismissListener { streamMenu = null }
+			.create()
+		dialog.show()
+		dialog.listView.setOnItemClickListener { _, _, position, _ ->
+			when(menu.choose(position))
+			{
+				StreamMenu.Choice.BACK_TO_GAME -> dialog.dismiss()
+				StreamMenu.Choice.RECONNECT -> { dialog.dismiss(); reconnect() }
+				StreamMenu.Choice.END_STREAM -> { dialog.dismiss(); finish() }
+				StreamMenu.Choice.ARMED -> {}
+			}
+		}
+		dialog.listView.setSelection(0)
+		dialog.listView.requestFocus()
+		streamMenu = dialog
+	}
+
 	override fun onGenericMotionEvent(event: MotionEvent) = viewModel.input.onGenericMotionEvent(event) || super.onGenericMotionEvent(event)
 }
 

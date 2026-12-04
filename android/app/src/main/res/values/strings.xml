@@ -121,4 +121,11 @@
     <string name="preferences_fps_key">stream_fps</string>
     <string name="preferences_bitrate_key">stream_bitrate</string>
     <string name="preferences_codec_key">stream_codec</string>
+    <string name="psrelay_stream_menu_title">PSRelay</string>
+    <string name="psrelay_stream_menu_title_controller">PSRelay · %1$s</string>
+    <string name="psrelay_stream_menu_back_to_game">Back to game</string>
+    <string name="psrelay_stream_menu_reconnect">Reconnect</string>
+    <string name="psrelay_stream_menu_end">End stream</string>
+    <string name="psrelay_stream_menu_end_again">Press %1$s again to end the stream</string>
+    <string name="psrelay_stream_menu_back_hint">(%1$s)</string>
 </resources>
