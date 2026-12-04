@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
+#include <dlfcn.h>
 #include "video-decoder.h"
 
 #include <jni.h>
@@ -57,6 +58,37 @@ void android_chiaki_video_decoder_fini(AndroidChiakiVideoDecoder *decoder)
 	chiaki_mutex_fini(&decoder->codec_mutex);
 }
 
+// PSRelay: which decoder, and whether it accepted low latency, once per stream
+// in the log. These calls are Android 9+ and the app runs from Android 7, so
+// they're looked up at run time (the NDK hides them below minSdk at compile time).
+static void psrelay_log_decoder(AndroidChiakiVideoDecoder *decoder)
+{
+	typedef media_status_t (*GetNameFn)(AMediaCodec *, char **);
+	typedef void (*ReleaseNameFn)(AMediaCodec *, char *);
+	typedef AMediaFormat *(*GetInputFormatFn)(AMediaCodec *);
+	void *lib = dlopen("libmediandk.so", RTLD_NOW);
+	GetNameFn get_name = lib ? (GetNameFn)dlsym(lib, "AMediaCodec_getName") : NULL;
+	ReleaseNameFn release_name = lib ? (ReleaseNameFn)dlsym(lib, "AMediaCodec_releaseName") : NULL;
+	GetInputFormatFn get_input_format = lib ? (GetInputFormatFn)dlsym(lib, "AMediaCodec_getInputFormat") : NULL;
+	char *codec_name = NULL;
+	if(get_name && get_name(decoder->codec, &codec_name) != AMEDIA_OK)
+		codec_name = NULL;
+	int32_t low_latency = -1;
+	AMediaFormat *in_format = get_input_format ? get_input_format(decoder->codec) : NULL;
+	if(in_format)
+	{
+		AMediaFormat_getInt32(in_format, "low-latency", &low_latency);
+		AMediaFormat_delete(in_format);
+	}
+	CHIAKI_LOGI(decoder->log, "PSRelay video decoder: %s, %dx%d, low latency %s",
+			codec_name ? codec_name : "(name unknown)", decoder->target_width, decoder->target_height,
+			low_latency == 1 ? "on" : low_latency == 0 ? "off" : "not reported");
+	if(codec_name && release_name)
+		release_name(decoder->codec, codec_name);
+	if(lib)
+		dlclose(lib);
+}
+
 void android_chiaki_video_decoder_set_surface(AndroidChiakiVideoDecoder *decoder, JNIEnv *env, jobject surface)
 {
 	chiaki_mutex_lock(&decoder->codec_mutex);
@@ -101,6 +133,14 @@ void android_chiaki_video_decoder_set_surface(AndroidChiakiVideoDecoder *decoder
 	AMediaFormat_setString(format, AMEDIAFORMAT_KEY_MIME, mime);
 	AMediaFormat_setInt32(format, AMEDIAFORMAT_KEY_WIDTH, decoder->target_width);
 	AMediaFormat_setInt32(format, AMEDIAFORMAT_KEY_HEIGHT, decoder->target_height);
+	// PSRelay: decode for the lowest latency, as the Windows engine does.
+	// "low-latency" (Android 11+) makes the decoder hand each frame out as soon
+	// as it's decoded instead of holding a few back; "priority" 0 is realtime;
+	// a high "operating-rate" keeps the decoder clocked up between frames.
+	// Older Android and decoders ignore keys they don't know.
+	AMediaFormat_setInt32(format, "low-latency", 1);
+	AMediaFormat_setInt32(format, "priority", 0);
+	AMediaFormat_setInt32(format, "operating-rate", 32767);
 
 	media_status_t r = AMediaCodec_configure(decoder->codec, format, decoder->window, NULL, 0);
 	if(r != AMEDIA_OK)
@@ -109,6 +149,8 @@ void android_chiaki_video_decoder_set_surface(AndroidChiakiVideoDecoder *decoder
 		AMediaFormat_delete(format);
 		goto error_codec;
 	}
+
+	psrelay_log_decoder(decoder);
 
 	r = AMediaCodec_start(decoder->codec);
 	AMediaFormat_delete(format);

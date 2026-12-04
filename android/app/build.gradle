@@ -18,6 +18,10 @@ def chiakiVersionMinor = grepVersionComponent(rootCMakeListsContent, "CHIAKI_VER
 def chiakiVersionPatch = grepVersionComponent(rootCMakeListsContent, "CHIAKI_VERSION_PATCH")
 def chiakiVersion = "$chiakiVersionMajor.$chiakiVersionMinor.$chiakiVersionPatch"
 println("Determined Chiaki Version: $chiakiVersion")
+// PSRelay's version (psrelay/__version__, passed by scripts/build_android.sh): 1.63 -> versionCode 163.
+def psrelayVersion = project.findProperty("psrelayVersion") ?: "0.0"
+def psrelayParts = psrelayVersion.tokenize(".")
+def psrelayVersionCode = (psrelayParts[0] as int) * 100 + (psrelayParts.size() > 1 ? psrelayParts[1] as int : 0)
 
 android {
     namespace "com.metallic.chiaki"
@@ -25,11 +29,11 @@ android {
     ndkVersion "28.2.13676358"
 
     defaultConfig {
-        applicationId "com.metallic.chiaki"
+        applicationId "io.psrelay.tv" // PSRelay (the code keeps chiaki's package: its JNI names depend on it)
         minSdk 24
         targetSdk 35
-        versionCode 12
-        versionName chiakiVersion
+        versionCode psrelayVersionCode
+        versionName psrelayVersion
         externalNativeBuild {
             cmake {
                 arguments "-DCHIAKI_ENABLE_TESTS=OFF",
@@ -54,6 +58,7 @@ android {
 
     buildFeatures {
         viewBinding true
+        buildConfig true
         prefab true
     }
 
