@@ -1,0 +1,86 @@
+name: Android TV
+
+# PSRelay for Android TV (android/): the APK, built on the same patched
+# libchiaki as the Windows engine, with its JVM unit tests. Release.yml calls
+# this and won't publish unless it passes.
+#
+# Signing: with the repository secrets ANDROID_KEYSTORE_B64 (the keystore,
+# base64) and ANDROID_KEYSTORE_PASSWORD, the APK is a signed release build
+# (PSRelay-vX.Y-androidtv.apk) that later releases install over. Without them
+# it's a debug build (PSRelay-vX.Y-androidtv-debug.apk).
+on:
+  push:
+    branches: [main]
+    paths: ["android/**", "scripts/build_android.sh", "scripts/android_smoketest.sh", "scripts/patch_libchiaki.py", ".github/workflows/android.yml"]
+  workflow_dispatch:
+  workflow_call:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Tools libchiaki's build needs (protoc, nanopb's python protobuf)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q protobuf-compiler
+          python -m pip install -q protobuf
+      - name: Android SDK parts
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            "platforms;android-35" "build-tools;35.0.0" "ndk;28.2.13676358" "cmake;3.22.1" > /dev/null
+      - name: Signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASSWORD" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/psrelay-release.jks"
+            {
+              echo "ANDROID_KEYSTORE=$RUNNER_TEMP/psrelay-release.jks"
+              echo "ANDROID_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+              echo "ANDROID_KEY_ALIAS=psrelay"
+              echo "ANDROID_KEY_PASSWORD=$KEYSTORE_PASSWORD"
+            } >> "$GITHUB_ENV"
+            echo "Signed release build."
+          else
+            echo "::warning::No signing secrets: building a debug APK. A later signed APK can't install over it."
+          fi
+      - name: Build and test the APK
+        run: bash scripts/build_android.sh
+      # Install and start it on an emulator (no PS5 there): it must start and
+      # load PSRelay's libchiaki, or nothing is uploaded and no release goes out.
+      - name: Enable KVM for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Start-up test on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect
+          disable-animations: true
+          script: bash scripts/android_smoketest.sh "$(ls dist/*.apk | head -1)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-logcat
+          path: logcat.txt
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: dist/*.apk
+          if-no-files-found: error

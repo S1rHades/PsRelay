@@ -10,6 +10,12 @@ on:
   workflow_dispatch:
 
 jobs:
+  # libchiaki's patches are shared with the Android TV app, so its build,
+  # tests and start-up test run here too.
+  android:
+    uses: ./.github/workflows/android.yml
+    secrets: inherit
+
   engine:
     runs-on: windows-latest
     steps:

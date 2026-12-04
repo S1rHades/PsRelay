@@ -1,6 +1,7 @@
 name: Release
 
-# Publishes a GitHub Release (v1.0, v1.1, v1.2 ...) with the Windows build.
+# Publishes a GitHub Release (v1.0, v1.1, v1.2 ...) with the Windows build
+# and the Android TV APK.
 #
 # Triggers:
 #   * a push to main that changes psrelay/__init__.py (i.e. a version bump)
@@ -23,7 +24,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # The Android TV APK (built and start-up tested on Linux). The release
+  # can't publish unless it passes.
+  android:
+    uses: ./.github/workflows/android.yml
+    secrets: inherit
+
   release:
+    needs: android
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -103,12 +111,26 @@ jobs:
           # The in-app updater refuses a download that doesn't match this checksum.
           $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLower()
           Set-Content -NoNewline -Encoding ascii -Path "$zip.sha256" -Value "$hash  $zip"
+      - name: Android TV APK
+        if: steps.ver.outputs.exists == 'false'
+        uses: actions/download-artifact@v4
+        with:
+          name: android-apk
+          path: android-apk
+      - name: Check the APK's version
+        if: steps.ver.outputs.exists == 'false'
+        shell: pwsh
+        run: |
+          $apk = Get-ChildItem android-apk/*.apk | Select-Object -First 1
+          if (-not $apk -or $apk.Name -notlike "PSRelay-${{ steps.ver.outputs.tag }}-androidtv*.apk") { throw "No Android TV APK for ${{ steps.ver.outputs.tag }}: $($apk.Name)" }
+          $hash = (Get-FileHash -Algorithm SHA256 $apk.FullName).Hash.ToLower()
+          Set-Content -NoNewline -Encoding ascii -Path "$($apk.FullName).sha256" -Value "$hash  $($apk.Name)"
       - name: Release notes from CHANGELOG.md
         if: steps.ver.outputs.exists == 'false'
         shell: pwsh
         run: |
           python scripts/changelog_section.py "${{ steps.ver.outputs.tag }}" body.md
-          $intro = "> **Install:** download ``PSRelay-${{ steps.ver.outputs.tag }}-win64.zip``, right-click it, choose **Extract All**, then run ``PSRelay.exe`` from the extracted folder. Running it from inside the zip fails with *Failed to load Python DLL*.`n`n"
+          $intro = "> **Install:** download ``PSRelay-${{ steps.ver.outputs.tag }}-win64.zip``, right-click it, choose **Extract All**, then run ``PSRelay.exe`` from the extracted folder. Running it from inside the zip fails with *Failed to load Python DLL*.`n>`n> **Android TV (NVIDIA Shield):** install the ``-androidtv.apk`` with the Downloader app or ``adb install``. Later updates are offered inside the app.`n`n"
           Set-Content -Path release-notes.md -Value ($intro + (Get-Content -Raw body.md)) -Encoding utf8
       - uses: softprops/action-gh-release@v2
         if: steps.ver.outputs.exists == 'false'
@@ -122,3 +144,5 @@ jobs:
             PSRelay-${{ steps.ver.outputs.tag }}-win64.zip
             PSRelay-${{ steps.ver.outputs.tag }}-win64.zip.sha256
             parts/*
+            android-apk/*.apk
+            android-apk/*.apk.sha256

@@ -57,6 +57,10 @@ class MainActivity : AppCompatActivity()
 
 		setupBackNavigation()
 
+		// PSRelay: offer a newer release from GitHub, once per start.
+		if(savedInstanceState == null)
+			com.metallic.chiaki.update.UpdateCheck.checkOnStart(this)
+
 		viewModel = ViewModelProvider(this, viewModelFactory { MainViewModel(getDatabase(this), Preferences(this)) })
 			.get(MainViewModel::class.java)
 

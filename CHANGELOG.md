@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.63
+
+**PSRelay for Android TV (NVIDIA Shield), first version**
+- A new download next to the Windows zip: `PSRelay-v1.63-androidtv.apk`. Install it on the Shield with the Downloader app or `adb install`. Later versions are offered inside the app, and Android asks once to let PSRelay install them.
+- It streams a PS5 on your home network. Pair it once with the PS5's PIN: **Sign in to PSN** on the pairing screen fills in your account ID (Sony's own sign-in page; PSRelay keeps only your account ID and online ID, no password or token). Typing the account ID by hand still works.
+- It runs on the same libchiaki as Windows, with all of PSRelay's fixes, including v1.61's steadier bitrate.
+- Out of the box: 1080p, 60 fps, H.265 at 40 Mbps, as on Windows. The video decoder asks for low-latency mode and logs whether it got it.
+- **In a stream:** hold Options (0.6 s) or press Back for a menu: Back to game, Reconnect, End stream. End stream needs a second press. Back no longer ends the stream at once. A short Options press still goes to the PS5.
+- Menus show ✕/◯ for a PlayStation controller and A/B for others.
+- **Not in this version** (PXPlay has them; they come later): connecting through PSN away from home, the Control Center, smart frame recovery and stream reports. It's built from chiaki-ng's Android app, so its screens look like chiaki-ng's rather than PSRelay's Windows design for now.
+- **Not tried on a Shield yet:** CI builds the APK, runs its tests and starts it on an emulator (no PS5 there). The first real stream will show the decoder, the controller mapping and the latency.
+
 ## v1.62
 
 Not yet tried on a stream.
