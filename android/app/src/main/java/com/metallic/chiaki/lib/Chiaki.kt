@@ -80,6 +80,8 @@ private class ChiakiNative
 		init
 		{
 			System.loadLibrary("chiaki-jni")
+			// PSRelay: CI's start-up test (scripts/android_smoketest.sh) looks for this line.
+			android.util.Log.i("PSRelay", "libchiaki-jni loaded: " + errorCodeToString(0))
 		}
 		@JvmStatic external fun errorCodeToString(value: Int): String
 		@JvmStatic external fun quitReasonToString(value: Int): String

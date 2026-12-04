@@ -9,8 +9,6 @@ APK="$1"
 PKG=io.psrelay.tv
 
 adb wait-for-device
-adb root > /dev/null 2>&1 || true
-adb wait-for-device
 adb install -r "$APK"
 adb logcat -c
 adb shell am start -W -n "$PKG/com.metallic.chiaki.main.MainActivity"
@@ -23,11 +21,14 @@ if [ -z "$PID" ] || grep -E "FATAL EXCEPTION|UnsatisfiedLinkError" logcat.txt | 
 	grep -E -A20 "FATAL EXCEPTION|UnsatisfiedLinkError" logcat.txt | head -60 || true
 	exit 1
 fi
-# The home screen looks for consoles at once, through libchiaki.
-if ! adb shell cat "/proc/$PID/maps" | grep -q "libchiaki-jni.so"; then
-	echo "PSRelay is running but libchiaki-jni.so isn't loaded"
+# The home screen looks for consoles at once, through libchiaki: the app logs
+# once the library is loaded and a call into it has answered.
+if ! grep -q "libchiaki-jni loaded: " logcat.txt; then
+	echo "PSRelay is running but libchiaki-jni.so didn't load. PSRelay's log lines:"
+	grep -E "PSRelay|chiaki|Discovery" logcat.txt | tail -30 || true
 	exit 1
 fi
+grep "libchiaki-jni loaded: " logcat.txt | tail -1
 # PSRelay's libchiaki fixes are compiled in (patch_libchiaki.py's congestion hold).
 unzip -p "$APK" lib/x86_64/libchiaki-jni.so | strings | grep -q "psrelay_loss_held" || { echo "libchiaki-jni.so lacks PSRelay's patches"; exit 1; }
 echo "PSRelay started (pid $PID) with libchiaki-jni.so loaded"
