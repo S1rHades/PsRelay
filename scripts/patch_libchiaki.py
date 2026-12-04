@@ -549,13 +549,21 @@ FP_REPORT_NEW = ("\tuint64_t expected = frame_processor->units_source_expected +
                  "\t\texpected = received;\n"
                  "\tchiaki_packet_stats_push_generation")
 
-# 2. (v1.56 to v1.59 started a gap's 16 ms reorder wait from when the first
-#    packet behind it arrived, so a second gap right after a first got no wait
-#    at all. v1.60 is back to libchiaki's own timing, one full wait per gap: a
-#    packet held up a little longer than its neighbours (common through PSN)
-#    still makes it into its frame instead of costing a damaged frame and a
-#    quarter-second freeze.) Packets that arrive after their wait are counted,
-#    so the engine's STATS show whether waits are too short.
+# 2. The reorder wait (16 ms for a missing video packet) started when the
+#    queue reached the gap, not when the packets behind it arrived: in a burst
+#    several gaps cost 16 ms waits back to back, the queue backed up and whole
+#    frames were dropped and reported, and the PS5 answers a run of reports by
+#    lowering its bitrate for the rest of the stream (v1.60 tried libchiaki's
+#    timing again and got exactly that). Each packet carries its arrival time
+#    and a gap's wait starts at the first packet behind it. Packets that arrive
+#    after their wait are counted, so the engine's STATS show whether waits
+#    are too short.
+TK_ENTRY_OLD = "\tChiakiTakionAVPacket packet;\n} TakionAVPacketEntry;"
+TK_ENTRY_NEW = "\tChiakiTakionAVPacket packet;\n\tint64_t psrelay_arrived_us; /* PSRelay */\n} TakionAVPacketEntry;"
+TK_STAMP_OLD = "\tentry->buf_size = buf_size;\n\tentry->packet = packet;\n\n\tchiaki_reorder_queue_push(queue, packet.packet_index, entry);\n"
+TK_STAMP_NEW = ("\tentry->buf_size = buf_size;\n\tentry->packet = packet;\n"
+                "\tentry->psrelay_arrived_us = chiaki_time_now_monotonic_us(); /* PSRelay */\n"
+                "\n\tchiaki_reorder_queue_push(queue, packet.packet_index, entry);\n")
 TK_STRUCT_OLD = "\tbool enable_dualsense;\n} ChiakiTakion;"
 TK_STRUCT_NEW = ("\tbool enable_dualsense;\n"
                  "\tvolatile uint64_t psrelay_video_late; /* PSRelay: video packets that came after their reorder wait */\n"
@@ -567,7 +575,40 @@ TK_GAP_FN_NEW = (
     "{\n"
     "\t((ChiakiTakion *)cb_user)->psrelay_video_late++;\n"
     "\ttakion_av_overflow(seq_num, elem_user, cb_user);\n"
+    "}\n\n"
+    "/* PSRelay: a gap is known from when the first packet behind it arrived */\n"
+    "static int64_t psrelay_gap_since(ChiakiReorderQueue *queue, int64_t now)\n"
+    "{\n"
+    "\tfor(uint64_t i = 0; i < queue->count; i++)\n"
+    "\t{\n"
+    "\t\tuint64_t seq;\n"
+    "\t\tvoid *user;\n"
+    "\t\tif(chiaki_reorder_queue_peek(queue, i, &seq, &user))\n"
+    "\t\t{\n"
+    "\t\t\tint64_t t = ((TakionAVPacketEntry *)user)->psrelay_arrived_us;\n"
+    "\t\t\treturn t > 0 && t <= now ? t : now;\n"
+    "\t\t}\n"
+    "\t}\n"
+    "\treturn now;\n"
     "}\n\n" + TK_GAP_FN_OLD)
+TK_NEWGAP_OLD = ("\t\t\t\t// A genuinely new gap appeared; start a fresh timeout window.\n"
+                 "\t\t\t\t*head_wait_start_us = now;\n"
+                 "\t\t\t\t*head_wait_seq_num = queue->begin;\n"
+                 "\t\t\t\tbreak;\n")
+TK_NEWGAP_NEW = ("\t\t\t\t// A genuinely new gap appeared; start a fresh timeout window.\n"
+                 "\t\t\t\t*head_wait_start_us = psrelay_gap_since(queue, now); /* PSRelay: from when it was known */\n"
+                 "\t\t\t\t*head_wait_seq_num = queue->begin;\n")
+TK_FIRSTGAP_OLD = ("\t\tif(*head_wait_start_us == 0)\n"
+                   "\t\t{\n"
+                   "\t\t\t*head_wait_start_us = now;\n"
+                   "\t\t\t*head_wait_seq_num = queue->begin;\n"
+                   "\t\t\tbreak;\n"
+                   "\t\t}\n")
+TK_FIRSTGAP_NEW = ("\t\tif(*head_wait_start_us == 0)\n"
+                   "\t\t{\n"
+                   "\t\t\t*head_wait_start_us = psrelay_gap_since(queue, now); /* PSRelay: from when it was known */\n"
+                   "\t\t\t*head_wait_seq_num = queue->begin;\n"
+                   "\t\t}\n")
 
 # 3. A video packet that came just after that wait gave up was freed, and its
 #    frame counted it as lost in the report to the PS5 (and, if the frame was
@@ -615,7 +656,11 @@ def patch_net(src: Path) -> None:
     _replace_once(fp, FP_REPORT_OLD, FP_REPORT_NEW, "frame loss report")
     t = src / "lib" / "src" / "takion.c"
     _replace_once(src / "lib" / "include" / "chiaki" / "takion.h", TK_STRUCT_OLD, TK_STRUCT_NEW, "takion struct")
+    _replace_once(t, TK_ENTRY_OLD, TK_ENTRY_NEW, "AV packet entry")
+    _replace_once(t, TK_STAMP_OLD, TK_STAMP_NEW, "AV packet push")
     _replace_once(t, TK_GAP_FN_OLD, TK_GAP_FN_NEW, "AV queue flush")
+    _replace_once(t, TK_NEWGAP_OLD, TK_NEWGAP_NEW, "new reorder gap")
+    _replace_once(t, TK_FIRSTGAP_OLD, TK_FIRSTGAP_NEW, "first reorder gap")
     _replace_once(t, TK_LATE_SET_OLD, TK_LATE_SET_NEW, "video queue late packets")
     _replace_once(t, TK_DACK_OLD, TK_DACK_NEW, "data packet ack")
     _replace_once(src / "lib" / "include" / "chiaki" / "reorderqueue.h", RQ_H2_OLD, RQ_H2_NEW, "reorder queue late field")
@@ -623,7 +668,7 @@ def patch_net(src: Path) -> None:
     _replace_once(rq, RQ_INIT2_OLD, RQ_INIT2_NEW, "reorder queue late init")
     _replace_once(rq, RQ_LATE_OLD, RQ_LATE_NEW, "reorder queue late packet")
     _replace_once(rq, RQ_PEEK_OLD, RQ_PEEK_NEW, "reorder queue peek")
-    print("libchiaki: no pretend FEC loss; late video packets passed on and counted; resent data acked")
+    print("libchiaki: no pretend FEC loss; reorder waits from arrival; late video packets passed on and counted; resent data acked")
 
 
 # Live round trip (v1.60). libchiaki measures the round trip once, while
@@ -703,6 +748,68 @@ def patch_psn_wait(src: Path) -> None:
     print("libchiaki: PSN start waits 50 s per step; notifications logged")
 
 
+# Loss reports to the PS5 (4 Dec, v1.61). Every 200 ms libchiaki tells the
+# PS5 how many packets arrived and how many were lost, and the PS5 sets its
+# bitrate from that: a report with loss can cut it by about a quarter (x0.77
+# in every logged cut), and it only climbs back, about +20% every 80 s or so,
+# after minutes of reports with no loss at all (the logs, 28 Nov to 4 Dec).
+# Two cuts that shouldn't have happened:
+#  - v1.60, 4 Dec +78 s: a 2 s Wi-Fi hiccup, 38.8 -> 30.4 Mbps;
+#  - the same run +327 s, in menus: ~35 packets per report, so 4-7 lost
+#    packets read as 20% loss, 30.4 -> 23.3 Mbps.
+# A blip like that is already handled where it matters (error correction,
+# corrupt-frame reports and keyframes); it isn't congestion, and reporting it
+# costs the rest of the stream a quarter of its bitrate. So a report carries
+# loss only when it keeps going: more than 1% in 5 reports in a row (one
+# second). Then the PS5 is told in full and backs off as it should; anything
+# shorter is reported as no loss, which also lets its climb back start. The
+# engine still shows the loss measured (control->packet_loss is set before).
+CC_FN_OLD = "static void *congestion_control_thread_func(void *user)\n{\n"
+CC_FN_NEW = (
+    "/* PSRelay: reports in a row that measured more than 1% loss. One stream at a\n"
+    "   time; reset when it starts. */\n"
+    "static unsigned psrelay_lossy_windows;\n"
+    "/* PSRelay: reports with loss told as none (the engine's STATS loss_held) */\n"
+    "volatile long psrelay_loss_held;\n"
+    "\n"
+    "/* PSRelay: the loss to tell the PS5 for this window: all of it once loss has\n"
+    "   lasted a second (congestion), none for a blip. */\n"
+    "static uint64_t psrelay_report_loss(uint64_t received, uint64_t lost)\n"
+    "{\n"
+    "\tuint64_t total = received + lost;\n"
+    "\tif(total > 0 && lost * 100 > total)\n"
+    "\t\tpsrelay_lossy_windows++;\n"
+    "\telse\n"
+    "\t\tpsrelay_lossy_windows = 0;\n"
+    "\tif(psrelay_lossy_windows >= 5)\n"
+    "\t\treturn lost;\n"
+    "\tif(lost)\n"
+    "\t\tpsrelay_loss_held++;\n"
+    "\treturn 0;\n"
+    "}\n\n" + CC_FN_OLD)
+CC_GET_OLD = "\t\tpacket.received = (uint16_t)received;\n"
+CC_GET_NEW = (
+    "\t\t{\n"
+    "\t\t\t/* PSRelay: a blip isn't congestion: only lasting loss is reported */\n"
+    "\t\t\tuint64_t psrelay_sent = received + lost;\n"
+    "\t\t\tlost = psrelay_report_loss(received, lost);\n"
+    "\t\t\treceived = psrelay_sent - lost;\n"
+    "\t\t}\n" + CC_GET_OLD)
+CC_START_OLD = "\tcontrol->packet_loss = 0;\n"
+CC_START_NEW = CC_START_OLD + "\tpsrelay_lossy_windows = 0; /* PSRelay */\n\tpsrelay_loss_held = 0;\n"
+
+
+def patch_congestion(src: Path) -> None:
+    p = src / "lib" / "src" / "congestioncontrol.c"
+    if "psrelay_report_loss" in p.read_text(encoding="utf-8"):
+        print("loss reports already patched")
+        return
+    _replace_once(p, CC_FN_OLD, CC_FN_NEW, "congestion thread")
+    _replace_once(p, CC_GET_OLD, CC_GET_NEW, "congestion report")
+    _replace_once(p, CC_START_OLD, CC_START_NEW, "congestion start")
+    print("libchiaki: only loss that lasts a second is reported to the PS5")
+
+
 if __name__ == "__main__":
     patch_audio(Path(sys.argv[1]))
     patch_quality(Path(sys.argv[1]))
@@ -719,3 +826,4 @@ if __name__ == "__main__":
     patch_net(Path(sys.argv[1]))  # after patch_video (builds on its queue field)
     patch_rtt(Path(sys.argv[1]))
     patch_psn_wait(Path(sys.argv[1]))
+    patch_congestion(Path(sys.argv[1]))

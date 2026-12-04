@@ -1,5 +1,20 @@
 # Changelog
 
+## v1.61
+
+From the v1.60 stream logs (4 Dec) and every engine log since 28 Nov. Not yet tried on a stream.
+
+**The bitrate dropping on its own**
+- The PS5 picks the stream's bitrate itself, from the loss PSRelay reports every 200 ms. A report with loss can cut it by about a quarter, and it only climbs back about +20% at a time, after minutes of reports with no loss at all. No message libchiaki knows asks it to go back up.
+- On v1.60 two blips cost two cuts: a 2-second Wi-Fi hiccup (38.8 to 30.4 Mbps), then a few packets lost in menus (30.4 to 23.3 Mbps). In menus there are so few packets that 4 lost ones read as 20% loss.
+- PSRelay now tells the PS5 about loss only when it lasts: more than 1% for a full second. A blip is still repaired as before (error correction, keyframes); it just isn't reported as congestion, so the bitrate stays put and can climb back. Real congestion is still reported in full, and the PS5 backs off as it should.
+- The stream stats count the blips that were held back (`loss_held`).
+- The PS5 has also cut its bitrate twice with no loss reported at all (v1.51, v1.53). That's its own decision and PSRelay can't prevent it.
+
+**Reorder timing back to v1.59's**
+- v1.60 gave every gap in the video packets its own full 16 ms wait. In a burst those waits stacked up, whole frames were dropped, and the run of damaged-frame reports came right before the first cut. v1.59 held its bitrate better, so its timing is back: a gap's wait starts when the packets behind it arrive.
+- The `video_late` count stays, so the next logs show whether that timing loses packets that arrive just late (the occasional brief hitch on v1.59).
+
 ## v1.60
 
 From tonight's v1.59 stream logs. Not yet tried on a stream.

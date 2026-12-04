@@ -42,7 +42,7 @@ def patched(tmp_path):
     # Same order as the build: patch_lost touches videoreceiver.c first.
     for name in ("patch_audio", "patch_quality", "patch_packetstats", "patch", "patch_session",
                  "patch_takion", "patch_upnp", "patch_lost", "patch_decoder", "patch_video", "patch_net",
-                 "patch_rtt", "patch_psn_wait"):
+                 "patch_rtt", "patch_psn_wait", "patch_congestion"):
         fn = getattr(m, name, None)
         if fn is not None:
             try:
@@ -143,7 +143,7 @@ def test_video_packets_pushed_out_of_a_full_queue_are_handed_on_in_order(patched
 def test_patch_net_applies_to_the_real_source_and_is_idempotent(patched):
     root, m = patched
     t = (root / "lib" / "src" / "takion.c").read_text(encoding="utf-8")
-    assert "psrelay_gap_since" not in t  # v1.60: libchiaki's own wait per gap again
+    assert t.count("psrelay_gap_since(queue, now)") == 2  # v1.61: v1.59's timing again
     assert "psrelay_late_cb = takion_av_late" in t and "psrelay_video_late++" in t
     assert "psrelay_video_late" in (root / "lib" / "include" / "chiaki" / "takion.h").read_text(encoding="utf-8")
     assert "a resend of one we have" in t
@@ -270,6 +270,7 @@ static void push(int seq)
 {
   TakionAVPacketEntry *e = calloc(1, sizeof(*e));
   e->buf = malloc(1); e->packet.packet_index = seq;
+  e->psrelay_arrived_us = chiaki_time_now_monotonic_us();
   chiaki_reorder_queue_push(&q, seq, e);
   takion_av_queue_flush_with_timeout(&tk, &q, &wait_start, &wait_seq);
 }
@@ -284,28 +285,27 @@ int main(void)
   int ok = n_got == 0;                    /* waiting for 0 */
   usleep(25000);
   push(4);
-  /* 0's wait is over: 1 comes out. 2 gets a full wait of its own from now
-     (v1.60, libchiaki's timing: v1.56-v1.59 gave it none, and a packet held
-     up a little longer than its neighbours missed its frame). */
-  ok &= n_got == 1 && got[0] == 1;
-  usleep(8000);
-  push(5);
-  ok &= n_got == 1;                       /* still waiting for 2 */
-  usleep(20000);
+  /* Both gaps have been known for 25 ms: both waits are over at once.
+     (Before: only 1 came out here, and 3 and 4 waited another 16 ms.) */
+  ok &= n_got == 3 && got[0] == 1 && got[1] == 3 && got[2] == 4;
+  /* A fresh gap is still waited for. */
   push(6);
-  ok &= n_got == 5 && got[1] == 3 && got[2] == 4 && got[3] == 5 && got[4] == 6;
+  ok &= n_got == 3;
+  usleep(25000);
+  push(7);
+  ok &= n_got == 5 && got[3] == 6 && got[4] == 7;
   printf("%%s n=%%d\n", ok ? "OK" : "WRONG", n_got);
   return ok ? 0 : 1;
 }
 """
 
 
-def test_each_reorder_gap_gets_its_own_full_wait(patched, tmp_path):
+def test_reorder_waits_run_from_when_a_gap_was_known_not_one_after_another(patched, tmp_path):
     import re
     root, _ = patched
     t = (root / "lib" / "src" / "takion.c").read_text(encoding="utf-8")
     entry = re.search(r"typedef struct\n\{\n\tuint8_t base_type;.*?\} TakionAVPacketEntry;", t, re.S).group(0)
-    code = t[t.index("/**\n * Pull and dispatch all in-order entries"):t.index("static void takion_av_queues_flush_with_timeout")]
+    code = t[t.index("/* PSRelay: a gap is known"):t.index("static void takion_av_queues_flush_with_timeout")]
     code = code.replace("CHIAKI_LOGD(takion->log,", "if(0) printf(")
     src = root / "lib" / "src"
     _run_c(tmp_path, "gap", GAP_MAIN % {"entry": entry, "code": code},
@@ -364,3 +364,50 @@ def test_psn_start_waits_longer_and_logs_notifications(patched):
     assert 'CHIAKI_LOGI(session->log, "PSN notification: %s"' in h and '"PS5 joined"' in h
     m.patch_psn_wait(root)
     assert (root / "lib" / "src" / "remote" / "holepunch.c").read_text(encoding="utf-8") == h
+
+
+CONG_MAIN = r"""
+#include <stdio.h>
+#include <stdint.h>
+@CODE@
+int main(void)
+{
+  int ok = 1;
+  /* A blip: one window with loss, even 20% in menus (35 packets), is told as none. */
+  ok &= psrelay_report_loss(28, 7) == 0 && psrelay_loss_held == 1;
+  ok &= psrelay_report_loss(35, 0) == 0;
+  /* A 2 s Wi-Fi hiccup that comes and goes within a second at a time. */
+  for(int i = 0; i < 4; i++) ok &= psrelay_report_loss(700, 14) == 0;
+  ok &= psrelay_report_loss(700, 0) == 0;
+  for(int i = 0; i < 4; i++) ok &= psrelay_report_loss(700, 14) == 0;
+  /* Below 1% never counts toward congestion. */
+  for(int i = 0; i < 10; i++) ok &= psrelay_report_loss(700, 5) == 0;
+  /* Loss that lasts a second (5 reports over 1%) is told in full, and keeps being told. */
+  for(int i = 0; i < 4; i++) ok &= psrelay_report_loss(700, 30) == 0;
+  ok &= psrelay_report_loss(700, 30) == 30;
+  ok &= psrelay_report_loss(700, 50) == 50;
+  /* It ends: clean reports again. */
+  ok &= psrelay_report_loss(700, 0) == 0;
+  ok &= psrelay_report_loss(700, 30) == 0;
+  printf("%s held=%ld\n", ok ? "OK" : "WRONG", psrelay_loss_held);
+  return ok ? 0 : 1;
+}
+"""
+
+
+def test_only_lasting_loss_is_reported_to_the_ps5(patched, tmp_path):
+    root, m = patched
+    c = (root / "lib" / "src" / "congestioncontrol.c").read_text(encoding="utf-8")
+    m.patch_congestion(root)
+    assert (root / "lib" / "src" / "congestioncontrol.c").read_text(encoding="utf-8") == c  # idempotent
+    # The engine's loss figure is the measured one, set before the report is decided.
+    assert c.index("control->packet_loss = total > 0") < c.index("lost = psrelay_report_loss(received, lost);")
+    assert c.index("lost = psrelay_report_loss(received, lost);") < c.index("packet.lost = (uint16_t)lost;")
+    assert "psrelay_lossy_windows = 0; /* PSRelay */" in c and "psrelay_loss_held = 0;" in c
+    code = c[c.index("/* PSRelay: reports in a row"):c.index("static void *congestion_control_thread_func")]
+    cfile = tmp_path / "cong.c"
+    cfile.write_text(CONG_MAIN.replace("@CODE@", code), encoding="utf-8")
+    exe = tmp_path / "cong"
+    subprocess.run(["gcc", "-O1", "-w", str(cfile), "-o", str(exe)], check=True)
+    out = subprocess.run([str(exe)], capture_output=True, text=True)
+    assert out.returncode == 0 and "OK" in out.stdout, out.stdout
