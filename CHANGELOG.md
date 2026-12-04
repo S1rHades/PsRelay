@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.64
+
+From the 4 Dec 14:59 stream log (v1.61). Not yet tried on a stream.
+
+**The bitrate fixes itself after a bad patch of Wi-Fi**
+- What happened: twice, something else on the network made the Wi-Fi lose packets for a while (the round trip rose from 91 to about 130 ms). PSRelay's stream only used 9–13 Mbps at the time, so it wasn't the cause. The PS5 still cut its bitrate five times in 90 seconds (38.8 down to 9.1 Mbps), then again down to 2.6 Mbps. When the Wi-Fi was fine again it never climbed back: five minutes with no loss at all, and it only moved by ±5%.
+- **A floor:** once the PS5 is at half the bitrate you asked for (20 Mbps of 40), PSRelay stops telling it about loss, unless the loss is severe (15% or more, a connection really failing). Lowering PSRelay's bitrate can't fix loss caused by other traffic, so the PS5 now stops at about 15–20 Mbps instead of falling to 2.6.
+- **Back to full rate on its own:** nothing in the protocol asks the PS5 to raise its bitrate again, but a fresh session starts it at the full rate. So when the PS5's target has stayed below 60% of what you asked for, with a clean network (no loss reported, round trip back to normal) for 2 minutes, PSRelay starts a fresh session by itself, the same as Reconnect. It waits for a quiet moment (a menu, a pause, a still scene) so the few seconds of reconnecting land where they matter least. After 10 minutes it doesn't wait any longer. You don't need to do anything.
+- At most 3 times per stream, 10 minutes apart, so a network that keeps failing doesn't reconnect in a loop. After that, PSRelay shows the old note suggesting Reconnect.
+- The stream report counts these refreshes (`auto_refreshes`), and the stats show the loss reports that reached the PS5 (`loss_sent`) next to the ones held back (`loss_held`).
+- Android TV gets the floor (it shares libchiaki). The automatic refresh is Windows only for now.
+
 ## v1.63
 
 **PSRelay for Android TV (NVIDIA Shield), first version**

@@ -147,6 +147,69 @@ class RateCeilingWatch:
         return False
 
 
+class TargetRecoveryWatch:
+    """v1.64: bring the PS5's bitrate back up without the user reconnecting.
+
+    After lasting loss the PS5 cuts its target, and once the network is fine
+    again it doesn't climb back: 4 Dec 14:59, five minutes of zero loss at
+    7.5 Mbps and later at 2.6 Mbps of the 40 asked, with only +-5% wobbles.
+    No message asks it to raise the target; a fresh session starts it at the
+    asked rate again. So when the target has stayed low with a clean network
+    (no loss reported to the PS5, round trip back to normal) for 2 minutes,
+    this says it's time, at a quiet moment (little video moving, e.g. a menu)
+    so the few seconds of reconnecting land where they matter least; after
+    10 minutes it doesn't wait for one. Fed the engine's STATS (every 5 s);
+    says once per engine run (a fresh run starts at full rate)."""
+
+    LOW = 0.6          # target below 60% of the asked bitrate: held back
+    CLEAN_S = 120.0    # low with a clean network this long before refreshing
+    LATEST_S = 600.0   # ...and no longer than this waiting for a quiet moment
+    QUIET_LINES = 2    # quiet: 2 STATS lines in a row (10 s) with little video
+    RTT_RISE = 1.3     # round trip within 30% (+5 ms) of the run's lowest
+
+    def __init__(self, asked_kbps: int):
+        self.asked_kbps = asked_kbps
+        self.reset()
+
+    def reset(self):
+        self.low_s = 0.0
+        self.quiet_lines = 0
+        self.rtt_min = 0.0
+        self.last_sent = None  # loss reports sent to the PS5 (v1.64 engines)
+        self.last_lost = None  # else: network loss
+        self.told = False
+
+    def feed(self, st: dict) -> bool:
+        """True exactly when a fresh session would restore the bitrate."""
+        target, mbps = st.get("ps_target", 0), st.get("mbps")
+        if mbps is None:
+            return False
+        rtt = st.get("rtt_ms", 0.0)
+        if rtt > 0 and (self.rtt_min == 0 or rtt < self.rtt_min):
+            self.rtt_min = rtt
+        # Loss the PS5 was told about (v1.64 engines), else any network loss.
+        if "loss_sent" in st:
+            lossy = self.last_sent is not None and st["loss_sent"] > self.last_sent
+            self.last_sent = st["loss_sent"]
+        else:
+            lost = st.get("net_lost", 0)
+            lossy = self.last_lost is not None and lost > self.last_lost
+            self.last_lost = lost
+        rtt_ok = rtt <= 0 or self.rtt_min <= 0 or rtt <= self.rtt_min * self.RTT_RISE + 5
+        low = target > 0 and self.asked_kbps > 0 and target < self.asked_kbps * self.LOW
+        if self.told or not low or lossy or not rtt_ok:
+            self.low_s = 0.0
+            self.quiet_lines = 0
+            return False
+        self.low_s += 5.0
+        # Quiet: well under what the PS5 allows now (menus, idle, a still scene).
+        self.quiet_lines = self.quiet_lines + 1 if mbps < min(3.0, target / 2000.0) else 0
+        if self.low_s >= self.LATEST_S or (self.low_s >= self.CLEAN_S and self.quiet_lines >= self.QUIET_LINES):
+            self.told = True
+            return True
+        return False
+
+
 def _p90(vals: list) -> float | None:
     vals = sorted(v for v in vals if v)
     return round(vals[min(len(vals) - 1, int(len(vals) * 0.9))], 1) if len(vals) >= 6 else None
@@ -178,7 +241,7 @@ def parse_stats(line: str) -> dict | None:
                 pass
         elif k in ("lost", "fec_fail", "hidden", "net_lost", "local_drop", "upscale", "skipped", "superseded", "unshown",
                    "audio_underrun", "audio_drop", "out_h", "ps_target", "audio_target_ms", "audio_gap_max_ms", "audio_q_min_ms",
-                   "audio_concealed", "audio_late", "video_late", "loss_held"):
+                   "audio_concealed", "audio_late", "video_late", "loss_held", "loss_sent"):
             out[k] = int(v) if v.lstrip("-").isdigit() else 0
         elif k in ("decode", "res"):
             out[k] = v
@@ -198,6 +261,7 @@ class StreamReport:
     kbps: list[float] = field(default_factory=list)
     quit_code: int | None = None
     quit_text: str = ""
+    auto_refreshes: int = 0  # v1.64: fresh sessions PSRelay started to restore the bitrate
     faults: list[str] = field(default_factory=list)
     recoveries: int = 0
     user_stopped: bool = False
@@ -220,6 +284,9 @@ class StreamReport:
 
     def feed_line(self, line: str) -> None:
         line = line.strip()
+        if line.startswith("AUTOREFRESH"):  # v1.64: PSRelay restored the PS5's bitrate with a fresh session
+            self.auto_refreshes += 1
+            return
         if line.startswith("READY"):  # a new engine run
             # Its own reason for ending, not the previous run's (a recovered
             # earlier drop mustn't be blamed for a later failure).
@@ -341,6 +408,7 @@ class StreamReport:
             "ps_target_mbps": _median([x["ps_target"] / 1000.0 for x in self.stats if x.get("ps_target", 0) > 0]),
             "ps_target_min_mbps": (round(min(x["ps_target"] for x in self.stats if x.get("fps", 0) > 0 and x.get("ps_target", 0) > 0) / 1000.0, 1)
                                    if any(x.get("fps", 0) > 0 and x.get("ps_target", 0) > 0 for x in self.stats) else None),
+            "auto_refreshes": self.auto_refreshes,
             "audio_dropped": int(last["audio_drop"]) if "audio_drop" in last else None,
             # 10 ms sound frames that never arrived in time and were filled in by Opus (v1.53).
             "audio_concealed": int(last["audio_concealed"]) if "audio_concealed" in last else None,

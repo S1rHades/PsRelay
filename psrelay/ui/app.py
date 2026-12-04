@@ -716,6 +716,10 @@ class Shell:
         if evt.get("type") == "cc":
             self._cc_event(evt.get("kind", ""), evt.get("args", []))
             return
+        if evt.get("type") == "auto_refresh":  # v1.64: the PS5's bitrate stuck low: a fresh session restores it
+            if self.session and not self.cc_open:
+                self.api.reconnect()
+            return
         if evt.get("type") == "navkey":  # the controller, via the engine, in the Control Center
             if self.overlay_open:
                 self._push(self.overlay, {"type": "nav", "action": evt.get("action", "")})

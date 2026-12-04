@@ -389,6 +389,22 @@ int main(void)
   /* It ends: clean reports again. */
   ok &= psrelay_report_loss(700, 0) == 0;
   ok &= psrelay_report_loss(700, 30) == 0;
+  ok &= psrelay_report_loss(700, 0) == 0;
+  /* v1.64, the floor (4 Dec 14:59): asked 40000; the cuts went 38834, 26614,
+     20586, 15251, ... At 15251 (below half) lasting 9% loss from other Wi-Fi
+     traffic is held back now... */
+  psrelay_cc_asked_kbps = 40000; psrelay_cc_target_kbps = 15251;
+  long reported = psrelay_loss_reported;
+  for(int i = 0; i < 20; i++) ok &= psrelay_report_loss(700, 63) == 0;
+  ok &= psrelay_loss_reported == reported;
+  /* ...but a link really failing (15%+) is still reported. */
+  ok &= psrelay_report_loss(600, 120) == 120 && psrelay_loss_reported == reported + 1;
+  /* Above half the asked bitrate (20586), lasting loss is reported as before. */
+  psrelay_cc_target_kbps = 20586;
+  ok &= psrelay_report_loss(700, 63) == 63;
+  /* Before the PS5's first target (0), nothing is held for the floor. */
+  psrelay_cc_target_kbps = 0;
+  ok &= psrelay_report_loss(700, 63) == 63;
   printf("%s held=%ld\n", ok ? "OK" : "WRONG", psrelay_loss_held);
   return ok ? 0 : 1;
 }
@@ -404,6 +420,12 @@ def test_only_lasting_loss_is_reported_to_the_ps5(patched, tmp_path):
     assert c.index("control->packet_loss = total > 0") < c.index("lost = psrelay_report_loss(received, lost);")
     assert c.index("lost = psrelay_report_loss(received, lost);") < c.index("packet.lost = (uint16_t)lost;")
     assert "psrelay_lossy_windows = 0; /* PSRelay */" in c and "psrelay_loss_held = 0;" in c
+    assert "psrelay_loss_reported = 0;" in c
+    # The floor's inputs: the PS5's target and the asked bitrate, set where libchiaki learns them.
+    sc = (root / "lib" / "src" / "streamconnection.c").read_text(encoding="utf-8")
+    assert "psrelay_cc_target_kbps = q.target_bitrate > 1000000u" in sc
+    assert "psrelay_cc_asked_kbps = session->connect_info.video_profile.bitrate;" in sc
+    assert sc.index("extern volatile uint32_t psrelay_cc_target_kbps;") < sc.index("psrelay_cc_target_kbps = q.target_bitrate")
     code = c[c.index("/* PSRelay: reports in a row"):c.index("static void *congestion_control_thread_func")]
     cfile = tmp_path / "cong.c"
     cfile.write_text(CONG_MAIN.replace("@CODE@", code), encoding="utf-8")

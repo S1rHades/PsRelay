@@ -224,6 +224,10 @@ class StreamSession:
         from .report import RateCeilingWatch
 
         self._ceiling = RateCeilingWatch()
+        from .report import TargetRecoveryWatch
+
+        self._recovery = TargetRecoveryWatch(int(s.bitrate_mbps) * 1000)
+        self._auto_refreshes: list[float] = []  # when PSRelay refreshed the stream itself (monotonic)
         self._lifecycle = threading.Lock()  # launch vs stop: one at a time
         self._connecting = False
         self._res_fallback_pending = False
@@ -281,23 +285,49 @@ class StreamSession:
     CEILING_NOTE = ("Picture quality dropped after a network hiccup: your PS5 is sending less than before. "
                     "Open the Control Center and choose Reconnect to restore it.")
 
+    # v1.64: the PS5's bitrate brought back up by a fresh session, at most
+    # this often, so a network that keeps failing doesn't reconnect in a loop.
+    AUTO_REFRESH_MAX = 3
+    AUTO_REFRESH_GAP_S = 600.0
+
+    def auto_refresh_allowed(self, now: float | None = None) -> bool:
+        now = time.monotonic() if now is None else now
+        done = self._auto_refreshes
+        return len(done) < self.AUTO_REFRESH_MAX and (not done or now - done[-1] >= self.AUTO_REFRESH_GAP_S)
+
     def _watch_ceiling(self, line: str) -> None:
-        """The PS5 still holding its bitrate down long after a loss burst: say
-        so in the picture (the main window is behind the stream)."""
+        """The PS5 still holding its bitrate down long after the network
+        recovered: restore it with a fresh session (v1.64), or, once that's
+        been done enough, say so in the picture."""
         ceiling = getattr(self, "_ceiling", None)
+        recovery = getattr(self, "_recovery", None)
         if ceiling is None:
             return
         if line.startswith("READY"):
             ceiling.reset()  # a new engine run starts at full rate again
+            if recovery:
+                recovery.reset()
             return
         if not line.startswith("STATS "):
             return
+        from .applog import log
         from .report import parse_stats
 
         st = parse_stats(line)
-        if st and ceiling.feed(st):
-            from .applog import log
-
+        if not st:
+            return
+        if recovery and recovery.feed(st):
+            if self.auto_refresh_allowed():
+                self._auto_refreshes.append(time.monotonic())
+                log.info("PS5 target %d kbps of %d asked, network clean for %.0f s: refreshing the stream to restore it (%d/%d)",
+                         st.get("ps_target", 0), recovery.asked_kbps, recovery.low_s, len(self._auto_refreshes), self.AUTO_REFRESH_MAX)
+                self.report.feed_line(f"AUTOREFRESH target={st.get('ps_target', 0)} asked={recovery.asked_kbps}")
+                self.on_event({"type": "auto_refresh"})
+                return
+            log.info("PS5 target still low, but PSRelay already refreshed the stream %d times: not again", len(self._auto_refreshes))
+            self.send("NOTE " + self.CEILING_NOTE)
+            return
+        if ceiling.feed(st) and not self.auto_refresh_allowed():
             log.info("Bitrate held back after a loss burst (peak %.1f Mbps before): suggesting a reconnect", ceiling.peak_before)
             self.send("NOTE " + self.CEILING_NOTE)
 

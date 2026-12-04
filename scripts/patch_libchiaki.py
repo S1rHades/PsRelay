@@ -241,7 +241,10 @@ QUALITY_H_NEW = ("	double measured_bitrate;\n"
 QUALITY_C_OLD = "		tkproto_ConnectionQualityPayload q = msg.connection_quality_payload;\n"
 QUALITY_C_NEW = (QUALITY_C_OLD +
                  "		if(q.has_target_bitrate) /* PSRelay */\n"
+                 "		{\n"
                  "			stream_connection->psrelay_target_bitrate = q.target_bitrate;\n"
+                 "			psrelay_cc_target_kbps = q.target_bitrate > 1000000u ? q.target_bitrate / 1000u : q.target_bitrate;\n"
+                 "		}\n"
                  "		if(q.has_rtt)\n"
                  "			stream_connection->psrelay_quality_rtt = q.rtt;\n"
                  "		stream_connection->psrelay_quality_reports++;\n")
@@ -250,11 +253,16 @@ QUALITY_C_NEW = (QUALITY_C_OLD +
 # exp_launch_rtt_ms / exp_start_bitrate): what the PS5 is told at the start
 # may make it cap the rate lower than PXPlay gets (~30 vs ~38 Mbps at 40).
 LAUNCH_OLD = "	launch_spec.rtt = session->rtt_us / 1000;"
-LAUNCH_NEW = ("	launch_spec.rtt = psrelay_launch_rtt_ms > 0 ? (unsigned)psrelay_launch_rtt_ms : session->rtt_us / 1000; /* PSRelay experiment */\n"
+LAUNCH_NEW = ("	psrelay_cc_asked_kbps = session->connect_info.video_profile.bitrate; /* PSRelay: the loss reports' floor */\n"
+              "	psrelay_cc_target_kbps = 0;\n"
+              "	launch_spec.rtt = psrelay_launch_rtt_ms > 0 ? (unsigned)psrelay_launch_rtt_ms : session->rtt_us / 1000; /* PSRelay experiment */\n"
               "	CHIAKI_LOGI(stream_connection->log, \"PSRelay: launch spec bwKbpsSent=%u mtu=%u rtt=%u (measured rtt %u ms)\",\n"
               "		(unsigned)session->connect_info.video_profile.bitrate, (unsigned)session->mtu_in, (unsigned)launch_spec.rtt, (unsigned)(session->rtt_us / 1000));")
 LAUNCH_DECL_OLD = "#include <chiaki/launchspec.h>\n"
-LAUNCH_DECL_NEW = LAUNCH_DECL_OLD + "int psrelay_launch_rtt_ms = 0; /* PSRelay experiment: 0 = libchiaki's measured RTT */\n"
+LAUNCH_DECL_NEW = (LAUNCH_DECL_OLD + "int psrelay_launch_rtt_ms = 0; /* PSRelay experiment: 0 = libchiaki's measured RTT */\n"
+                   "/* PSRelay: for the loss reports' floor (congestioncontrol.c) */\n"
+                   "extern volatile uint32_t psrelay_cc_target_kbps;\n"
+                   "extern volatile uint32_t psrelay_cc_asked_kbps;\n")
 
 START_OLD = ("		uint8_t bitrate[4] = { 0 };\n"
              "		uint8_t bitrate_enc[4] = { 0 };")
@@ -764,6 +772,15 @@ def patch_psn_wait(src: Path) -> None:
 # second). Then the PS5 is told in full and backs off as it should; anything
 # shorter is reported as no loss, which also lets its climb back start. The
 # engine still shows the loss measured (control->packet_loss is set before).
+#
+# A floor (v1.64). 4 Dec 14:59: twice the Wi-Fi had lasting loss with the
+# round trip up from 91 to ~130 ms (other traffic on the network) while the
+# stream used only 9-13 Mbps of its 38.8 Mbps target. Every report carried
+# loss, so the PS5 cut five times in 90 s (38.8 -> 9.1 Mbps), then again to
+# 2.6 Mbps, and never climbed back. Cutting PSRelay's bitrate can't clear
+# loss that comes from other traffic. So once the PS5's target is at or below
+# half the bitrate asked for, lasting loss is held back too, unless it's
+# severe (15% or more, the link really failing), which is still reported.
 CC_FN_OLD = "static void *congestion_control_thread_func(void *user)\n{\n"
 CC_FN_NEW = (
     "/* PSRelay: reports in a row that measured more than 1% loss. One stream at a\n"
@@ -771,6 +788,11 @@ CC_FN_NEW = (
     "static unsigned psrelay_lossy_windows;\n"
     "/* PSRelay: reports with loss told as none (the engine's STATS loss_held) */\n"
     "volatile long psrelay_loss_held;\n"
+    "/* PSRelay: the PS5's latest target and the bitrate asked for at launch\n"
+    "   (kbps, set by streamconnection.c), and the reports that carried loss */\n"
+    "volatile uint32_t psrelay_cc_target_kbps;\n"
+    "volatile uint32_t psrelay_cc_asked_kbps;\n"
+    "volatile long psrelay_loss_reported;\n"
     "\n"
     "/* PSRelay: the loss to tell the PS5 for this window: all of it once loss has\n"
     "   lasted a second (congestion), none for a blip. */\n"
@@ -782,7 +804,16 @@ CC_FN_NEW = (
     "\telse\n"
     "\t\tpsrelay_lossy_windows = 0;\n"
     "\tif(psrelay_lossy_windows >= 5)\n"
-    "\t\treturn lost;\n"
+    "\t{\n"
+    "\t\t/* the floor: at or below half the asked bitrate, only severe loss */\n"
+    "\t\tint at_floor = psrelay_cc_target_kbps > 0 && psrelay_cc_asked_kbps > 0\n"
+    "\t\t\t&& psrelay_cc_target_kbps * 2 <= psrelay_cc_asked_kbps;\n"
+    "\t\tif(!at_floor || lost * 100 >= total * 15)\n"
+    "\t\t{\n"
+    "\t\t\tpsrelay_loss_reported++;\n"
+    "\t\t\treturn lost;\n"
+    "\t\t}\n"
+    "\t}\n"
     "\tif(lost)\n"
     "\t\tpsrelay_loss_held++;\n"
     "\treturn 0;\n"
@@ -796,7 +827,7 @@ CC_GET_NEW = (
     "\t\t\treceived = psrelay_sent - lost;\n"
     "\t\t}\n" + CC_GET_OLD)
 CC_START_OLD = "\tcontrol->packet_loss = 0;\n"
-CC_START_NEW = CC_START_OLD + "\tpsrelay_lossy_windows = 0; /* PSRelay */\n\tpsrelay_loss_held = 0;\n"
+CC_START_NEW = CC_START_OLD + "\tpsrelay_lossy_windows = 0; /* PSRelay */\n\tpsrelay_loss_held = 0;\n\tpsrelay_loss_reported = 0;\n"
 
 
 def patch_congestion(src: Path) -> None:
@@ -807,7 +838,7 @@ def patch_congestion(src: Path) -> None:
     _replace_once(p, CC_FN_OLD, CC_FN_NEW, "congestion thread")
     _replace_once(p, CC_GET_OLD, CC_GET_NEW, "congestion report")
     _replace_once(p, CC_START_OLD, CC_START_NEW, "congestion start")
-    print("libchiaki: only loss that lasts a second is reported to the PS5")
+    print("libchiaki: only loss that lasts a second is reported to the PS5, with a floor at half the asked bitrate")
 
 
 if __name__ == "__main__":
