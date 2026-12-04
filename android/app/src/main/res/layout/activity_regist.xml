@@ -146,13 +146,23 @@
                     android:maxLines="1"/>
             </com.google.android.material.textfield.TextInputLayout>
 
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/psnSignInButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/psrelay_psn_sign_in"
+                app:layout_constraintTop_toBottomOf="@id/psnIdTextInputLayout"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintEnd_toEndOf="parent"
+                android:layout_marginTop="8dp"/>
+
             <com.google.android.material.textview.MaterialTextView
                 android:id="@+id/pinHelpBeforeTextView"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:gravity="center"
                 android:text="@string/regist_pin_instructions_ps4_before"
-                app:layout_constraintTop_toBottomOf="@id/psnIdTextInputLayout"
+                app:layout_constraintTop_toBottomOf="@id/psnSignInButton"
                 android:textAppearance="?attr/textAppearanceBody1"
                 android:layout_marginTop="32dp"
                 android:alpha="0.6"/>

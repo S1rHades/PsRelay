@@ -15,6 +15,7 @@ import com.metallic.chiaki.common.ext.RevealActivity
 import com.metallic.chiaki.databinding.ActivityRegistBinding
 import com.metallic.chiaki.lib.RegistInfo
 import com.metallic.chiaki.lib.Target
+import com.metallic.chiaki.psn.PsnSignInActivity
 import java.lang.IllegalArgumentException
 
 class RegistActivity: AppCompatActivity(), RevealActivity
@@ -28,6 +29,7 @@ class RegistActivity: AppCompatActivity(), RevealActivity
 		private const val PIN_LENGTH = 8
 
 		private const val REQUEST_REGIST = 1
+		private const val REQUEST_PSN_SIGN_IN = 2
 	}
 
 	private lateinit var viewModel: RegistViewModel
@@ -50,6 +52,13 @@ class RegistActivity: AppCompatActivity(), RevealActivity
 		binding.broadcastCheckBox.isChecked = intent.getBooleanExtra(EXTRA_BROADCAST, true)
 
 		binding.registButton.setOnClickListener { doRegist() }
+
+		// PSRelay: the account ID comes from a one-time PSN sign-in (as in
+		// PXPlay); typing it by hand still works.
+		binding.psnSignInButton.setOnClickListener {
+			startActivityForResult(Intent(this, PsnSignInActivity::class.java), REQUEST_PSN_SIGN_IN)
+		}
+		fillPsnAccount()
 
 		binding.ps4VersionRadioGroup.check(when(viewModel.ps4Version.value ?: RegistViewModel.ConsoleVersion.PS5) {
 			RegistViewModel.ConsoleVersion.PS5 -> R.id.ps5RadioButton
@@ -79,6 +88,14 @@ class RegistActivity: AppCompatActivity(), RevealActivity
 			binding.pinHelpBeforeTextView.setText(if(it.isPS5) R.string.regist_pin_instructions_ps5_before else R.string.regist_pin_instructions_ps4_before)
 			binding.pinHelpNavigationTextView.setText(if(it.isPS5) R.string.regist_pin_instructions_ps5_navigation else R.string.regist_pin_instructions_ps4_navigation)
 		})
+	}
+
+	private fun fillPsnAccount()
+	{
+		val (accountId, onlineId) = PsnSignInActivity.stored(this) ?: return
+		if(binding.psnIdEditText.text.isNullOrBlank() && viewModel.ps4Version.value != RegistViewModel.ConsoleVersion.PS4_LT_7)
+			binding.psnIdEditText.setText(accountId)
+		binding.psnSignInButton.text = getString(R.string.psrelay_psn_signed_in, onlineId)
 	}
 
 	private fun doRegist()
@@ -144,5 +161,10 @@ class RegistActivity: AppCompatActivity(), RevealActivity
 		super.onActivityResult(requestCode, resultCode, data)
 		if(requestCode == REQUEST_REGIST && resultCode == RESULT_OK)
 			finish()
+		if(requestCode == REQUEST_PSN_SIGN_IN && resultCode == RESULT_OK)
+		{
+			binding.psnIdEditText.setText("")
+			fillPsnAccount()
+		}
 	}
 }

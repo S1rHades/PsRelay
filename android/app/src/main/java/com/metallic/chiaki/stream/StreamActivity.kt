@@ -9,6 +9,7 @@ import android.graphics.Matrix
 import android.os.*
 import android.view.*
 import android.widget.EditText
+import androidx.activity.addCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.lifecycleScope
@@ -71,6 +72,9 @@ class StreamActivity : AppCompatActivity()
 		})[StreamViewModel::class.java]
 
 		viewModel.input.observe(this)
+
+		// PSRelay: Back (gesture or remote) opens the stream menu instead of ending the stream.
+		onBackPressedDispatcher.addCallback(this) { showStreamMenu() }
 
 		binding = ActivityStreamBinding.inflate(layoutInflater)
 		setContentView(binding.root)
@@ -374,9 +378,6 @@ class StreamActivity : AppCompatActivity()
 		}
 		return viewModel.input.dispatchKeyEvent(event) || super.dispatchKeyEvent(event)
 	}
-
-	@Deprecated("Back opens the stream menu instead of ending the stream")
-	override fun onBackPressed() = showStreamMenu()
 
 	private var streamMenu: androidx.appcompat.app.AlertDialog? = null
 

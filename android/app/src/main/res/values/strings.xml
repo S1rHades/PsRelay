@@ -128,4 +128,6 @@
     <string name="psrelay_stream_menu_end">End stream</string>
     <string name="psrelay_stream_menu_end_again">Press %1$s again to end the stream</string>
     <string name="psrelay_stream_menu_back_hint">(%1$s)</string>
+    <string name="psrelay_psn_sign_in">Sign in to PSN to fill this in</string>
+    <string name="psrelay_psn_signed_in">Signed in as %1$s. Sign in again</string>
 </resources>

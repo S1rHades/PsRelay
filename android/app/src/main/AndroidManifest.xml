@@ -61,6 +61,10 @@
             android:windowSoftInputMode="adjustResize"/>
 
         <activity
+            android:name=".psn.PsnSignInActivity"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize" />
+
+        <activity
             android:name=".regist.RegistExecuteActivity"
             android:theme="@style/MageTheme"
             android:configChanges="keyboard|keyboardHidden|orientation|screenSize" />
