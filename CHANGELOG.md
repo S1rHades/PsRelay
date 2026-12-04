@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.62
+
+Not yet tried on a stream.
+
+**A sharper picture with Picture fit: Stretch**
+- On a 16:10 screen (1920×1200), Stretch draws the PS5's 16:9 1080p picture about 11% taller to fill the screen. That resampling softened every frame: on 4 Dec the soft picture was Stretch, and going back to Fit fixed it. Fit is still the sharpest choice: the picture is shown pixel for pixel with a thin bar at the top and bottom.
+- Stretch only enlarges the height, and by a little. FSR's upscaler (EASU) is built for enlarging evenly and resampled the width too. Stretch now uses a Lanczos filter, which leaves the width untouched and only enlarges the height, followed by the same FSR sharpening.
+- Measured on the real engine in CI, on coloured HUD text and red/blue text: Lanczos keeps 115–119% of the 1:1 picture's fine detail (with sharpening) against FSR's 104–105%, for about the same ringing (the halo of over-sharpening).
+- **Unknown until it's tried on the stream:** the drawing time on your graphics chip.
+
+**Also**
+- FSR's upscaler now only runs when the picture really is drawn larger than it arrives. The engine logs the picture size and the drawn size once per stream.
+
 ## v1.61
 
 From the v1.60 stream logs (4 Dec) and every engine log since 28 Nov. Not yet tried on a stream.

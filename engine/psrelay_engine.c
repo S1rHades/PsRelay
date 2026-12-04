@@ -82,7 +82,7 @@ typedef struct {
 	bool stretch;        // picture fit: fill the window (stretch) instead of keeping the 16:9 shape
 	int upscale_to;      // build the picture this tall (1440 = 2K, 2160 = 4K) with FSR, then fit it to the window; 0: the window's size
 	bool vivid;          // colour: a little more saturation and contrast (else accurate)
-	int stretch_scaler;  // test only (--stretch-scaler): how Stretch enlarges with FSR: 0 EASU, 1 Lanczos (separable), 2 EWA Lanczos sharp, 3 Spline36
+	int stretch_scaler;  // how Stretch enlarges with FSR (--stretch-scaler to compare): 0 EASU, 1 Lanczos (separable, default), 2 EWA Lanczos sharp, 3 Spline36
 	int chroma_scaler;   // test only (--chroma-scaler): -1 as the upscale level sets it, 0 bilinear, 1 EWA Lanczos sharp, 2 Spline36
 	bool cc_hint;        // show the "hold Options for the Control Center" hint (first streams)
 	bool hide_broken; // keep the last good picture after an unrecoverable frame
@@ -124,7 +124,7 @@ typedef struct {
 } Config;
 
 static Config cfg = {
-	.pacing_adaptive = true, .chroma_scaler = -1, .upscale = 1, .fsr_sharpness = 0.2f, .fsr_denoise = true, .hide_broken = true, .menu_hold_ms = 600, .recovery = 1, .boost = true, .cc_volume = 100,
+	.pacing_adaptive = true, .chroma_scaler = -1, .upscale = 1, .fsr_sharpness = 0.2f, .fsr_denoise = true, .stretch_scaler = 1, .hide_broken = true, .menu_hold_ms = 600, .recovery = 1, .boost = true, .cc_volume = 100,
 	.ps5 = true, .width = 1920, .height = 1080, .fps = 60, .bitrate_kbps = 30000,
 	.codec = CHIAKI_CODEC_H265, .decoder = "vulkan",
 };
@@ -1566,8 +1566,12 @@ static bool render_picture(const struct pl_frame *img, struct pl_frame *target)
 		// Stretch (16:9 on a 16:10 screen: the same width, 11% taller) is
 		// enlarged in one direction only, by a little. EASU is made for even
 		// enlargements and resamples both directions; a separable filter leaves
-		// the width 1:1 untouched. Which one is sharpest is measured in CI
-		// (scripts/engine_upscale_preview.py --stretch).
+		// the width 1:1 untouched. Measured in CI (4 Dec, coloured HUD text and
+		// red/blue text, scripts/engine_upscale_preview.py --stretch), detail
+		// kept down the picture against the 1:1 picture / ringing: EASU 105/104%
+		// / 4.7-6.8%, Lanczos 115/119% / 7.3-11.6%, Spline36 113/116% /
+		// 6.4-10.6%, EWA Lanczos 116/118% / 8.4-11.8%. Lanczos (v1.62 default):
+		// the most detail for about the same ringing.
 		if(cfg.stretch && cfg.stretch_scaler > 0)
 		{
 			struct pl_render_params p = render_params;

@@ -69,3 +69,7 @@ def test_stretch_can_use_a_separable_filter_and_ci_measures_it():
     assert '"--stretch-scaler"' in ENGINE and '"--test-dump-size"' in ENGINE
     action = (ROOT / ".github" / "actions" / "build-engine" / "action.yml").read_text(encoding="utf-8")
     assert "engine_upscale_preview.py ./dist/engine/psrelay-engine.exe chroma.h265 --stretch" in action
+
+
+def test_stretch_uses_lanczos_by_default():
+    assert ".stretch_scaler = 1," in ENGINE
