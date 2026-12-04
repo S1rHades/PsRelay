@@ -82,6 +82,7 @@ typedef struct {
 	bool stretch;        // picture fit: fill the window (stretch) instead of keeping the 16:9 shape
 	int upscale_to;      // build the picture this tall (1440 = 2K, 2160 = 4K) with FSR, then fit it to the window; 0: the window's size
 	bool vivid;          // colour: a little more saturation and contrast (else accurate)
+	int stretch_scaler;  // test only (--stretch-scaler): how Stretch enlarges with FSR: 0 EASU, 1 Lanczos (separable), 2 EWA Lanczos sharp, 3 Spline36
 	int chroma_scaler;   // test only (--chroma-scaler): -1 as the upscale level sets it, 0 bilinear, 1 EWA Lanczos sharp, 2 Spline36
 	bool cc_hint;        // show the "hold Options for the Control Center" hint (first streams)
 	bool hide_broken; // keep the last good picture after an unrecoverable frame
@@ -117,6 +118,7 @@ typedef struct {
 	enum AVCodecID test_codec;
 	int test_frames;
 	const char *test_dump;
+	int test_dump_w, test_dump_h; // test only (--test-dump-size): draw the dump at this size, fitted as a stream window is (else the frame's own size, 1:1)
 	const char *test_cc; // open the Control Center and save what it drew (PPM)
 	bool test_blur;      // --test-dump saves the Control Center's frosted background instead
 } Config;
@@ -1095,6 +1097,8 @@ static bool dump_frame(AVFrame *f, const char *path)
 {
 	pl_gpu gpu = vk->gpu;
 	int w = f->width, h = f->height;
+	if(cfg.test_dump_w > 0 && cfg.test_dump_h > 0)
+		w = cfg.test_dump_w, h = cfg.test_dump_h;
 	pl_fmt fmt = pl_find_named_fmt(gpu, "rgba8");
 	if(!fmt)
 		return false;
@@ -1113,6 +1117,8 @@ static bool dump_frame(AVFrame *f, const char *path)
 			.color = pl_color_space_srgb,
 		};
 		target.crop = (pl_rect2df){ 0, 0, (float)w, (float)h };
+		if(cfg.test_dump_w > 0 && !cfg.stretch)
+			pl_rect2df_aspect_copy(&target.crop, &img.crop, 0.0f); // as a stream window: Fit letterboxes
 		if(cfg.test_blur ? render_blurred(&img, &target) : render_picture(&img, &target)) // as a stream draws it
 		{
 			uint8_t *buf = malloc((size_t)w * h * 4);
@@ -1508,6 +1514,13 @@ static int up_cap = -1;          // the height allowed now (-1: not set yet)
 static int up_used;              // the height the last frame was built at (0: the window's)
 static pl_tex up_tex;
 
+// v1.62: is the picture drawn larger than it arrives (FSR EASU has work to
+// do)? Half a pixel of rounding either way counts as 1:1.
+static bool fsr_enlarges(int src_w, int src_h, int dst_w, int dst_h)
+{
+	return src_w > 0 && src_h > 0 && (dst_w > src_w || dst_h > src_h);
+}
+
 static bool render_picture(const struct pl_frame *img, struct pl_frame *target)
 {
 	if(up_cap < 0)
@@ -1526,6 +1539,44 @@ static bool render_picture(const struct pl_frame *img, struct pl_frame *target)
 		up_logged_h = win_h_px;
 	}
 	up_used = 0;
+	// v1.62: FSR's upscaling half (EASU) only when the picture is really drawn
+	// larger than it arrives (its shader condition says the same; this makes
+	// it certain, and logs the sizes once). At 1:1 EASU would only blur.
+	// (4 Dec: the soft picture was Picture fit: Stretch on a 1920x1200 screen,
+	// 1080p drawn 11% taller; the user went back to Fit.) RCAS stays.
+	if(upscale_level == 3 && render_params.num_hooks == 2 && render_params.hooks == fsr_hooks)
+	{
+		int src_w = (int)lroundf(fabsf(pl_rect_w(img->crop))), src_h = (int)lroundf(fabsf(pl_rect_h(img->crop)));
+		int dst_w = (int)lroundf(fabsf(pl_rect_w(target->crop))), dst_h = (int)lroundf(fabsf(pl_rect_h(target->crop)));
+		bool enlarged = fsr_enlarges(src_w, src_h, dst_w, dst_h);
+		static int logged_src_w, logged_src_h, logged_dst_w, logged_dst_h;
+		if(src_w != logged_src_w || src_h != logged_src_h || dst_w != logged_dst_w || dst_h != logged_dst_h)
+		{
+			fprintf(stderr, "[psrelay] picture %dx%d drawn at %dx%d: FSR upscaling (EASU) %s, sharpening (RCAS) on\n",
+					src_w, src_h, dst_w, dst_h, enlarged ? "on" : "off (shown 1:1)");
+			logged_src_w = src_w; logged_src_h = src_h; logged_dst_w = dst_w; logged_dst_h = dst_h;
+		}
+		if(!enlarged)
+		{
+			struct pl_render_params p = render_params;
+			p.hooks = &fsr_hooks[1]; // RCAS only
+			p.num_hooks = 1;
+			return pl_render_image(renderer, img, target, &p);
+		}
+		// Stretch (16:9 on a 16:10 screen: the same width, 11% taller) is
+		// enlarged in one direction only, by a little. EASU is made for even
+		// enlargements and resamples both directions; a separable filter leaves
+		// the width 1:1 untouched. Which one is sharpest is measured in CI
+		// (scripts/engine_upscale_preview.py --stretch).
+		if(cfg.stretch && cfg.stretch_scaler > 0)
+		{
+			struct pl_render_params p = render_params;
+			p.hooks = &fsr_hooks[1]; // RCAS only
+			p.num_hooks = 1;
+			p.upscaler = cfg.stretch_scaler == 1 ? &pl_filter_lanczos : cfg.stretch_scaler == 2 ? &pl_filter_ewa_lanczossharp : &pl_filter_spline36;
+			return pl_render_image(renderer, img, target, &p);
+		}
+	}
 	return pl_render_image(renderer, img, target, &render_params);
 }
 
@@ -3923,9 +3974,11 @@ int main(int argc, char **argv)
 		else if(!strcmp(a, "--test-codec") && v) { cfg.test_codec = !strcmp(v, "h264") ? AV_CODEC_ID_H264 : AV_CODEC_ID_HEVC; i++; }
 		else if(!strcmp(a, "--test-frames") && v) { cfg.test_frames = atoi(v); i++; }
 		else if(!strcmp(a, "--test-dump") && v) { cfg.test_dump = v; i++; }
+		else if(!strcmp(a, "--test-dump-size") && v) { sscanf(v, "%dx%d", &cfg.test_dump_w, &cfg.test_dump_h); i++; }
 		else if(!strcmp(a, "--test-cc") && v) { cfg.test_cc = v; i++; }
 		else if(!strcmp(a, "--test-blur")) cfg.test_blur = true;
 		else if(!strcmp(a, "--fit") && v) { cfg.stretch = !strcmp(v, "stretch"); i++; }
+		else if(!strcmp(a, "--stretch-scaler") && v) { cfg.stretch_scaler = !strcmp(v, "lanczos") ? 1 : !strcmp(v, "ewa") ? 2 : !strcmp(v, "spline") ? 3 : 0; i++; }
 		else if(!strcmp(a, "--chroma-scaler") && v) { cfg.chroma_scaler = !strcmp(v, "bilinear") ? 0 : !strcmp(v, "ewa") ? 1 : !strcmp(v, "spline") ? 2 : -1; i++; }
 		else if(!strcmp(a, "--upscale-to") && v) { cfg.upscale_to = atoi(v) == 2160 ? 2160 : atoi(v) == 1440 ? 1440 : 0; i++; }
 		else if(!strcmp(a, "--upscale") && v) { cfg.upscale = !strcmp(v, "off") ? 0 : !strcmp(v, "enhanced") ? 2 : !strcmp(v, "fsr") ? 3 : 1; i++; }

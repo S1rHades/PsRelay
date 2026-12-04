@@ -47,6 +47,8 @@ def main():
     engine, video = sys.argv[1], sys.argv[2]
     if len(sys.argv) > 3 and sys.argv[3] == "--chroma":
         return chroma(engine, video)
+    if len(sys.argv) > 3 and sys.argv[3] == "--stretch":
+        return stretch(engine, video)
     for name, extra in (("screen", []), ("2k", ["--upscale-to", "1440"]), ("4k", ["--upscale-to", "2160"])):
         (w, h, px), err = draw(engine, video, f"up-{name}.ppm", extra)
         built = [l for l in err.splitlines() if "picture built at" in l or "upscale to" in l]
@@ -68,6 +70,46 @@ def chroma(engine, video):
         show(f"chroma-{name}-redblue", *crop_zoom(w, h, px, cx=0.25, cy=0.60))
         show(f"chroma-{name}-stripes", *crop_zoom(w, h, px, cx=0.75, cy=0.50))
     print("CHROMA PREVIEW PASSED")
+
+
+def detail(w, h, px, top, scale):
+    """How much fine detail survives, across and down, in the middle of the
+    picture (source rows 340-740, columns 660-1260): mean luma step between
+    neighbouring pixels. Down is per source row (times the enlargement), so a
+    perfect stretch keeps both at the 1:1 picture's values."""
+    def lum(x, y):
+        i = (y * w + x) * 3
+        return 0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2]
+    y0, y1 = top + int(340 * scale), top + int(740 * scale)
+    across = down = 0.0
+    n = 0
+    for y in range(y0, y1):
+        for x in range(660, 1260, 2):
+            c = lum(x, y)
+            across += abs(lum(x + 1, y) - c)
+            down += abs(lum(x, y + 1) - c)
+            n += 1
+    return across / n, down / n * scale
+
+
+def stretch(engine, video):
+    """Picture fit: Stretch on a 1920x1200 screen (the laptop): the 1080p
+    picture enlarged 11% taller, the width unchanged. Each way of enlarging
+    it, with FSR's sharpening (RCAS) as streamed, against the same picture
+    shown 1:1 (Fit): detail kept across and down, and a zoomed crop of each."""
+    (w, h, px), _ = draw(engine, video, "stretch-fit.ppm", ["--test-window", "1920x1200", "--test-dump-size", "1920x1200"])
+    ref = detail(w, h, px, 60, 1.0)
+    print(f"stretch fit (1:1): across {ref[0]:.2f} down {ref[1]:.2f}")
+    show("stretch-fit", *crop_zoom(w, h, px, cx=0.5, cy=0.5))
+    for name in ("easu", "lanczos", "ewa", "spline"):
+        (w, h, px), err = draw(engine, video, f"stretch-{name}.ppm",
+                               ["--test-window", "1920x1200", "--test-dump-size", "1920x1200",
+                                "--fit", "stretch", "--stretch-scaler", name])
+        a, d = detail(w, h, px, 0, 1200 / 1080)
+        print(f"stretch {name}: {w}x{h} across {a:.2f} ({a / ref[0] * 100:.0f}% of 1:1) "
+              f"down {d:.2f} ({d / ref[1] * 100:.0f}% of 1:1)")
+        show(f"stretch-{name}", *crop_zoom(w, h, px, cx=0.5, cy=0.5))
+    print("STRETCH PREVIEW PASSED")
 
 
 if __name__ == "__main__":

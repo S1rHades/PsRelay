@@ -77,6 +77,8 @@ runs:
         python scripts/engine_upscale_preview.py ./dist/engine/psrelay-engine.exe zone.h265
         # Colour planes enlarged with EWA Lanczos (today), Spline36 and bilinear (cheaper): zoomed crops in the log.
         python scripts/engine_upscale_preview.py ./dist/engine/psrelay-engine.exe chroma.h265 --chroma
+        python scripts/engine_upscale_preview.py ./dist/engine/psrelay-engine.exe chroma.h265 --stretch
+        python scripts/engine_upscale_preview.py ./dist/engine/psrelay-engine.exe zone.h265 --stretch
         # Controller input: a virtual gamepad's buttons, trigger and stick must reach the console's state.
         ./dist/engine/psrelay-engine.exe --test-input | tee input.txt
         grep -q INPUT_OK input.txt
