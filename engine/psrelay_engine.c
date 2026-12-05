@@ -280,15 +280,25 @@ static double hold_since;
 // cap started a fresh hold, a ~4 fps slideshow while damage lasted).
 // A keyframe is asked for once damage clearly lasts: after the round trip +
 // 250 ms, or just before the cap ends the hold, whichever comes first (v1.55:
-// on PSN, round trip + 250 ms came after the 250 ms cap, so it never asked);
-// at most every 3 s, and not while packets are still being lost (the
-// keyframe's burst would be lost too and deepen the collapse, 2 Dec).
+// on PSN, round trip + 250 ms came after the 250 ms cap, so it never asked).
+// While packets are still being lost the first ask waits until damage has
+// lasted 1 s (a short burst's keyframe would be lost too, 2 Dec). Then, as
+// long as frames stay damaged (also past the cap), it asks again with a
+// gap of 1 s, then every 1.5 s (v1.69 asked from 1.5 s in; asking at 1 s
+// shortens a sustained burst's damage). Before v1.69 it waited for 400 ms
+// without loss and at most every 3 s, so a sustained 10-20% loss burst never
+// got a keyframe and the picture froze until the freeze check reconnected. A keyframe or a clean frame
+// resets the backoff.
+#define HOLD_IDR_FIRST_GAP 1000.0 // ms between asks: the first retry...
+#define HOLD_IDR_MAX_GAP 1500.0   // ...grows 1.5x per unanswered ask up to this (v1.69 cadence)
+#define HOLD_IDR_MID_LOSS 1000.0  // mid-loss, damage must last this long before the first ask
 typedef struct
 {
 	bool holding;       // the last good picture stays on screen
 	bool cap_spent;     // a hold reached its cap: damaged frames show until a clean one
 	double since;       // when this damage episode began (ms)
 	double last_idr_ask;
+	double idr_gap;     // wait before the next ask in this episode (0: none asked yet)
 } FrameHold;
 
 static bool hold_decide(FrameHold *h, bool damaged, bool keyframe, double arrival, double frame_ms,
@@ -296,7 +306,10 @@ static bool hold_decide(FrameHold *h, bool damaged, bool keyframe, double arriva
 {
 	*ask_idr = false;
 	if(keyframe || !damaged)
+	{
 		h->cap_spent = false;
+		h->idr_gap = 0.0;
+	}
 	if(damaged && !keyframe && !h->holding && !h->cap_spent)
 	{
 		h->since = arrival;
@@ -306,15 +319,15 @@ static bool hold_decide(FrameHold *h, bool damaged, bool keyframe, double arriva
 		return false;
 	double held = arrival - h->since;
 	double ask_after = rtt + 250.0 < cap - frame_ms ? rtt + 250.0 : cap - frame_ms;
-	// v1.69: damage lasting 1.5 s (a long loss burst: every frame failing,
-	// 5 Dec) asks again even while loss goes on, every 1.5 s: waiting for the
-	// loss to end left the picture frozen until the 6-s freeze check
-	// reconnected (25-35 s through PSN).
-	bool lasting = held >= 1500.0 && arrival - h->last_idr_ask > 1500.0;
-	if(damaged && !keyframe && ((held >= ask_after && arrival - h->last_idr_ask > 3000.0 && arrival - last_loss_ms > 400.0) || lasting))
+	if(arrival - last_loss_ms <= 400.0 && ask_after < HOLD_IDR_MID_LOSS)
+		ask_after = HOLD_IDR_MID_LOSS;
+	double gap = h->idr_gap > 0.0 ? h->idr_gap : HOLD_IDR_FIRST_GAP;
+	if(damaged && !keyframe && held >= ask_after && arrival - h->last_idr_ask >= gap)
 	{
 		h->last_idr_ask = arrival;
 		*ask_idr = true;
+		h->idr_gap = h->idr_gap <= 0.0 ? HOLD_IDR_FIRST_GAP
+				: (h->idr_gap * 1.5 < HOLD_IDR_MAX_GAP ? h->idr_gap * 1.5 : HOLD_IDR_MAX_GAP);
 	}
 	if(!h->holding)
 		return false; // past the cap: shown
@@ -3582,7 +3595,7 @@ static bool video_sample_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost, 
 		local_dropped += n;
 		frames_lost += n;
 		queue_flushes++;
-		if(now_ms() - last_loss_ms > 400.0) // mid-loss, the render thread asks once it's over
+		if(now_ms() - last_loss_ms > 400.0) // mid-loss, the render thread asks once damage has lasted 1 s (hold_decide)
 			want_idr = true;
 		if(cfg.hide_broken && !hold_broken)
 		{

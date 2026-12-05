@@ -19,23 +19,24 @@ int main(void)
   FrameHold h = {0};
   bool ask;
   int hidden = 0, shown = 0, asks = 0;
-  double t = 10000, ask_at = 0;
+  double t = 10000, ask_at[2] = {0, 0};
   /* 2 s of damaged frames at 60 fps over PSN (rtt 150 ms), Smart (cap 250 ms),
      packets no longer being lost. */
   for(int i = 0; i < 120; i++, t += F)
   {
     bool hide = hold_decide(&h, true, false, t, F, 250.0, 150.0, 0.0, &ask);
     if(hide) hidden++; else shown++;
-    if(ask) { asks++; ask_at = t - 10000; }
+    if(ask) { if(asks < 2) ask_at[asks] = t - 10000; asks++; }
   }
   /* Held for the cap (15 frames: 0..233 ms), then shown: no fresh holds (the
      old slideshow hid ~14 of every 15 frames for the whole 2 s). */
   if(hidden < 15 || hidden > 16) return fail("hidden during the first cap only");
   if(shown != 120 - hidden) return fail("past the cap, damaged frames show");
-  /* A keyframe asked for before the cap ended the hold, and (v1.69) again
-     once the damage has lasted 1.5 s past that request. */
+  /* A keyframe asked for just before the cap ended the hold (never, before
+     v1.55), and again 1 s later since damage still lasts (v1.69). */
   if(asks != 2) return fail("two keyframe requests in 2 s");
-  if(ask_at < 1730 || ask_at > 1770) return fail("asked again 1.5 s later");
+  if(ask_at[0] < 230 || ask_at[0] > 250) return fail("asked just before the cap");
+  if(ask_at[1] - ask_at[0] < 1000 || ask_at[1] - ask_at[0] > 1000 + F + 0.01) return fail("retried 1 s after the first ask");
 
   /* A clean frame ends the episode; new damage starts a new hold. */
   if(hold_decide(&h, false, false, t, F, 250.0, 150.0, 0.0, &ask)) return fail("clean frame shown");
@@ -56,13 +57,61 @@ int main(void)
     asks_loss += ask;
   }
   if(asks_loss) return fail("no request in the first second mid-loss");
-  /* v1.69: but a loss burst that goes on asks every 1.5 s from 1.5 s in. */
-  for(int i = 60; i < 240; i++, t += F)
+
+  /* Sustained loss (a 10-20% burst: a new loss every ~100 ms) for 12 s, damage
+     never clearing: the picture shows past the cap and keyframes keep being
+     asked for 1 s in, 1 s later, then every 1.5 s (v1.68 never asked at all). */
   {
-    hold_decide(&g, true, false, t, F, 250.0, 150.0, t - 100.0, &ask);
-    asks_loss += ask;
+    FrameHold b = {0};
+    double gaps[] = {1000, 1000, 1500, 1500, 1500, 1500, 1500, 1500}; /* first: into the damage */
+    int n = 0, shown_b = 0;
+    double prev = 0;
+    double t0 = 200000;
+    t = t0;
+    for(int i = 0; i < 12 * 60; i++, t += F)
+    {
+      double loss = t0 + (i / 6) * 100.0; /* last loss: within 100 ms */
+      if(!hold_decide(&b, true, false, t, F, 250.0, 90.0, loss, &ask)) shown_b++;
+      if(ask)
+      {
+        if(n >= 8) return fail("too many asks in a sustained burst");
+        double d = (t - t0) - prev - gaps[n];
+        prev = t - t0;
+        if(d < 0 || d > F + 0.01) { printf("ask %d at %.0f ms\n", n, t - t0); return fail("ask timing with backoff"); }
+        n++;
+      }
+    }
+    if(n != 8) return fail("keeps asking through a 12 s burst");
+    if(shown_b < 12 * 60 - 16) return fail("past the cap, a sustained burst shows its frames");
+
+    /* The keyframe arrives: shown, backoff reset. Loss starts again at once:
+       first ask 1 s into the new damage, then 1 s later again (not 1.5 s). */
+    if(hold_decide(&b, false, true, t, F, 250.0, 90.0, t, &ask) || ask) return fail("keyframe ends the burst");
+    t += F;
+    double t1 = t, first = -1, second = -1;
+    for(int i = 0; i < 3 * 60; i++, t += F)
+    {
+      hold_decide(&b, true, false, t, F, 250.0, 90.0, t - 50.0, &ask);
+      if(ask) { if(first < 0) first = t - t1; else if(second < 0) second = t - t1; }
+    }
+    if(first < 1000 || first > 1000 + F + 0.01) return fail("new burst: first ask after 1 s");
+    if(second - first < 1000 || second - first > 1000 + F + 0.01) return fail("backoff reset by the keyframe");
   }
-  if(asks_loss != 2) return fail("lasting loss asks at 1.5 s and 3 s");
+
+  /* A clean frame in between also resets the backoff, but asks stay >= 1 s apart. */
+  {
+    FrameHold c = {0};
+    int n = 0;
+    double last = -1e9, t0 = 400000;
+    t = t0;
+    for(int i = 0; i < 6 * 60; i++, t += F)
+    {
+      bool clean = (i % 90) == 89;
+      hold_decide(&c, !clean, false, t, F, 250.0, 90.0, 0.0, &ask);
+      if(ask) { if(t - last < 1000) return fail("asks at least 1 s apart"); last = t; n++; }
+    }
+    if(n < 3) return fail("each damage episode past its ask time asks");
+  }
 
   /* Strong (cap 500): asks at round trip + 250 = 400 ms, inside the hold. */
   FrameHold s = {0};
