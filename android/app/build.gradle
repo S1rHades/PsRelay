@@ -41,6 +41,9 @@ android {
                         "-DCHIAKI_ENABLE_GUI=OFF",
                         "-DCHIAKI_ENABLE_SETSU=OFF",
                         "-DCHIAKI_ENABLE_ANDROID=ON",
+                        // PSRelay v1.66: libcurl has no CA certificates on Android; with this it
+                        // uses OpenSSL's default store, which CaBundle points at Android's own CAs.
+                        "-DCURL_CA_FALLBACK=ON",
                         "-DCHIAKI_ENABLE_FFMPEG_DECODER=OFF",
                         "-DCHIAKI_ENABLE_PI_DECODER=OFF",
                         "-DCHIAKI_LIB_ENABLE_OPUS=OFF",

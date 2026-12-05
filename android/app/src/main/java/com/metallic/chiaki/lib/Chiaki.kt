@@ -77,7 +77,7 @@ data class ConnectInfo(
 	val psnAccountId: ByteArray? = null
 ): Parcelable
 
-private class ChiakiNative
+internal class ChiakiNative
 {
 	data class CreateResult(var errorCode: Int, var ptr: Long)
 	companion object
@@ -89,6 +89,7 @@ private class ChiakiNative
 			android.util.Log.i("PSRelay", "libchiaki-jni loaded: " + errorCodeToString(0))
 		}
 		@JvmStatic external fun errorCodeToString(value: Int): String
+		@JvmStatic external fun psrelayTlsCheck(): String
 		@JvmStatic external fun quitReasonToString(value: Int): String
 		@JvmStatic external fun quitReasonIsError(value: Int): Boolean
 		@JvmStatic external fun videoProfilePreset(resolutionPreset: Int, fpsPreset: Int, codec: Codec): ConnectVideoProfile
@@ -539,3 +540,6 @@ class Regist(
 		callback(event)
 	}
 }
+
+/** PSRelay v1.66: can libcurl reach Sony over HTTPS (CI's start-up test)? */
+fun psrelayTlsCheck(): String = ChiakiNative.psrelayTlsCheck()

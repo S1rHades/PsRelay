@@ -179,3 +179,33 @@ def test_pc_only_settings_are_hidden_on_tv_and_the_rest_stays():
     assert '!(row.pc && S.platform === "androidtv")' in page
     for key in ("resolution", "fps", "bitrate_mbps", "codec", "fit", "lan_search", "accent", "background", "software_update", "reset"):
         assert re.search(r'\{ (group: "\w+", )?key: "%s"' % key, page), key
+
+
+# ---- v1.66: fixes from the first Shield try of v1.65 ------------------------
+def test_psn_https_has_ca_certificates():
+    # v1.65 on the Shield: "Couldn't connect to your PS5 through PSN" within
+    # 2 s. libcurl (holepunch.c) had no CA certificates on Android.
+    assert '"-DCURL_CA_FALLBACK=ON"' in read(APP / "build.gradle")
+    ca = read(KT / "common" / "CaBundle.kt")
+    assert 'KeyStore.getInstance("AndroidCAStore")' in ca and 'Os.setenv("SSL_CERT_FILE"' in ca
+    for act in (KT / "home" / "HomeActivity.kt", KT / "stream" / "StreamActivity.kt"):
+        assert "CaBundle.install(this)" in read(act), act
+    # CI's emulator makes a real HTTPS request to Sony through libcurl.
+    assert 'grep -q "PSRelay TLS check: ok" logcat.txt' in read(ROOT / "scripts" / "android_smoketest.sh")
+    assert "psrelayTlsCheck" in read(SRC / "cpp" / "chiaki-jni.c")
+
+
+def test_psn_failures_say_which_error():
+    jni = read(SRC / "cpp" / "chiaki-jni.c")
+    i = jni.index("psrelay_psn_thread_func")
+    assert "chiaki_error_string(err)" in jni[i:i + 4000]
+
+
+def test_tv_page_is_laid_out_at_1080p_and_no_touch_controls_in_the_stream():
+    html = read(ROOT / "psrelay" / "ui" / "web" / "index.html")
+    assert 'if (window.PSRelayNative) document.querySelector(\'meta[name="viewport"]\').setAttribute("content", "width=1920' in html
+    act = read(KT / "home" / "HomeActivity.kt")
+    assert "useWideViewPort = true" in act and "loadWithOverviewMode = true" in act
+    stream = read(KT / "stream" / "StreamActivity.kt")
+    assert "FEATURE_TOUCHSCREEN" in stream and "viewModel.setOnScreenControlsEnabled(false)" in stream
+    assert "if(noTouch)\n\t\t\treturn" in stream

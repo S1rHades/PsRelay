@@ -40,6 +40,12 @@ fi
 if grep -E "page: .*Uncaught" logcat.txt > page-errors.txt; then
 	echo "The home screen's script failed:"; cat page-errors.txt; exit 1
 fi
+# v1.66: libcurl (PSN's HTTPS) reaches Sony with Android's CA certificates.
+# In v1.65 it had none and every PSN connection failed at once.
+if ! grep -q "PSRelay TLS check: ok" logcat.txt; then
+	echo "libcurl couldn't reach Sony over HTTPS:"; grep -E "PSRelay TLS check|CA certificates" logcat.txt || true; exit 1
+fi
+grep "PSRelay TLS check" logcat.txt | tail -1
 # The controller moves focus (D-pad right, then back), then a screenshot for the release check.
 adb shell input keyevent KEYCODE_DPAD_RIGHT
 sleep 1

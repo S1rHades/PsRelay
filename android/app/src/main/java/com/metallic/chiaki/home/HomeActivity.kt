@@ -100,6 +100,7 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 	override fun onCreate(savedInstanceState: Bundle?)
 	{
 		super.onCreate(savedInstanceState)
+		com.metallic.chiaki.common.CaBundle.install(this) // before anything uses PSN's HTTPS (v1.66)
 		window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 		WindowCompat.setDecorFitsSystemWindows(window, false)
 		WindowInsetsControllerCompat(window, window.decorView).let {
@@ -112,6 +113,10 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 		webView.settings.javaScriptEnabled = true
 		webView.settings.domStorageEnabled = true
 		webView.settings.mediaPlaybackRequiresUserGesture = false
+		webView.settings.useWideViewPort = true
+		webView.settings.loadWithOverviewMode = true
+		webView.settings.setSupportZoom(false)
+		webView.settings.textZoom = 100
 		webView.isFocusable = true
 		webView.webChromeClient = object: WebChromeClient() {
 			override fun onConsoleMessage(m: android.webkit.ConsoleMessage): Boolean
@@ -136,7 +141,11 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 		webView.loadUrl(PAGE)
 		(getSystemService(Context.INPUT_SERVICE) as InputManager).registerInputDeviceListener(this, main)
 		// Load PSRelay's libchiaki now: a broken library shows at once, not at the first connect.
-		worker.execute { Log.i(TAG, "libchiaki ready: ${com.metallic.chiaki.lib.ErrorCode(0)}") }
+		worker.execute {
+			Log.i(TAG, "libchiaki ready: ${com.metallic.chiaki.lib.ErrorCode(0)}")
+			// The HTTPS PSN connections use, through libcurl (CI's start-up test checks this line).
+			Log.i(TAG, "PSRelay TLS check: ${com.metallic.chiaki.lib.psrelayTlsCheck()}")
+		}
 		// Check for an update quietly a few seconds after start, as on Windows.
 		main.postDelayed({ worker.execute { api.checkUpdate() } }, 4000)
 	}
@@ -182,8 +191,20 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 	// ---- the controller ----------------------------------------------------
 	private fun nav(action: String) = emit(JSONObject().put("type", "nav").put("action", action))
 
+	private var lastPad = -1
+
+	/** The controller in your hand decides the prompts, not the first one Android lists. */
+	private fun noteDevice(device: InputDevice?)
+	{
+		if(device == null || device.id == lastPad || device.sources and InputDevice.SOURCE_GAMEPAD != InputDevice.SOURCE_GAMEPAD)
+			return
+		lastPad = device.id
+		controllerChanged()
+	}
+
 	override fun dispatchKeyEvent(event: KeyEvent): Boolean
 	{
+		noteDevice(event.device)
 		val action = actionFor(event.keyCode) ?: return super.dispatchKeyEvent(event)
 		if(event.action == KeyEvent.ACTION_DOWN && pageReady)
 		{
@@ -204,6 +225,7 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 	{
 		if(event.source and InputDevice.SOURCE_JOYSTICK != InputDevice.SOURCE_JOYSTICK || event.action != MotionEvent.ACTION_MOVE)
 			return super.dispatchGenericMotionEvent(event)
+		noteDevice(event.device)
 		val x = event.getAxisValue(MotionEvent.AXIS_HAT_X).let { if(it != 0f) it else event.getAxisValue(MotionEvent.AXIS_X) }
 		val y = event.getAxisValue(MotionEvent.AXIS_HAT_Y).let { if(it != 0f) it else event.getAxisValue(MotionEvent.AXIS_Y) }
 		val dir = when
@@ -230,7 +252,12 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 	/** The connected controller, in the shape the Windows app reports it. */
 	fun controllerInfo(): JSONObject
 	{
-		for(id in InputDevice.getDeviceIds())
+		// The one last used first, then a PlayStation controller, then any other.
+		val ids = InputDevice.getDeviceIds().toList().sortedBy { id ->
+			val d = InputDevice.getDevice(id)
+			when { id == lastPad -> 0; d?.vendorId == SONY -> 1; else -> 2 }
+		}
+		for(id in ids)
 		{
 			val d = InputDevice.getDevice(id) ?: continue
 			if(d.isVirtual || d.sources and InputDevice.SOURCE_GAMEPAD != InputDevice.SOURCE_GAMEPAD)

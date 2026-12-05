@@ -444,6 +444,32 @@ JNIEXPORT void JNICALL JNI_FCN(sessionFree)(JNIEnv *env, jobject obj, jlong ptr)
 	free(session);
 }
 
+// PSRelay v1.66: can libcurl reach Sony over HTTPS with the CA certificates
+// it has (CaBundle)? Without them every PSN request failed in v1.65. CI's
+// start-up test calls this on the emulator.
+#include <curl/curl.h>
+JNIEXPORT jstring JNICALL JNI_FCN(psrelayTlsCheck)(JNIEnv *env, jobject obj)
+{
+	char out[256];
+	CURL *curl = curl_easy_init();
+	if(!curl)
+		return E->NewStringUTF(env, "fail: curl_easy_init");
+	curl_easy_setopt(curl, CURLOPT_URL, "https://auth.api.sonyentertainmentnetwork.com/2.0/oauth/authorize");
+	curl_easy_setopt(curl, CURLOPT_NOBODY, 1L);
+	curl_easy_setopt(curl, CURLOPT_TIMEOUT, 15L);
+	curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
+	curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
+	CURLcode res = curl_easy_perform(curl);
+	long code = 0;
+	curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &code);
+	if(res == CURLE_OK)
+		snprintf(out, sizeof(out), "ok (HTTP %ld)", code);
+	else
+		snprintf(out, sizeof(out), "fail: %s (curl %d)", curl_easy_strerror(res), (int)res);
+	curl_easy_cleanup(curl);
+	return E->NewStringUTF(env, out);
+}
+
 // PSRelay: a stream that couldn't start, told to the app like any other end.
 static void psrelay_quit(AndroidChiakiSession *session, const char *reason)
 {
@@ -483,9 +509,14 @@ static void *psrelay_psn_thread_func(void *user)
 	if(err != CHIAKI_ERR_SUCCESS)
 	{
 		CHIAKI_LOGE(session->log, "PSRelay: PSN connection failed: %s", chiaki_error_string(err));
-		psrelay_quit(session, err == CHIAKI_ERR_TIMEOUT
+		char msg[400];
+		snprintf(msg, sizeof(msg), "%s (%s)", err == CHIAKI_ERR_TIMEOUT
 				? "Your PS5 didn't answer through PSN in time. Check it's on or in rest mode with Remote Play enabled, then try again."
-				: "Couldn't connect to your PS5 through PSN. Try again; if it keeps failing, sign in to PSN again in Settings.");
+				: err == CHIAKI_ERR_HOST_DOWN ? "Your PS5 didn't answer through PSN. Check it's connected to the internet, and on or in rest mode with Stay Connected to the Internet turned on."
+				: err == CHIAKI_ERR_HOST_UNREACH ? "PSN found your PS5 but couldn't open a connection to it. A router or firewall on one side is blocking it."
+				: "Couldn't connect to your PS5 through PSN. Try again; if it keeps failing, sign in to PSN again in Settings.",
+				chiaki_error_string(err));
+		psrelay_quit(session, msg);
 		return NULL;
 	}
 	CHIAKI_LOGI(session->log, "PSRelay: connected through PSN, starting the stream");

@@ -3,6 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<script>
+  // Android TV (v1.66): lay the page out at 1920x1080 whatever the TV's pixel
+  // density; at the Shield's density it was 960x540, the cramped small-window layout.
+  if (window.PSRelayNative) document.querySelector('meta[name="viewport"]').setAttribute("content", "width=1920, user-scalable=no");
+</script>
 <title>PSRelay</title>
 <link rel="stylesheet" href="style.css">
 </head>

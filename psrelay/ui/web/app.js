@@ -987,7 +987,9 @@
     $("#conn-cancel").addEventListener("confirm", cancelConnect);
     renderSteps(["Starting the streaming engine", "Loading your settings", "Checking your network", "Waking your PS5", "Connecting to console", "Streaming"], 0);
     // How to reach the Control Center once the game is up (v1.42).
-    $("#conn-tip").innerHTML = GLYPH.family === "keyboard"
+    $("#conn-tip").innerHTML = S.platform === "androidtv"
+      ? `During the stream, hold ${GLYPH.options} <b>${{ ps5: "Options", ps4: "Options", xbox: "Menu" }[GLYPH.family] || "Start"}</b> or press <b>Back</b> for the stream menu.`
+      : GLYPH.family === "keyboard"
       ? "During the stream, press <b>Esc</b> for the Control Center."
       : `During the stream, hold ${GLYPH.options} <b>${{ ps5: "Options", ps4: "Options", xbox: "Menu" }[GLYPH.family] || "Start"}</b> for the Control Center.`;
     openModal(conn.el, { prompts: [["circle", "Cancel"]], onBack: cancelConnect });

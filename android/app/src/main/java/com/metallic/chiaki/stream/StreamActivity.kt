@@ -66,6 +66,7 @@ class StreamActivity : AppCompatActivity()
 	{
 		super.onCreate(savedInstanceState)
 
+		com.metallic.chiaki.common.CaBundle.install(this) // PSN's HTTPS (v1.66)
 		val connectInfo = IntentCompat.getParcelableExtra(intent, EXTRA_CONNECT_INFO, ConnectInfo::class.java)
 		if(connectInfo == null)
 		{
@@ -84,6 +85,15 @@ class StreamActivity : AppCompatActivity()
 
 		binding = ActivityStreamBinding.inflate(layoutInflater)
 		setContentView(binding.root)
+
+		// PSRelay v1.66: a TV has no touch screen: no on-screen controls and no
+		// touch overlay over the stream, only the picture.
+		if(noTouch)
+		{
+			viewModel.setOnScreenControlsEnabled(false)
+			viewModel.setTouchpadOnlyEnabled(false)
+			binding.overlay.isGone = true
+		}
 
 		WindowCompat.setDecorFitsSystemWindows(window, false)
 		insetsController = WindowCompat.getInsetsController(window, window.decorView)
@@ -195,8 +205,13 @@ class StreamActivity : AppCompatActivity()
 
 	private val hideSystemUIRunnable = Runnable { hideSystemUI() }
 
+	private val noTouch by lazy { !packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN) }
+
 	private fun showOverlay()
 	{
+		if(noTouch)
+			return
+
 		binding.overlay.isVisible = true
 		binding.overlay.animate()
 			.alpha(1.0f)
