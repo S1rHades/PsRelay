@@ -23,6 +23,21 @@ jobs:
         run: python -m pip install PySide6-Essentials
       # On Windows this also proves the watchdog's stall probe sees socket traffic.
       - run: python -m pytest -q
+      # Burst-loss replay (tests/test_loss_replay.py checks it; this shows the
+      # numbers): keyframe recovery and bitrate under 10-20% Wi-Fi loss bursts
+      # at 90-130 ms, on the run's summary page.
+      - name: Burst-loss replay report
+        if: runner.os == 'Linux'
+        run: |
+          python scripts/loss_replay.py --markdown loss-replay.md --json loss-replay.json
+          cat loss-replay.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        continue-on-error: true  # artifact storage can be full; the table is on the summary page
+        with:
+          name: loss-replay
+          path: loss-replay.*
+          retention-days: 14
 
   build-windows:
     needs: test
