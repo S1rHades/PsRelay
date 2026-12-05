@@ -7,6 +7,10 @@
 
 #include <chiaki/thread.h>
 #include <chiaki/log.h>
+#include <chiaki/common.h>
+
+struct chiaki_session_t;
+struct psrelay_decoder_private;
 
 typedef struct AMediaCodec AMediaCodec;
 typedef struct ANativeWindow ANativeWindow;
@@ -23,9 +27,17 @@ typedef struct android_chiaki_video_decoder_t
 	int32_t target_width;
 	int32_t target_height;
 	ChiakiCodec target_codec;
+	// PSRelay (v1.67): the Windows engine's decode queue and smart frame
+	// recovery (video-decoder.c). session is set once libchiaki's session
+	// exists: keyframe requests and the live round trip come from it.
+	struct chiaki_session_t *session;
+	int32_t fps;
+	struct psrelay_decoder_private *p;
 } AndroidChiakiVideoDecoder;
 
-ChiakiErrorCode android_chiaki_video_decoder_init(AndroidChiakiVideoDecoder *decoder, ChiakiLog *log, int32_t target_width, int32_t target_height, ChiakiCodec codec);
+ChiakiErrorCode android_chiaki_video_decoder_init(AndroidChiakiVideoDecoder *decoder, ChiakiLog *log, int32_t target_width, int32_t target_height, int32_t fps, ChiakiCodec codec);
+/** 0 off, 1 smart, 2 strong (Settings → Recovery, as on Windows). */
+void android_chiaki_video_decoder_set_recovery(AndroidChiakiVideoDecoder *decoder, int level);
 void android_chiaki_video_decoder_fini(AndroidChiakiVideoDecoder *decoder);
 void android_chiaki_video_decoder_set_surface(AndroidChiakiVideoDecoder *decoder, JNIEnv *env, jobject surface);
 bool android_chiaki_video_decoder_video_sample(uint8_t *buf, size_t buf_size, int32_t frames_lost, bool frame_recovered, void *user);

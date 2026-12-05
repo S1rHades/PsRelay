@@ -185,8 +185,9 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 
 	fun openPsnSignIn() = psnLauncher.launch(Intent(this, PsnSignInActivity::class.java))
 
-	fun startStream(info: ConnectInfo, fit: String) = streamLauncher.launch(Intent(this, StreamActivity::class.java)
-		.putExtra(StreamActivity.EXTRA_CONNECT_INFO, info).putExtra(StreamActivity.EXTRA_FIT, fit))
+	fun startStream(info: ConnectInfo, picture: com.metallic.chiaki.stream.PictureSettings) = streamLauncher.launch(Intent(this, StreamActivity::class.java)
+		.putExtra(StreamActivity.EXTRA_CONNECT_INFO, info).putExtra(StreamActivity.EXTRA_FIT, picture.fit)
+		.putExtra(StreamActivity.EXTRA_PICTURE, picture))
 
 	// ---- the controller ----------------------------------------------------
 	private fun nav(action: String) = emit(JSONObject().put("type", "nav").put("action", action))

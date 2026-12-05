@@ -209,3 +209,83 @@ def test_tv_page_is_laid_out_at_1080p_and_no_touch_controls_in_the_stream():
     stream = read(KT / "stream" / "StreamActivity.kt")
     assert "FEATURE_TOUCHSCREEN" in stream and "viewModel.setOnScreenControlsEnabled(false)" in stream
     assert "if(noTouch)\n\t\t\treturn" in stream
+
+
+# ---- v1.67: the Windows engine's recovery, decode queue and FSR on Android ----
+ENGINE = ROOT / "engine" / "psrelay_engine.c"
+
+
+def _c_string(src: str, name: str) -> str:
+    import ast
+    body = re.search(r"static const char " + name + r"\[\] =\n(.*?);\n", src, re.S).group(1)
+    return "".join(ast.literal_eval('"' + p + '"') for p in re.findall(r'"((?:[^"\\]|\\.)*)"', body))
+
+
+def test_smart_recovery_is_the_windows_decision_unchanged():
+    block = lambda s: re.search(r"// HOLD_DECIDE_BEGIN.*?// HOLD_DECIDE_END", s, re.S).group(0)
+    assert block(read(SRC / "cpp" / "hold-decide.h")) == block(read(ENGINE))
+    dec = read(SRC / "cpp" / "video-decoder.c")
+    assert '#include "hold-decide.h"' in dec and "hold_decide(&p->hold," in dec
+    # Same caps as Windows: 1/4 s, 1/2 s on Strong.
+    assert "level >= 2 ? 500.0 : 250.0" in dec and "cfg.recovery >= 2 ? 500.0 : 250.0" in read(ENGINE)
+    # Hidden pictures are dropped, never drawn.
+    assert "render = false;" in dec
+    # Settings → Recovery reaches the decoder.
+    assert "sessionSetRecovery" in read(SRC / "cpp" / "chiaki-jni.c")
+    assert "session.setRecovery(recovery)" in read(KT / "session" / "StreamSession.kt")
+
+
+def test_network_thread_never_waits_for_the_decoder():
+    dec = read(SRC / "cpp" / "video-decoder.c")
+    sample = dec[dec.index("bool android_chiaki_video_decoder_video_sample"):dec.index("static void *psrelay_input_thread_func(void *user)\n{")]
+    assert "AMediaCodec_dequeueInputBuffer" not in sample and "codec_mutex" not in sample
+    eng = read(ENGINE)
+    for name in ("DECODE_QUEUE", "DECODE_BACKLOG", "DECODE_LATE_MS"):
+        win = re.search(r"#define " + name + r" ([\d.]+)", eng).group(1)
+        assert float(re.search(r"#define " + name + r" ([\d.]+)", dec).group(1)) == float(win), name
+
+
+def test_removing_the_surface_does_not_deadlock():
+    # Upstream locked codec_mutex twice when the stream screen went away.
+    dec = read(SRC / "cpp" / "video-decoder.c")
+    kill = dec[dec.index("static void kill_decoder_locked"):dec.index("void android_chiaki_video_decoder_fini")]
+    assert kill.index("chiaki_mutex_unlock(&decoder->codec_mutex)") < kill.index("chiaki_mutex_lock(&decoder->codec_mutex)")
+    surf = dec[dec.index("void android_chiaki_video_decoder_set_surface"):]
+    assert "kill_decoder_locked(decoder);" in surf and "\t\treturn;\n\t}\n\n\tif(decoder->codec)" not in surf
+
+
+def test_fsr_is_the_windows_shader_code():
+    eng = read(ENGINE)
+    shaders = read(KT / "stream" / "FsrShaders.kt")
+    raw = lambda name: re.search(r'const val ' + name + r' = """(.*?)"""', shaders, re.S).group(1)
+    assert raw("RCAS") == _c_string(eng, "rcas_body")
+    easu = "".join(l + "\n" for l in _c_string(eng, "easu_glsl").splitlines() if not l.startswith("//!"))
+    assert raw("EASU") == easu
+    r = read(KT / "stream" / "FsrRenderer.kt")
+    # Windows' settings: SHARPNESS = 2^-stops, DENOISE the grain filter; EASU only when upscaling.
+    assert '"#define SHARPNESS %.6f\\n#define DENOISE %d\\n", 2.0.pow(-sharpnessStops.toDouble())' in r
+    assert "upscale = outW > videoW || outH > videoH" in r
+    assert "EGL14.eglSwapInterval(display, 0)" in r
+    act = read(KT / "stream" / "StreamActivity.kt")
+    assert "holder.setFixedSize(w, h)" in act and "physicalWidth" in act
+
+
+def test_fsr_output_size_rules():
+    # FsrRenderer.outputSize, mirrored: the TV's height, capped by Upscale to, never below the stream.
+    r = read(KT / "stream" / "FsrRenderer.kt")
+    assert 'when(upscaleTo) { "1440" -> 1440; "2160" -> 2160; else -> screenLines }' in r
+    assert "minOf(screenLines, cap).coerceAtLeast(videoH)" in r
+
+
+def test_tv_settings_offer_fsr_and_recovery():
+    app = read(ROOT / "psrelay" / "ui" / "web" / "app.js")
+    for key in ("upscale", "upscale_to", "fsr_sharpness", "fsr_denoise", "recovery"):
+        assert re.search(r'\{ tv: true, key: "' + key + '"', app), key
+    assert '["fsr", "FSR 1.0"]' in app
+    assert '!(row.tv && S.platform !== "androidtv")' in app
+    pic = read(KT / "stream" / "PictureSettings.kt")
+    from psrelay.core.config import StreamSettings
+    fields = set(StreamSettings.__dataclass_fields__)
+    for key in re.findall(r'st\.opt\w+\("(\w+)"', pic):
+        assert key in fields, key
+    assert "PictureSettings.fromStream(stream)" in read(KT / "home" / "PsrApi.kt")

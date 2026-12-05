@@ -443,7 +443,7 @@ class PsrApi(private val home: HomeActivity)
 		val reg = registered().firstOrNull { it.serverNickname == nickname }
 		val stream = synchronized(lock) { JSONObject(cfg.getJSONObject("stream").toString()) }
 		val profile = videoProfile(stream)
-		val fit = stream.optString("fit", "fit")
+		val picture = com.metallic.chiaki.stream.PictureSettings.fromStream(stream)
 		progress(0, STEPS)
 		progress(1, STEPS)
 		progress(2, STEPS)
@@ -476,7 +476,7 @@ class PsrApi(private val home: HomeActivity)
 			}
 			if(cancelled) return
 			progress(4, STEPS)
-			launch(ConnectInfo(true, host, reg!!.rpRegistKey, reg.rpKey, profile), fit)
+			launch(ConnectInfo(true, host, reg!!.rpRegistKey, reg.rpKey, profile), picture)
 			return
 		}
 		// Through PSN, as the Windows engine does it (engine/psrelay_engine.c).
@@ -499,17 +499,17 @@ class PsrApi(private val home: HomeActivity)
 		if(cancelled) return
 		progress(4, AWAY_STEPS, "Through PSN this can take up to a minute")
 		launch(ConnectInfo(true, host, reg?.rpRegistKey ?: ByteArray(SESSION_KEY_SIZE), reg?.rpKey ?: ByteArray(SESSION_KEY_SIZE), profile,
-			psnToken = acc.accessToken, psnDuid = duid, psnAccountId = acc.accountIdBytes), fit)
+			psnToken = acc.accessToken, psnDuid = duid, psnAccountId = acc.accountIdBytes), picture)
 	}
 
 	private var lastSteps = STEPS
 
-	private fun launch(info: ConnectInfo, fit: String)
+	private fun launch(info: ConnectInfo, picture: com.metallic.chiaki.stream.PictureSettings)
 	{
 		lastSteps = if(info.psnToken != null) AWAY_STEPS else STEPS
 		streaming = true
 		connecting = false
-		home.runOnUiThread { home.startStream(info, fit) }
+		home.runOnUiThread { home.startStream(info, picture) }
 	}
 
 	/** HomeActivity: the stream screen closed. */

@@ -53,6 +53,7 @@ class StreamActivity : AppCompatActivity()
 		const val EXTRA_REASON = "reason"
 		const val EXTRA_PLAYED = "played"
 		const val EXTRA_FIT = "fit"
+		const val EXTRA_PICTURE = "picture"
 		private const val HIDE_UI_TIMEOUT_MS = 2000L
 	}
 
@@ -74,8 +75,9 @@ class StreamActivity : AppCompatActivity()
 			return
 		}
 
+		val picture = IntentCompat.getParcelableExtra(intent, EXTRA_PICTURE, PictureSettings::class.java) ?: PictureSettings()
 		viewModel = ViewModelProvider(this, viewModelFactory {
-			StreamViewModel(application, connectInfo)
+			StreamViewModel(application, connectInfo, picture)
 		})[StreamViewModel::class.java]
 
 		viewModel.input.observe(this)
@@ -139,7 +141,7 @@ class StreamActivity : AppCompatActivity()
 		}
 
 		//viewModel.session.attachToTextureView(textureView)
-		viewModel.session.attachToSurfaceView(binding.surfaceView)
+		viewModel.session.attachToSurfaceView(binding.surfaceView, createFsr(picture, connectInfo))
 		viewModel.session.state.observe(this, Observer { this.stateChanged(it) })
 		adjustStreamViewAspect()
 
@@ -189,9 +191,33 @@ class StreamActivity : AppCompatActivity()
 		viewModel.session.pause()
 	}
 
+	// PSRelay v1.67: Settings → Sharpening & scaling → FSR 1.0. The SurfaceView's
+	// buffer is the TV's real resolution (e.g. 4K, while Android draws its menus
+	// at 1080p), so FSR's EASU does the upscaling, as on Windows.
+	private var fsr: FsrRenderer? = null
+
+	private fun createFsr(picture: PictureSettings, info: ConnectInfo): FsrRenderer?
+	{
+		if(!picture.fsr)
+			return null
+		val profile = info.videoProfile
+		if(profile.codec == com.metallic.chiaki.lib.Codec.CODEC_H265_HDR)
+		{
+			android.util.Log.i("PSRelay", "PSRelay FSR 1.0: off for HDR (it would lose the HDR picture)")
+			return null
+		}
+		@Suppress("DEPRECATION")
+		val mode = windowManager.defaultDisplay.mode
+		val (w, h) = FsrRenderer.outputSize(profile.width, profile.height, mode.physicalWidth, mode.physicalHeight, picture.upscaleTo)
+		binding.surfaceView.holder.setFixedSize(w, h)
+		return FsrRenderer(profile.width, profile.height, picture.fsrSharpness, picture.fsrDenoise).also { fsr = it }
+	}
+
 	override fun onDestroy()
 	{
 		super.onDestroy()
+		fsr?.release()
+		fsr = null
 		uiVisibilityHandler.removeCallbacks(openMenuRunnable)
 		streamMenu?.dismiss()
 		controlsJob?.cancel()

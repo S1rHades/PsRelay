@@ -1,5 +1,21 @@
 # Changelog
 
+## v1.67
+
+**The Android TV stream now runs the Windows engine's picture pipeline**
+- **FSR 1.0 on the TV.** Settings → Streaming → Sharpening & scaling → **FSR 1.0**. It's the same FSR code the Windows engine runs (AMD's EASU upscaler and RCAS sharpener, shader for shader; a test fails the build if the two ever differ), with the same **FSR strength** and **FSR grain filter** settings, plus **Upscale to** (Screen / 2K / 4K). The picture is built at your TV's real resolution: on a 4K TV the PS5's 1080p is upscaled to 4K by FSR, not by the Shield's scaler, even though Android draws its own menus at 1080p. Nothing waits for the screen's refresh: each picture is drawn the moment the decoder hands it over. **Standard** (the default) leaves the scaling to the TV box, as before.
+- **Smart frame recovery**, Settings → Streaming → **Recovery** (Off / On / Strong), the Windows engine's frame-by-frame decision unchanged (the same code, checked by a test): after a lost frame, the last good picture stays up instead of smears, for at most 1/4 s (1/2 s on Strong), and the PS5 is asked for a fresh keyframe if the damage lasts.
+- **The network never waits for the decoder.** As on Windows, frames go into a queue and a separate thread feeds the hardware decoder. Before, the thread receiving packets waited for the decoder, so a slow moment there could lose packets. If decoding falls more than 1/4 s behind, the backlog is dropped, the last good picture stays up and a keyframe is asked for (Windows' rule).
+- **Stream log:** every 5 s the stream log gets a stats line (frames in and shown, Mbps, round trip, losses, frames recovery hid, frames dropped here), and FSR logs its sizes and how many pictures a second it draws. That's what to look at after the first try on a real TV.
+- Fixed a possible freeze when the stream screen closed: the decoder took the same lock twice while shutting down (a bug in the Android code PSRelay started from).
+
+**Different from Windows, said plainly**
+- **How damage is spotted.** On Windows, the decoder (FFmpeg) says when a frame was decoded against a picture that never arrived, so recovery hides exactly the damaged frames. Android's hardware decoders don't say that. On Android a frame counts as damaged from a loss until a keyframe, or until about two round trips later (the time the PS5 needs to hear about the loss and stop referring to the missing picture). So recovery may hide a clean frame or two that Windows would show, and the 1/4 s cap is what limits it.
+- **FSR doesn't step down by itself** on a slow chip yet (Windows does). If the picture stutters with FSR on, choose Standard. FSR is also off for **HEVC HDR**, which it would turn into a non-HDR picture.
+- **Still Windows only:** the Control Center, the performance overlay, the stream summary and the automatic bitrate refresh. The TV keeps the hold-Options / Back stream menu (Reconnect / End Stream).
+
+**Not tried on the Shield yet.** CI builds it, runs its tests and starts it on an emulator (which has no hardware decoder or PS5). The FSR shaders were compiled and run on a test picture with the same shader language Android uses; on a real TV they haven't run yet.
+
 ## v1.66
 
 Fixes from the first try of v1.65 on the Shield.

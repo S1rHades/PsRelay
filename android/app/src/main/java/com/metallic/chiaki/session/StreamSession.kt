@@ -31,6 +31,10 @@ class StreamSession(val connectInfo: ConnectInfo, val logManager: LogManager, va
 	private var surfaceTexture: SurfaceTexture? = null
 	private var surface: Surface? = null
 
+	/** PSRelay v1.67: Settings → Recovery, given to each new session (0 off, 1 on, 2 strong). */
+	var recovery = 1
+	private var fsrInput: Surface? = null
+
 	init
 	{
 		input.controllerStateChangedCallback = {
@@ -61,6 +65,7 @@ class StreamSession(val connectInfo: ConnectInfo, val logManager: LogManager, va
 			val session = Session(connectInfo, logManager.createNewFile().file.absolutePath, logVerbose)
 			_state.value = StreamStateConnecting
 			session.eventCallback = this::eventCallback
+			session.setRecovery(recovery)
 			session.start()
 			val surface = surface
 			if(surface != null)
@@ -93,14 +98,17 @@ class StreamSession(val connectInfo: ConnectInfo, val logManager: LogManager, va
 		}
 	}
 
-	fun attachToSurfaceView(surfaceView: SurfaceView)
+	/** PSRelay v1.67: with fsr, the decoder draws into FSR's renderer, which draws onto the SurfaceView. */
+	fun attachToSurfaceView(surfaceView: SurfaceView, fsr: com.metallic.chiaki.stream.FsrRenderer? = null)
 	{
 		surfaceView.holder.addCallback(object: SurfaceHolder.Callback {
 			override fun surfaceCreated(holder: SurfaceHolder) { }
 
 			override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int)
 			{
-				val surface = holder.surface
+				if(fsr != null && fsrInput != null)
+					return // FSR already draws onto this surface (its size is fixed)
+				val surface = fsr?.attach(holder.surface, width, height)?.also { fsrInput = it } ?: holder.surface
 				this@StreamSession.surface = surface
 				session?.setSurface(surface)
 			}
@@ -108,7 +116,12 @@ class StreamSession(val connectInfo: ConnectInfo, val logManager: LogManager, va
 			override fun surfaceDestroyed(holder: SurfaceHolder)
 			{
 				this@StreamSession.surface = null
-				session?.setSurface(null)
+				session?.setSurface(null) // the decoder stops first, then FSR's renderer
+				if(fsrInput != null)
+				{
+					fsrInput = null
+					fsr?.detach()
+				}
 			}
 		})
 	}

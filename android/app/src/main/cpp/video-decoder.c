@@ -2,6 +2,7 @@
 
 #include <dlfcn.h>
 #include "video-decoder.h"
+#include "hold-decide.h"
 
 #include <jni.h>
 
@@ -9,53 +10,189 @@
 #include <media/NdkMediaFormat.h>
 #include <android/native_window_jni.h>
 
+#include <chiaki/session.h>
+
+#include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #define INPUT_BUFFER_TIMEOUT_MS 10
 
-static void *android_chiaki_video_decoder_output_thread_func(void *user);
+// PSRelay (v1.67): the Windows engine's decode queue (engine/psrelay_engine.c,
+// DECODE_QUEUE / DECODE_BACKLOG / DECODE_LATE_MS). libchiaki's network thread
+// only copies each frame into the queue; a decoder input thread feeds
+// MediaCodec. Before, the network thread itself waited for a MediaCodec input
+// buffer, so a slow decoder stalled packet reception (and lost packets).
+#define DECODE_QUEUE 128
+#define DECODE_BACKLOG 6
+#define DECODE_LATE_MS 250.0
+#define META_SLOTS 256
 
-ChiakiErrorCode android_chiaki_video_decoder_init(AndroidChiakiVideoDecoder *decoder, ChiakiLog *log, int32_t target_width, int32_t target_height, ChiakiCodec codec)
+typedef struct
+{
+	uint8_t *data;
+	size_t size;
+	double arrived_ms;
+	bool damaged;
+	bool keyframe;
+} QueuedFrame;
+
+// What the output thread needs to know about each decoded picture, found by
+// its presentation timestamp (MediaCodec hands timestamps back unchanged).
+typedef struct
+{
+	uint64_t pts;
+	bool valid;
+	bool damaged;
+	bool keyframe;
+	double arrived_ms;
+} FrameMeta;
+
+struct psrelay_decoder_private
+{
+	ChiakiMutex mutex; // the queue, meta and loss state
+	ChiakiCond cond;
+	QueuedFrame queue[DECODE_QUEUE];
+	int q_head, q_len;
+	bool quit_input;
+	ChiakiThread input_thread;
+	FrameMeta meta[META_SLOTS];
+
+	// loss state (network thread writes, output thread reads; under mutex)
+	double last_loss_ms;
+	double last_key_ms;
+	bool need_key;        // frames were dropped here: damaged until a keyframe
+	bool hold_broken;     // a loss: the output thread starts a hold
+	double hold_since;
+
+	// output thread only
+	FrameHold hold;
+	double last_idr_ms;
+	double stats_since;
+
+	volatile int recovery; // 0 off, 1 smart, 2 strong
+
+	// stats (approximate counters, logged every 5 s like the Windows STATS line)
+	volatile long frames_in, bytes_in, frames_shown, frames_hidden, net_lost, local_dropped, queue_flushes, fec_failures;
+};
+
+static double now_ms(void)
+{
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return ts.tv_sec * 1000.0 + ts.tv_nsec / 1e6;
+}
+
+static void *android_chiaki_video_decoder_output_thread_func(void *user);
+static void *psrelay_input_thread_func(void *user);
+
+ChiakiErrorCode android_chiaki_video_decoder_init(AndroidChiakiVideoDecoder *decoder, ChiakiLog *log, int32_t target_width, int32_t target_height, int32_t fps, ChiakiCodec codec)
 {
 	decoder->log = log;
 	decoder->codec = NULL;
+	decoder->window = NULL;
 	decoder->timestamp_cur = 0;
 	decoder->target_width = target_width;
 	decoder->target_height = target_height;
 	decoder->target_codec = codec;
 	decoder->shutdown_output = false;
-	return chiaki_mutex_init(&decoder->codec_mutex, false);
+	decoder->session = NULL;
+	decoder->fps = fps > 0 ? fps : 60;
+	decoder->p = calloc(1, sizeof(struct psrelay_decoder_private));
+	if(!decoder->p)
+		return CHIAKI_ERR_MEMORY;
+	decoder->p->recovery = 1;
+	decoder->p->last_loss_ms = -1e9;
+	decoder->p->last_key_ms = -1e9;
+	decoder->p->hold.last_idr_ask = -1e9;
+	decoder->p->last_idr_ms = -1e9;
+	ChiakiErrorCode err = chiaki_mutex_init(&decoder->codec_mutex, false);
+	if(err != CHIAKI_ERR_SUCCESS)
+		goto fail_p;
+	err = chiaki_mutex_init(&decoder->p->mutex, false);
+	if(err != CHIAKI_ERR_SUCCESS)
+		goto fail_codec_mutex;
+	err = chiaki_cond_init(&decoder->p->cond);
+	if(err != CHIAKI_ERR_SUCCESS)
+		goto fail_mutex;
+	err = chiaki_thread_create(&decoder->p->input_thread, psrelay_input_thread_func, decoder);
+	if(err != CHIAKI_ERR_SUCCESS)
+		goto fail_cond;
+	return CHIAKI_ERR_SUCCESS;
+fail_cond:
+	chiaki_cond_fini(&decoder->p->cond);
+fail_mutex:
+	chiaki_mutex_fini(&decoder->p->mutex);
+fail_codec_mutex:
+	chiaki_mutex_fini(&decoder->codec_mutex);
+fail_p:
+	free(decoder->p);
+	decoder->p = NULL;
+	return err;
 }
 
-static void kill_decoder(AndroidChiakiVideoDecoder *decoder)
+void android_chiaki_video_decoder_set_recovery(AndroidChiakiVideoDecoder *decoder, int level)
 {
-	chiaki_mutex_lock(&decoder->codec_mutex);
+	if(decoder->p)
+		decoder->p->recovery = level < 0 ? 0 : level > 2 ? 2 : level;
+	CHIAKI_LOGI(decoder->log, "PSRelay smart frame recovery: %s", level <= 0 ? "off" : level >= 2 ? "strong" : "on");
+}
+
+// Called with codec_mutex held; returns with it held. (Upstream locked the
+// mutex again here while set_surface(NULL) already held it, a deadlock when
+// the stream screen went away, and returned without unlocking.)
+static void kill_decoder_locked(AndroidChiakiVideoDecoder *decoder)
+{
 	decoder->shutdown_output = true;
 	ssize_t codec_buf_index = AMediaCodec_dequeueInputBuffer(decoder->codec, 1000);
 	if(codec_buf_index >= 0)
 	{
 		CHIAKI_LOGI(decoder->log, "Video Decoder sending EOS buffer");
 		AMediaCodec_queueInputBuffer(decoder->codec, (size_t)codec_buf_index, 0, 0, decoder->timestamp_cur++, AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM);
-		AMediaCodec_stop(decoder->codec);
-		chiaki_mutex_unlock(&decoder->codec_mutex);
-		chiaki_thread_join(&decoder->output_thread, NULL);
 	}
 	else
-	{
 		CHIAKI_LOGE(decoder->log, "Failed to get input buffer for shutting down Video Decoder!");
-		AMediaCodec_stop(decoder->codec);
-		chiaki_mutex_unlock(&decoder->codec_mutex);
-	}
+	AMediaCodec_stop(decoder->codec);
+	chiaki_mutex_unlock(&decoder->codec_mutex);
+	chiaki_thread_join(&decoder->output_thread, NULL);
+	chiaki_mutex_lock(&decoder->codec_mutex);
 	AMediaCodec_delete(decoder->codec);
 	decoder->codec = NULL;
+	if(decoder->window)
+		ANativeWindow_release(decoder->window);
+	decoder->window = NULL;
 	decoder->shutdown_output = false;
 }
 
 void android_chiaki_video_decoder_fini(AndroidChiakiVideoDecoder *decoder)
 {
+	struct psrelay_decoder_private *p = decoder->p;
+	if(p)
+	{
+		chiaki_mutex_lock(&p->mutex);
+		p->quit_input = true;
+		chiaki_cond_signal(&p->cond);
+		chiaki_mutex_unlock(&p->mutex);
+		chiaki_thread_join(&p->input_thread, NULL);
+	}
+	chiaki_mutex_lock(&decoder->codec_mutex);
 	if(decoder->codec)
-		kill_decoder(decoder);
+		kill_decoder_locked(decoder);
+	chiaki_mutex_unlock(&decoder->codec_mutex);
 	chiaki_mutex_fini(&decoder->codec_mutex);
+	if(p)
+	{
+		while(p->q_len > 0)
+		{
+			free(p->queue[p->q_head].data);
+			p->q_head = (p->q_head + 1) % DECODE_QUEUE;
+			p->q_len--;
+		}
+		chiaki_cond_fini(&p->cond);
+		chiaki_mutex_fini(&p->mutex);
+		free(p);
+		decoder->p = NULL;
+	}
 }
 
 // PSRelay: which decoder, and whether it accepted low latency, once per stream
@@ -97,10 +234,10 @@ void android_chiaki_video_decoder_set_surface(AndroidChiakiVideoDecoder *decoder
 	{
 		if(decoder->codec)
 		{
-			kill_decoder(decoder);
+			kill_decoder_locked(decoder);
 			CHIAKI_LOGI(decoder->log, "Decoder shut down after surface was removed");
 		}
-		return;
+		goto beach;
 	}
 
 	if(decoder->codec)
@@ -109,7 +246,8 @@ void android_chiaki_video_decoder_set_surface(AndroidChiakiVideoDecoder *decoder
 		CHIAKI_LOGI(decoder->log, "Video decoder already initialized, swapping surface");
 		ANativeWindow *new_window = surface ? ANativeWindow_fromSurface(env, surface) : NULL;
 		AMediaCodec_setOutputSurface(decoder->codec, new_window);
-		ANativeWindow_release(decoder->window);
+		if(decoder->window)
+			ANativeWindow_release(decoder->window);
 		decoder->window = new_window;
 #else
 		CHIAKI_LOGE(decoder->log, "Video Decoder already initialized");
@@ -167,6 +305,16 @@ void android_chiaki_video_decoder_set_surface(AndroidChiakiVideoDecoder *decoder
 		goto error_codec;
 	}
 
+	// A new decoder starts from nothing: it needs a keyframe before the picture is right.
+	if(decoder->p)
+	{
+		chiaki_mutex_lock(&decoder->p->mutex);
+		decoder->p->need_key = true;
+		chiaki_mutex_unlock(&decoder->p->mutex);
+	}
+	if(decoder->session)
+		chiaki_session_request_idr(decoder->session);
+
 	goto beach;
 
 error_codec:
@@ -174,57 +322,242 @@ error_codec:
 	decoder->codec = NULL;
 
 error_surface:
-	ANativeWindow_release(decoder->window);
+	if(decoder->window)
+		ANativeWindow_release(decoder->window);
 	decoder->window = NULL;
 
 beach:
 	chiaki_mutex_unlock(&decoder->codec_mutex);
 }
 
+// Whether a frame starts a fresh picture (H.264 IDR, HEVC IRAP): it needs no
+// earlier picture, so it ends any damage. The first picture slice decides.
+static bool psrelay_is_keyframe(const uint8_t *buf, size_t size, bool h265)
+{
+	for(size_t i = 0; i + 3 < size; i++)
+	{
+		if(buf[i] != 0 || buf[i + 1] != 0 || buf[i + 2] != 1)
+			continue;
+		uint8_t b = buf[i + 3];
+		if(h265)
+		{
+			int type = (b >> 1) & 0x3f;
+			if(type < 32) // a picture slice
+				return type >= 16 && type <= 21;
+		}
+		else
+		{
+			int type = b & 0x1f;
+			if(type >= 1 && type <= 5)
+				return type == 5;
+		}
+		i += 2;
+	}
+	return false;
+}
+
+static double live_rtt_ms(AndroidChiakiVideoDecoder *decoder)
+{
+	ChiakiSession *s = decoder->session;
+	if(!s)
+		return 0;
+	uint64_t r = s->stream_connection.takion.send_buffer.psrelay_rtt_us;
+	return (r ? r : s->rtt_us) / 1000.0;
+}
+
+// At most one keyframe request a second, as on Windows (request_idr_limited).
+static void request_idr_limited(AndroidChiakiVideoDecoder *decoder, double *last_sent)
+{
+	double t = now_ms();
+	if(!decoder->session || t - *last_sent < 1000.0)
+		return;
+	*last_sent = t;
+	chiaki_session_request_idr(decoder->session);
+}
+
 bool android_chiaki_video_decoder_video_sample(uint8_t *buf, size_t buf_size, int32_t frames_lost, bool frame_recovered, void *user)
 {
-	bool r = true;
+	(void)frame_recovered;
 	AndroidChiakiVideoDecoder *decoder = user;
-	chiaki_mutex_lock(&decoder->codec_mutex);
+	struct psrelay_decoder_private *p = decoder->p;
+	double t = now_ms();
+	bool keyframe = psrelay_is_keyframe(buf, buf_size, chiaki_codec_is_h265(decoder->target_codec));
+	uint8_t *copy = malloc(buf_size);
+	if(!copy)
+		return false;
+	memcpy(copy, buf, buf_size);
+	p->frames_in++;
+	p->bytes_in += (long)buf_size;
 
-	if(!decoder->codec)
+	bool ask_idr = false;
+	chiaki_mutex_lock(&p->mutex);
+	if(frames_lost > 0)
 	{
-		CHIAKI_LOGE(decoder->log, "Received video data, but decoder is not initialized!");
-		goto beach;
+		// A frame was lost beyond repair: the next ones may smear until the
+		// PS5 has re-referenced. A burst counts as one episode (as on Windows).
+		p->net_lost += frames_lost;
+		if(t - p->last_loss_ms > 1000.0)
+			p->fec_failures++;
+		p->last_loss_ms = t;
+		if(!p->hold_broken)
+		{
+			p->hold_since = t;
+			p->hold_broken = true;
+		}
 	}
-
-	while(buf_size > 0)
+	if(p->q_len >= DECODE_QUEUE || (p->q_len >= DECODE_BACKLOG && t - p->queue[p->q_head].arrived_ms > DECODE_LATE_MS))
 	{
-		ssize_t codec_buf_index = AMediaCodec_dequeueInputBuffer(decoder->codec, INPUT_BUFFER_TIMEOUT_MS * 1000);
-		if(codec_buf_index < 0)
+		// Decoding has fallen behind: drop what's waiting, ask the PS5 for a
+		// keyframe and keep the last good picture until it's here (Windows engine).
+		int n = 0;
+		while(p->q_len > 0)
 		{
-			CHIAKI_LOGE(decoder->log, "Failed to get input buffer");
-			r = false;
-			goto beach;
+			free(p->queue[p->q_head].data);
+			p->q_head = (p->q_head + 1) % DECODE_QUEUE;
+			p->q_len--;
+			n++;
 		}
-
-		size_t codec_buf_size;
-		uint8_t *codec_buf = AMediaCodec_getInputBuffer(decoder->codec, (size_t)codec_buf_index, &codec_buf_size);
-		size_t codec_sample_size = buf_size;
-		if(codec_sample_size > codec_buf_size)
+		p->local_dropped += n;
+		p->queue_flushes++;
+		p->need_key = true;
+		p->last_loss_ms = t;
+		if(!p->hold_broken)
 		{
-			//CHIAKI_LOGD(decoder->log, "Sample is bigger than buffer, splitting");
-			codec_sample_size = codec_buf_size;
+			p->hold_since = t;
+			p->hold_broken = true;
 		}
-		memcpy(codec_buf, buf, codec_sample_size);
-		media_status_t r = AMediaCodec_queueInputBuffer(decoder->codec, (size_t)codec_buf_index, 0, codec_sample_size, decoder->timestamp_cur++, 0); // timestamp just raised by 1 for maximum realtime
-		if(r != AMEDIA_OK)
-		{
-			CHIAKI_LOGE(decoder->log, "AMediaCodec_queueInputBuffer() failed: %d", (int)r);
-		}
-		buf += codec_sample_size;
-		buf_size -= codec_sample_size;
-
+		ask_idr = true;
 	}
+	// Android's decoders don't say when a picture referred to one that never
+	// arrived (FFmpeg's warnings do, on Windows). So a frame counts as damaged
+	// from a loss until a keyframe, or until the PS5 has had time to hear about
+	// the loss and re-reference (about two round trips).
+	if(keyframe)
+	{
+		p->last_key_ms = t;
+		p->need_key = false;
+	}
+	double rtt = live_rtt_ms(decoder);
+	double window = rtt * 2.0 + 100.0;
+	if(window < 150.0) window = 150.0;
+	if(window > 600.0) window = 600.0;
+	bool damaged = !keyframe && (p->need_key || (p->last_loss_ms > p->last_key_ms && t - p->last_loss_ms < window));
+	int tail = (p->q_head + p->q_len) % DECODE_QUEUE;
+	p->queue[tail] = (QueuedFrame){ copy, buf_size, t, damaged, keyframe };
+	p->q_len++;
+	chiaki_cond_signal(&p->cond);
+	chiaki_mutex_unlock(&p->mutex);
+	if(ask_idr)
+	{
+		static double last_flush_idr = -1e9;
+		request_idr_limited(decoder, &last_flush_idr);
+	}
+	return true;
+}
 
-beach:
-	chiaki_mutex_unlock(&decoder->codec_mutex);
-	return r;
+static void *psrelay_input_thread_func(void *user)
+{
+	AndroidChiakiVideoDecoder *decoder = user;
+	struct psrelay_decoder_private *p = decoder->p;
+	while(true)
+	{
+		chiaki_mutex_lock(&p->mutex);
+		while(p->q_len == 0 && !p->quit_input)
+			chiaki_cond_wait(&p->cond, &p->mutex);
+		if(p->quit_input)
+		{
+			chiaki_mutex_unlock(&p->mutex);
+			break;
+		}
+		QueuedFrame f = p->queue[p->q_head];
+		p->q_head = (p->q_head + 1) % DECODE_QUEUE;
+		p->q_len--;
+		chiaki_mutex_unlock(&p->mutex);
+
+		chiaki_mutex_lock(&decoder->codec_mutex);
+		if(decoder->codec && !decoder->shutdown_output)
+		{
+			uint64_t pts = decoder->timestamp_cur++; // raised by 1 for maximum realtime
+			chiaki_mutex_lock(&p->mutex);
+			p->meta[pts % META_SLOTS] = (FrameMeta){ pts, true, f.damaged, f.keyframe, f.arrived_ms };
+			chiaki_mutex_unlock(&p->mutex);
+			uint8_t *buf = f.data;
+			size_t buf_size = f.size;
+			while(buf_size > 0)
+			{
+				ssize_t codec_buf_index = AMediaCodec_dequeueInputBuffer(decoder->codec, INPUT_BUFFER_TIMEOUT_MS * 1000);
+				if(codec_buf_index < 0)
+				{
+					CHIAKI_LOGE(decoder->log, "Failed to get input buffer");
+					break;
+				}
+				size_t codec_buf_size;
+				uint8_t *codec_buf = AMediaCodec_getInputBuffer(decoder->codec, (size_t)codec_buf_index, &codec_buf_size);
+				size_t n = buf_size < codec_buf_size ? buf_size : codec_buf_size;
+				memcpy(codec_buf, buf, n);
+				media_status_t r = AMediaCodec_queueInputBuffer(decoder->codec, (size_t)codec_buf_index, 0, n, pts, 0);
+				if(r != AMEDIA_OK)
+					CHIAKI_LOGE(decoder->log, "AMediaCodec_queueInputBuffer() failed: %d", (int)r);
+				buf += n;
+				buf_size -= n;
+			}
+		}
+		chiaki_mutex_unlock(&decoder->codec_mutex);
+		free(f.data);
+	}
+	return NULL;
+}
+
+// Smart frame recovery for one decoded picture: true keeps the last good
+// picture on screen (this one is dropped). The decision itself is the Windows
+// engine's hold_decide, unchanged (hold-decide.h).
+static bool psrelay_hide(AndroidChiakiVideoDecoder *decoder, uint64_t pts)
+{
+	struct psrelay_decoder_private *p = decoder->p;
+	int level = p->recovery;
+	chiaki_mutex_lock(&p->mutex);
+	FrameMeta m = p->meta[pts % META_SLOTS];
+	bool broken = p->hold_broken;
+	p->hold_broken = false;
+	double since = p->hold_since;
+	double last_loss = p->last_loss_ms;
+	chiaki_mutex_unlock(&p->mutex);
+	if(level <= 0 || !m.valid || m.pts != pts)
+		return false;
+	double arrival = now_ms();
+	double frame_ms = 1000.0 / decoder->fps;
+	if(broken && !p->hold.holding && !p->hold.cap_spent)
+	{
+		p->hold.holding = true;
+		p->hold.since = since;
+	}
+	bool ask_idr;
+	double cap = level >= 2 ? 500.0 : 250.0;
+	bool hide = hold_decide(&p->hold, m.damaged, m.keyframe, arrival, frame_ms, cap, live_rtt_ms(decoder), last_loss, &ask_idr);
+	if(ask_idr)
+		request_idr_limited(decoder, &p->last_idr_ms);
+	return hide;
+}
+
+// One line every 5 s in the stream log, like the Windows engine's stats: what
+// arrived, what was shown, what recovery hid and what was lost.
+static void psrelay_stats(AndroidChiakiVideoDecoder *decoder)
+{
+	struct psrelay_decoder_private *p = decoder->p;
+	double t = now_ms();
+	if(p->stats_since == 0)
+	{
+		p->stats_since = t;
+		return;
+	}
+	double secs = (t - p->stats_since) / 1000.0;
+	if(secs < 5.0)
+		return;
+	CHIAKI_LOGI(decoder->log, "PSRelay stats: %.1f fps in, %.1f fps shown, %.1f Mbps, rtt %.0f ms, lost %ld (%ld episodes), hidden %ld, dropped here %ld (%ld flushes)",
+			p->frames_in / secs, p->frames_shown / secs, p->bytes_in * 8.0 / secs / 1e6, live_rtt_ms(decoder),
+			p->net_lost, p->fec_failures, p->frames_hidden, p->local_dropped, p->queue_flushes);
+	p->frames_in = p->frames_shown = p->bytes_in = 0;
+	p->stats_since = t;
 }
 
 static void *android_chiaki_video_decoder_output_thread_func(void *user)
@@ -234,10 +567,20 @@ static void *android_chiaki_video_decoder_output_thread_func(void *user)
 	while(1)
 	{
 		AMediaCodecBufferInfo info;
-		ssize_t status = AMediaCodec_dequeueOutputBuffer(decoder->codec, &info, -1);
+		ssize_t status = AMediaCodec_dequeueOutputBuffer(decoder->codec, &info, 100000);
 		if(status >= 0)
 		{
-			AMediaCodec_releaseOutputBuffer(decoder->codec, (size_t)status, info.size != 0);
+			bool render = info.size != 0;
+			if(render && decoder->p && psrelay_hide(decoder, (uint64_t)info.presentationTimeUs))
+			{
+				render = false;
+				decoder->p->frames_hidden++;
+			}
+			AMediaCodec_releaseOutputBuffer(decoder->codec, (size_t)status, render);
+			if(render && decoder->p)
+				decoder->p->frames_shown++;
+			if(decoder->p)
+				psrelay_stats(decoder);
 			if(info.flags & AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM)
 			{
 				CHIAKI_LOGI(decoder->log, "AMediaCodec reported EOS");
