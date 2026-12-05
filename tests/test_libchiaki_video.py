@@ -390,19 +390,38 @@ int main(void)
   ok &= psrelay_report_loss(700, 0) == 0;
   ok &= psrelay_report_loss(700, 30) == 0;
   ok &= psrelay_report_loss(700, 0) == 0;
-  /* v1.64, the floor (4 Dec 14:59): asked 40000; the cuts went 38834, 26614,
-     20586, 15251, ... At 15251 (below half) lasting 9% loss from other Wi-Fi
-     traffic is held back now... */
-  psrelay_cc_asked_kbps = 40000; psrelay_cc_target_kbps = 15251;
+  /* v1.64, the soft floor (4 Dec 14:59): asked 40000; the cuts went 38834,
+     26614, 20586, 15251, ... At 18000 (below half) lasting 9% loss from
+     other Wi-Fi traffic is held back... */
+  psrelay_cc_asked_kbps = 40000; psrelay_cc_target_kbps = 18000;
   long reported = psrelay_loss_reported;
   for(int i = 0; i < 20; i++) ok &= psrelay_report_loss(700, 63) == 0;
   ok &= psrelay_loss_reported == reported;
   /* ...but a link really failing (15%+) is still reported. */
   ok &= psrelay_report_loss(600, 120) == 120 && psrelay_loss_reported == reported + 1;
+  /* v1.69, the hard floor: at 15251 another cut (x0.77, 11743) would land
+     below 30% of 40000, so not even severe loss is reported any more. */
+  psrelay_cc_target_kbps = 15251;
+  reported = psrelay_loss_reported;
+  for(int i = 0; i < 20; i++) ok &= psrelay_report_loss(500, 220) == 0;
+  ok &= psrelay_loss_reported == reported;
+  /* At 15600 a cut lands at 12012, just above 30%: severe loss still counts. */
+  psrelay_cc_target_kbps = 15600;
+  ok &= psrelay_report_loss(500, 220) == 220;
   /* Above half the asked bitrate (20586), lasting loss is reported as before. */
   psrelay_cc_target_kbps = 20586;
   ok &= psrelay_report_loss(700, 63) == 63;
-  /* Before the PS5's first target (0), nothing is held for the floor. */
+  /* v1.69: below 90% of the asked bitrate a burst must last 2 s, not 1 s:
+     9 lossy reports in a row are held, the 10th is told. */
+  ok &= psrelay_report_loss(700, 0) == 0;
+  for(int i = 0; i < 9; i++) ok &= psrelay_report_loss(700, 63) == 0;
+  ok &= psrelay_report_loss(700, 63) == 63;
+  /* At the asked bitrate (38834 of 40000 is above 90%) 1 s is still enough. */
+  psrelay_cc_target_kbps = 38834;
+  ok &= psrelay_report_loss(700, 0) == 0;
+  for(int i = 0; i < 4; i++) ok &= psrelay_report_loss(700, 63) == 0;
+  ok &= psrelay_report_loss(700, 63) == 63;
+  /* Before the PS5's first target (0), nothing is held for the floors. */
   psrelay_cc_target_kbps = 0;
   ok &= psrelay_report_loss(700, 63) == 63;
   printf("%s held=%ld\n", ok ? "OK" : "WRONG", psrelay_loss_held);

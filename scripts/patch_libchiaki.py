@@ -878,6 +878,19 @@ def patch_android_psn(src: Path) -> None:
 # loss that comes from other traffic. So once the PS5's target is at or below
 # half the bitrate asked for, lasting loss is held back too, unless it's
 # severe (15% or more, the link really failing), which is still reported.
+#
+# A hard floor and a guarded climb (v1.69). The v1.64 floor still let 15%+
+# bursts through, and each one cost another quarter: on a Wi-Fi with
+# repeated bursts the target still walked down toward ~2 Mbps, where nothing
+# but a fresh session brings it back (the PS5 doesn't climb from a deep cut,
+# see TargetRecoveryWatch in psrelay/core/report.py). So:
+#  - no loss at all is reported once another cut (x0.77) would take the
+#    target below 30% of the bitrate asked for (12 Mbps at 40): the PS5's
+#    target never goes below about 30%, however bad the bursts;
+#  - while the target is below 90% of the asked bitrate (the PS5 has cut and
+#    is, or should be, climbing back), loss has to last 2 s (10 reports in a
+#    row), not 1 s, before it is told, so a short burst doesn't undo the climb.
+# Between 30% and 50%, as in v1.64, only severe loss is reported.
 CC_FN_OLD = "static void *congestion_control_thread_func(void *user)\n{\n"
 CC_FN_NEW = (
     "/* PSRelay: reports in a row that measured more than 1% loss. One stream at a\n"
@@ -900,12 +913,17 @@ CC_FN_NEW = (
     "\t\tpsrelay_lossy_windows++;\n"
     "\telse\n"
     "\t\tpsrelay_lossy_windows = 0;\n"
-    "\tif(psrelay_lossy_windows >= 5)\n"
+    "\tuint64_t target = psrelay_cc_target_kbps, asked = psrelay_cc_asked_kbps;\n"
+    "\tint known = target > 0 && asked > 0;\n"
+    "\t/* while the PS5 is below 90% of the asked bitrate, loss must last 2 s */\n"
+    "\tunsigned needed = known && target * 10 < asked * 9 ? 10 : 5;\n"
+    "\tif(psrelay_lossy_windows >= needed)\n"
     "\t{\n"
-    "\t\t/* the floor: at or below half the asked bitrate, only severe loss */\n"
-    "\t\tint at_floor = psrelay_cc_target_kbps > 0 && psrelay_cc_asked_kbps > 0\n"
-    "\t\t\t&& psrelay_cc_target_kbps * 2 <= psrelay_cc_asked_kbps;\n"
-    "\t\tif(!at_floor || lost * 100 >= total * 15)\n"
+    "\t\t/* the hard floor: never a cut (x0.77) that lands below 30% of the asked bitrate */\n"
+    "\t\tint hard_floor = known && target * 77 < asked * 30;\n"
+    "\t\t/* the soft floor: at or below half the asked bitrate, only severe loss */\n"
+    "\t\tint at_half = known && target * 2 <= asked;\n"
+    "\t\tif(!hard_floor && (!at_half || lost * 100 >= total * 15))\n"
     "\t\t{\n"
     "\t\t\tpsrelay_loss_reported++;\n"
     "\t\t\treturn lost;\n"
@@ -935,7 +953,7 @@ def patch_congestion(src: Path) -> None:
     _replace_once(p, CC_FN_OLD, CC_FN_NEW, "congestion thread")
     _replace_once(p, CC_GET_OLD, CC_GET_NEW, "congestion report")
     _replace_once(p, CC_START_OLD, CC_START_NEW, "congestion start")
-    print("libchiaki: only loss that lasts a second is reported to the PS5, with a floor at half the asked bitrate")
+    print("libchiaki: only lasting loss is reported to the PS5, never below 30% of the asked bitrate")
 
 
 if __name__ == "__main__":
