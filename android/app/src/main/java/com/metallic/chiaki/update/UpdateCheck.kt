@@ -67,7 +67,7 @@ object UpdateCheck
 		return Update(tag!!.trimStart('v'), name, url, notes)
 	}
 
-	private fun latest(): Update?
+	fun latest(): Update?
 	{
 		val conn = URL(API).openConnection() as HttpURLConnection
 		try
@@ -137,7 +137,7 @@ object UpdateCheck
 		}
 	}
 
-	private fun install(activity: Activity, file: File)
+	fun install(activity: Activity, file: File)
 	{
 		// Android asks once for permission to install apps from PSRelay.
 		if(Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !activity.packageManager.canRequestPackageInstalls())
@@ -151,5 +151,34 @@ object UpdateCheck
 			setDataAndType(uri, "application/vnd.android.package-archive")
 			addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
 		})
+	}
+
+	/** PSRelay home screen: download with progress (0..1), blocking. */
+	fun downloadBlocking(context: android.content.Context, update: Update, progress: (Double) -> Unit): File
+	{
+		val dir = File(context.cacheDir, "updates").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
+		val out = File(dir, update.assetName)
+		val conn = URL(update.url).openConnection() as HttpURLConnection
+		conn.instanceFollowRedirects = true
+		conn.setRequestProperty("User-Agent", "PSRelay-Updater/${BuildConfig.VERSION_NAME}")
+		try
+		{
+			val total = conn.contentLengthLong
+			conn.inputStream.use { input -> out.outputStream().use { output ->
+				val buf = ByteArray(64 * 1024)
+				var done = 0L
+				var last = 0L
+				while(true)
+				{
+					val n = input.read(buf)
+					if(n < 0) break
+					output.write(buf, 0, n)
+					done += n
+					if(total > 0 && done - last > total / 50) { last = done; progress(done.toDouble() / total) }
+				}
+			} }
+		}
+		finally { conn.disconnect() }
+		return out
 	}
 }

@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.65
+
+**Android TV looks and works like the Windows app**
+- The Android TV app now opens on PSRelay's own home screen, the same page as on Windows: your consoles as cards, the console's details below, the Settings gear top right, the PS5-style notifications and prompt bar. Same controls: Cross confirms, Circle (or the remote's Back) goes back, Triangle moves to the gear, Square opens a console's own menu. The prompts show ✕/◯/△/▢ for a PlayStation controller and A/B/X/Y for others (including the Shield controller).
+- **Adding a console** is the same step-by-step flow: sign in to PSN, find your PS5 on the network (or type its IP address), enter the code from **Link Device**, done. Consoles on your PSN account can be added from anywhere, without a code.
+- **Connecting through PSN, away from home**, as on Windows: a console added from your PSN account connects through PSN, and a console paired at home connects through PSN when it doesn't answer on the network. The connect screen shows the same steps (waking the PS5 from rest mode at home; signing in, then connecting through PSN away from home). If it can't connect, it says why, with **Try Again**.
+- **PSN sign-in** now keeps what PSN connections need (your sign-in tokens), encrypted with a key that never leaves the TV's Android Keystore. Your password still only goes to Sony. If you signed in with v1.63 or v1.64, sign in once more (Settings → Consoles & Pairing).
+- **Settings** is the same full page, with the settings that apply on a TV: resolution (720p/1080p), frame rate, bitrate, codec and picture fit; looking for consoles on the network; colour and background; software update; restore defaults. Defaults come from the Windows app: 1080p, 60 fps, HEVC, 30 Mbps.
+- **Updates** work as on Windows: PSRelay checks a few seconds after it starts, and Settings → System → Software update installs the new APK (Android asks you to confirm).
+- **Different from Windows, for now:** the PC-only settings (upscaling/FSR, picture colour, lowest lag, recovery, overlay, volume, Wi-Fi mode, decoder, MTU, reconnect timings, button mapping, diagnostics, full screen) aren't shown on the TV, because the TV app doesn't have those features yet. The stream itself still uses the v1.63 stream screen with its hold-Options menu (Reconnect / End Stream), not the Windows Control Center. There's no stream summary after a stream, and v1.64's automatic bitrate refresh is Windows only. The network search uses a broadcast only, not Windows' address-by-address search.
+- **Not tried on a Shield yet:** CI builds the APK, runs its tests, starts it on an emulator, checks that the home screen loads and answers the controller, and takes a screenshot. Pairing, PSN connections and streaming need a real PS5 and haven't been tried with this version.
+
 ## v1.64
 
 From the 4 Dec 14:59 stream log (v1.61). Not yet tried on a stream.

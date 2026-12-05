@@ -11,7 +11,7 @@ name: Android TV
 on:
   push:
     branches: [main]
-    paths: ["android/**", "scripts/build_android.sh", "scripts/android_smoketest.sh", "scripts/patch_libchiaki.py", ".github/workflows/android.yml"]
+    paths: ["android/**", "psrelay/ui/web/**", "scripts/build_android.sh", "scripts/android_smoketest.sh", "scripts/patch_libchiaki.py", ".github/workflows/android.yml"]
   workflow_dispatch:
   workflow_call:
 
@@ -83,7 +83,9 @@ jobs:
         if: always()
         with:
           name: android-logcat
-          path: logcat.txt
+          path: |
+            logcat.txt
+            android-home.png
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:

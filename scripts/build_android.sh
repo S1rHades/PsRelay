@@ -29,6 +29,12 @@ python3 scripts/patch_libchiaki.py "$SRC"
 # PSRelay's Android app in place of chiaki-ng's (its CMake path is ../../CMakeLists.txt).
 rm -rf "$SRC/android"
 cp -r android "$SRC/android"
+# v1.65: the home screen is the Windows app's own page, with the Windows
+# app's default settings (psrelay/core/config.py) for PsrApi to start from.
+WEB="$SRC/android/app/src/main/assets/web"
+mkdir -p "$WEB"
+cp -r psrelay/ui/web/. "$WEB/"
+python3 -c 'import json; from dataclasses import asdict; from psrelay.core.config import AppConfig; print(json.dumps(asdict(AppConfig())))' > "$WEB/default-config.json"
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
 echo "sdk.dir=$SDK" > "$SRC/android/local.properties"
 

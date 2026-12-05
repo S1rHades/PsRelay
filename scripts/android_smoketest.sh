@@ -11,8 +11,9 @@ PKG=io.psrelay.tv
 adb wait-for-device
 adb install -r "$APK"
 adb logcat -c
-adb shell am start -W -n "$PKG/com.metallic.chiaki.main.MainActivity"
-sleep 15
+# The launcher's entry: the home screen (the Windows app's page, v1.65).
+adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 > /dev/null
+sleep 20
 
 PID=$(adb shell pidof "$PKG" | tr -d '\r' || true)
 adb logcat -d > logcat.txt || true
@@ -29,6 +30,26 @@ if ! grep -q "libchiaki-jni loaded: " logcat.txt; then
 	exit 1
 fi
 grep "libchiaki-jni loaded: " logcat.txt | tail -1
+# The home screen: the page loaded, its script ran and asked PsrApi for the
+# state (bridge.js -> window.PSRelayNative), with no script errors.
+if ! grep -q "PSRelay home: get_state answered" logcat.txt; then
+	echo "The home screen didn't start. Its log lines:"
+	grep -E "PSRelay|chromium|page:" logcat.txt | tail -40 || true
+	exit 1
+fi
+if grep -E "page: .*Uncaught" logcat.txt > page-errors.txt; then
+	echo "The home screen's script failed:"; cat page-errors.txt; exit 1
+fi
+# The controller moves focus (D-pad right, then back), then a screenshot for the release check.
+adb shell input keyevent KEYCODE_DPAD_RIGHT
+sleep 1
+adb shell input keyevent KEYCODE_DPAD_LEFT
+sleep 2
+adb exec-out screencap -p > android-home.png || true
+adb logcat -d > logcat.txt || true
+if grep -E "FATAL EXCEPTION" logcat.txt | grep -q .; then
+	echo "PSRelay crashed after a key press:"; grep -E -A20 "FATAL EXCEPTION" logcat.txt | head -40; exit 1
+fi
 # PSRelay's libchiaki fixes are compiled in (a log line patch_libchiaki.py adds).
 # (Through a file: grep -q quitting early would break the pipe under pipefail.)
 unzip -p "$APK" lib/x86_64/libchiaki-jni.so > libchiaki-jni.so

@@ -1,0 +1,533 @@
+// SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
+
+package com.metallic.chiaki.home
+
+import android.content.Context
+import android.util.Log
+import com.metallic.chiaki.BuildConfig
+import com.metallic.chiaki.common.MacAddress
+import com.metallic.chiaki.common.RegisteredHost
+import com.metallic.chiaki.common.getDatabase
+import com.metallic.chiaki.discovery.DiscoveryManager
+import com.metallic.chiaki.lib.*
+import com.metallic.chiaki.psn.PsnAuth
+import com.metallic.chiaki.psn.PsnStore
+import com.metallic.chiaki.update.UpdateCheck
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.net.InetSocketAddress
+import java.nio.charset.StandardCharsets
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+
+/**
+ * PSRelay v1.65: the Windows app's API (psrelay/ui/app.py, class Api) for
+ * the same home screen (psrelay/ui/web), on Android TV. Each method takes the
+ * same arguments and returns the same shapes, so the page works unchanged.
+ * Calls run on a worker thread (HomeActivity); events go to PSR.onEvent.
+ */
+class PsrApi(private val home: HomeActivity)
+{
+	companion object
+	{
+		private const val TAG = "PSRelay"
+		val STEPS = listOf("Starting the streaming engine", "Loading your settings", "Checking your network", "Waking your PS5", "Connecting to console", "Streaming")
+		val AWAY_STEPS = listOf("Starting the streaming engine", "Loading your settings", "Checking your network", "Signing in to PSN", "Connecting through PSN", "Streaming")
+		const val SESSION_KEY_SIZE = 0x10 // CHIAKI_SESSION_AUTH_SIZE and the morning key
+		private val ROUTES = setOf("auto", "home", "psn")
+
+		/** Saved settings over the defaults, section by section (as AppConfig.load does). */
+		fun merge(defaults: JSONObject, saved: JSONObject?): JSONObject
+		{
+			val out = JSONObject(defaults.toString())
+			if(saved == null)
+				return out
+			for(k in saved.keys())
+			{
+				val d = out.opt(k)
+				val v = saved.opt(k)
+				if(d is JSONObject && v is JSONObject)
+					for(kk in v.keys()) d.put(kk, v.opt(kk))
+				else
+					out.put(k, v)
+			}
+			// What this TV app can ask the PS5 for (Android's decoder path: up to 1080p).
+			val st = out.getJSONObject("stream")
+			if(st.optInt("resolution", 1080) > 1080)
+				st.put("resolution", 1080)
+			return out
+		}
+
+		/** psrelay/core/validation.py parse_host, for what a TV remote can type. */
+		fun parseHost(raw: String?): Pair<String?, String?>
+		{
+			var text = (raw ?: "").trim().replace(Regex("^[a-zA-Z]+://"), "").substringBefore('/')
+			if(text.count { it == ':' } == 1)
+				text = text.substringBefore(':')
+			text = text.trim('[', ']', ' ')
+			if(text.isEmpty())
+				return null to "Enter your console's IP address."
+			if(Regex("[0-9.]+").matches(text))
+			{
+				val parts = text.split(".")
+				if(parts.size != 4 || parts.any { it.isEmpty() })
+					return null to "An IP address has four numbers, like 192.168.1.20."
+				val nums = parts.map { it.toIntOrNull() ?: return null to "That IP address has a typo in it." }
+				if(nums.any { it > 255 })
+					return null to "Each part of an IP address must be 0 to 255."
+				if(nums.all { it == 0 } || nums[0] in 224..239)
+					return null to "That address can't belong to a console."
+				return nums.joinToString(".") to null
+			}
+			val label = Regex("^(?!-)[A-Za-z0-9-]{1,63}(?<!-)$")
+			val labels = text.trimEnd('.').split(".")
+			if(labels.all { label.matches(it) })
+				return text.trimEnd('.').lowercase() to null
+			return null to "That doesn't look like an IP address or hostname."
+		}
+
+		fun parsePin(raw: String?): Pair<String?, String?>
+		{
+			val digits = (raw ?: "").filter { it.isDigit() }.map { Character.getNumericValue(it) }.joinToString("")
+			if(digits.isEmpty())
+				return null to "Enter the 8-digit PIN shown on your PS5."
+			if(digits.length != 8)
+				return null to "The PIN has 8 digits; you entered ${digits.length}."
+			return digits to null
+		}
+
+		fun videoProfile(stream: JSONObject): ConnectVideoProfile
+		{
+			val res = if(stream.optInt("resolution", 1080) <= 720) VideoResolutionPreset.RES_720P else VideoResolutionPreset.RES_1080P
+			val fps = if(stream.optInt("fps", 60) == 30) VideoFPSPreset.FPS_30 else VideoFPSPreset.FPS_60
+			val codec = when(stream.optString("codec")) { "h264" -> Codec.CODEC_H264; "h265_hdr" -> Codec.CODEC_H265_HDR; else -> Codec.CODEC_H265 }
+			return ConnectVideoProfile.preset(res, fps, codec).copy(bitrate = stream.optInt("bitrate_mbps", 30).coerceIn(15, 50) * 1000)
+		}
+	}
+
+	private val ctx: Context = home.applicationContext
+	private val cfgFile = File(ctx.filesDir, "psrelay-config.json")
+	private val defaults: JSONObject = JSONObject(ctx.assets.open("web/default-config.json").bufferedReader().use { it.readText() })
+	private val lock = Any()
+	private var cfg: JSONObject = load()
+
+	@Volatile private var psnBusy = false
+	@Volatile private var connecting = false
+	@Volatile private var cancelled = false
+	@Volatile var streaming = false
+		private set
+	private val update = JSONObject().put("status", "idle").put("release", JSONObject.NULL).put("error", "")
+	@Volatile private var found: UpdateCheck.Update? = null
+
+	private fun load(): JSONObject = merge(defaults, try { JSONObject(cfgFile.readText()) } catch(e: Exception) { null })
+
+	private fun save() = synchronized(lock) {
+		val tmp = File(cfgFile.path + ".tmp")
+		tmp.writeText(cfg.toString(1))
+		tmp.renameTo(cfgFile)
+	}
+
+	private fun configForUi(): JSONObject = synchronized(lock) {
+		JSONObject(cfg.toString()).put("limits", JSONObject()
+			.put("bitrate", JSONArray(listOf(15, 50))).put("resolutions", JSONArray(listOf(720, 1080))).put("fps", JSONArray(listOf(30, 60))))
+	}
+
+	private val consoles get() = cfg.getJSONArray("consoles")
+	private fun ok(vararg kv: Pair<String, Any?>) = JSONObject().put("ok", true).apply { kv.forEach { put(it.first, it.second ?: JSONObject.NULL) } }
+	private fun err(message: String, vararg kv: Pair<String, Any?>) = JSONObject().put("ok", false).put("error", message).apply { kv.forEach { put(it.first, it.second) } }
+
+	/** One call from the page: api.<name>(...args). */
+	fun call(name: String, args: JSONArray): Any? = when(name)
+	{
+		"get_state" -> JSONObject()
+			.put("version", BuildConfig.VERSION_NAME)
+			.put("platform", "androidtv")
+			.put("config", configForUi())
+			.put("chiaki_found", "built-in") // pairing is built into this app
+			.put("chiaki_bundled", true)
+			.put("registered", JSONArray(registered().mapNotNull { it.serverNickname }))
+			.put("streaming", streaming)
+			.put("controller", home.controllerInfo())
+			.put("notice", "")
+		"get_telemetry" -> JSONObject().put("battery", home.controllerInfo())
+		"validate_host" -> parseHost(args.optString(0)).let { JSONObject().put("value", it.first ?: JSONObject.NULL).put("error", it.second ?: JSONObject.NULL) }
+		"validate_pin" -> parsePin(args.optString(0)).let { JSONObject().put("value", it.first ?: JSONObject.NULL).put("error", it.second ?: JSONObject.NULL) }
+		"add_console" -> addConsole(args.optString(0), args.optString(1), args.optString(2))
+		"add_psn_console" -> addPsnConsole(args.optString(0), args.optString(1))
+		"remove_console" -> synchronized(lock) {
+			val i = args.optInt(0, -1)
+			if(i in 0 until consoles.length()) { consoles.remove(i); cfg.put("last_console", 0); save() }
+			configForUi()
+		}
+		"set_console_route" -> synchronized(lock) {
+			val i = args.optInt(0, -1)
+			val route = args.optString(1)
+			if(i in 0 until consoles.length() && route in ROUTES)
+			{
+				val c = consoles.getJSONObject(i)
+				if(route != "home" || c.optString("host").isNotEmpty()) { c.put("route", route); save() }
+			}
+			configForUi()
+		}
+		"set_lan_search" -> synchronized(lock) { cfg.put("lan_search", if(args.optBoolean(0)) "yes" else "no"); save(); configForUi() }
+		"discover" -> if(cfg.optString("lan_search") != "yes") JSONArray() else JSONArray(discover(null, 2500).map { hostJson(it) })
+		"refresh_registered" -> JSONObject().put("registered", JSONArray(registered().mapNotNull { it.serverNickname })).put("chiaki_found", "built-in")
+		"pair_console" -> pair(args.optString(0), args.optString(1))
+		"save_settings" -> saveSettings(args.optJSONObject(0) ?: JSONObject())
+		"apply_settings" -> synchronized(lock) {
+			val st = args.optJSONObject(0) ?: JSONObject()
+			val cur = cfg.getJSONObject("stream")
+			for(k in st.keys()) if(cur.has(k)) cur.put(k, st.opt(k))
+			cfg = merge(defaults, cfg); save()
+			ok("config" to configForUi())
+		}
+		"restore_defaults" -> synchronized(lock) {
+			cfg.put("stream", JSONObject(defaults.getJSONObject("stream").toString()))
+			cfg.put("watchdog", JSONObject(defaults.getJSONObject("watchdog").toString()))
+			save()
+			ok("config" to configForUi())
+		}
+		"get_update_state" -> updateState()
+		"check_update" -> checkUpdate()
+		"install_update" -> installUpdate()
+		"connect" -> connect(args.optInt(0, -1))
+		"disconnect" -> { cancelled = true; true }
+		"reconnect", "retry_now", "cancel_remap", "close_overlay" -> true
+		"psn_state" -> psnState()
+		"psn_sign_in" -> psnSignIn()
+		"psn_sign_out" -> { PsnStore.clear(ctx); psnState() }
+		"psn_consoles" -> psnConsoles()
+		"controller_info" -> JSONObject().put("connected", false)
+		// The rest belongs to the Windows app (its engine window, Windows'
+		// controller mapping, the GitHub token, the diagnostics file).
+		else -> err("That isn't available on Android TV yet.")
+	}
+
+	// ---- consoles ----------------------------------------------------------
+	private fun registered(): List<RegisteredHost> = runBlocking { getDatabase(ctx).registeredHostDao().getAll().first() }
+
+	private fun addConsole(name: String, host: String, nickname: String): JSONObject = synchronized(lock) {
+		val (h, e) = parseHost(host)
+		if(h == null)
+			return err(e ?: "Enter your console's IP address.")
+		val nick = nickname.trim()
+		if(nick.isEmpty())
+			return err("Pair the console first.")
+		consoles.put(JSONObject().put("name", name.ifBlank { nick }.trim().take(40)).put("host", h).put("nickname", nick)
+			.put("duid", "").put("refused_res_psn", 0).put("route", "auto"))
+		save()
+		ok("config" to configForUi())
+	}
+
+	private fun addPsnConsole(name: String, duid: String): JSONObject = synchronized(lock) {
+		if(PsnStore.load(ctx) == null)
+			return err("Sign in to PSN first.")
+		val n = name.trim()
+		val d = duid.trim()
+		if(n.isEmpty() || d.isEmpty())
+			return err("That console's PSN details are missing. Search again.")
+		val known = (0 until consoles.length()).any { consoles.getJSONObject(it).let { c -> c.optString("duid") == d || c.optString("nickname") == n } }
+		if(!known)
+		{
+			consoles.put(JSONObject().put("name", n.take(40)).put("host", "").put("nickname", n).put("duid", d).put("refused_res_psn", 0).put("route", "auto"))
+			save()
+		}
+		ok("nickname" to n, "config" to configForUi())
+	}
+
+	private fun hostJson(h: DiscoveryHost) = JSONObject().put("host", h.hostAddr).put("name", h.hostName ?: "PS5")
+		.put("awake", h.state == DiscoveryHost.State.READY).put("type", h.hostType ?: "")
+
+	/** Consoles that answer within `ms`: on the whole network, or one address. */
+	private fun discover(target: String?, ms: Long): List<DiscoveryHost>
+	{
+		val seen = ConcurrentHashMap<String, DiscoveryHost>()
+		val svc = try
+		{
+			DiscoveryService(DiscoveryServiceOptions(DiscoveryManager.HOSTS_MAX, DiscoveryManager.DROP_PINGS, DiscoveryManager.PING_MS,
+				InetSocketAddress(target ?: "255.255.255.255", DiscoveryManager.PORT))) { hosts ->
+				hosts.forEach { h -> h.hostAddr?.let { seen[it] = h } }
+			}
+		}
+		catch(e: Exception) { Log.w(TAG, "discovery failed: $e"); return listOf() }
+		try
+		{
+			val end = System.currentTimeMillis() + ms
+			while(System.currentTimeMillis() < end && !(target != null && seen.containsKey(target)))
+				Thread.sleep(100)
+		}
+		finally { svc.dispose() }
+		return seen.values.toList()
+	}
+
+	private fun pair(host: String, pin: String): JSONObject
+	{
+		val (h, e1) = parseHost(host)
+		if(h == null) return err(e1!!)
+		val (p, e2) = parsePin(pin)
+		if(p == null) return err(e2!!)
+		val acc = PsnStore.load(ctx)
+			?: return err("Sign in to PSN first: pairing needs your PSN account. Choose Sign In, or Settings → Consoles & Pairing.")
+		val log = ChiakiLog(ChiakiLog.Level.ALL.value and ChiakiLog.Level.VERBOSE.value.inv()) { level, text -> Log.i(TAG, ChiakiLog.formatLog(level, text)) }
+		val result = CompletableFuture<RegistEvent>()
+		val regist = try
+		{
+			Regist(RegistInfo(com.metallic.chiaki.lib.Target.PS5_1, h, false, null, acc.accountIdBytes, p.toInt()), log) { result.complete(it) }
+		}
+		catch(e: CreateError) { return err("Couldn't start pairing (${e.errorCode}).") }
+		val event = try { result.get(40, TimeUnit.SECONDS) } catch(e: Exception) { regist.stop(); null }
+		regist.dispose()
+		if(event !is RegistEventSuccess)
+			return err("Pairing failed, most likely a wrong or expired code. Get a new code on the PS5 (Link Device) and try again.")
+		val rh = RegisteredHost(event.host)
+		runBlocking {
+			val dao = getDatabase(ctx).registeredHostDao()
+			dao.getByMac(MacAddress(event.host.serverMac))?.let { dao.delete(it) }
+			dao.insert(rh)
+		}
+		Log.i(TAG, "Paired with ${rh.serverNickname}")
+		return ok("nickname" to (rh.serverNickname ?: h))
+	}
+
+	// ---- settings ----------------------------------------------------------
+	private fun saveSettings(data: JSONObject): JSONObject = synchronized(lock) {
+		for(section in listOf("stream", "watchdog", "controls"))
+		{
+			val given = data.optJSONObject(section) ?: continue
+			val cur = cfg.getJSONObject(section)
+			for(k in given.keys()) if(cur.has(k)) cur.put(k, given.opt(k))
+		}
+		for(k in listOf("accent", "background"))
+			if(data.has(k)) cfg.put(k, data.optString(k))
+		if(data.optString("lan_search") in setOf("yes", "no"))
+			cfg.put("lan_search", data.optString("lan_search"))
+		cfg = merge(defaults, cfg)
+		save()
+		ok("config" to configForUi())
+	}
+
+	// ---- updates (GitHub releases, as on Windows) ---------------------------
+	private fun updateState(): JSONObject = synchronized(update) {
+		JSONObject(update.toString()).put("current", BuildConfig.VERSION_NAME).put("from_source", false).put("has_token", false)
+	}
+
+	private fun setUpdate(vararg kv: Pair<String, Any?>)
+	{
+		synchronized(update) { kv.forEach { update.put(it.first, it.second ?: JSONObject.NULL) } }
+		home.emit(updateState().put("type", "update"))
+	}
+
+	fun checkUpdate(): JSONObject
+	{
+		if(update.optString("status") in setOf("checking", "downloading", "installing"))
+			return updateState()
+		setUpdate("status" to "checking", "error" to "")
+		val u = try { UpdateCheck.latest() } catch(e: Exception)
+		{
+			setUpdate("status" to "error", "error" to "Couldn't reach GitHub to check for updates (${e.message}).")
+			return updateState()
+		}
+		found = u
+		if(u != null)
+			setUpdate("status" to "available", "release" to JSONObject().put("version", u.version).put("tag", "v${u.version}").put("notes", u.notes).put("size", 0).put("page", ""))
+		else
+			setUpdate("status" to "current", "release" to null)
+		return updateState()
+	}
+
+	private fun installUpdate(): JSONObject
+	{
+		val u = found ?: return err("No update to install. Check for updates first.")
+		if(update.optString("status") in setOf("downloading", "installing"))
+			return ok()
+		setUpdate("status" to "downloading", "progress" to 0.0, "error" to "")
+		Thread {
+			try
+			{
+				val file = UpdateCheck.downloadBlocking(ctx, u) { setUpdate("progress" to Math.round(it * 1000) / 1000.0) }
+				setUpdate("status" to "installing", "progress" to 1.0)
+				home.runOnUiThread { UpdateCheck.install(home, file) }
+				// Android's installer takes it from here; if it's cancelled, Install shows again.
+				Thread.sleep(3000)
+				setUpdate("status" to "available")
+			}
+			catch(e: Exception) { setUpdate("status" to "error", "error" to "The download failed (${e.message}). Try again.") }
+		}.start()
+		return ok()
+	}
+
+	// ---- PSN -----------------------------------------------------------------
+	private fun psnState(): JSONObject
+	{
+		val acc = PsnStore.load(ctx)
+		val o = JSONObject().put("signed_in", acc != null).put("busy", psnBusy)
+		if(acc != null)
+			o.put("online_id", acc.onlineId).put("account_id", acc.accountIdBase64).put("remote_ready", acc.remoteReady)
+		return o
+	}
+
+	private fun psnSignIn(): JSONObject
+	{
+		if(psnBusy)
+			return ok()
+		psnBusy = true
+		home.runOnUiThread { home.openPsnSignIn() }
+		return ok()
+	}
+
+	/** HomeActivity: Sony's sign-in page closed. */
+	fun psnSignInDone(error: String?)
+	{
+		psnBusy = false
+		val acc = PsnStore.load(ctx)
+		home.emit(when
+		{
+			error == null && acc != null -> JSONObject().put("type", "psn").put("status", "signed_in").put("online_id", acc.onlineId)
+				.put("account_id", acc.accountIdBase64).put("remote_ready", acc.remoteReady)
+			error != null -> JSONObject().put("type", "psn").put("status", "error").put("error", error)
+			else -> JSONObject().put("type", "psn").put("status", "cancelled")
+		})
+	}
+
+	private fun psnConsoles(): JSONObject
+	{
+		return try
+		{
+			val acc = PsnStore.fresh(ctx) ?: return JSONObject().put("ok", false).put("consoles", JSONArray())
+			JSONObject().put("ok", true).put("consoles", JSONArray(PsnAuth.listConsoles(acc.accessToken).map {
+				JSONObject().put("duid", it.duid).put("name", it.name).put("remote_play", it.remotePlay)
+			}))
+		}
+		catch(e: PsnAuth.PsnException) { JSONObject().put("ok", false).put("consoles", JSONArray()).put("error", e.message) }
+	}
+
+	// ---- streaming -----------------------------------------------------------
+	private fun progress(step: Int, steps: List<String>, detail: String = "") =
+		home.emit(JSONObject().put("type", "progress").put("step", step).put("steps", JSONArray(steps)).put("detail", detail))
+
+	private fun failed(reason: String)
+	{
+		connecting = false
+		home.emit(JSONObject().put("type", "watchdog").put("state", "failed").put("reason", reason).put("recoveries", 0).put("retry_in", 0).put("inbound_kbps", 0))
+	}
+
+	private fun connect(index: Int): JSONObject
+	{
+		if(connecting || streaming)
+			return err("A stream is already running.")
+		val console = synchronized(lock) {
+			if(index !in 0 until consoles.length())
+				return err("Pick a console first.")
+			cfg.put("last_console", index)
+			save()
+			JSONObject(consoles.getJSONObject(index).toString())
+		}
+		connecting = true
+		cancelled = false
+		Thread({
+			try { runConnect(index, console) }
+			catch(e: Exception) { Log.e(TAG, "connect failed", e); failed("Couldn't connect: ${e.message}") }
+		}, "psrelay-connect").start()
+		return ok()
+	}
+
+	private fun runConnect(index: Int, console: JSONObject)
+	{
+		val host = console.optString("host")
+		val route = console.optString("route", "auto")
+		val nickname = console.optString("nickname")
+		val reg = registered().firstOrNull { it.serverNickname == nickname }
+		val stream = synchronized(lock) { JSONObject(cfg.getJSONObject("stream").toString()) }
+		val profile = videoProfile(stream)
+		val fit = stream.optString("fit", "fit")
+		progress(0, STEPS)
+		progress(1, STEPS)
+		progress(2, STEPS)
+		var home_ = host.isNotEmpty() && reg != null && route != "psn"
+		var answer: DiscoveryHost? = null
+		if(home_)
+		{
+			answer = discover(host, 2000).firstOrNull()
+			// Not on this network: through PSN instead, if it can (as on Windows).
+			if(answer == null && route == "auto" && PsnStore.load(ctx)?.remoteReady == true)
+				home_ = false
+		}
+		if(cancelled) return
+		if(home_)
+		{
+			progress(3, STEPS)
+			if(answer?.state == DiscoveryHost.State.STANDBY)
+			{
+				progress(3, STEPS, "Waking it from rest mode…")
+				val key = reg!!.rpRegistKey.let { k -> k.copyOfRange(0, k.indexOfFirst { it == 0.toByte() }.let { if(it >= 0) it else k.size }) }
+				val credential = String(key, StandardCharsets.UTF_8).toULongOrNull(16)
+				if(credential != null)
+					DiscoveryService.wakeup(null, host, credential, true)
+				val end = System.currentTimeMillis() + 45_000
+				while(System.currentTimeMillis() < end && !cancelled)
+				{
+					if(discover(host, 1500).firstOrNull()?.state == DiscoveryHost.State.READY)
+						break
+				}
+			}
+			if(cancelled) return
+			progress(4, STEPS)
+			launch(ConnectInfo(true, host, reg!!.rpRegistKey, reg.rpKey, profile), fit)
+			return
+		}
+		// Through PSN, as the Windows engine does it (engine/psrelay_engine.c).
+		home.emit(JSONObject().put("type", "route").put("mode", "away"))
+		progress(3, AWAY_STEPS)
+		val acc = try { PsnStore.fresh(ctx) } catch(e: PsnAuth.PsnException) { return failed(e.message ?: "PSN sign-in failed.") }
+		if(acc == null || !acc.remoteReady)
+			return failed(if(host.isNotEmpty()) "Your PS5 didn't answer on this network. To play it from anywhere, sign in to PSN in Settings → Consoles & Pairing."
+				else "Sign in to PSN in Settings → Consoles & Pairing to play this console.")
+		var duid = console.optString("duid")
+		if(duid.isEmpty())
+		{
+			// Paired at home: find it on the PSN account by its name, once.
+			duid = try { PsnAuth.listConsoles(acc.accessToken).firstOrNull { it.name == nickname || it.name == console.optString("name") }?.duid ?: "" }
+				catch(e: PsnAuth.PsnException) { "" }
+			if(duid.isEmpty())
+				return failed("Your PS5 didn't answer on this network, and it wasn't found on your PSN account. Check it's on and Remote Play is enabled.")
+			synchronized(lock) { if(index < consoles.length() && consoles.getJSONObject(index).optString("nickname") == nickname) { consoles.getJSONObject(index).put("duid", duid); save() } }
+		}
+		if(cancelled) return
+		progress(4, AWAY_STEPS, "Through PSN this can take up to a minute")
+		launch(ConnectInfo(true, host, reg?.rpRegistKey ?: ByteArray(SESSION_KEY_SIZE), reg?.rpKey ?: ByteArray(SESSION_KEY_SIZE), profile,
+			psnToken = acc.accessToken, psnDuid = duid, psnAccountId = acc.accountIdBytes), fit)
+	}
+
+	private var lastSteps = STEPS
+
+	private fun launch(info: ConnectInfo, fit: String)
+	{
+		lastSteps = if(info.psnToken != null) AWAY_STEPS else STEPS
+		streaming = true
+		connecting = false
+		home.runOnUiThread { home.startStream(info, fit) }
+	}
+
+	/** HomeActivity: the stream screen closed. */
+	fun streamEnded(played: Boolean, reason: String?)
+	{
+		streaming = false
+		connecting = false
+		if(played)
+		{
+			// As on Windows: "Streaming", stream mode on and off, then stopped.
+			progress(lastSteps.size - 1, lastSteps)
+			home.emit(JSONObject().put("type", "stream_mode").put("on", true).put("in_app", false))
+			home.emit(JSONObject().put("type", "stream_mode").put("on", false))
+			home.emit(JSONObject().put("type", "watchdog").put("state", "stopped").put("reason", "Stream ended").put("recoveries", 0).put("retry_in", 0).put("inbound_kbps", 0))
+		}
+		else if(reason != null)
+			failed(reason)
+		else
+			home.emit(JSONObject().put("type", "watchdog").put("state", "stopped").put("reason", "Stream ended").put("recoveries", 0).put("retry_in", 0).put("inbound_kbps", 0))
+	}
+}

@@ -105,3 +105,77 @@ def test_no_class_name_in_xml_is_relative_to_the_app_id():
     for xml in (SRC / "res").rglob("*.xml"):
         text = read(xml)
         assert not re.search(r'(layout_behavior|android:fragment|class)="\.', text), xml
+
+
+# ---- v1.65: the Windows home screen on Android TV ---------------------------
+HOME = KT / "home"
+
+
+def test_the_tv_home_screen_is_the_windows_page():
+    manifest = read(SRC / "AndroidManifest.xml")
+    i = manifest.index("com.metallic.chiaki.home.HomeActivity")
+    assert "LEANBACK_LAUNCHER" in manifest[i:i + 700] and "android.intent.category.LAUNCHER" in manifest[i:i + 700]
+    assert manifest.count("LEANBACK_LAUNCHER") == 1
+    act = read(HOME / "HomeActivity.kt")
+    assert 'PAGE = "file:///android_asset/web/index.html"' in act
+    assert 'addJavascriptInterface(Native(), "PSRelayNative")' in act
+    # build_android.sh puts the page and the Windows defaults into the APK.
+    script = read(ROOT / "scripts" / "build_android.sh")
+    assert 'cp -r psrelay/ui/web/. "$WEB/"' in script and "asdict(AppConfig())" in script and "default-config.json" in script
+    bridge = read(ROOT / "psrelay" / "ui" / "web" / "bridge.js")
+    assert "window.PSRelayNative.call(name, JSON.stringify(args), id)" in bridge and "__psrReply" in bridge
+
+
+def test_every_call_the_page_makes_is_answered_or_declared_windows_only():
+    page = read(ROOT / "psrelay" / "ui" / "web" / "app.js")
+    called = set(re.findall(r"api\.(\w+)\(", page))
+    api = read(HOME / "PsrApi.kt")
+    block = api[api.index("fun call("):api.index("// ---- consoles")]
+    flat = {n for names in re.findall(r'^\t\t((?:"\w+"(?:, )?)+) ->', block, re.M) for n in re.findall(r'"(\w+)"', names)}
+    assert {"get_state", "connect", "pair_console", "psn_sign_in", "reconnect", "retry_now"} <= flat
+    windows_only = {"set_fullscreen", "run_hw_check", "diagnostics_save", "set_token_from_clipboard", "clear_token",
+                    "start_remap", "reset_mapping"}
+    missing = called - flat - windows_only
+    assert not missing, missing
+    # Windows-only calls are behind PC-only rows (pc: true), hidden on TV.
+    for row in ("diagnostics", "update_access", "mapping", "fullscreen"):
+        assert re.search(r'\{ pc: true,[^\n]*key: "%s"' % row, page), row
+
+
+def test_connect_steps_and_psn_match_windows():
+    from psrelay.core import psn
+    from psrelay.core.runner import StreamSession
+
+    api = read(HOME / "PsrApi.kt")
+    for steps, name in ((StreamSession.STEPS, "STEPS"), (StreamSession.AWAY_STEPS, "AWAY_STEPS")):
+        assert f"val {name} = listOf(" + ", ".join(f'"{s}"' for s in steps) + ")" in api
+    auth = read(KT / "psn" / "PsnAuth.kt")
+    assert f'DUID_PREFIX = "{psn.DUID_PREFIX}"' in auth
+    assert f'DEVICE_LIST_URL = "{psn.DEVICE_LIST_URL}"' in auth
+    assert "PsnAuth.authorizeUrl(duid)" in read(KT / "psn" / "PsnSignInActivity.kt")
+    # Tokens are stored encrypted with an Android Keystore key, never in plain prefs.
+    store = read(KT / "psn" / "PsnStore.kt")
+    assert '"AndroidKeyStore"' in store and "AES/GCM/NoPadding" in store
+    assert "refresh_token" not in store
+
+
+def test_psn_connect_follows_the_windows_engine():
+    jni = read(SRC / "cpp" / "chiaki-jni.c")
+    engine = read(ROOT / "engine" / "psrelay_engine.c")
+    order = ["chiaki_holepunch_upnp_discover", "chiaki_holepunch_session_create(", "holepunch_session_create_offer",
+             "chiaki_holepunch_session_start(", "chiaki_holepunch_session_punch_hole(", "chiaki_session_start("]
+    for src in (jni[jni.index("psrelay_psn_thread_func"):], engine[engine.index("static DWORD WINAPI session_thread"):]):
+        pos = [src.index(f) for f in order]
+        assert pos == sorted(pos)
+    assert "chiaki_holepunch_main_thread_cancel(session->holepunch, true)" in jni
+    assert "connect_info.holepunch_session = session->holepunch" in jni
+    kt = read(KT / "lib" / "Chiaki.kt")
+    for field in ("val psnToken: String? = null", "val psnDuid: String? = null", "val psnAccountId: ByteArray? = null"):
+        assert field in kt
+
+
+def test_pc_only_settings_are_hidden_on_tv_and_the_rest_stays():
+    page = read(ROOT / "psrelay" / "ui" / "web" / "app.js")
+    assert '!(row.pc && S.platform === "androidtv")' in page
+    for key in ("resolution", "fps", "bitrate_mbps", "codec", "fit", "lan_search", "accent", "background", "software_update", "reset"):
+        assert re.search(r'\{ (group: "\w+", )?key: "%s"' % key, page), key

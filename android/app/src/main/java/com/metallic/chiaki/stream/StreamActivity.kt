@@ -5,6 +5,7 @@ package com.metallic.chiaki.stream
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.app.AlertDialog
+import android.content.Intent
 import android.graphics.Matrix
 import android.os.*
 import android.view.*
@@ -47,6 +48,11 @@ class StreamActivity : AppCompatActivity()
 	companion object
 	{
 		const val EXTRA_CONNECT_INFO = "connect_info"
+		// PSRelay: what the home screen hears back (HomeActivity).
+		const val RESULT_FAILED = RESULT_FIRST_USER
+		const val EXTRA_REASON = "reason"
+		const val EXTRA_PLAYED = "played"
+		const val EXTRA_FIT = "fit"
 		private const val HIDE_UI_TIMEOUT_MS = 2000L
 	}
 
@@ -114,6 +120,9 @@ class StreamActivity : AppCompatActivity()
 			showOverlay()
 		}
 
+		// PSRelay: Settings → Picture fit, from the home screen.
+		if(intent.getStringExtra(EXTRA_FIT) == "stretch")
+			binding.displayModeToggle.check(R.id.display_mode_stretch_button)
 		binding.displayModeToggle.addOnButtonCheckedListener { _, _, _ ->
 			adjustStreamViewAspect()
 			showOverlay()
@@ -236,9 +245,23 @@ class StreamActivity : AppCompatActivity()
 				dialogContents = null
 		}
 
+	private var played = false
+
+	/** PSRelay: a stream that never started goes back to the home screen, which says why (as on Windows). */
+	private fun failToHome(reason: String)
+	{
+		setResult(RESULT_FAILED, Intent().putExtra(EXTRA_REASON, reason).putExtra(EXTRA_PLAYED, false))
+		finish()
+	}
+
 	private fun stateChanged(state: StreamState)
 	{
 		binding.progressBar.visibility = if(state == StreamStateConnecting) View.VISIBLE else View.GONE
+		if(state == StreamStateConnected && !played)
+		{
+			played = true
+			setResult(RESULT_OK, Intent().putExtra(EXTRA_PLAYED, true))
+		}
 
 		when(state)
 		{
@@ -246,7 +269,9 @@ class StreamActivity : AppCompatActivity()
 			{
 				if(dialogContents != StreamQuitDialog)
 				{
-					if(state.reason.isError)
+					if(state.reason.isError && !played)
+						failToHome(state.reasonString ?: state.reason.toString())
+					else if(state.reason.isError)
 					{
 						dialog?.dismiss()
 						val reasonStr = state.reasonString
@@ -276,7 +301,9 @@ class StreamActivity : AppCompatActivity()
 
 			is StreamStateCreateError ->
 			{
-				if(dialogContents != CreateErrorDialog)
+				if(!played)
+					failToHome("Couldn't start the stream (${state.error.errorCode}).")
+				else if(dialogContents != CreateErrorDialog)
 				{
 					dialog?.dismiss()
 					val dialog = MaterialAlertDialogBuilder(this)

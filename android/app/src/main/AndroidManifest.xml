@@ -37,8 +37,11 @@
                 />
         </provider>
 
-        <activity android:name=".main.MainActivity"
-            android:configChanges="keyboard|keyboardHidden|orientation|screenSize"
+        <!-- PSRelay v1.65: the home screen is the Windows app's own page (home/HomeActivity). -->
+        <activity android:name="com.metallic.chiaki.home.HomeActivity"
+            android:theme="@style/StreamTheme"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|uiMode"
+            android:screenOrientation="sensorLandscape"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -46,6 +49,10 @@
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <activity android:name=".main.MainActivity"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize"
+            android:exported="false" />
 
         <activity
             android:name=".stream.StreamActivity"

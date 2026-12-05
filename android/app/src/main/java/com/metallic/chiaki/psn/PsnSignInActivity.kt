@@ -5,7 +5,6 @@ package com.metallic.chiaki.psn
 import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Bundle
-import android.util.Base64
 import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -19,8 +18,8 @@ import kotlinx.coroutines.withContext
 
 /**
  * PSRelay: signs in to PSN on Sony's own page, once, to get the account ID
- * that pairing needs (as PXPlay does). Only the online ID and account ID are
- * kept; no password or token is stored.
+ * that pairing needs (as PXPlay does). The password goes only to Sony; the
+ * tokens for connecting through PSN are kept encrypted (PsnStore).
  */
 class PsnSignInActivity: AppCompatActivity()
 {
@@ -41,6 +40,7 @@ class PsnSignInActivity: AppCompatActivity()
 
 	private lateinit var webView: WebView
 	private var exchanging = false
+	private val duid = PsnAuth.newDuid() // PSN connections need a sign-in tied to an ID for this device
 
 	@SuppressLint("SetJavaScriptEnabled")
 	override fun onCreate(savedInstanceState: Bundle?)
@@ -58,7 +58,7 @@ class PsnSignInActivity: AppCompatActivity()
 		}
 		setContentView(webView)
 		webView.requestFocus()
-		webView.loadUrl(PsnAuth.authorizeUrl)
+		webView.loadUrl(PsnAuth.authorizeUrl(duid))
 	}
 
 	/** true when the URL is Sony's redirect, which is handled here instead of loaded. */
@@ -74,14 +74,9 @@ class PsnSignInActivity: AppCompatActivity()
 		lifecycleScope.launch {
 			try
 			{
-				val account = withContext(Dispatchers.IO) { PsnAuth.accountFromCode(code) }
-				val accountId = Base64.encodeToString(account.accountIdBytes, Base64.NO_WRAP)
-				getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-					.putString(KEY_ACCOUNT_ID, accountId)
-					.putString(KEY_ONLINE_ID, account.onlineId)
-					.apply()
+				val account = withContext(Dispatchers.IO) { PsnAuth.accountFromCode(code, duid).also { PsnStore.save(this@PsnSignInActivity, it) } }
 				Toast.makeText(this@PsnSignInActivity, "Signed in as ${account.onlineId}", Toast.LENGTH_SHORT).show()
-				setResult(RESULT_OK)
+				setResult(RESULT_OK, android.content.Intent().putExtra("online_id", account.onlineId))
 				finish()
 			}
 			catch(e: PsnAuth.PsnException) { fail(e.message) }
@@ -92,7 +87,7 @@ class PsnSignInActivity: AppCompatActivity()
 	private fun fail(message: String?)
 	{
 		Toast.makeText(this, message ?: "PSN sign-in failed.", Toast.LENGTH_LONG).show()
-		setResult(RESULT_CANCELED)
+		setResult(RESULT_CANCELED, android.content.Intent().putExtra("error", message ?: "PSN sign-in failed."))
 		finish()
 	}
 

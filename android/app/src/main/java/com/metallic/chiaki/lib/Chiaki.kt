@@ -69,7 +69,12 @@ data class ConnectInfo(
 	val host: String,
 	val registKey: ByteArray,
 	val morning: ByteArray,
-	val videoProfile: ConnectVideoProfile
+	val videoProfile: ConnectVideoProfile,
+	// PSRelay: connect through PSN (as on Windows): the PSN access token, the
+	// console's PSN device ID (hex) and the account ID. Null at home.
+	val psnToken: String? = null,
+	val psnDuid: String? = null,
+	val psnAccountId: ByteArray? = null
 ): Parcelable
 
 private class ChiakiNative

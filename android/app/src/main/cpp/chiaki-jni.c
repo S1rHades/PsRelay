@@ -6,6 +6,11 @@
 
 #include <chiaki/common.h>
 #include <chiaki/log.h>
+#include <stdio.h>
+#include <string.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include <chiaki/remote/holepunch.h>
 #include <chiaki/session.h>
 #include <chiaki/discoveryservice.h>
 #include <chiaki/regist.h>
@@ -124,10 +129,33 @@ JNIEXPORT jobject JNICALL JNI_FCN(videoProfilePreset)(JNIEnv *env, jobject obj, 
 	return E->NewObject(env, profile_class, profile_ctor, profile.width, profile.height, profile.max_fps, profile.bitrate, codec);
 }
 
+// PSRelay: the PS5's PSN device ID, from hex.
+static size_t psrelay_hex_to_bytes(const char *hex, uint8_t *out, size_t max)
+{
+	size_t n = 0;
+	for(; hex[0] && hex[1] && n < max; hex += 2)
+	{
+		unsigned v;
+		if(sscanf(hex, "%2x", &v) != 1)
+			return 0;
+		out[n++] = (uint8_t)v;
+	}
+	return n;
+}
+
 typedef struct android_chiaki_session_t
 {
 	ChiakiSession session;
 	ChiakiLog *log;
+	// PSRelay: connecting through PSN (as the Windows engine does)
+	ChiakiHolepunchSession holepunch;
+	uint8_t psn_duid[32];
+	size_t psn_duid_len;
+	bool ps5;
+	ChiakiThread psn_thread;
+	bool psn_thread_started;
+	volatile bool session_started;
+	volatile bool stopping;
 	jobject java_session;
 	jclass java_session_class;
 	jmethodID java_session_event_connected_meth;
@@ -225,6 +253,10 @@ JNIEXPORT void JNICALL JNI_FCN(sessionCreate)(JNIEnv *env, jobject obj, jobject 
 	jstring host_string = E->GetObjectField(env, connect_info_obj, E->GetFieldID(env, connect_info_class, "host", "Ljava/lang/String;"));
 	jbyteArray regist_key_array = E->GetObjectField(env, connect_info_obj, E->GetFieldID(env, connect_info_class, "registKey", "[B"));
 	jbyteArray morning_array = E->GetObjectField(env, connect_info_obj, E->GetFieldID(env, connect_info_class, "morning", "[B"));
+	// PSRelay: through PSN (null at home)
+	jstring psn_token_string = E->GetObjectField(env, connect_info_obj, E->GetFieldID(env, connect_info_class, "psnToken", "Ljava/lang/String;"));
+	jstring psn_duid_string = E->GetObjectField(env, connect_info_obj, E->GetFieldID(env, connect_info_class, "psnDuid", "Ljava/lang/String;"));
+	jbyteArray psn_account_array = E->GetObjectField(env, connect_info_obj, E->GetFieldID(env, connect_info_class, "psnAccountId", "[B"));
 	jobject connect_video_profile_obj = E->GetObjectField(env, connect_info_obj, E->GetFieldID(env, connect_info_class, "videoProfile", "L"BASE_PACKAGE"/ConnectVideoProfile;"));
 	jclass connect_video_profile_class = E->GetObjectClass(env, connect_video_profile_obj);
 
@@ -280,10 +312,37 @@ JNIEXPORT void JNICALL JNI_FCN(sessionCreate)(JNIEnv *env, jobject obj, jobject 
 	}
 	memset(session, 0, sizeof(AndroidChiakiSession));
 	session->log = log;
+	session->ps5 = connect_info.ps5;
+	if(psn_token_string && psn_duid_string && psn_account_array)
+	{
+		// PSRelay: the console pairs with this device again over the PSN
+		// tunnel, using the PSN account (libchiaki session.c): no keys needed.
+		const char *token = E->GetStringUTFChars(env, psn_token_string, NULL);
+		session->holepunch = chiaki_holepunch_session_init(token, log);
+		E->ReleaseStringUTFChars(env, psn_token_string, token);
+		const char *duid = E->GetStringUTFChars(env, psn_duid_string, NULL);
+		session->psn_duid_len = psrelay_hex_to_bytes(duid, session->psn_duid, sizeof(session->psn_duid));
+		E->ReleaseStringUTFChars(env, psn_duid_string, duid);
+		if(!session->holepunch || !session->psn_duid_len || E->GetArrayLength(env, psn_account_array) != CHIAKI_PSN_ACCOUNT_ID_SIZE)
+		{
+			CHIAKI_LOGE(log, "PSRelay: couldn't start a PSN connection");
+			if(session->holepunch)
+				chiaki_holepunch_session_fini(session->holepunch);
+			free(session);
+			session = NULL;
+			err = CHIAKI_ERR_INVALID_DATA;
+			goto beach;
+		}
+		E->GetByteArrayRegion(env, psn_account_array, 0, CHIAKI_PSN_ACCOUNT_ID_SIZE, (jbyte *)connect_info.psn_account_id);
+		connect_info.holepunch_session = session->holepunch;
+		CHIAKI_LOGI(log, "PSRelay: connecting through PSN");
+	}
 	err = android_chiaki_video_decoder_init(&session->video_decoder, log, connect_info.video_profile.width, connect_info.video_profile.height,
 			connect_info.ps5 ? connect_info.video_profile.codec : CHIAKI_CODEC_H264);
 	if(err != CHIAKI_ERR_SUCCESS)
 	{
+		if(session->holepunch)
+			chiaki_holepunch_session_fini(session->holepunch); // PSRelay
 		free(session);
 		session = NULL;
 		goto beach;
@@ -293,6 +352,8 @@ JNIEXPORT void JNICALL JNI_FCN(sessionCreate)(JNIEnv *env, jobject obj, jobject 
 	if(err != CHIAKI_ERR_SUCCESS)
 	{
 		android_chiaki_video_decoder_fini(&session->video_decoder);
+		if(session->holepunch)
+			chiaki_holepunch_session_fini(session->holepunch); // PSRelay
 		free(session);
 		session = NULL;
 		goto beach;
@@ -383,17 +444,88 @@ JNIEXPORT void JNICALL JNI_FCN(sessionFree)(JNIEnv *env, jobject obj, jlong ptr)
 	free(session);
 }
 
+// PSRelay: a stream that couldn't start, told to the app like any other end.
+static void psrelay_quit(AndroidChiakiSession *session, const char *reason)
+{
+	ChiakiEvent event = { 0 };
+	event.type = CHIAKI_EVENT_QUIT;
+	event.quit.reason = CHIAKI_QUIT_REASON_SESSION_REQUEST_UNKNOWN;
+	event.quit.reason_str = (char *)reason;
+	android_chiaki_event_cb(&event, session);
+}
+
+// PSRelay: the Windows engine's PSN connect (engine/psrelay_engine.c), step by step.
+static void *psrelay_psn_thread_func(void *user)
+{
+	AndroidChiakiSession *session = user;
+	ChiakiHolepunchSession hp = session->holepunch;
+	CHIAKI_LOGI(session->log, "PSRelay: PSN: router discovery (UPnP)");
+	ChiakiErrorCode err = chiaki_holepunch_upnp_discover(hp);
+	if(err == CHIAKI_ERR_SUCCESS && !session->stopping)
+	{
+		CHIAKI_LOGI(session->log, "PSRelay: PSN: asking PSN for the PS5");
+		err = chiaki_holepunch_session_create(hp);
+	}
+	if(err == CHIAKI_ERR_SUCCESS && !session->stopping)
+		err = holepunch_session_create_offer(hp);
+	if(err == CHIAKI_ERR_SUCCESS && !session->stopping)
+	{
+		CHIAKI_LOGI(session->log, "PSRelay: PSN: waiting for the PS5 to answer");
+		err = chiaki_holepunch_session_start(hp, session->psn_duid, session->ps5 ? CHIAKI_HOLEPUNCH_CONSOLE_TYPE_PS5 : CHIAKI_HOLEPUNCH_CONSOLE_TYPE_PS4);
+	}
+	if(err == CHIAKI_ERR_SUCCESS && !session->stopping)
+	{
+		CHIAKI_LOGI(session->log, "PSRelay: PSN: opening the connection (hole punch)");
+		err = chiaki_holepunch_session_punch_hole(hp, CHIAKI_HOLEPUNCH_PORT_TYPE_CTRL);
+	}
+	if(session->stopping)
+		return NULL;
+	if(err != CHIAKI_ERR_SUCCESS)
+	{
+		CHIAKI_LOGE(session->log, "PSRelay: PSN connection failed: %s", chiaki_error_string(err));
+		psrelay_quit(session, err == CHIAKI_ERR_TIMEOUT
+				? "Your PS5 didn't answer through PSN in time. Check it's on or in rest mode with Remote Play enabled, then try again."
+				: "Couldn't connect to your PS5 through PSN. Try again; if it keeps failing, sign in to PSN again in Settings.");
+		return NULL;
+	}
+	CHIAKI_LOGI(session->log, "PSRelay: connected through PSN, starting the stream");
+	if(chiaki_session_start(&session->session) == CHIAKI_ERR_SUCCESS)
+	{
+		session->session_started = true;
+		if(session->stopping) // ended while it was starting
+			chiaki_session_stop(&session->session);
+	}
+	else
+		psrelay_quit(session, "Couldn't start the stream.");
+	return NULL;
+}
+
 JNIEXPORT jint JNICALL JNI_FCN(sessionStart)(JNIEnv *env, jobject obj, jlong ptr)
 {
 	AndroidChiakiSession *session = (AndroidChiakiSession *)ptr;
 	CHIAKI_LOGI(session->log, "Start JNI Session");
-	return chiaki_session_start(&session->session);
+	if(session->holepunch)
+	{
+		ChiakiErrorCode err = chiaki_thread_create(&session->psn_thread, psrelay_psn_thread_func, session);
+		if(err == CHIAKI_ERR_SUCCESS)
+			session->psn_thread_started = true;
+		return err;
+	}
+	ChiakiErrorCode err = chiaki_session_start(&session->session);
+	if(err == CHIAKI_ERR_SUCCESS)
+		session->session_started = true;
+	return err;
 }
 
 JNIEXPORT jint JNICALL JNI_FCN(sessionStop)(JNIEnv *env, jobject obj, jlong ptr)
 {
 	AndroidChiakiSession *session = (AndroidChiakiSession *)ptr;
 	CHIAKI_LOGI(session->log, "Stop JNI Session");
+	session->stopping = true;
+	if(session->psn_thread_started && !session->session_started)
+		chiaki_holepunch_main_thread_cancel(session->holepunch, true); // PSRelay: still connecting through PSN
+	if(!session->session_started)
+		return CHIAKI_ERR_SUCCESS;
 	return chiaki_session_stop(&session->session);
 }
 
@@ -401,6 +533,13 @@ JNIEXPORT jint JNICALL JNI_FCN(sessionJoin)(JNIEnv *env, jobject obj, jlong ptr)
 {
 	AndroidChiakiSession *session = (AndroidChiakiSession *)ptr;
 	CHIAKI_LOGI(session->log, "Join JNI Session");
+	if(session->psn_thread_started)
+	{
+		chiaki_thread_join(&session->psn_thread, NULL); // PSRelay
+		session->psn_thread_started = false;
+	}
+	if(!session->session_started)
+		return CHIAKI_ERR_SUCCESS;
 	return chiaki_session_join(&session->session);
 }
 

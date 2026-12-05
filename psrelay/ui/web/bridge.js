@@ -74,9 +74,33 @@
     };
   }
 
+  // PSRelay for Android TV (v1.65): the same page in a WebView, with the API
+  // implemented in Kotlin (android/.../home/PsrApi.kt). Each call goes to
+  // PSRelayNative.call(name, argsJson, id) and comes back through
+  // __psrReply(id, resultJson), as a Promise like pywebview's.
+  function android() {
+    const pending = new Map();
+    let next = 1;
+    window.__psrReply = (id, json) => {
+      const p = pending.get(id);
+      if (!p) return;
+      pending.delete(id);
+      const r = JSON.parse(json);
+      if (r.error_js) p.reject(new Error(r.error_js)); else p.resolve(r.value);
+    };
+    return new Proxy({}, {
+      get: (_, name) => (typeof name !== "string" || name === "then") ? undefined : (...args) => new Promise((resolve, reject) => {
+        const id = next++;
+        pending.set(id, { resolve, reject });
+        window.PSRelayNative.call(name, JSON.stringify(args), id);
+      }),
+    });
+  }
+
   // The mock is opt-in (index.html#mock) so the real app can never show fake consoles.
   window.API = new Promise((resolve) => {
     if (location.hash === "#mock") return resolve(mock());
+    if (window.PSRelayNative) return resolve(android());
     if (window.pywebview && window.pywebview.api && window.pywebview.api.get_state) return resolve(window.pywebview.api);
     window.addEventListener("pywebviewready", () => resolve(window.pywebview.api));
   });
