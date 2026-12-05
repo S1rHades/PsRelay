@@ -20,4 +20,7 @@ void android_chiaki_file_log_fini(ChiakiLog *log);
 void android_chiaki_jni_log_init(AndroidChiakiJNILog *log, JNIEnv *env, jobject java_log);
 void android_chiaki_jni_log_fini(AndroidChiakiJNILog *log, JNIEnv *env);
 
+void psrelay_last_error_clear(void);
+void psrelay_last_error(char *out, size_t size);
+
 #endif

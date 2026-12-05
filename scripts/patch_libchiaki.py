@@ -756,6 +756,103 @@ def patch_psn_wait(src: Path) -> None:
     print("libchiaki: PSN start waits 50 s per step; notifications logged")
 
 
+# Remote Play through PSN on Android (v1.68), from chiaki-ng PR #854
+# ("lib: Remote Play over PSN on Android"), Android-only:
+#  - The local candidate address is the one the default route uses (a UDP
+#    socket "connected" to a public address, then getsockname: no packet is
+#    sent). getifaddrs()'s first running interface can be one that doesn't
+#    reach the internet (a TV box's second network, a VPN).
+#  - Candidate sockets are watched with poll(), as on Switch, not select():
+#    select() can't take a descriptor number of 1024 or more (FD_SETSIZE), and
+#    an Android app with a WebView has many open descriptors; port guessing
+#    opens dozens more. (The CA bundle and chain-repair half of that PR is in
+#    build.gradle's CURL_CA_BUNDLE, v1.67.)
+ANDROID_INC_OLD = "#include <ifaddrs.h>\n#include <net/if.h>\n"
+ANDROID_INC_NEW = ANDROID_INC_OLD + "#ifdef __ANDROID__\n#include <poll.h> /* PSRelay: PR #854 */\n#endif\n"
+ANDROID_POLL_DEF_OLD = "#include <miniupnpc/miniupnpc.h>\n"
+ANDROID_POLL_DEF_NEW = ANDROID_POLL_DEF_OLD + "#if defined(__SWITCH__) || defined(__ANDROID__)\n#define HOLEPUNCH_USE_POLL /* PSRelay: poll() on Android too (chiaki-ng PR #854) */\n#endif\n"
+ANDROID_ADDR_OLD = """    if(getifaddrs(&local_addrs) != 0)
+    {
+        CHIAKI_LOGE(session->log, "Couldn't get local address");
+        return CHIAKI_ERR_NETWORK;
+    }"""
+ANDROID_ADDR_NEW = """#ifdef __ANDROID__
+    // PSRelay (chiaki-ng PR #854): the address the default route uses.
+    {
+        int probe = socket(AF_INET, SOCK_DGRAM, 0);
+        struct sockaddr_in dst, src;
+        socklen_t src_len = sizeof(src);
+        memset(&dst, 0, sizeof(dst));
+        dst.sin_family = AF_INET;
+        dst.sin_port = htons(53);
+        inet_pton(AF_INET, "1.1.1.1", &dst.sin_addr);
+        bool found = probe >= 0 && connect(probe, (struct sockaddr *)&dst, sizeof(dst)) == 0
+            && getsockname(probe, (struct sockaddr *)&src, &src_len) == 0
+            && src.sin_addr.s_addr != htonl(INADDR_ANY)
+            && inet_ntop(AF_INET, &src.sin_addr, local_console_candidate->addr, sizeof(local_console_candidate->addr));
+        if(probe >= 0)
+            close(probe);
+        if(found)
+        {
+            CHIAKI_LOGI(session->log, "Using local address %s of the default route", local_console_candidate->addr);
+            return CHIAKI_ERR_SUCCESS;
+        }
+        CHIAKI_LOGW(session->log, "Could not get the default route's address, falling back to the first interface");
+    }
+#endif
+""" + ANDROID_ADDR_OLD
+
+
+def patch_android_psn(src: Path) -> None:
+    p = src / "lib" / "src" / "remote" / "holepunch.c"
+    text = p.read_text(encoding="utf-8")
+    if "HOLEPUNCH_USE_POLL" in text:
+        print("Android PSN already patched")
+        return
+    _replace_once(p, ANDROID_INC_OLD, ANDROID_INC_NEW, "Android includes")
+    _replace_once(p, ANDROID_POLL_DEF_OLD, ANDROID_POLL_DEF_NEW, "poll define")
+    _replace_once(p, ANDROID_ADDR_OLD, ANDROID_ADDR_NEW, "local address")
+    text = p.read_text(encoding="utf-8")
+    starts = [i for i in range(len(text)) if text.startswith("static ChiakiErrorCode check_candidates(", i)]
+    a = starts[-1]  # the definition (the first is the prototype)
+    b = text.index("\n}\n", text.index("cleanup_sockets:", a)) + 3
+    body = text[a:b]
+    n = body.count("#ifdef __SWITCH__")
+    if n != 5:
+        sys.exit(f"patch_libchiaki: check_candidates has {n} Switch blocks, expected 5")
+    body = body.replace("#ifdef __SWITCH__", "#ifdef HOLEPUNCH_USE_POLL")
+    old_tv = "#if !defined(__SWITCH__)\n        struct timeval timeout;\n#endif"
+    if body.count(old_tv) != 1:
+        sys.exit("patch_libchiaki: timeval declaration not found")
+    body = body.replace(old_tv, "#ifndef HOLEPUNCH_USE_POLL\n        struct timeval timeout;\n#endif")
+    fd_decl = "#ifdef __ANDROID__\n    fd_set fds;\n#endif\n"
+    if body.count(fd_decl) != 1:
+        sys.exit("patch_libchiaki: Android fd_set not found")
+    body = body.replace(fd_decl, "")
+    e = body.index("#elif defined(__ANDROID__)\n        chiaki_socket_t maxfd = -1;")
+    f = body.index("\n#else\n", e)
+    body = body[:e] + body[f + 1:]
+    # The select() branch raised a port-guessing socket's TTL back to 64 once it
+    # answered; keep that on the poll() path.
+    ttl_old = """                ready_sock = pollfds[pi].fd;
+                break;"""
+    ttl_new = """                ready_sock = pollfds[pi].fd;
+#ifdef __ANDROID__
+                if(ready_sock != session->ipv4_sock && ready_sock != session->ipv6_sock)
+                {
+                    int ttl = 64;
+                    if(setsockopt(ready_sock, IPPROTO_IP, IP_TTL, (const CHIAKI_SOCKET_BUF_TYPE)&ttl, sizeof(ttl)) < 0)
+                        CHIAKI_LOGW(session->log, "setsockopt(IP_TTL) failed with error " CHIAKI_SOCKET_ERROR_FMT, CHIAKI_SOCKET_ERROR_VALUE);
+                }
+#endif
+                break;"""
+    if body.count(ttl_old) != 1:
+        sys.exit("patch_libchiaki: poll ready socket not found")
+    body = body.replace(ttl_old, ttl_new)
+    p.write_text(text[:a] + body + text[b:], encoding="utf-8")
+    print("libchiaki: Android PSN uses the default route's address and poll()")
+
+
 # Loss reports to the PS5 (4 Dec, v1.61). Every 200 ms libchiaki tells the
 # PS5 how many packets arrived and how many were lost, and the PS5 sets its
 # bitrate from that: a report with loss can cut it by about a quarter (x0.77
@@ -857,4 +954,5 @@ if __name__ == "__main__":
     patch_net(Path(sys.argv[1]))  # after patch_video (builds on its queue field)
     patch_rtt(Path(sys.argv[1]))
     patch_psn_wait(Path(sys.argv[1]))
+    patch_android_psn(Path(sys.argv[1]))
     patch_congestion(Path(sys.argv[1]))

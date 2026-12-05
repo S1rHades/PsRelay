@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.68
+
+**Connecting through PSN on Android TV, second round**
+
+v1.67 got past signing in to PSN, then stopped at "Connecting through PSN" with "(Network error)". I compared PSRelay's Android code with chiaki-ng's own fix for PSN connections on Android (chiaki-ng pull request #854, "Remote Play over PSN on Android"). Its certificate half was already in v1.67; this release adds its other two fixes, which only change the Android build:
+- **The TV's own network address.** The PSN connection tells your PS5 which address to reach the TV on. libchiaki took the first network interface Android listed that was up, which on a TV box can be a second network or a VPN that doesn't reach the internet. It now uses the address Android actually sends internet traffic from (without sending anything to find it).
+- **Watching the connection's sockets.** To open a path through routers, libchiaki can open dozens of sockets at once. On Android it watched them with `select()`, which can't handle a socket numbered 1024 or higher, and an app with a web page open (PSRelay's home screen) has many open files. It now uses `poll()`, as chiaki-ng does on Android and on the Switch.
+
+**If it still fails, the screen says exactly where.** The error now names the step that failed (asking PSN for your PS5, waiting for your PS5 to answer, opening the connection) and libchiaki's own last error message. A photo of that screen is enough for me to find the cause.
+
+**Not tried on the Shield yet.** CI builds it and runs its tests and the emulator start-up test (which still checks HTTPS to Sony's servers), but a real PSN connection needs your PS5. I can't say for sure these two fixes are the cause of your error: chiaki-ng's pull request doesn't say which error each one fixed, and the v1.67 screen didn't say which step failed.
+
 ## v1.67
 
 This release includes the fixes from the first try of v1.65 on the Shield (there was no v1.66 release).

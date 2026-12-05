@@ -600,22 +600,31 @@ static void *psrelay_psn_thread_func(void *user)
 {
 	AndroidChiakiSession *session = user;
 	ChiakiHolepunchSession hp = session->holepunch;
+	psrelay_last_error_clear();
+	// The step in progress, named on screen if it fails (v1.68).
+	const char *step = "finding your router (UPnP)";
 	CHIAKI_LOGI(session->log, "PSRelay: PSN: router discovery (UPnP)");
 	ChiakiErrorCode err = chiaki_holepunch_upnp_discover(hp);
 	if(err == CHIAKI_ERR_SUCCESS && !session->stopping)
 	{
+		step = "asking PSN for your PS5";
 		CHIAKI_LOGI(session->log, "PSRelay: PSN: asking PSN for the PS5");
 		err = chiaki_holepunch_session_create(hp);
 	}
 	if(err == CHIAKI_ERR_SUCCESS && !session->stopping)
+	{
+		step = "preparing the connection offer";
 		err = holepunch_session_create_offer(hp);
+	}
 	if(err == CHIAKI_ERR_SUCCESS && !session->stopping)
 	{
+		step = "waiting for your PS5 to answer";
 		CHIAKI_LOGI(session->log, "PSRelay: PSN: waiting for the PS5 to answer");
 		err = chiaki_holepunch_session_start(hp, session->psn_duid, session->ps5 ? CHIAKI_HOLEPUNCH_CONSOLE_TYPE_PS5 : CHIAKI_HOLEPUNCH_CONSOLE_TYPE_PS4);
 	}
 	if(err == CHIAKI_ERR_SUCCESS && !session->stopping)
 	{
+		step = "opening the connection (hole punch)";
 		CHIAKI_LOGI(session->log, "PSRelay: PSN: opening the connection (hole punch)");
 		err = chiaki_holepunch_session_punch_hole(hp, CHIAKI_HOLEPUNCH_PORT_TYPE_CTRL);
 	}
@@ -623,14 +632,16 @@ static void *psrelay_psn_thread_func(void *user)
 		return NULL;
 	if(err != CHIAKI_ERR_SUCCESS)
 	{
-		CHIAKI_LOGE(session->log, "PSRelay: PSN connection failed: %s", chiaki_error_string(err));
-		char msg[400];
-		snprintf(msg, sizeof(msg), "%s (%s)", err == CHIAKI_ERR_TIMEOUT
+		char detail[300];
+		psrelay_last_error(detail, sizeof(detail));
+		CHIAKI_LOGE(session->log, "PSRelay: PSN connection failed while %s: %s", step, chiaki_error_string(err));
+		char msg[800];
+		snprintf(msg, sizeof(msg), "%s (%s, while %s%s%s)", err == CHIAKI_ERR_TIMEOUT
 				? "Your PS5 didn't answer through PSN in time. Check it's on or in rest mode with Remote Play enabled, then try again."
 				: err == CHIAKI_ERR_HOST_DOWN ? "Your PS5 didn't answer through PSN. Check it's connected to the internet, and on or in rest mode with Stay Connected to the Internet turned on."
 				: err == CHIAKI_ERR_HOST_UNREACH ? "PSN found your PS5 but couldn't open a connection to it. A router or firewall on one side is blocking it."
-				: "Couldn't connect to your PS5 through PSN. Try again; if it keeps failing, sign in to PSN again in Settings.",
-				chiaki_error_string(err));
+				: "Couldn't connect to your PS5 through PSN.",
+				chiaki_error_string(err), step, detail[0] ? ": " : "", detail);
 		psrelay_quit(session, msg);
 		return NULL;
 	}

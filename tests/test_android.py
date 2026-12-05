@@ -310,3 +310,30 @@ def test_curl_reads_one_ca_bundle_with_mozilla_roots_and_chain_repair():
         if hp:
             assert host in hp, host
     assert "chiaki_aia_recover(leaf, leaf_len" in jni and "CURLOPT_ERRORBUFFER" in jni
+
+
+# ---- v1.68: Remote Play through PSN on Android (chiaki-ng PR #854) ----------
+def test_android_psn_fixes_from_chiaki_ng_pr_854_are_patched_in():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("patch_libchiaki", ROOT / "scripts" / "patch_libchiaki.py")
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    assert "patch_android_psn(Path(sys.argv[1]))" in read(ROOT / "scripts" / "patch_libchiaki.py")
+    assert "#define HOLEPUNCH_USE_POLL" in m.ANDROID_POLL_DEF_NEW
+    assert "getsockname(probe" in m.ANDROID_ADDR_NEW and "#ifdef __ANDROID__" in m.ANDROID_ADDR_NEW
+    src = ROOT / "build" / "chiaki-ng-src" / "lib" / "src" / "remote" / "holepunch.c"
+    if src.exists() and "HOLEPUNCH_USE_POLL" in read(src):
+        hp = read(src)
+        body = hp[hp.rindex("static ChiakiErrorCode check_candidates("):]
+        body = body[:body.index("cleanup_sockets:")]
+        assert "select(maxfd" not in body and "#elif defined(__ANDROID__)" not in body
+        assert "poll(pollfds, npollfds, timeout_ms)" in body
+
+
+def test_psn_failure_names_the_step_and_libchiakis_error():
+    jni = read(SRC / "cpp" / "chiaki-jni.c")
+    t = jni[jni.index("static void *psrelay_psn_thread_func"):]
+    for step in ("asking PSN for your PS5", "waiting for your PS5 to answer", "opening the connection (hole punch)"):
+        assert step in t
+    assert "psrelay_last_error(detail, sizeof(detail));" in t
+    assert "level == CHIAKI_LOG_ERROR" in read(SRC / "cpp" / "log.c")

@@ -4,6 +4,7 @@
 
 #include <android/log.h>
 
+#include <stdio.h>
 #include <string.h>
 #include <errno.h>
 #include <jni.h>
@@ -11,6 +12,26 @@
 #include "chiaki-jni.h"
 
 #define LOG_TAG "Chiaki"
+
+// PSRelay v1.68: libchiaki's last error line, so a failed PSN connection can
+// say exactly what went wrong on screen (there's no log viewer on the TV).
+#include <pthread.h>
+static pthread_mutex_t psrelay_err_mutex = PTHREAD_MUTEX_INITIALIZER;
+static char psrelay_err[300];
+
+void psrelay_last_error_clear(void)
+{
+	pthread_mutex_lock(&psrelay_err_mutex);
+	psrelay_err[0] = '\0';
+	pthread_mutex_unlock(&psrelay_err_mutex);
+}
+
+void psrelay_last_error(char *out, size_t size)
+{
+	pthread_mutex_lock(&psrelay_err_mutex);
+	snprintf(out, size, "%s", psrelay_err);
+	pthread_mutex_unlock(&psrelay_err_mutex);
+}
 
 void log_cb_android(ChiakiLogLevel level, const char *msg, void *user)
 {
@@ -37,6 +58,15 @@ void log_cb_android(ChiakiLogLevel level, const char *msg, void *user)
 			break;
 	}
 	__android_log_write(prio, LOG_TAG, msg);
+	if(level == CHIAKI_LOG_ERROR && msg)
+	{
+		pthread_mutex_lock(&psrelay_err_mutex);
+		snprintf(psrelay_err, sizeof(psrelay_err), "%s", msg);
+		size_t n = strlen(psrelay_err);
+		while(n && (psrelay_err[n - 1] == '\n' || psrelay_err[n - 1] == ' '))
+			psrelay_err[--n] = '\0';
+		pthread_mutex_unlock(&psrelay_err_mutex);
+	}
 }
 
 static void log_cb_android_file(ChiakiLogLevel level, const char *msg, void *user)
