@@ -2,6 +2,20 @@
 
 ## v1.67
 
+This release includes the fixes from the first try of v1.65 on the Shield (there was no v1.66 release).
+
+**Connecting through PSN on Android TV**
+- v1.65 stopped at "Connecting through PSN" after 2 seconds with "Couldn't connect to your PS5 through PSN". The cause: the code that talks to Sony during a PSN connection (libcurl, inside libchiaki) had no list of trusted certificates on Android, so every request to Sony's servers was refused before it started. On Windows it uses the Windows certificate store, which is why Windows never had this. PSRelay now gives it Android's own trusted certificates (the ones the TV's apps trust).
+- PSRelay also ships Mozilla's list of trusted certificates next to Android's own (an older TV box can have outdated ones), and curl reads the one file for every connection. If a Sony server leaves out a certificate in the middle of its chain, PSRelay fetches it from the address the server's certificate names, checks it leads to a trusted root, and keeps it, the same repair chiaki-ng does for one of these connections.
+- CI checks this on every build: the emulator connects over HTTPS to each of Sony's servers a PSN connection uses, through the same code, and no release goes out if one fails. (A first version of this fix loaded the certificates but still failed that check, so it was never released.)
+- If a PSN connection still fails, the message ends with the exact error (for example `(Host is down)` or `(Timeout)`), and the common ones explain what to check, as on Windows.
+
+**Fits the TV**
+- The home screen and Settings were laid out as if the TV were a small 960×540 window (the Shield's pixel density), which squeezed the settings and pushed buttons off the edge. They're now laid out at 1920×1080, as on a PC in full screen.
+- The stream shows only the picture: no touch-screen controls and no on-screen buttons over it on a TV. The stream menu is still on a held Options or Back.
+- The button prompts follow the controller you're actually using, not the first one Android lists. Before, they could show numbered buttons and "Start" with a DualSense in hand.
+- The connect screen's tip names the TV's stream menu instead of the Windows Control Center.
+
 **The Android TV stream now runs the Windows engine's picture pipeline**
 - **FSR 1.0 on the TV.** Settings → Streaming → Sharpening & scaling → **FSR 1.0**. It's the same FSR code the Windows engine runs (AMD's EASU upscaler and RCAS sharpener, shader for shader; a test fails the build if the two ever differ), with the same **FSR strength** and **FSR grain filter** settings, plus **Upscale to** (Screen / 2K / 4K). The picture is built at your TV's real resolution: on a 4K TV the PS5's 1080p is upscaled to 4K by FSR, not by the Shield's scaler, even though Android draws its own menus at 1080p. Nothing waits for the screen's refresh: each picture is drawn the moment the decoder hands it over. **Standard** (the default) leaves the scaling to the TV box, as before.
 - **Smart frame recovery**, Settings → Streaming → **Recovery** (Off / On / Strong), the Windows engine's frame-by-frame decision unchanged (the same code, checked by a test): after a lost frame, the last good picture stays up instead of smears, for at most 1/4 s (1/2 s on Strong), and the PS5 is asked for a fresh keyframe if the damage lasts.
@@ -15,23 +29,6 @@
 - **Still Windows only:** the Control Center, the performance overlay, the stream summary and the automatic bitrate refresh. The TV keeps the hold-Options / Back stream menu (Reconnect / End Stream).
 
 **Not tried on the Shield yet.** CI builds it, runs its tests and starts it on an emulator (which has no hardware decoder or PS5). The FSR shaders were compiled and run on a test picture with the same shader language Android uses; on a real TV they haven't run yet.
-
-## v1.66
-
-Fixes from the first try of v1.65 on the Shield.
-
-**Connecting through PSN works on Android TV**
-- v1.65 stopped at "Connecting through PSN" after 2 seconds with "Couldn't connect to your PS5 through PSN". The cause: the code that talks to Sony during a PSN connection (libcurl, inside libchiaki) had no list of trusted certificates on Android, so every request to Sony's servers was refused before it started. On Windows it uses the Windows certificate store, which is why Windows never had this. PSRelay now gives it Android's own trusted certificates (the ones the TV's apps trust).
-- CI now checks this on every build: the emulator makes a real HTTPS request to Sony through the same code, and no release goes out if it fails.
-- If a PSN connection still fails, the message ends with the exact error (for example `(Host is down)` or `(Timeout)`), and the common ones explain what to check, as on Windows.
-
-**Fits the TV**
-- The home screen and Settings were laid out as if the TV were a small 960×540 window (the Shield's pixel density), which squeezed the settings and pushed buttons off the edge. They're now laid out at 1920×1080, as on a PC in full screen.
-- The stream shows only the picture: no touch-screen controls and no on-screen buttons over it on a TV. The stream menu is still on a held Options or Back.
-- The button prompts follow the controller you're actually using, not the first one Android lists. Before, they could show numbered buttons and "Start" with a DualSense in hand.
-- The connect screen's tip names the TV's stream menu instead of the Windows Control Center.
-
-**Not tried on the Shield yet.** The PSN fix is checked against Sony's servers in CI, not with a real PS5 through PSN.
 
 ## v1.65
 

@@ -11,6 +11,11 @@
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <chiaki/remote/holepunch.h>
+#include <chiaki/time.h>
+#include <curl/curl.h>
+// chiaki-ng's certificate-chain repair (lib/src, not a public header; the APK
+// is built inside the chiaki-ng checkout, see scripts/build_android.sh)
+#include "../../../../../lib/src/aia.h"
 #include <chiaki/session.h>
 #include <chiaki/discoveryservice.h>
 #include <chiaki/regist.h>
@@ -449,30 +454,135 @@ JNIEXPORT void JNICALL JNI_FCN(sessionFree)(JNIEnv *env, jobject obj, jlong ptr)
 	free(session);
 }
 
-// PSRelay v1.66: can libcurl reach Sony over HTTPS with the CA certificates
-// it has (CaBundle)? Without them every PSN request failed in v1.65. CI's
-// start-up test calls this on the emulator.
-#include <curl/curl.h>
-JNIEXPORT jstring JNICALL JNI_FCN(psrelayTlsCheck)(JNIEnv *env, jobject obj)
+// PSRelay v1.66/v1.67: can libcurl reach Sony over HTTPS with the CA
+// certificates it has (CaBundle)? Without them every PSN request failed in
+// v1.65. v1.67 checks the hosts libchiaki's PSN connection really talks to
+// (holepunch.c), says exactly why one fails (OpenSSL's reason and the
+// certificate it was shown), and if a server leaves out its intermediate
+// certificate, repairs the chain the way chiaki-ng does for its websocket
+// (fetching the issuer from the certificate's own AIA link and verifying it
+// up to a trusted root) and adds it to the bundle for every later connection.
+// Called on the home screen's worker at start; CI's start-up test needs "ok".
+static const char *const psrelay_psn_hosts[] = {
+	"web.np.playstation.com",
+	"mobile-pushcl.np.communication.playstation.net",
+	"asm.np.community.playstation.net",
+};
+
+static CURLcode psrelay_tls_try(const char *host, CURL **curl_out, long *code, char *detail, size_t detail_size)
 {
-	char out[256];
+	char url[256];
+	snprintf(url, sizeof(url), "https://%s/", host);
 	CURL *curl = curl_easy_init();
+	*curl_out = curl;
 	if(!curl)
-		return E->NewStringUTF(env, "fail: curl_easy_init");
-	curl_easy_setopt(curl, CURLOPT_URL, "https://auth.api.sonyentertainmentnetwork.com/2.0/oauth/authorize");
+		return CURLE_FAILED_INIT;
+	char errbuf[CURL_ERROR_SIZE];
+	errbuf[0] = '\0';
+	curl_easy_setopt(curl, CURLOPT_URL, url);
 	curl_easy_setopt(curl, CURLOPT_NOBODY, 1L);
 	curl_easy_setopt(curl, CURLOPT_TIMEOUT, 15L);
+	curl_easy_setopt(curl, CURLOPT_ERRORBUFFER, errbuf);
+	curl_easy_setopt(curl, CURLOPT_CERTINFO, 1L);
+	curl_easy_setopt(curl, CURLOPT_FORBID_REUSE, 1L);
 	curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
 	curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
 	CURLcode res = curl_easy_perform(curl);
-	long code = 0;
-	curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &code);
-	if(res == CURLE_OK)
-		snprintf(out, sizeof(out), "ok (HTTP %ld)", code);
+	*code = 0;
+	curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, code);
+	long verify = 0;
+	curl_easy_getinfo(curl, CURLINFO_SSL_VERIFYRESULT, &verify);
+	if(res != CURLE_OK)
+		snprintf(detail, detail_size, "%s (curl %d, verify %ld): %s", curl_easy_strerror(res), (int)res, verify, errbuf);
+	curl_easy_setopt(curl, CURLOPT_ERRORBUFFER, NULL);
+	return res;
+}
+
+static bool psrelay_cert_failure(CURLcode res)
+{
+	return res == CURLE_PEER_FAILED_VERIFICATION || res == CURLE_SSL_CACERT || res == CURLE_SSL_CERTPROBLEM;
+}
+
+// The chain repair: the issuer certificates of host's certificate, verified to
+// a root in curl's bundle, appended to that bundle. True if anything was added.
+static bool psrelay_repair_chain(const char *host, CURL *failed)
+{
+	const char *bundle = NULL;
+	if(curl_easy_getinfo(failed, CURLINFO_CAINFO, &bundle) != CURLE_OK || !bundle)
+	{
+		CHIAKI_LOGE(&global_log, "PSRelay TLS: curl has no CA bundle path, can't repair %s", host);
+		return false;
+	}
+	ChiakiAiaControl control = { 0 };
+	control.connection = failed;
+	control.deadline_ms = chiaki_time_now_monotonic_ms() + 20000;
+	uint8_t *leaf = NULL;
+	size_t leaf_len = 0;
+	if(!chiaki_aia_peek_leaf(host, &leaf, &leaf_len, &global_log, &control))
+		return false;
+	char *desc = chiaki_aia_cert_describe(leaf, leaf_len);
+	CHIAKI_LOGI(&global_log, "PSRelay TLS: %s shows %s", host, desc ? desc : "(a certificate)");
+	free(desc);
+	char *pem = NULL;
+	size_t pem_len = 0;
+	ChiakiErrorCode err = chiaki_aia_recover(leaf, leaf_len, &pem, &pem_len, &global_log, &control);
+	free(leaf);
+	bool added = false;
+	if(err == CHIAKI_ERR_SUCCESS && pem && pem_len)
+	{
+		FILE *f = fopen(bundle, "ab");
+		if(f)
+		{
+			added = fwrite("\n", 1, 1, f) == 1 && fwrite(pem, 1, pem_len, f) == pem_len;
+			fclose(f);
+		}
+		CHIAKI_LOGI(&global_log, "PSRelay TLS: repaired the certificate chain of %s (%zu bytes)%s", host, pem_len, added ? "" : ", but couldn't save it");
+	}
 	else
-		snprintf(out, sizeof(out), "fail: %s (curl %d)", curl_easy_strerror(res), (int)res);
-	curl_easy_cleanup(curl);
-	return E->NewStringUTF(env, out);
+		CHIAKI_LOGE(&global_log, "PSRelay TLS: couldn't repair the certificate chain of %s: %s", host, chiaki_error_string(err));
+	free(pem);
+	return added;
+}
+
+JNIEXPORT jstring JNICALL JNI_FCN(psrelayTlsCheck)(JNIEnv *env, jobject obj)
+{
+	char out[1024];
+	size_t len = 0;
+	bool all_ok = true;
+	out[0] = '\0';
+	for(size_t i = 0; i < sizeof(psrelay_psn_hosts) / sizeof(psrelay_psn_hosts[0]); i++)
+	{
+		const char *host = psrelay_psn_hosts[i];
+		CURL *curl = NULL;
+		long code = 0;
+		char detail[512] = "";
+		CURLcode res = psrelay_tls_try(host, &curl, &code, detail, sizeof(detail));
+		bool repaired = false;
+		if(psrelay_cert_failure(res) && curl)
+		{
+			CHIAKI_LOGW(&global_log, "PSRelay TLS: %s: %s", host, detail);
+			repaired = psrelay_repair_chain(host, curl);
+			if(repaired)
+			{
+				curl_easy_cleanup(curl);
+				res = psrelay_tls_try(host, &curl, &code, detail, sizeof(detail));
+			}
+		}
+		if(curl)
+			curl_easy_cleanup(curl);
+		if(res == CURLE_OK)
+			len += snprintf(out + len, sizeof(out) - len, "%s%s HTTP %ld%s", len ? ", " : "", host, code, repaired ? " (chain repaired)" : "");
+		else
+		{
+			all_ok = false;
+			len += snprintf(out + len, sizeof(out) - len, "%s%s: %s", len ? ", " : "", host, detail);
+		}
+		if(len >= sizeof(out))
+			len = sizeof(out) - 1;
+	}
+	char result[1100];
+	snprintf(result, sizeof(result), "%s: %s", all_ok ? "ok" : "fail", out);
+	return E->NewStringUTF(env, result);
 }
 
 // PSRelay: a stream that couldn't start, told to the app like any other end.

@@ -289,3 +289,24 @@ def test_tv_settings_offer_fsr_and_recovery():
     for key in re.findall(r'st\.opt\w+\("(\w+)"', pic):
         assert key in fields, key
     assert "PictureSettings.fromStream(stream)" in read(KT / "home" / "PsrApi.kt")
+
+
+def test_curl_reads_one_ca_bundle_with_mozilla_roots_and_chain_repair():
+    # v1.66's CI run: certificates loaded, but Sony's still failed (curl 60).
+    # curl now reads the bundle for every connection, the bundle has
+    # Mozilla's roots too, and a missing intermediate is repaired.
+    gradle = read(APP / "build.gradle")
+    assert '"-DCURL_CA_BUNDLE=/data/data/io.psrelay.tv/files/cacert.pem"' in gradle
+    ca = read(KT / "common" / "CaBundle.kt")
+    assert 'const val CURL_PATH = "/data/data/io.psrelay.tv/files/cacert.pem"' in ca
+    assert "R.raw.psrelay_cacert" in ca
+    pem = read(SRC / "res" / "raw" / "psrelay_cacert.pem")
+    assert pem.count("BEGIN CERTIFICATE") > 100 and "# Label:" in pem
+    jni = read(SRC / "cpp" / "chiaki-jni.c")
+    # The hosts libchiaki's PSN connection really uses.
+    hp = read(ROOT / "build" / "chiaki-ng-src" / "lib" / "src" / "remote" / "holepunch.c") if (ROOT / "build" / "chiaki-ng-src").exists() else ""
+    for host in ("web.np.playstation.com", "mobile-pushcl.np.communication.playstation.net", "asm.np.community.playstation.net"):
+        assert f'"{host}",' in jni
+        if hp:
+            assert host in hp, host
+    assert "chiaki_aia_recover(leaf, leaf_len" in jni and "CURLOPT_ERRORBUFFER" in jni
