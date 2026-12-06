@@ -128,8 +128,8 @@ static bool hold_decide(FrameHold *h, bool damaged, bool keyframe, double arriva
 // ran, no keyframe was asked for, and the freeze check saw "no video arriving"
 // and reconnected after 6 s (25-60 s through PSN, and the next one failed)
 // while libchiaki logged a new frame every 33 ms. Now:
-//  - frames the PS5 still sends count as arriving, whole or not
-//    (psrelay_frames_seen), so the freeze check asks for keyframes up to
+//  - frames the PS5 still sends (10 or more a second) count as arriving,
+//    whole or not (psrelay_frames_seen), so the freeze check asks for keyframes up to
 //    FREEZE_ARRIVING_LIMIT_MS before it reconnects;
 //  - once no frame has reached the decoder for 1 s while frames keep coming,
 //    a keyframe is asked for, then after 1 s, then every 1.5 s (hold_decide's

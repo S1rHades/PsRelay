@@ -191,8 +191,27 @@ def patch_upnp(src: Path) -> None:
 REGIST_OLD = """		chiaki_regist_stop(&regist);
 		chiaki_regist_fini(&regist);
 		CHECK_STOP(quit);"""
+# v1.71: a failed PSN registration is tried twice more, 1 s apart, on the same
+# connection (each try starts its RUDP session again with INIT). 6 Dec 14:19:
+# the PS5 answered the registration with an Ack where libchiaki expected its
+# reply, the registration failed, and the whole PSN connect (25-60 s) had to
+# be redone, after which the PS5 didn't answer at all.
 REGIST_NEW = """		chiaki_regist_stop(&regist);
 		chiaki_regist_fini(&regist);
+		for(int psrelay_try = 1; psrelay_try <= 2 && session->quit_reason == CHIAKI_QUIT_REASON_PSN_REGIST_FAILED && !session->psn_regist_succeeded; psrelay_try++)
+		{
+			/* PSRelay: try the registration again before giving up the PSN connection */
+			CHIAKI_LOGW(session->log, "PSRelay: PSN registration failed, trying again (%d of 2)", psrelay_try);
+			session->should_stop = false;
+			session->quit_reason = CHIAKI_QUIT_REASON_NONE;
+			chiaki_cond_timedwait(&session->state_cond, &session->state_mutex, 1000);
+			if(session->should_stop)
+				break;
+			chiaki_regist_start(&regist, session->log, &info, regist_cb, session);
+			chiaki_cond_timedwait_pred(&session->state_cond, &session->state_mutex, 10000, session_check_state_pred_regist, session);
+			chiaki_regist_stop(&regist);
+			chiaki_regist_fini(&regist);
+		}
 		if(session->quit_reason == CHIAKI_QUIT_REASON_PSN_REGIST_FAILED) /* PSRelay: keep the real reason */
 			QUIT(quit);
 		CHECK_STOP(quit);"""
@@ -201,13 +220,13 @@ REGIST_NEW = """		chiaki_regist_stop(&regist);
 def patch_session(src: Path) -> None:
     p = src / "lib" / "src" / "session.c"
     text = p.read_text(encoding="utf-8")
-    if REGIST_NEW in text:
+    if "psrelay_try" in text or REGIST_NEW in text:
         print("session.c already patched")
         return
     if text.count(REGIST_OLD) != 1:
         sys.exit("patch_libchiaki: PSN regist block not found in session.c")
     p.write_text(text.replace(REGIST_OLD, REGIST_NEW), encoding="utf-8")
-    print("libchiaki: a failed PSN registration is reported as an error")
+    print("libchiaki: a failed PSN registration is tried twice more, then reported as an error")
 
 
 RCVBUF_OLD = "const int rcvbuf_val = takion->a_rwnd;"

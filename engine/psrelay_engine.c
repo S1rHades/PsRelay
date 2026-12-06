@@ -456,8 +456,8 @@ extern volatile long psrelay_frames_seen; // libchiaki videoreceiver.c (patched)
 // ran, no keyframe was asked for, and the freeze check saw "no video arriving"
 // and reconnected after 6 s (25-60 s through PSN, and the next one failed)
 // while libchiaki logged a new frame every 33 ms. Now:
-//  - frames the PS5 still sends count as arriving, whole or not
-//    (psrelay_frames_seen), so the freeze check asks for keyframes up to
+//  - frames the PS5 still sends (10 or more a second) count as arriving,
+//    whole or not (psrelay_frames_seen), so the freeze check asks for keyframes up to
 //    FREEZE_ARRIVING_LIMIT_MS before it reconnects;
 //  - once no frame has reached the decoder for 1 s while frames keep coming,
 //    a keyframe is asked for, then after 1 s, then every 1.5 s (hold_decide's
@@ -2534,14 +2534,30 @@ static DWORD WINAPI render_thread(LPVOID arg)
 		WaitForSingleObject(frame_event, 100);
 		long long shown_at = last_shown_ms;
 		double frozen_ms = shown_at ? now_ms() - (double)shown_at : 0;
-		// Frames the PS5 is still sending, whole or not (see picture_watch).
-		static long seen_count;
-		static double seen_at;
+		// Frames the PS5 is still sending, whole or not (see picture_watch),
+		// counted only while they come at a healthy rate: at least 10 a
+		// second over the last second. A stream that fades away (PXPlay on
+		// the same PS5, 6 Dec 14:34: 36 Mbps down to a trickle, then nothing
+		// after ~30 s) gets no grace and reconnects after FREEZE_LIMIT_MS.
+		static long seen_count, seen_ring[10];
+		static double seen_at, seen_tick;
+		static int seen_slot;
 		long seen_now = psrelay_frames_seen;
+		for(int k = 0; k < 10 && now_ms() - seen_tick >= 100.0; k++)
+		{
+			seen_tick = now_ms() - seen_tick > 1000.0 ? now_ms() : seen_tick + 100.0;
+			seen_slot = (seen_slot + 1) % 10;
+			seen_ring[seen_slot] = 0;
+		}
 		if(seen_now != seen_count)
 		{
+			seen_ring[seen_slot] += seen_now - seen_count;
 			seen_count = seen_now;
-			seen_at = now_ms();
+			long last_second = 0;
+			for(int k = 0; k < 10; k++)
+				last_second += seen_ring[k];
+			if(last_second >= 10)
+				seen_at = now_ms();
 		}
 		static PictureWatch pwatch;
 		static double starved_noted;

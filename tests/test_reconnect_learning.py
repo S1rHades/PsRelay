@@ -19,9 +19,24 @@ def test_engine_asks_for_keyframes_before_reconnecting_while_video_arrives():
     assert "frozen > freeze_ms && !(seen && frozen <= arriving_limit_ms)" in w
     i = src.index("picture_watch(&pwatch, now_ms(),")
     assert "FREEZE_LIMIT_MS, FREEZE_ARRIVING_LIMIT_MS" in src[i:i + 200]
-    assert "psrelay_frames_seen" in src[i - 400:i]
+    assert "psrelay_frames_seen" in src[i - 1500:i]
     j = src.index("if(pw == PW_ASK)")
     assert "want_idr = true;" in src[j:j + 1200]
+    # Only frames that keep coming at a healthy rate (10+ a second) earn the
+    # grace: a stream that fades away still reconnects after 6 s.
+    assert "if(last_second >= 10)\n\t\t\t\tseen_at = now_ms();" in src
+
+
+def test_a_failed_psn_registration_is_tried_again_on_the_same_connection():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("pl", ROOT / "scripts" / "patch_libchiaki.py")
+    pl = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(pl)
+    assert pl.REGIST_NEW.startswith(pl.REGIST_OLD.split("\n")[0])
+    retry = pl.REGIST_NEW[pl.REGIST_NEW.index("for(int psrelay_try"):]
+    assert "psrelay_try <= 2" in retry and "chiaki_regist_start(&regist," in retry
+    assert "if(session->should_stop)\n\t\t\t\tbreak;" in retry  # the user ending it still wins
+    assert retry.index("chiaki_regist_start") < retry.index("CHIAKI_QUIT_REASON_PSN_REGIST_FAILED) /* PSRelay: keep the real reason */")
 
 
 def test_psn_reconnect_attempts_after_a_drop_back_off_and_get_their_own_allowance():

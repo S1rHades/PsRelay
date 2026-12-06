@@ -10,7 +10,7 @@ Fixes for the first v1.70 test on a PS5 (6 Dec, through PSN at about 92 ms), whe
 
 **Keyframes, not a reconnect, when every frame fails**
 - When FEC can't rebuild a frame, or its reference is missing, it never reaches the decoder. At 14:17 (15% loss) and 14:19 (about 75%) every frame failed, so nothing asked for a keyframe, and the freeze check read "no video arriving" and reconnected after 6 s, while the PS5 was still sending a frame every 33 ms. A reconnect through PSN costs about a minute.
-- PSRelay now counts every frame the PS5 starts sending, whole or not. Once no frame has reached the decoder for 1 s while frames keep coming, it asks for a keyframe, then after 1 s, then every 1.5 s, without waiting for a frame to carry the request. While frames keep coming, the freeze check asks for keyframes for up to 15 s before it reconnects. A link that is really down still reconnects after 6 s.
+- PSRelay now counts every frame the PS5 starts sending, whole or not. Once no frame has reached the decoder for 1 s while frames keep coming, it asks for a keyframe, then after 1 s, then every 1.5 s, without waiting for a frame to carry the request. While frames keep coming at 10 or more a second, the freeze check asks for keyframes for up to 15 s before it reconnects. A link that is down, or a stream that fades to a trickle (as PXPlay's did on the same PS5 at 14:34), still reconnects after 6 s.
 - STATS lines now show `idr_asked` (keyframe requests sent) and `frames_seen`.
 
 **Loss is reported a little sooner**
@@ -23,7 +23,7 @@ Fixes for the first v1.70 test on a PS5 (6 Dec, through PSN at about 92 ms), whe
 **Reconnects through PSN wait longer after a failed attempt**
 - At 14:19 a reconnect failed at PSN registration (the PS5 sent an Ack where PSRelay expected its reply). The next try started 8 s later, the PS5 never answered its hole punch, and the stream gave up. Back-to-back PSN sessions seem to leave the PS5 unable to answer for a while.
 - After a drop, reconnect attempts that fail before the picture now have their own allowance (3, or your Auto-reconnect setting if higher), and through PSN they wait 15, 30, then 45 s. Drops still count against the usual limit.
-- The registration hiccup itself isn't fixed inside libchiaki yet. It's now retried after a longer wait.
+- A failed PSN registration is now tried twice more, 1 s apart, on the same connection before PSRelay gives up on it, so the whole PSN connect doesn't have to be redone. Why the PS5 sent an Ack there is still unknown.
 
 **8 MB network receive buffer**, as PXPlay uses, up from 2 MB.
 
