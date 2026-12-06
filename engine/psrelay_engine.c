@@ -3875,6 +3875,15 @@ static DWORD WINAPI decode_thread(LPVOID arg)
 	return 0;
 }
 
+// v1.73: router discovery (UPnP) alongside the PSN session create.
+static DWORD WINAPI upnp_thread_func(LPVOID arg)
+{
+	double t0 = now_ms();
+	chiaki_holepunch_upnp_discover((ChiakiHolepunchSession)arg);
+	fprintf(stderr, "[psrelay] router discovery (UPnP) took %.0f ms (alongside)\n", now_ms() - t0);
+	return 0;
+}
+
 static const char *psn_error_text(ChiakiErrorCode err)
 {
 	switch(err)
@@ -3957,18 +3966,23 @@ static DWORD WINAPI session_thread(LPVOID arg)
 #define PHASE(name) do { double t_ = now_ms(); fprintf(stderr, "[psrelay] %s took %.0f ms\n", name, t_ - t_phase); t_phase = t_; } while(0)
 		uint8_t duid[128];
 		size_t duid_len = hex_to_bytes(cfg.duid, duid, sizeof(duid));
-		// Router discovery (UPnP) first, then the PSN session request, one
-		// after the other as in v1.46. v1.47 ran them at the same time, but
-		// inside libchiaki both wait on the same condition variable, which
-		// wakes only one waiter: one could swallow the other's wake-up and
-		// leave the connect waiting until its timeout (2 Dec, v1.48).
-		ChiakiErrorCode err = chiaki_holepunch_upnp_discover(holepunch);
-		PHASE("router discovery (UPnP)");
-		if(err == CHIAKI_ERR_SUCCESS)
+		// v1.73: router discovery (UPnP) runs while PSN creates the session,
+		// saving its ~2 s on every connect and reconnect. v1.47 tried this and
+		// one wait could swallow the other's wake-up (libchiaki signalled one
+		// waiter, 2 Dec, v1.48); libchiaki now wakes both (patch_psn_connect)
+		// and each checks its own state. The offer, next, needs its result.
+		HANDLE upnp_thread = CreateThread(NULL, 0, upnp_thread_func, holepunch, 0, NULL);
+		ChiakiErrorCode err = CHIAKI_ERR_SUCCESS;
+		if(!upnp_thread)
+			upnp_thread_func(holepunch);
+		say("STATUS Asking PSN for your PS5");
+		err = chiaki_holepunch_session_create(holepunch);
+		PHASE("PSN session create (with router discovery alongside)");
+		if(upnp_thread)
 		{
-			say("STATUS Asking PSN for your PS5");
-			err = chiaki_holepunch_session_create(holepunch);
-			PHASE("PSN session create");
+			WaitForSingleObject(upnp_thread, INFINITE);
+			CloseHandle(upnp_thread);
+			PHASE("router discovery (UPnP) after that");
 		}
 		if(err == CHIAKI_ERR_SUCCESS)
 		{

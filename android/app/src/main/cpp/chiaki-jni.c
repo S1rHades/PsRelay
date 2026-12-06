@@ -595,6 +595,13 @@ static void psrelay_quit(AndroidChiakiSession *session, const char *reason)
 	android_chiaki_event_cb(&event, session);
 }
 
+// PSRelay (v1.73): router discovery (UPnP), alongside the PSN session create.
+static void *psrelay_upnp_thread_func(void *user)
+{
+	chiaki_holepunch_upnp_discover((ChiakiHolepunchSession)user);
+	return NULL;
+}
+
 // PSRelay: the Windows engine's PSN connect (engine/psrelay_engine.c), step by step.
 static void *psrelay_psn_thread_func(void *user)
 {
@@ -602,15 +609,19 @@ static void *psrelay_psn_thread_func(void *user)
 	ChiakiHolepunchSession hp = session->holepunch;
 	psrelay_last_error_clear();
 	// The step in progress, named on screen if it fails (v1.68).
-	const char *step = "finding your router (UPnP)";
-	CHIAKI_LOGI(session->log, "PSRelay: PSN: router discovery (UPnP)");
-	ChiakiErrorCode err = chiaki_holepunch_upnp_discover(hp);
-	if(err == CHIAKI_ERR_SUCCESS && !session->stopping)
-	{
-		step = "asking PSN for your PS5";
-		CHIAKI_LOGI(session->log, "PSRelay: PSN: asking PSN for the PS5");
+	// v1.73: router discovery (UPnP) runs while PSN creates the session, as
+	// in the Windows engine (libchiaki wakes both waits: patch_psn_connect).
+	const char *step = "asking PSN for your PS5";
+	CHIAKI_LOGI(session->log, "PSRelay: PSN: asking PSN for the PS5, router discovery (UPnP) alongside");
+	ChiakiThread upnp_thread;
+	bool upnp_threaded = chiaki_thread_create(&upnp_thread, psrelay_upnp_thread_func, hp) == CHIAKI_ERR_SUCCESS;
+	if(!upnp_threaded)
+		psrelay_upnp_thread_func(hp);
+	ChiakiErrorCode err = CHIAKI_ERR_SUCCESS;
+	if(!session->stopping)
 		err = chiaki_holepunch_session_create(hp);
-	}
+	if(upnp_threaded)
+		chiaki_thread_join(&upnp_thread, NULL);
 	if(err == CHIAKI_ERR_SUCCESS && !session->stopping)
 	{
 		step = "preparing the connection offer";

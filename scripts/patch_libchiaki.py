@@ -1081,6 +1081,393 @@ def patch_silence(src: Path) -> None:
     print("libchiaki: a route that reports the console unreachable is waited out (30 s), PSN control errors too")
 
 
+# ---------------------------------------------------------------------------
+# Faster, steadier PSN connects (v1.73). From the 6 Dec PS5 tests over a link
+# that blacks out for 7-16 s about once a minute: reconnects through PSN took
+# 15-65 s.
+# ---------------------------------------------------------------------------
+
+# 1. The registration "Ack instead of expected reply" (6 Dec 14:19). libchiaki's
+# chiaki_rudp_send_recv() sent its request again the moment any other message
+# arrived. The PS5 acknowledges a request (a bare RUDP Ack) before its reply
+# comes, so libchiaki took that Ack as a wrong answer and sent the request a
+# second time, under a new message counter, while the PS5 was answering the
+# first one; the registration then failed to read the answer and the whole PSN
+# connect (25-60 s) had to be redone. Now a message that isn't the reply is
+# put aside and the reply is waited for: a request is sent again only when
+# nothing at all comes back in its window.
+# And a request that gets no answer is no longer given up after 3 s (3 tries,
+# 1 s each): opening the session (INIT, COOKIE) and the HTTP-style requests
+# keep trying for 20 s, the length of blackout the stream rides out (v1.72),
+# instead of failing the connect. The closing Ack -> FINISH keeps libchiaki's
+# 3 tries (its failure is only a warning).
+RUDP_FN_START = "CHIAKI_EXPORT ChiakiErrorCode chiaki_rudp_send_recv(RudpInstance *rudp, RudpMessage *message, uint8_t *buf, size_t buf_size, uint16_t remote_counter, RudpPacketType send_type, RudpPacketType recv_type, size_t min_data_size, size_t tries)\n{\n"
+RUDP_FN_END = "static bool assign_submessage_to_message(RudpMessage *message)\n"
+RUDP_FN_NEW = r"""/* PSRelay: is this message (or one inside it) the reply asked for? Leaves the
+   reply itself in *message when it is. */
+static bool psrelay_rudp_is_reply(RudpMessage *message, RudpPacketType recv_type)
+{
+    while(true)
+    {
+        bool match;
+        switch(recv_type)
+        {
+            case INIT_RESPONSE: match = message->subtype == 0xD0; break;
+            case COOKIE_RESPONSE: match = message->subtype == 0xA0; break;
+            case CTRL_MESSAGE: match = (message->subtype & 0x0F) == 0x2 || (message->subtype & 0x0F) == 0x6; break;
+            case FINISH: match = message->subtype == 0xC0; break;
+            default: match = false; break;
+        }
+        if(match)
+            return true;
+        if(!assign_submessage_to_message(message))
+            return false;
+    }
+}
+
+/* PSRelay: how long one request is waited for with no reply at all before it
+   is sent again (1, 1, 1, 2, 2, 3, 3, 4, 4 s...), and how long in all (20 s:
+   a blackout of that length is ridden out, see patch_libchiaki.py). */
+#define PSRELAY_RUDP_RIDE_OUT_MS 20000
+static uint64_t psrelay_rudp_window_ms(size_t attempt)
+{
+    return attempt < 3 ? 1000 : attempt < 5 ? 2000 : attempt < 7 ? 3000 : 4000;
+}
+
+CHIAKI_EXPORT ChiakiErrorCode chiaki_rudp_send_recv(RudpInstance *rudp, RudpMessage *message, uint8_t *buf, size_t buf_size, uint16_t remote_counter, RudpPacketType send_type, RudpPacketType recv_type, size_t min_data_size, size_t tries)
+{
+    if(recv_type != INIT_RESPONSE && recv_type != COOKIE_RESPONSE && recv_type != CTRL_MESSAGE && recv_type != FINISH)
+    {
+        CHIAKI_LOGE(rudp->log, "Selected RudpPacketType 0x%04x to receive that is not supported by rudp send receive.", recv_type);
+        return CHIAKI_ERR_INVALID_DATA;
+    }
+    /* the closing Ack -> FINISH keeps libchiaki's tries; the rest ride out silence */
+    bool ride_out = send_type != ACK;
+    uint64_t start = chiaki_time_now_monotonic_ms();
+    size_t set_aside = 0;
+    for(size_t attempt = 0; ; attempt++)
+    {
+        if(ride_out ? (attempt > 0 && chiaki_time_now_monotonic_ms() - start >= PSRELAY_RUDP_RIDE_OUT_MS) : attempt >= tries)
+            break;
+        if(attempt > 0)
+            CHIAKI_LOGW(rudp->log, "PSRelay: no RUDP reply in %llu ms, sending again (try %zu)", (unsigned long long)psrelay_rudp_window_ms(attempt - 1), attempt + 1);
+        ChiakiErrorCode err;
+        switch(send_type)
+        {
+            case INIT_REQUEST:
+                err = chiaki_rudp_send_init_message(rudp);
+                break;
+            case COOKIE_REQUEST:
+                err = chiaki_rudp_send_cookie_message(rudp, buf, buf_size);
+                break;
+            case ACK:
+                err = chiaki_rudp_send_ack_message(rudp, remote_counter);
+                break;
+            case SESSION_MESSAGE:
+                err = chiaki_rudp_send_session_message(rudp, remote_counter, buf, buf_size);
+                break;
+            default:
+                CHIAKI_LOGE(rudp->log, "Selected RudpPacketType 0x%04x to send that is not supported by rudp send receive.", send_type);
+                return CHIAKI_ERR_INVALID_DATA;
+        }
+        (void)err; /* a failed send (a blackout) is waited out like a lost one */
+        uint64_t sent = chiaki_time_now_monotonic_ms();
+        uint64_t window = psrelay_rudp_window_ms(attempt);
+        while(true)
+        {
+            uint64_t now = chiaki_time_now_monotonic_ms();
+            if(now - sent >= window)
+                break; /* nothing that answers it: send again */
+            err = chiaki_rudp_stop_pipe_select_single(rudp, &rudp->stop_pipe, window - (now - sent));
+            if(err == CHIAKI_ERR_TIMEOUT)
+                break;
+            if(err != CHIAKI_ERR_SUCCESS)
+                return err; /* stopped (canceled) or a broken socket */
+            err = chiaki_rudp_recv_only(rudp, 1500, message);
+            if(err != CHIAKI_ERR_SUCCESS)
+                continue; /* a runt or an ICMP error: keep listening */
+            if(!psrelay_rudp_is_reply(message, recv_type))
+            {
+                /* e.g. the PS5's Ack of this request, ahead of its reply:
+                   not a reason to send the request again */
+                if(set_aside++ < 3)
+                    CHIAKI_LOGI(rudp->log, "PSRelay: RUDP message of type 0x%04x (subtype 0x%02x) while waiting for the reply, still waiting", message->type, message->subtype);
+                chiaki_rudp_message_pointers_free(message);
+                continue;
+            }
+            if(message->data_size < min_data_size)
+            {
+                chiaki_rudp_message_pointers_free(message);
+                CHIAKI_LOGE(rudp->log, "Received message with too small of data size");
+                continue;
+            }
+            return CHIAKI_ERR_SUCCESS;
+        }
+    }
+    CHIAKI_LOGE(rudp->log, "Could not receive correct RUDP message after %llu ms", (unsigned long long)(chiaki_time_now_monotonic_ms() - start));
+    print_rudp_message_type(rudp, recv_type);
+    return CHIAKI_ERR_INVALID_RESPONSE;
+}
+
+"""
+RUDP_PROTO_OLD = "static bool assign_submessage_to_message(RudpMessage *message);\n"
+RUDP_INC_OLD = "#define RUDP_EXPECT_TIMEOUT_MS 1000\n"
+RUDP_INC_NEW = RUDP_INC_OLD + "#include <chiaki/time.h> /* PSRelay */\n"
+
+
+def patch_rudp(src: Path) -> None:
+    p = src / "lib" / "src" / "remote" / "rudp.c"
+    text = p.read_text(encoding="utf-8")
+    if "psrelay_rudp_is_reply" in text:
+        print("RUDP replies already patched")
+        return
+    a = text.find(RUDP_FN_START)
+    b = text.find(RUDP_FN_END, a + 1)
+    if a < 0 or b < 0 or text.count(RUDP_FN_START) != 1:
+        sys.exit("patch_libchiaki: chiaki_rudp_send_recv not found in rudp.c")
+    if "Received unexpected RUDP message ... retrying" not in text[a:b]:
+        sys.exit("patch_libchiaki: chiaki_rudp_send_recv isn't the expected v1.10.1 one")
+    if text.count(RUDP_PROTO_OLD) != 1 or text.count(RUDP_INC_OLD) != 1:
+        sys.exit("patch_libchiaki: rudp.c declarations not found")
+    text = text[:a] + RUDP_FN_NEW + text[b:]
+    text = text.replace(RUDP_INC_OLD, RUDP_INC_NEW)
+    p.write_text(text, encoding="utf-8")
+    print("libchiaki: RUDP waits for the reply past an Ack and rides out 20 s of silence")
+
+
+# 2. The registration and the session request get time to ride out a blackout:
+# libchiaki gave a PSN registration 10 s in all (v1.71's retries too), less
+# than one 16 s blackout. 30 s now (each RUDP request rides out 20 s).
+REGIST_WAIT_OLD = "chiaki_cond_timedwait_pred(&session->state_cond, &session->state_mutex, 10000, session_check_state_pred_regist, session);"
+REGIST_WAIT_NEW = "chiaki_cond_timedwait_pred(&session->state_cond, &session->state_mutex, 30000, session_check_state_pred_regist, session); /* PSRelay: was 10 s */"
+
+# 3. No 10 s wait before the data connection through PSN. After the control
+# connection's login, libchiaki waited for the PS5's session id (10 s at
+# most) before punching the data hole, but through PSN the PS5 sends its
+# session id ("InvalidSessionId", answered with libchiaki's own id) only after
+# the data hole is open: 6 Dec 14:17, login 32.62 s, data hole started 42.04 s.
+# Every PSN connect lost those 10 s. Through PSN the login's success now ends
+# that wait; the session id is still waited for after the data hole (5 s), as
+# before.
+CTRL_LOGIN_OLD = """			CHIAKI_LOGI(ctrl->session->log, "Ctrl received Login message: success");
+			ctrl->login_pin_requested = false;
+"""
+CTRL_LOGIN_NEW = """			CHIAKI_LOGI(ctrl->session->log, "Ctrl received Login message: success");
+			ctrl->login_pin_requested = false;
+			/* PSRelay: through PSN the data connection can start now */
+			chiaki_mutex_lock(&ctrl->session->state_mutex);
+			psrelay_ctrl_login_ok = true;
+			chiaki_mutex_unlock(&ctrl->session->state_mutex);
+			chiaki_cond_broadcast(&ctrl->session->state_cond);
+"""
+CTRL_DECL_OLD = "static void ctrl_message_received_login(ChiakiCtrl *ctrl, uint8_t *payload, size_t payload_size);\n"
+CTRL_DECL_NEW = CTRL_DECL_OLD + "/* PSRelay: the PS5 accepted the control connection's login (reset per session in session.c) */\nvolatile bool psrelay_ctrl_login_ok;\n"
+SESSION_PRED_OLD = "static bool session_check_state_pred_pin(void *user)\n"
+SESSION_PRED_NEW = """/* PSRelay: the first wait after the control connection starts. Through PSN
+   the PS5 sends its session id only after the data hole is punched, so its
+   login's success is enough to go on (libchiaki waited 10 s for nothing). */
+extern volatile bool psrelay_ctrl_login_ok;
+static bool session_check_state_pred_ctrl_start(void *user);
+static bool psrelay_pred_ctrl_start_psn(void *user)
+{
+	ChiakiSession *session = user;
+	return session_check_state_pred_ctrl_start(user) || (session->rudp && psrelay_ctrl_login_ok);
+}
+
+""" + SESSION_PRED_OLD
+SESSION_CTRL_WAIT_OLD = """	err = chiaki_ctrl_start(&session->ctrl);
+	if(err != CHIAKI_ERR_SUCCESS)
+		QUIT(quit);
+
+	err = chiaki_cond_timedwait_pred(&session->state_cond, &session->state_mutex, SESSION_EXPECT_CTRL_START_MS, session_check_state_pred_ctrl_start, session);
+"""
+SESSION_CTRL_WAIT_NEW = """	psrelay_ctrl_login_ok = false; /* PSRelay */
+	err = chiaki_ctrl_start(&session->ctrl);
+	if(err != CHIAKI_ERR_SUCCESS)
+		QUIT(quit);
+
+	err = chiaki_cond_timedwait_pred(&session->state_cond, &session->state_mutex, SESSION_EXPECT_CTRL_START_MS, psrelay_pred_ctrl_start_psn, session);
+	if(session->rudp && psrelay_ctrl_login_ok && !session->ctrl_session_id_received)
+		CHIAKI_LOGI(session->log, "PSRelay: logged in through PSN, opening the data connection without waiting for the session id");
+"""
+
+# 4. NAT keepalive between the data hole punch and the stream handshake, as
+# PXPlay 3.2.0 does. After the punch, libchiaki answered the PS5's follow-up
+# checks for 1 s and then left the data socket alone until the stream's
+# handshake (up to 5 s for the session id, more if the PS5 is slow): nothing
+# kept the routers' mappings for that path fresh, and a check that came in
+# late sat in the socket where the handshake would read it as a broken answer.
+# Now a thread keeps answering the PS5's checks and, when the path has been
+# quiet for a second, sends our last answer again, until the handshake starts.
+HP_KA_FN_OLD = "CHIAKI_EXPORT void chiaki_holepunch_session_fini(Session* session)\n{\n"
+HP_KA_FN_NEW = """/* ---- PSRelay: NAT keepalive on the data path until the stream handshake ---- */
+static uint8_t psrelay_ka_req[88];
+static bool psrelay_ka_have_req;
+static Candidate psrelay_ka_cand;
+static ChiakiThread psrelay_ka_thread;
+static ChiakiStopPipe psrelay_ka_pipe;
+static bool psrelay_ka_running;
+
+static void *psrelay_ka_thread_func(void *user)
+{
+    Session *session = user;
+    chiaki_socket_t sock = session->data_sock;
+    uint64_t last_sent = chiaki_time_now_monotonic_ms();
+    unsigned answered = 0, refreshed = 0, other = 0;
+    while(true)
+    {
+        ChiakiErrorCode err = chiaki_stop_pipe_select_single(&psrelay_ka_pipe, sock, false, 250);
+        if(err == CHIAKI_ERR_CANCELED)
+            break;
+        if(err == CHIAKI_ERR_SUCCESS)
+        {
+            uint8_t req[88];
+            CHIAKI_SSIZET_TYPE len = recv(sock, (CHIAKI_SOCKET_BUF_TYPE) req, sizeof(req), 0);
+            if(len == (CHIAKI_SSIZET_TYPE)sizeof(req) && ntohl(*(uint32_t*)req) == MSG_TYPE_REQ)
+            {
+                memcpy(psrelay_ka_req, req, sizeof(req));
+                if(send_response_ps(session, req, &sock, &psrelay_ka_cand) == CHIAKI_ERR_SUCCESS)
+                {
+                    answered++;
+                    last_sent = chiaki_time_now_monotonic_ms();
+                }
+            }
+            else if(len > 0)
+                other++;
+        }
+        else if(err != CHIAKI_ERR_TIMEOUT)
+            break;
+        if(psrelay_ka_have_req && chiaki_time_now_monotonic_ms() - last_sent >= 1000)
+        {
+            if(send_response_ps(session, psrelay_ka_req, &sock, &psrelay_ka_cand) == CHIAKI_ERR_SUCCESS)
+                refreshed++;
+            last_sent = chiaki_time_now_monotonic_ms();
+        }
+    }
+    CHIAKI_LOGI(session->log, "PSRelay: data path kept open until the stream handshake: %u checks answered, %u refreshes, %u other packets", answered, refreshed, other);
+    return NULL;
+}
+
+CHIAKI_EXPORT void psrelay_holepunch_keepalive_start(Session *session)
+{
+    if(psrelay_ka_running || !psrelay_ka_have_req || CHIAKI_SOCKET_IS_INVALID(session->data_sock))
+        return;
+    if(chiaki_stop_pipe_init(&psrelay_ka_pipe) != CHIAKI_ERR_SUCCESS)
+        return;
+    if(chiaki_thread_create(&psrelay_ka_thread, psrelay_ka_thread_func, session) != CHIAKI_ERR_SUCCESS)
+    {
+        chiaki_stop_pipe_fini(&psrelay_ka_pipe);
+        return;
+    }
+    psrelay_ka_running = true;
+}
+
+CHIAKI_EXPORT void psrelay_holepunch_keepalive_stop(Session *session)
+{
+    (void)session;
+    if(!psrelay_ka_running)
+        return;
+    chiaki_stop_pipe_stop(&psrelay_ka_pipe);
+    chiaki_thread_join(&psrelay_ka_thread, NULL);
+    chiaki_stop_pipe_fini(&psrelay_ka_pipe);
+    psrelay_ka_running = false;
+}
+
+/* the next session (Android keeps the process) starts without this one's answer */
+static void psrelay_holepunch_keepalive_forget(void)
+{
+    psrelay_ka_have_req = false;
+}
+/* ---- end PSRelay ---- */
+
+""" + HP_KA_FN_OLD + "    psrelay_holepunch_keepalive_stop(session); /* PSRelay */\n    psrelay_holepunch_keepalive_forget();\n"
+HP_KA_PROTO_OLD = "static ChiakiErrorCode send_response_ps(Session *session, uint8_t *req, chiaki_socket_t *sock,\n    Candidate *candidate);\n"
+HP_KA_SENT_OLD = """        CHIAKI_LOGI(session->log, "Sent response to %s:%d", candidate->addr, candidate->port);
+        return CHIAKI_ERR_SUCCESS;
+}
+
+/**
+ * Sends a response buf for a given request buf from the console"""
+HP_KA_SENT_NEW = """        CHIAKI_LOGI(session->log, "Sent response to %s:%d", candidate->addr, candidate->port);
+        if(req != psrelay_ka_req) /* PSRelay: remembered for the keepalive */
+        {
+            memcpy(psrelay_ka_req, req, sizeof(psrelay_ka_req));
+            if(candidate != &psrelay_ka_cand)
+                psrelay_ka_cand = *candidate;
+            psrelay_ka_have_req = true;
+        }
+        return CHIAKI_ERR_SUCCESS;
+}
+
+/**
+ * Sends a response buf for a given request buf from the console"""
+HP_KA_H_OLD = "CHIAKI_EXPORT chiaki_socket_t *chiaki_get_holepunch_sock(ChiakiHolepunchSession session, ChiakiHolepunchPortType type);\n"
+HP_KA_H_NEW = HP_KA_H_OLD + ("/* PSRelay: keep the data path's NAT mappings fresh between the hole punch and the stream handshake */\n"
+                             "CHIAKI_EXPORT void psrelay_holepunch_keepalive_start(ChiakiHolepunchSession session);\n"
+                             "CHIAKI_EXPORT void psrelay_holepunch_keepalive_stop(ChiakiHolepunchSession session);\n")
+SESSION_KA_START_OLD = """		CHIAKI_LOGI(session->log, ">> Punched hole for data connection!");
+		data_sock = chiaki_get_holepunch_sock(session->holepunch_session, CHIAKI_HOLEPUNCH_PORT_TYPE_DATA);
+"""
+SESSION_KA_START_NEW = SESSION_KA_START_OLD + "		psrelay_holepunch_keepalive_start(session->holepunch_session); /* PSRelay */\n"
+SESSION_KA_STOP_OLD = """#ifdef ENABLE_SENKUSHA
+	CHIAKI_LOGI(session->log, "Starting Senkusha");
+"""
+SESSION_KA_STOP_NEW = """	if(session->holepunch_session) /* PSRelay: the handshake reads the data socket from here */
+		psrelay_holepunch_keepalive_stop(session->holepunch_session);
+""" + SESSION_KA_STOP_OLD
+SESSION_KA_QUIT_OLD = "quit_ctrl:\n\tchiaki_ctrl_stop(&session->ctrl);\n"
+SESSION_KA_QUIT_NEW = "quit_ctrl:\n\tif(session->holepunch_session) /* PSRelay */\n\t\tpsrelay_holepunch_keepalive_stop(session->holepunch_session);\n\tchiaki_ctrl_stop(&session->ctrl);\n"
+
+# 5. Fewer round trips to Sony. libchiaki fetched the PSN session's state
+# (http_check_session) after each session-create notification, after the
+# session start and after our offer's ack, only to print it at verbose level:
+# 3 blocking requests per connect (more when notifications repeat), each up to 27 s with the retries above when
+# the route to Sony stalls (14:17: session create took 17 s). They're skipped.
+
+# 6. Router discovery (UPnP) runs while PSN creates the session (engine and
+# Android): 2.1 s saved on every connect. v1.47 tried that and a wake-up
+# meant for one waiter could be taken by the other (libchiaki signals one
+# waiter): both waits now wake every waiter, and each checks its own state.
+HP_SIGNAL_OLD = "chiaki_cond_signal(&session->state_cond);"
+HP_SIGNAL_NEW = "chiaki_cond_broadcast(&session->state_cond); /* PSRelay: UPnP and session create wait together */"
+
+
+def patch_psn_connect(src: Path) -> None:
+    hp = src / "lib" / "src" / "remote" / "holepunch.c"
+    if "psrelay_holepunch_keepalive_start" in hp.read_text(encoding="utf-8"):
+        print("PSN connect already patched")
+        return
+    text = hp.read_text(encoding="utf-8")
+    lines = text.split("\n")
+    calls = [i for i, l in enumerate(lines) if l.strip().startswith("http_check_session(session, ") and l.strip().endswith(");")]
+    if len(calls) != 3:
+        sys.exit(f"patch_libchiaki: expected 3 http_check_session calls in holepunch.c, found {len(calls)}")
+    for i in calls:
+        lines[i] = lines[i].replace("http_check_session(", "(void)0; /* PSRelay: skipped, it only logged the state */ // http_check_session(")
+    text = "\n".join(lines)
+    if text.count(HP_SIGNAL_OLD) != 4:
+        sys.exit("patch_libchiaki: expected 4 state_cond signals in holepunch.c")
+    text = text.replace(HP_SIGNAL_OLD, HP_SIGNAL_NEW)
+    hp.write_text(text, encoding="utf-8")
+    session = src / "lib" / "src" / "session.c"
+    text = session.read_text(encoding="utf-8")
+    if text.count(REGIST_WAIT_OLD) != 2:  # libchiaki's wait + v1.71's retry (patch_session)
+        sys.exit("patch_libchiaki: PSN regist waits not found in session.c (patch_session first)")
+    session.write_text(text.replace(REGIST_WAIT_OLD, REGIST_WAIT_NEW), encoding="utf-8")
+    _replace_once(src / "lib" / "src" / "ctrl.c", CTRL_DECL_OLD, CTRL_DECL_NEW, "ctrl login declaration")
+    _replace_once(src / "lib" / "src" / "ctrl.c", CTRL_LOGIN_OLD, CTRL_LOGIN_NEW, "ctrl login success")
+    _replace_once(session, SESSION_PRED_OLD, SESSION_PRED_NEW, "session predicates")
+    _replace_once(session, SESSION_CTRL_WAIT_OLD, SESSION_CTRL_WAIT_NEW, "ctrl start wait")
+    _replace_once(session, SESSION_KA_START_OLD, SESSION_KA_START_NEW, "data hole punched")
+    _replace_once(session, SESSION_KA_STOP_OLD, SESSION_KA_STOP_NEW, "senkusha start")
+    _replace_once(session, SESSION_KA_QUIT_OLD, SESSION_KA_QUIT_NEW, "ctrl quit")
+    _replace_once(src / "lib" / "include" / "chiaki" / "remote" / "holepunch.h", HP_KA_H_OLD, HP_KA_H_NEW, "holepunch header")
+    _replace_once(hp, HP_KA_PROTO_OLD, HP_KA_PROTO_OLD, "send_response_ps prototype")
+    _replace_once(hp, HP_KA_SENT_OLD, HP_KA_SENT_NEW, "send_response_ps")
+    _replace_once(hp, HP_KA_FN_OLD, HP_KA_FN_NEW, "holepunch session fini")
+    print("libchiaki: PSN connect: no 10 s session id wait, data path keepalive, fewer Sony requests, regist 30 s")
+
+
 if __name__ == "__main__":
     patch_audio(Path(sys.argv[1]))
     patch_quality(Path(sys.argv[1]))
@@ -1101,3 +1488,5 @@ if __name__ == "__main__":
     patch_congestion(Path(sys.argv[1]))
     patch_frames_seen(Path(sys.argv[1]))
     patch_silence(Path(sys.argv[1]))
+    patch_rudp(Path(sys.argv[1]))
+    patch_psn_connect(Path(sys.argv[1]))  # after patch_session

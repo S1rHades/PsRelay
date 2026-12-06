@@ -1,5 +1,29 @@
 # Changelog
 
+## v1.73
+
+Faster and steadier connects through PSN. From the 6 Dec tests, where reconnects through PSN took 15 to 65 s over a link that blacks out for 7 to 16 s about once a minute. Windows and Android TV both (the changes are in the shared libchiaki and in each app's PSN connect).
+
+**10 s less on every PSN connect**
+- After the PS5 accepted the control connection's login, libchiaki waited for the PS5's session id before opening the data connection, 10 s at most. Through PSN the PS5 only sends that id after the data connection is open, so every PSN connect sat out the full 10 s (14:17: login at 32.6 s, data connection started at 42.0 s).
+- Through PSN the login's success now ends that wait. The session id is still waited for after the data connection opens, as before (it comes about 1 s later).
+
+**The registration "Ack instead of expected reply"**
+- libchiaki sent a request to the PS5 again as soon as any other message came back. The PS5 acknowledges a request before it answers, so libchiaki took that Ack for a wrong answer and sent the registration a second time under a new message number while the PS5 was answering the first. At 14:19 the registration then failed and the whole PSN connect had to be redone.
+- Now a message that isn't the answer is set aside and the answer is waited for. A request is only sent again when nothing at all comes back. A local test that plays the PS5 (an Ack, then the answer 300 ms later) shows libchiaki's own code sending the request twice and PSRelay's once.
+
+**Blackouts during the connect are ridden out**
+- Each step of the PSN connection to the PS5 (opening it, the registration, the session request, the control connection's request) gave up after 3 s with no answer, so a blackout at the wrong moment failed the connect. They now keep asking (every 1 to 4 s) for up to 20 s, the length of blackout the stream itself rides out since v1.72. The registration gets 30 s in all (it was 10 s).
+
+**The data path is kept open until the stream starts (as PXPlay does)**
+- Between the data connection's hole punch and the stream's handshake nothing was sent on that path, and a late check from the PS5 could sit in the socket where the handshake would read it as a broken answer. A small thread now answers the PS5's checks and, when the path has been quiet for a second, sends our last answer again, until the handshake starts. The log says how many it answered and refreshed.
+
+**Fewer round trips to Sony**
+- libchiaki fetched the PSN session's state 3 or more times per connect only to write it to a verbose log. Each could stall for up to 27 s when the route to Sony stalls. They're skipped.
+- Router discovery (UPnP) now runs while PSN creates the session instead of before it: about 2 s saved on every connect and reconnect. (v1.47 tried this and could hang; libchiaki now wakes both waits.)
+
+**Not tried on real hardware.**
+
 ## v1.72
 
 From the v1.71 test on 6 Dec. The keyframe asks, loss reports, the 15 s grace and the measured-rate reconnect worked. The link itself kept falling off a cliff (15:12, then again 15 s after the reconnect at 15:14), each time to about 1 Mbps whatever the bitrate was.
