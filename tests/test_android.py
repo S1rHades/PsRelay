@@ -162,11 +162,17 @@ def test_connect_steps_and_psn_match_windows():
 def test_psn_connect_follows_the_windows_engine():
     jni = read(SRC / "cpp" / "chiaki-jni.c")
     engine = read(ROOT / "engine" / "psrelay_engine.c")
-    order = ["chiaki_holepunch_upnp_discover", "chiaki_holepunch_session_create(", "holepunch_session_create_offer",
-             "chiaki_holepunch_session_start(", "chiaki_holepunch_session_punch_hole(", "chiaki_session_start("]
-    for src in (jni[jni.index("psrelay_psn_thread_func"):], engine[engine.index("static DWORD WINAPI session_thread"):]):
+    # v1.73: router discovery (UPnP) runs alongside the PSN session create and
+    # is waited for before the offer, which needs its result.
+    for src, upnp, done in ((jni[jni.index("static void *psrelay_psn_thread_func"):], "psrelay_upnp_thread_func, hp)", "chiaki_thread_join(&upnp_thread"),
+                            (engine[engine.index("static DWORD WINAPI session_thread"):], "upnp_thread_func, holepunch", "WaitForSingleObject(upnp_thread")):
+        order = [upnp, "chiaki_holepunch_session_create(", done, "holepunch_session_create_offer",
+                 "chiaki_holepunch_session_start(", "chiaki_holepunch_session_punch_hole(", "chiaki_session_start("]
         pos = [src.index(f) for f in order]
         assert pos == sorted(pos)
+    for src, fn in ((jni, "static void *psrelay_upnp_thread_func"), (engine, "static DWORD WINAPI upnp_thread_func")):
+        body = src[src.index(fn):]
+        assert "chiaki_holepunch_upnp_discover(" in body[:body.index("\n}\n")]
     assert "chiaki_holepunch_main_thread_cancel(session->holepunch, true)" in jni
     assert "connect_info.holepunch_session = session->holepunch" in jni
     kt = read(KT / "lib" / "Chiaki.kt")
