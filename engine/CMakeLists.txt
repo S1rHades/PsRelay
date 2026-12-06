@@ -21,9 +21,10 @@ find_package(PkgConfig REQUIRED)
 pkg_check_modules(PLACEBO REQUIRED IMPORTED_TARGET libplacebo>=7.349.0)
 pkg_check_modules(LIBAV REQUIRED IMPORTED_TARGET libavcodec libavutil)
 pkg_check_modules(SDL2 REQUIRED IMPORTED_TARGET sdl2)  # sound and controllers
+pkg_check_modules(OPUS REQUIRED IMPORTED_TARGET opus)  # the microphone self-test (libchiaki uses it too)
 find_package(Vulkan REQUIRED)
 
 add_executable(psrelay-engine WIN32 psrelay_engine.c psrelay_engine.rc)
 target_include_directories(psrelay-engine PRIVATE ${Vulkan_INCLUDE_DIRS})
-target_link_libraries(psrelay-engine PRIVATE chiaki-lib PkgConfig::PLACEBO PkgConfig::LIBAV PkgConfig::SDL2)
+target_link_libraries(psrelay-engine PRIVATE chiaki-lib PkgConfig::PLACEBO PkgConfig::LIBAV PkgConfig::SDL2 PkgConfig::OPUS)
 set_property(TARGET psrelay-engine PROPERTY C_STANDARD 11)

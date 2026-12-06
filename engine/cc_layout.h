@@ -10,8 +10,8 @@
 // Layout (approved mockup, design units on a 1920 x 1200 screen, scaled to
 // fit): a PS5-style header, a row of cards (live numbers, Volume, FSR
 // sharpness, Bitrate and Picture for the next reconnect), a row of round
-// controls (Resume, Reconnect | Stats, Wi-Fi mode, Recovery, Full screen |
-// End stream), button hints bottom right.
+// controls (Resume, Reconnect | Stats, Wi-Fi mode, Recovery, Full screen,
+// Mic | End stream), button hints bottom right.
 #ifndef PSRELAY_CC_LAYOUT_H
 #define PSRELAY_CC_LAYOUT_H
 
@@ -33,6 +33,7 @@ enum
 	CC_WIFI,
 	CC_RECOVERY,
 	CC_FULLSCREEN,
+	CC_MIC,
 	CC_END,
 	CC_ITEMS
 };
@@ -73,6 +74,7 @@ typedef struct
 	bool wifi;      // Wi-Fi performance mode
 	int recovery;   // 0 off, 1 smart, 2 strong
 	bool fullscreen;
+	int mic;        // microphone to the PS5: 0 muted, 1 on, 2 no microphone found, 3 off in Settings
 	// Live numbers (once a second).
 	double fps, mbps, rtt;
 	int lost;
@@ -142,7 +144,8 @@ static const float cc_card_x[5] = {120, 562, 870, 1178, 1500};
 static const float cc_card_w[5] = {420, 286, 286, 300, 300};
 #define CC_CARD_Y 636.0f
 #define CC_CARD_H 250.0f
-static const float cc_ctrl_cx[7] = {180, 326, 510, 656, 802, 948, 1133};
+#define CC_CONTROLS 8
+static const float cc_ctrl_cx[CC_CONTROLS] = {180, 326, 510, 656, 802, 948, 1094, 1279};
 #define CC_CTRL_Y 920.0f
 #define CC_CTRL_D 96.0f
 
@@ -370,10 +373,11 @@ static void cc_build(const CcState *s, int W, int H, CcList *l)
 
 	// Controls row, PS5-style: round buttons, the focused one a little bigger.
 	cc_fill(l, 418, CC_CTRL_Y, 1, CC_CTRL_D, 0, 0xFFFFFF2Eu);
-	cc_fill(l, 1041, CC_CTRL_Y, 1, CC_CTRL_D, 0, 0xFFFFFF2Eu);
+	cc_fill(l, 1187, CC_CTRL_Y, 1, CC_CTRL_D, 0, 0xFFFFFF2Eu);
 	static const wchar_t *const stats_names[3] = {L"Overlay", L"Overlay \u00B7 Top", L"Overlay \u00B7 Side"};
 	static const wchar_t *const rec_names[3] = {L"Recovery \u00B7 Off", L"Recovery", L"Recovery \u00B7 Strong"};
-	for(int k = 0; k < 7; k++)
+	static const wchar_t *const mic_names[4] = {L"Mic \u00B7 Muted", L"Mic on", L"No mic found", L"Mic \u00B7 Settings"};
+	for(int k = 0; k < CC_CONTROLS; k++)
 	{
 		int item = CC_FIRST_CONTROL + k;
 		bool sel = s->focus == item;
@@ -389,6 +393,7 @@ static void cc_build(const CcState *s, int W, int H, CcList *l)
 			case CC_WIFI: icon = L"wifi"; label = L"Wi-Fi mode"; if(s->wifi) bg = CC_GREEN; break;
 			case CC_RECOVERY: icon = L"shield"; label = rec_names[s->recovery]; if(s->recovery) bg = CC_BLUE; break;
 			case CC_FULLSCREEN: icon = L"fullscreen"; label = L"Full screen"; if(s->fullscreen) bg = CC_BLUE; break;
+			case CC_MIC: icon = L"mic"; label = mic_names[s->mic & 3]; if(s->mic == 1) bg = CC_GREEN; break;
 			case CC_END: icon = L"power"; label = s->end_armed ? L"Press again" : L"End stream"; bg = CC_RED; break;
 		}
 		cc_fill(l, cx - d / 2, cy - d / 2, d, d, d / 2, bg);
@@ -504,6 +509,9 @@ static CcAction cc_activate(CcState *s, int item)
 		case CC_WIFI: s->wifi = !s->wifi; a.what = CC_DO_SET; break;
 		case CC_RECOVERY: s->recovery = (s->recovery + 1) % 3; a.what = CC_DO_SET; break;
 		case CC_FULLSCREEN: s->fullscreen = !s->fullscreen; a.what = CC_DO_SET; break;
+		// The engine mutes or unmutes, and shows the result when it's done
+		// (it can fail: no microphone). Off in Settings: nothing to do here.
+		case CC_MIC: if(s->mic != 3) a.what = CC_DO_SET; break;
 	}
 	return a;
 }
@@ -521,7 +529,7 @@ static int cc_other_row(int item)
 	int best = CC_RECONNECT;
 	float bd = 1e9f;
 	if(item < CC_FIRST_CONTROL)
-		for(int k = 0; k < 7; k++)
+		for(int k = 0; k < CC_CONTROLS; k++)
 		{
 			float c = cc_ctrl_cx[k], x0 = cc_card_x[item + 1], x1 = x0 + cc_card_w[item + 1];
 			float d = c > x ? c - x : x - c;

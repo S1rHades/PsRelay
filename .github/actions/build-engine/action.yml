@@ -86,4 +86,7 @@ runs:
         # DualSense features: the PS5's trigger effects, intensity, haptics and motion through the engine's own paths.
         ./dist/engine/psrelay-engine.exe --test-dualsense | tee dualsense.txt
         grep -q DUALSENSE_OK dualsense.txt
+        # Microphone: a tone through the capture path and Opus at libchiaki's 40-byte frames, the mic button and light.
+        ./dist/engine/psrelay-engine.exe --test-mic | tee mic.txt
+        grep -q MIC_OK mic.txt
 

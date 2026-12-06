@@ -335,6 +335,8 @@ class StreamReport:
     audio: str = ""
     pads: list[str] = field(default_factory=list)
     controller_reconnects: int = 0
+    mic_uses: int = 0  # times the microphone was turned on
+    mic_missing: bool = False  # an unmute found no microphone
     quit_history: list[str] = field(default_factory=list)  # v1.69: why each engine run ended (non-zero codes)
     _run_pads: list = field(default_factory=list)
     _base: dict = field(default_factory=dict)
@@ -396,6 +398,10 @@ class StreamReport:
                 del self.quit_history[:-50]
         elif line.startswith("AUDIO "):
             self.audio = line[6:]
+        elif line.startswith("MIC "):  # the microphone to the PS5: on / muted / none (no input device)
+            what = line[4:].strip()
+            self.mic_uses += what == "on"
+            self.mic_missing |= what == "none"
         elif line.startswith("PAD "):
             # Each engine run opens the controllers again: only a second
             # PAD line within one run means the controller reconnected.
@@ -530,6 +536,7 @@ class StreamReport:
             "wifi_band": self.wifi_band,
             "controllers": list(dict.fromkeys(self.pads)),
             "controller_reconnects": self.controller_reconnects,
+            "mic": {"turned_on": self.mic_uses, "none_found": self.mic_missing},
             "quit": {"code": self.quit_code, "text": self.quit_text} if self.quit_code is not None else None,
             "final": {"state": self.final_state, "reason": self.final_reason},
             "played": self.played,

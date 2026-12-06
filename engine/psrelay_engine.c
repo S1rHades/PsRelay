@@ -54,6 +54,8 @@
 #include <chiaki/log.h>
 #include <chiaki/session.h>
 #include <chiaki/opusdecoder.h>
+#include <chiaki/opusencoder.h>
+#include <opus/opus.h> // the microphone self-test (libchiaki links it already)
 #include <chiaki/controller.h>
 #include <chiaki/orientation.h>
 #include <chiaki/base64.h>
@@ -65,6 +67,7 @@
 #include "latency.h"
 #include <chiaki/time.h>
 #include "dualsense.h"
+#include "mic.h"
 
 // Set in PSRelay's libchiaki patches (scripts/patch_libchiaki.py).
 extern int psrelay_launch_rtt_ms;
@@ -111,6 +114,10 @@ typedef struct {
 	// adaptive trigger effects, light bar colour and its intensity settings.
 	bool dualsense;
 	bool motion; // gyro and accelerometer to the PS5 (any controller with them)
+	// Microphone to the PS5 (mic.h): the DualSense's mic button or the
+	// Control Center mutes and unmutes it. Starts muted unless mic_start.
+	bool mic, mic_start;
+	char mic_device[128]; // part of an input device's name ("": a DualSense's mic, else Windows' default)
 	// Experiments (hidden settings, off by default): what the PS5 is told at
 	// the start, which may set how high it lets the bitrate go.
 	int exp_launch_rtt_ms;   // RTT in the launch spec instead of the measured one (0: measured)
@@ -141,7 +148,7 @@ typedef struct {
 } Config;
 
 static Config cfg = {
-	.pacing_adaptive = true, .chroma_scaler = -1, .upscale = 1, .fsr_sharpness = 0.2f, .fsr_denoise = true, .stretch_scaler = 1, .hide_broken = true, .menu_hold_ms = 600, .recovery = 1, .boost = true, .cc_volume = 100, .dualsense = true, .motion = true,
+	.pacing_adaptive = true, .chroma_scaler = -1, .upscale = 1, .fsr_sharpness = 0.2f, .fsr_denoise = true, .stretch_scaler = 1, .hide_broken = true, .menu_hold_ms = 600, .recovery = 1, .boost = true, .cc_volume = 100, .dualsense = true, .motion = true, .mic = true,
 	.ps5 = true, .width = 1920, .height = 1080, .fps = 60, .bitrate_kbps = 30000,
 	.codec = CHIAKI_CODEC_H265, .decoder = "vulkan",
 };
@@ -221,6 +228,9 @@ static void read_stdin_config(void)
 		else if(!strcmp(k, "boost")) cfg.boost = atoi(v) != 0;
 		else if(!strcmp(k, "dualsense")) cfg.dualsense = atoi(v) != 0;
 		else if(!strcmp(k, "motion")) cfg.motion = atoi(v) != 0;
+		else if(!strcmp(k, "mic")) cfg.mic = atoi(v) != 0;
+		else if(!strcmp(k, "mic_start")) cfg.mic_start = atoi(v) != 0;
+		else if(!strcmp(k, "mic_device")) snprintf(cfg.mic_device, sizeof(cfg.mic_device), "%s", v);
 		else if(!strcmp(k, "menu_hold_ms")) cfg.menu_hold_ms = atoi(v);
 		else if(!strcmp(k, "overlay")) cfg.overlay = atoi(v);
 		else if(!strcmp(k, "latency_test")) cfg.latency_test = atoi(v) != 0;
@@ -1811,6 +1821,8 @@ static uint8_t *cc_px;
 static int cc_pw, cc_ph;
 static double now_ms(void);
 
+static void mic_request_toggle(void);
+
 static void cc_widen(wchar_t *dst, size_t n, const char *utf8)
 {
 	if(!MultiByteToWideChar(CP_UTF8, 0, utf8, -1, dst, (int)n))
@@ -1837,6 +1849,7 @@ static void cc_init(void)
 	cc.wifi = cfg.cc_wifi;
 	cc.recovery = cfg.recovery;
 	cc.fullscreen = cfg.cc_fullscreen;
+	cc.mic = cfg.mic ? 0 : 3;
 	cc_widen(cc.console, 64, cfg.cc_console[0] ? cfg.cc_console : "PS5");
 	cc_widen(cc.route, 96, cfg.cc_route);
 	cc_widen(cc.band, 16, cfg.cc_band);
@@ -1971,6 +1984,9 @@ static void cc_do(CcAction a)
 			break;
 		case CC_FULLSCREEN:
 			say("CCSET fullscreen %d", s.fullscreen ? 1 : 0);
+			break;
+		case CC_MIC:
+			mic_request_toggle(); // the mic thread shows the result
 			break;
 	}
 }
@@ -2115,7 +2131,7 @@ static const wchar_t *cc_icon_glyph(const wchar_t *name)
 		{L"shield", L""}, {L"fullscreen", L""}, {L"power", L""}, {L"volume", L""},
 		{L"mute", L""}, {L"sharp", L""}, {L"plus", L""}, {L"minus", L""},
 		{L"prev", L""}, {L"next", L""}, {L"menu", L""}, {L"lr", L""},
-		{L"cross", L""}, {L"circle", L""},
+		{L"cross", L""}, {L"circle", L""}, {L"mic", L""},
 	};
 	for(size_t i = 0; i < sizeof(map) / sizeof(map[0]); i++)
 		if(!wcscmp(name, map[i].name))
@@ -3726,6 +3742,190 @@ static void haptics_frame_cb(uint8_t *buf, size_t buf_size, void *user)
 	}
 }
 
+// ---------------------------------------------------------------------------
+// Microphone to the PS5 (mic.h; chiaki-ng's ToggleMute / InitMic / ReadMic).
+// Presses (the DualSense's mic button on the input thread, the Control
+// Center on the window thread) are counted here; the mic thread opens and
+// closes the input device and tells the PS5, so a slow device never holds
+// up input or the picture. The capture callback (SDL's own thread) cuts
+// the sound into 10 ms frames and libchiaki encodes and sends them.
+// ---------------------------------------------------------------------------
+static ChiakiOpusEncoder mic_enc;
+static atomic_bool mic_enc_ready;        // main thread: set up after the session (cfg.mic)
+static atomic_bool mic_sending;          // the capture callback may encode and send
+static atomic_bool mic_live_shown;       // unmuted, for the DualSense's light on a pad plugged in later
+static atomic_int mic_toggles;           // presses not handled yet
+static atomic_int mic_led_pending = -1;  // DualSense mic light: 1 lit (muted), 0 off
+static atomic_bool mic_quit;
+static atomic_uint mic_frames;           // 10 ms frames encoded (log)
+static HANDLE mic_wake, mic_thread_h;
+static SDL_AudioDeviceID mic_dev;        // mic thread only
+static MicState mic_st;                  // mic thread only
+static MicFramer mic_framer;             // capture callback only (reset while the device is closed)
+static char mic_name[160];               // mic thread only (log)
+
+static void mic_encode_chiaki(int16_t *frame, void *user)
+{
+	(void)user;
+	chiaki_opus_encoder_frame(frame, &mic_enc);
+	atomic_fetch_add(&mic_frames, 1);
+}
+static MicFrameFn mic_encode = mic_encode_chiaki; // the self-test swaps in its own
+
+static void SDLCALL mic_capture_cb(void *user, Uint8 *stream, int len)
+{
+	(void)user;
+	if(!atomic_load(&mic_sending) || len <= 0)
+		return;
+	mic_framer_push(&mic_framer, (const int16_t *)stream, (size_t)len / sizeof(int16_t), mic_encode, NULL);
+}
+
+// The Control Center's Mic button: 0 muted, 1 on, 2 no microphone, 3 off in Settings.
+static void cc_mic_show(int v)
+{
+	AcquireSRWLockExclusive(&cc_lock);
+	cc.mic = v;
+	cc_relayout();
+	ReleaseSRWLockExclusive(&cc_lock);
+}
+
+static void mic_request_toggle(void)
+{
+	if(!cfg.mic || !mic_wake)
+		return;
+	atomic_fetch_add(&mic_toggles, 1);
+	SetEvent(mic_wake);
+}
+
+// Mic thread: the input device named in Settings, else a DualSense's own
+// mic, else Windows' default (falling back to it if the first one fails).
+static bool mic_open(void)
+{
+	const char *names[32];
+	int n = SDL_GetNumAudioDevices(1);
+	if(n > 32)
+		n = 32;
+	for(int i = 0; i < n; i++)
+		names[i] = SDL_GetAudioDeviceName(i, 1);
+	int pick = mic_pick(names, n, cfg.mic_device);
+	if(cfg.mic_device[0] && (pick < 0 || !mic_name_has(names[pick], cfg.mic_device)))
+		fprintf(stderr, "[psrelay] microphone \"%s\" not found\n", cfg.mic_device);
+	snprintf(mic_name, sizeof(mic_name), "%s", pick >= 0 && names[pick] ? names[pick] : "");
+	SDL_AudioSpec want, have;
+	SDL_zero(want);
+	want.freq = MIC_RATE;
+	want.format = AUDIO_S16SYS;
+	want.channels = MIC_CHANNELS;
+	want.samples = MIC_FRAME;
+	want.callback = mic_capture_cb;
+	mic_framer_reset(&mic_framer);
+	// No format changes allowed: SDL converts whatever the device has to 48 kHz stereo.
+	SDL_AudioDeviceID d = SDL_OpenAudioDevice(mic_name[0] ? mic_name : NULL, 1, &want, &have, 0);
+	if(!d && mic_name[0])
+	{
+		fprintf(stderr, "[psrelay] couldn't open microphone \"%s\": %s; trying Windows' default\n", mic_name, SDL_GetError());
+		mic_name[0] = 0;
+		d = SDL_OpenAudioDevice(NULL, 1, &want, &have, 0);
+	}
+	if(!d)
+	{
+		fprintf(stderr, "[psrelay] no microphone: %s\n", SDL_GetError());
+		return false;
+	}
+	fprintf(stderr, "[psrelay] microphone \"%s\" open (%d Hz, %d channels, %d-sample buffer)\n",
+			mic_name[0] ? mic_name : "Windows default", have.freq, have.channels, have.samples);
+	mic_dev = d;
+	SDL_PauseAudioDevice(d, 0);
+	return true;
+}
+
+static void mic_close(void)
+{
+	atomic_store(&mic_sending, false);
+	if(mic_dev)
+		SDL_CloseAudioDevice(mic_dev); // waits for a callback in progress
+	mic_dev = 0;
+}
+
+static DWORD WINAPI mic_thread(LPVOID arg)
+{
+	(void)arg;
+	while(WaitForSingleObject(mic_wake, INFINITE) == WAIT_OBJECT_0 && !atomic_load(&mic_quit))
+	{
+		int presses = atomic_exchange(&mic_toggles, 0);
+		if(!(presses & 1))
+			continue; // pressed twice before this thread got to it: no change
+		if(!session_live)
+		{
+			fprintf(stderr, "[psrelay] mic button ignored: not connected yet\n");
+			continue;
+		}
+		MicPlan p = mic_toggle(&mic_st);
+		if(!p.steps)
+			continue;
+		if((p.steps & MIC_DO_OPEN) && !mic_open())
+		{
+			mic_open_failed(&mic_st);
+			cc_mic_show(2);
+			say("MIC none");
+			continue;
+		}
+		if(p.steps & MIC_DO_CONNECT)
+			chiaki_session_connect_microphone(&session);
+		if(p.steps & MIC_DO_TOGGLE)
+			chiaki_session_toggle_microphone(&session, p.toggle_arg);
+		if(p.steps & MIC_DO_OPEN)
+			atomic_store(&mic_sending, true);
+		if(p.steps & MIC_DO_CLOSE)
+			mic_close();
+		mic_done(&mic_st, &p);
+		atomic_store(&mic_live_shown, mic_st.live);
+		if(p.steps & MIC_DO_LED)
+			atomic_store(&mic_led_pending, mic_st.live ? 0 : 1);
+		cc_mic_show(mic_st.live ? 1 : 0);
+		fprintf(stderr, "[psrelay] microphone %s (%u frames sent so far)\n", mic_st.live ? "on" : "muted", atomic_load(&mic_frames));
+		say("MIC %s", mic_st.live ? "on" : "muted");
+	}
+	mic_close();
+	return 0;
+}
+
+// Main thread, after chiaki_session_init: the encoder and its sender
+// (48 kHz stereo, 480-sample frames, as chiaki-ng sets them up).
+static void mic_setup(void)
+{
+	mic_st.enabled = cfg.mic;
+	if(!cfg.mic)
+	{
+		cc_mic_show(3);
+		fprintf(stderr, "[psrelay] microphone off in Settings\n");
+		return;
+	}
+	chiaki_opus_encoder_init(&mic_enc, &engine_log);
+	ChiakiAudioHeader h;
+	chiaki_audio_header_set(&h, MIC_CHANNELS, 16, MIC_RATE, MIC_FRAME);
+	chiaki_opus_encoder_header(&h, &mic_enc, &session);
+	mic_enc_ready = true;
+	mic_wake = CreateEventW(NULL, FALSE, FALSE, NULL);
+	mic_thread_h = CreateThread(NULL, 0, mic_thread, NULL, 0, NULL);
+	atomic_store(&mic_led_pending, 1); // muted: the DualSense's mic light, like on a PS5
+	fprintf(stderr, "[psrelay] microphone ready: %s\n", cfg.mic_start ? "turns on when connected" : "muted (mic button or Control Center to talk)");
+}
+
+// Main thread, before the session stops: nothing more goes to the PS5.
+static void mic_shutdown(void)
+{
+	atomic_store(&mic_sending, false);
+	if(!mic_thread_h)
+		return;
+	atomic_store(&mic_quit, true);
+	SetEvent(mic_wake);
+	if(WaitForSingleObject(mic_thread_h, 3000) == WAIT_TIMEOUT)
+		fprintf(stderr, "[psrelay] shutdown: the microphone thread didn't finish\n");
+	CloseHandle(mic_thread_h);
+	mic_thread_h = NULL;
+}
+
 // Input thread: what the PS5 sent since the last pass, to the controllers.
 static void apply_dualsense(void)
 {
@@ -3754,6 +3954,14 @@ static void apply_dualsense(void)
 				SDL_GameControllerSetPlayerIndex(pads[i], player);
 	if(atomic_exchange(&motion_reset_pending, false) && motion_pad >= 0)
 		pad_motion_recentre(motion_pad);
+	int mic_led = atomic_exchange(&mic_led_pending, -1);
+	if(mic_led >= 0)
+	{
+		DsEffects e;
+		ds_mic_report(&e, mic_led == 1);
+		for(int i = 0; i < MAX_PADS; i++)
+			ds_send(i, &e);
+	}
 	if(!ds_on)
 		return;
 	if(!haptics_dev && haptics_tries < 5 && (Sint32)(now - haptics_retry_at) >= 0)
@@ -3827,6 +4035,12 @@ static void open_pad(int index)
 					if(motion_pad < 0)
 						motion_pad = i;
 					fprintf(stderr, "[psrelay] motion controls on (%s)\n", motion_pad == i ? "sent to the PS5" : "another controller's are sent");
+				}
+				if(pad_ds[i] && mic_enc_ready)
+				{
+					DsEffects e;
+					ds_mic_report(&e, !atomic_load(&mic_live_shown));
+					ds_send(i, &e);
 				}
 				if(pad_ds[i] && ds_on)
 				{
@@ -4028,6 +4242,15 @@ static bool handle_sdl_event(SDL_Event *e)
 			}
 			if(e->type == SDL_CONTROLLERBUTTONDOWN && hwnd)
 				PostMessageW(hwnd, WM_PAD_ACTIVITY, 0, 0);
+			// The DualSense's mic button (SDL's Misc1) mutes and unmutes the
+			// mic, on release like chiaki-ng; it's never sent to the PS5 as a button.
+			if(e->cbutton.button == SDL_CONTROLLER_BUTTON_MISC1)
+			{
+				int i = pad_slot(e->cbutton.which);
+				if(e->type == SDL_CONTROLLERBUTTONUP && i >= 0 && pad_ds[i])
+					mic_request_toggle();
+				return false;
+			}
 			if(nav_mode && e->type == SDL_CONTROLLERBUTTONDOWN)
 			{
 				const char *a = NULL;
@@ -4196,13 +4419,16 @@ static DWORD WINAPI input_thread(LPVOID arg)
 		apply_dualsense();
 	}
 	haptics_close();
-	DsEffects free_triggers;
+	DsEffects free_triggers, mic_light_off;
 	ds_trigger_clear(&free_triggers, 0);
+	ds_mic_report(&mic_light_off, false);
 	for(int i = 0; i < MAX_PADS; i++)
 		if(pads[i])
 		{
 			SDL_GameControllerRumble(pads[i], 0, 0, 0);
 			ds_send(i, &free_triggers); // the triggers stay stiff after the stream otherwise
+			if(mic_enc_ready)
+				ds_send(i, &mic_light_off); // the mic light and the controller's own mic back to normal
 			SDL_GameControllerClose(pads[i]);
 		}
 	if(session_done)
@@ -4270,6 +4496,8 @@ static void event_cb(ChiakiEvent *e, void *user)
 			session_live = true;
 			chiaki_session_set_controller_state(&session, &pad_state);
 			say("CONNECTED");
+			if(cfg.mic_start)
+				mic_request_toggle(); // Settings: start with the mic on
 			break;
 		case CHIAKI_EVENT_QUIT:
 			session_live = false;
@@ -4478,6 +4706,177 @@ static int test_dualsense(void)
 #undef DS_CHECK
 	SDL_Quit();
 	return ok ? 0 : 5;
+}
+
+// Test mode (CI): the microphone without a microphone or a PS5. A 1 kHz
+// tone goes through the capture callback in uneven pieces (as a sound card
+// hands it over); every 10 ms frame must come out of Opus at exactly the
+// 40 bytes libchiaki's sender sends (it drops any other size), and decode
+// back to the tone. Also: the mic button (SDL's Misc1) on a DualSense, the
+// mute/unmute steps, the DualSense's mic light and the Control Center button.
+static OpusEncoder *test_mic_opus;
+static OpusDecoder *test_mic_dec;
+static int test_mic_packets, test_mic_bad;
+static double test_mic_in_energy, test_mic_out_energy;
+static int test_mic_crossings, test_mic_out_samples;
+static int16_t test_mic_last;
+
+static void test_mic_encode(int16_t *frame, void *user)
+{
+	(void)user;
+	uint8_t pkt[64];
+	int r = opus_encode(test_mic_opus, frame, MIC_FRAME, pkt, 40);
+	test_mic_packets++;
+	if(r != 40)
+	{
+		test_mic_bad++;
+		return;
+	}
+	int16_t out[MIC_FRAME * MIC_CHANNELS];
+	int n = opus_decode(test_mic_dec, pkt, r, out, MIC_FRAME, 0);
+	if(n != MIC_FRAME || test_mic_packets <= 10) // the decoder settles first
+		return;
+	for(int i = 0; i < n; i++)
+	{
+		int16_t v = out[i * 2];
+		test_mic_out_energy += (double)v * v;
+		if((v >= 0) != (test_mic_last >= 0))
+			test_mic_crossings++;
+		test_mic_last = v;
+		test_mic_out_samples++;
+	}
+}
+
+static int test_mic(void)
+{
+	bool ok = true;
+	char why[160] = "";
+#define MIC_CHECK(c, m) do { if(ok && !(c)) { ok = false; snprintf(why, sizeof(why), "%s", m); } } while(0)
+	// libchiaki's encoder settings (opusencoder.c): restricted low delay,
+	// constant bitrate that fills 40 bytes per 480 samples, music, no phase inversion.
+	int err;
+	test_mic_opus = opus_encoder_create(MIC_RATE, MIC_CHANNELS, OPUS_APPLICATION_RESTRICTED_LOWDELAY, &err);
+	MIC_CHECK(err == OPUS_OK, "opus encoder");
+	test_mic_dec = opus_decoder_create(MIC_RATE, MIC_CHANNELS, &err);
+	MIC_CHECK(err == OPUS_OK, "opus decoder");
+	if(!ok)
+	{
+		say("MIC_FAILED %s", why);
+		return 6;
+	}
+	opus_encoder_ctl(test_mic_opus, OPUS_SET_BITRATE(40 * 8 * MIC_RATE / MIC_FRAME));
+	opus_encoder_ctl(test_mic_opus, OPUS_SET_VBR(0));
+	opus_encoder_ctl(test_mic_opus, OPUS_SET_SIGNAL(OPUS_SIGNAL_MUSIC));
+	opus_encoder_ctl(test_mic_opus, OPUS_SET_PHASE_INVERSION_DISABLED(1));
+	mic_encode = test_mic_encode;
+
+	// One second of a 1 kHz tone, handed over in uneven pieces.
+	static int16_t tone[MIC_RATE * MIC_CHANNELS];
+	for(int i = 0; i < MIC_RATE; i++)
+	{
+		int16_t v = (int16_t)(8000.0 * sin(2.0 * M_PI * 1000.0 * i / MIC_RATE));
+		tone[2 * i] = tone[2 * i + 1] = v;
+		if(i >= 10 * MIC_FRAME)
+			test_mic_in_energy += (double)v * v;
+	}
+	static const int pieces[] = {441 * 2, 1024 * 2, 7 * 2, 960 * 2, 3 * 2, 480 * 2};
+	atomic_store(&mic_sending, false);
+	mic_capture_cb(NULL, (Uint8 *)tone, 960 * 4);
+	MIC_CHECK(test_mic_packets == 0, "sound sent while muted");
+	atomic_store(&mic_sending, true);
+	mic_framer_reset(&mic_framer);
+	size_t at = 0, total = sizeof(tone) / sizeof(tone[0]);
+	for(int k = 0; at < total; k++)
+	{
+		size_t n = (size_t)pieces[k % 6];
+		if(n > total - at)
+			n = total - at;
+		mic_capture_cb(NULL, (Uint8 *)(tone + at), (int)(n * sizeof(int16_t)));
+		at += n;
+	}
+	atomic_store(&mic_sending, false);
+	double secs = test_mic_out_samples / (double)MIC_RATE;
+	double hz = secs > 0 ? test_mic_crossings / 2.0 / secs : 0;
+	double level = test_mic_in_energy > 0 ? sqrt(test_mic_out_energy / test_mic_in_energy) : 0;
+	MIC_CHECK(test_mic_packets == 100, "not 100 frames from one second");
+	MIC_CHECK(test_mic_bad == 0, "an Opus frame wasn't 40 bytes (libchiaki would drop it)");
+	MIC_CHECK(hz > 950 && hz < 1050, "the tone didn't come back as 1 kHz");
+	MIC_CHECK(level > 0.5 && level < 1.5, "the tone came back too quiet or too loud");
+
+	// Mute / unmute steps: "mic connect" only on the first unmute.
+	MicState st = {.enabled = true};
+	MicPlan p = mic_toggle(&st);
+	MIC_CHECK((p.steps & (MIC_DO_OPEN | MIC_DO_CONNECT | MIC_DO_TOGGLE)) == (MIC_DO_OPEN | MIC_DO_CONNECT | MIC_DO_TOGGLE) && p.toggle_arg,
+			"first unmute steps");
+	mic_done(&st, &p);
+	p = mic_toggle(&st);
+	MIC_CHECK(p.steps == (MIC_DO_TOGGLE | MIC_DO_CLOSE | MIC_DO_LED) && !p.toggle_arg, "mute steps");
+	mic_done(&st, &p);
+	p = mic_toggle(&st);
+	MIC_CHECK(!(p.steps & MIC_DO_CONNECT) && st.connected && !st.live, "second unmute connects again");
+
+	// The DualSense's mic light.
+	DsEffects e;
+	const uint8_t *b = (const uint8_t *)&e;
+	ds_mic_report(&e, true);
+	MIC_CHECK(b[1] == 0x03 && b[8] == 0x01 && b[9] == 0x08 && b[0] == 0 && b[10] == 0, "mic light report (muted)");
+	ds_mic_report(&e, false);
+	MIC_CHECK(b[1] == 0x03 && b[8] == 0x00 && b[9] == 0x00, "mic light report (on)");
+
+	// The Control Center's Mic button asks the engine; off in Settings it does nothing.
+	CcState s;
+	memset(&s, 0, sizeof(s));
+	s.focus = CC_MIC;
+	MIC_CHECK(cc_key(&s, "cross").what == CC_DO_SET, "Control Center Mic button");
+	s.mic = 3;
+	MIC_CHECK(cc_key(&s, "cross").what != CC_DO_SET, "Control Center Mic button with the mic off in Settings");
+
+	// The mic button on a DualSense: a press for the mic thread, never a button for the PS5.
+	if(SDL_Init(SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER | SDL_INIT_EVENTS) != 0)
+		MIC_CHECK(false, "SDL init");
+	int idx = SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_GAMECONTROLLER, SDL_CONTROLLER_AXIS_MAX, SDL_CONTROLLER_BUTTON_MAX, 0);
+	SDL_Event se;
+	SDL_Delay(50);
+	while(SDL_PollEvent(&se))
+		handle_sdl_event(&se);
+	if(!pads[0] && idx >= 0)
+		open_pad(idx);
+	MIC_CHECK(pads[0] != NULL, "no virtual pad");
+	if(pads[0])
+	{
+		cfg.mic = true;
+		mic_wake = CreateEventW(NULL, FALSE, FALSE, NULL);
+		pad_ds[0] = true; // as if it were a DualSense
+		memset(&se, 0, sizeof(se));
+		se.type = SDL_CONTROLLERBUTTONDOWN;
+		se.cbutton.which = SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(pads[0]));
+		se.cbutton.button = SDL_CONTROLLER_BUTTON_MISC1;
+		handle_sdl_event(&se);
+		MIC_CHECK(atomic_load(&mic_toggles) == 0, "mic button acted on press, not release");
+		se.type = SDL_CONTROLLERBUTTONUP;
+		handle_sdl_event(&se);
+		MIC_CHECK(atomic_load(&mic_toggles) == 1, "mic button didn't ask to toggle");
+		rebuild_pad_state();
+		MIC_CHECK(pad_state.buttons == 0, "mic button reached the PS5's buttons");
+		pad_ds[0] = false;
+		handle_sdl_event(&se);
+		MIC_CHECK(atomic_load(&mic_toggles) == 1, "another controller's Misc1 (Xbox Share) toggled the mic");
+		CloseHandle(mic_wake);
+		mic_wake = NULL;
+	}
+	// Input devices here (CI has none; on a PC this lists what Auto would pick).
+	int n = SDL_GetNumAudioDevices(1);
+	const char *names[32];
+	for(int i = 0; i < n && i < 32; i++)
+		names[i] = SDL_GetAudioDeviceName(i, 1);
+	int pick = mic_pick(names, n < 32 ? n : 32, cfg.mic_device);
+	fprintf(stderr, "[psrelay] %d input devices; Auto uses %s\n", n, pick >= 0 ? names[pick] : "Windows' default");
+	say("%s %s packets=%d hz=%.0f level=%.2f", ok ? "MIC_OK" : "MIC_FAILED", why, test_mic_packets, hz, level);
+#undef MIC_CHECK
+	opus_encoder_destroy(test_mic_opus);
+	opus_decoder_destroy(test_mic_dec);
+	SDL_Quit();
+	return ok ? 0 : 6;
 }
 
 // ---------------------------------------------------------------------------
@@ -4746,6 +5145,7 @@ static DWORD WINAPI session_thread(LPVOID arg)
 		ChiakiAudioSink haptics_sink = { .user = NULL, .frame_cb = haptics_frame_cb };
 		chiaki_session_set_haptics_sink(&session, &haptics_sink);
 	}
+	mic_setup();
 
 	if(psn)
 	{
@@ -5028,6 +5428,7 @@ int main(int argc, char **argv)
 		else if(!strcmp(a, "--latency-test")) cfg.latency_test = true;
 		else if(!strcmp(a, "--latency-csv") && v) { snprintf(cfg.latency_csv, sizeof(cfg.latency_csv), "%s", v); i++; }
 		else if(!strcmp(a, "--test-dualsense")) return test_dualsense();
+		else if(!strcmp(a, "--test-mic")) return test_mic();
 		else if(!strcmp(a, "--version")) { say("psrelay-engine 1 (libchiaki, FFmpeg %s, libplacebo %d)", av_version_info(), PL_API_VER); return 0; }
 	}
 	if(!test)
@@ -5107,6 +5508,7 @@ int main(int argc, char **argv)
 		stuck = true;
 	}
 	bool was_running = atomic_exchange(&session_running, false); // no more keyframe requests from here
+	mic_shutdown(); // no more sound to the PS5, and its input device closed
 	if(was_running && !stuck)
 	{
 		chiaki_session_stop(&session);
@@ -5148,6 +5550,8 @@ int main(int argc, char **argv)
 	{
 		chiaki_session_fini(&session);
 		chiaki_opus_decoder_fini(&opus);
+		if(mic_enc_ready)
+			chiaki_opus_encoder_fini(&mic_enc);
 	}
 	if(latest.frame)
 		av_frame_free(&latest.frame);
