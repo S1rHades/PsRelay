@@ -588,6 +588,9 @@ class Shell:
             try:
                 rel, newer = updater.check(secrets.load_token())
             except updater.UpdateError as e:
+                from ..core.applog import log
+
+                log.warning("Update check failed: %s", e)
                 self._set_update(status="error", error=str(e), silent=silent)
                 return self.update_state()
             if rel and newer:
@@ -651,6 +654,9 @@ class Shell:
                 # start mustn't say "the last update didn't install".
                 updater.write_marker(d, rel.version)
             except updater.UpdateError as e:
+                from ..core.applog import log
+
+                log.warning("Update failed: %s", e)
                 self._set_update(status="error", error=str(e))
                 return
             except Exception as e:  # unexpected: still tell the user, never crash

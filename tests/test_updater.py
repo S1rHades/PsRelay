@@ -169,3 +169,92 @@ def test_apply_starts_helper_outside_install_folder(tmp_path, monkeypatch):
     updater.apply(tmp_path / "staging", upd)
     assert calls["cwd"] == str(upd)
     assert not calls["cwd"].startswith(str(install))
+
+
+def test_refused_token_falls_back_to_anonymous(monkeypatch):
+    """v1.72 kept a saved token GitHub refused, so it never saw v1.73/v1.74.
+    The repository is public: a refused token must not block the check."""
+    import io
+    import urllib.error
+
+    seen = []
+
+    class Op:
+        def open(self, req, timeout=15):
+            auth = req.get_header("Authorization")
+            seen.append(auth)
+            if auth:
+                raise urllib.error.HTTPError(req.full_url, 401, "Unauthorized", {}, io.BytesIO(b""))
+            return io.BytesIO(b"ok")
+
+    monkeypatch.setattr(updater, "_opener", Op())
+    assert updater._open(updater.API, "expired", "application/json").read() == b"ok"
+    assert seen == ["Bearer expired", None]
+
+
+def test_refused_token_still_reports_when_anonymous_fails_too(monkeypatch):
+    import io
+    import urllib.error
+
+    class Op:
+        def open(self, req, timeout=15):
+            raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, io.BytesIO(b""))
+
+    monkeypatch.setattr(updater, "_opener", Op())
+    with pytest.raises(updater.UpdateError, match="refused the saved token"):
+        updater._open(updater.API, "tok", "application/json")
+
+
+def test_blocked_github_server_falls_back_to_another(monkeypatch):
+    """6 Dec: the provider dropped 140.82.121.x (what DNS gave for
+    api.github.com) while other GitHub servers connected."""
+    monkeypatch.setattr(updater, "_working_ip", {})
+    tried = []
+
+    def create(addr, timeout, src=None):
+        tried.append(addr[0])
+        if addr[0] in ("api.github.com", "10.0.0.1"):
+            raise TimeoutError("timed out")
+        return "sock-" + addr[0]
+
+    class S(str):
+        def settimeout(self, t):
+            pass
+
+    def create2(addr, timeout, src=None):
+        return S(create(addr, timeout, src))
+
+    sock = updater.connect_github("api.github.com", 443, 15, create=create2, fallbacks=("10.0.0.1", "10.0.0.2"))
+    assert sock == "sock-10.0.0.2"
+    assert tried == ["api.github.com", "10.0.0.1", "10.0.0.2"]
+    # The next request goes straight to the server that answered.
+    tried.clear()
+    updater.connect_github("api.github.com", 443, 15, create=create2, fallbacks=("10.0.0.1", "10.0.0.2"))
+    assert tried == ["10.0.0.2"]
+
+
+def test_other_hosts_and_unreachable_github_are_unchanged(monkeypatch):
+    monkeypatch.setattr(updater, "_working_ip", {})
+    tried = []
+
+    def create(addr, timeout, src=None):
+        tried.append(addr[0])
+        raise OSError("down")
+
+    with pytest.raises(OSError):
+        updater.connect_github("release-assets.githubusercontent.com", 443, 15, create=create, fallbacks=("10.0.0.1",))
+    assert tried == ["release-assets.githubusercontent.com"]
+    tried.clear()
+    with pytest.raises(OSError):
+        updater.connect_github("github.com", 443, 15, create=create, fallbacks=("10.0.0.1",))
+    assert tried == ["github.com", "10.0.0.1"]
+
+
+def test_opener_uses_the_fallback_connection():
+    assert any(isinstance(h, updater._GitHubHTTPSHandler) for h in updater._opener.handlers)
+
+
+def test_fallbacks_match_the_host():
+    # API front ends end in .5/.6, the website's in .3/.4.
+    assert all(ip.rsplit(".", 1)[1] in ("5", "6") for ip in updater.FALLBACK_IPS["api.github.com"])
+    assert all(ip.rsplit(".", 1)[1] in ("3", "4") for ip in updater.FALLBACK_IPS["github.com"])
