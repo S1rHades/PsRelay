@@ -221,7 +221,9 @@ def test_reconnect_detaches_the_old_engine_before_it_quits(monkeypatch):
     s.exe = None
     s.reconnect()
     states = [e.get("state") for e in events if e.get("type") == "watchdog"]
-    assert "stopped" not in states and states[0] == "starting"
+    # v1.69: the reconnecting screen first (not a drop), then the new engine.
+    assert "stopped" not in states and states[:2] == ["recovering", "starting"]
+    assert [e for e in events if e.get("type") == "watchdog"][0]["manual"] is True
     s.watchdog.shutdown()
 
 

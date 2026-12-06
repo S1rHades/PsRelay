@@ -164,7 +164,8 @@
     { kind: "header", label: "Picture" },
     { key: "resolution", label: "Stream resolution", help: "What the PS5 sends. 1080p is the most any PS5 sends through PSN; for 2K or 4K, use Upscale to.", kind: "seg", get options() { const r = S.cfg && S.cfg.stream.resolution; return [[720, "720p"], [1080, "1080p"], ...(r === 1440 ? [[1440, "1440p"]] : r === 2160 ? [[2160, "4K"]] : [])]; } },
     { key: "fps", label: "Frame rate", help: "60 for smooth motion. 30 gives each frame twice the data at the same bitrate: clearer in motion, less smooth (PXPlay's Standard uses 30).", kind: "seg", options: [[30, "30"], [60, "60"]] },
-    { key: "bitrate_mbps", label: "Bitrate", help: "Higher is sharper. Lower it if the picture breaks up on Wi-Fi.", kind: "range", min: 15, max: 50, step: 5, fmt: (v) => `${v} Mbps` },
+    { key: "bitrate_mbps", get label() { return S.cfg && S.cfg.stream.bitrate_auto ? "Bitrate (at most)" : "Bitrate"; }, get help() { return S.cfg && S.cfg.stream.bitrate_auto ? "Auto bitrate never asks for more than this. Higher is sharper." : "Higher is sharper. Lower it if the picture breaks up on Wi-Fi."; }, kind: "range", min: 15, max: 50, step: 5, fmt: (v) => `${v} Mbps` },
+    { key: "bitrate_auto", label: "Auto bitrate", help: "Learns the highest bitrate your connection holds, per console, at home and through PSN: a drop steps it down 5 Mbps for the reconnect, long clean streams step it back up. Never above the Bitrate setting, never below 15.", kind: "seg", options: [[true, "On"], [false, "Off"]] },
     { key: "codec", label: "Video codec", help: "HEVC looks sharper at the same bitrate. HDR needs an HDR screen.", kind: "seg", options: [["h264", "H.264"], ["h265", "HEVC"], ["h265_hdr", "HEVC HDR"]] },
     { pc: true, key: "upscale_to", label: "Upscale to", help: "Upscales the PS5's 1080p to 2K or 4K with FSR, like PXPlay, never larger than your screen: on a smaller screen it upscales to the screen's size, the most it can show. Steps down by itself if your graphics chip can't keep up.", kind: "seg", options: [["screen", "Screen"], ["1440", "2K"], ["2160", "4K"]] },
     { pc: true, key: "upscale", label: "Sharpening & scaling", help: "FSR 1.0 is AMD's upscaler and sharpener: the crispest. Steps down by itself on a slow graphics chip.", kind: "seg", options: [["off", "Off"], ["sharp", "Sharp"], ["enhanced", "Enhanced"], ["fsr", "FSR 1.0"]] },
@@ -1047,7 +1048,7 @@
     $("#conn-detail").className = "conn-detail";
     $("#conn-detail").textContent = (e.reason || "The stream dropped") + wait;
     $("#conn-steps").innerHTML = `<li class="done"><span class="n">✓</span>Stream was running</li>
-      <li class="${e.state === "recovering" ? "now" : "done"}"><span class="n">${e.state === "recovering" ? "2" : "✓"}</span>Waiting to reconnect</li>
+      <li class="${e.state === "recovering" ? "now" : "done"}"><span class="n">${e.state === "recovering" ? "2" : "✓"}</span>${e.manual ? "Closing the old session" : "Waiting to reconnect"}</li>
       <li class="${e.state === "starting" ? "now" : ""}"><span class="n">3</span>Connecting again${e.recoveries ? ` (attempt ${e.recoveries})` : ""}</li>`;
     $("#conn-bar").style.transform = `scaleX(${e.state === "starting" ? 0.66 : 0.33})`;
     // (Also when the first connection was still on screen: swap its Cancel
@@ -1057,13 +1058,15 @@
       // Still connecting (never played): the clock keeps counting from the
       // first attempt instead of freezing on the retry screen (2 Dec).
       if (S.playedThis) clearInterval(conn.timer);
-      $("#conn-actions").innerHTML = `<span class="btn primary" data-focus id="rc-now">Retry Now</span><span class="btn" data-focus id="rc-end">End Stream</span>`;
-      $("#rc-now").addEventListener("confirm", () => api.retry_now());
+      // A reconnect PSRelay or you started (v1.69) has no wait to skip.
+      $("#conn-actions").innerHTML = e.manual ? `<span class="btn primary" data-focus id="rc-end">End Stream</span>`
+        : `<span class="btn primary" data-focus id="rc-now">Retry Now</span><span class="btn" data-focus id="rc-end">End Stream</span>`;
+      if ($("#rc-now")) $("#rc-now").addEventListener("confirm", () => api.retry_now());
       $("#rc-end").addEventListener("confirm", () => { api.disconnect(); endReconnecting(); });
       // Circle doesn't end the stream here: a Back press mid-reconnect is too
       // easy to make by accident. End Stream is one press away.
       openModal(conn.el, { prompts: [["cross", "Select"]], onBack: () => toast("Still reconnecting. Choose End Stream to stop.") });
-      NAV.setFocus($("#rc-now"), { instant: true });
+      NAV.setFocus($("#rc-now") || $("#rc-end"), { instant: true });
     }
   }
   function endReconnecting() {

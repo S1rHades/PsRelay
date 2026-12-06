@@ -46,9 +46,49 @@ class _SharedLog:
     _open: dict[str, "_SharedLog"] = {}
     _guard = threading.Lock()
 
-    def __init__(self, path: Path):
+    # v1.69: what gets written. A lossy minute made libchiaki write the same
+    # warning per frame ("FEC failed", "reporting corrupt frame(s)", "Missing
+    # reference"), hundreds of lines a minute that said nothing new. Lines of
+    # the same shape (numbers aside) beyond BURST in WINDOW_S are counted and
+    # written once as "... N more like: <line>", so the counts stay. Past
+    # MAX_BYTES in a day only PSRelay's own lines are kept.
+    BURST = 5
+    WINDOW_S = 2.0
+    MAX_BYTES = 64 * 1024 * 1024
+    ALWAYS = ("STATS ", "READY", "FIRST_FRAME", "QUIT", "STATUS ", "NOTICE ", "AUTOREFRESH", "[psrelay]", "---")
+
+    def __init__(self, path: Path, clock: Callable[[], float] = time.monotonic):
         self.f = open(path, "a", encoding="utf-8", errors="replace", buffering=1)
         self.lock = threading.Lock()
+        self.clock = clock
+        try:
+            self.size = path.stat().st_size
+        except OSError:
+            self.size = 0
+        self._shapes: dict[str, list] = {}  # shape -> [window start, lines, suppressed, example]
+        self._swept = 0.0
+        self.full = False
+        self.dropped = 0
+
+    @staticmethod
+    def _shape(text: str) -> str:
+        import re
+
+        return re.sub(r"\d+(\.\d+)?", "#", text)[:200]
+
+    def _emit(self, text: str) -> None:
+        try:
+            self.f.write(text)
+            self.size += len(text)
+        except (OSError, ValueError):
+            pass
+
+    def _sweep(self, now: float) -> None:
+        for k, w in list(self._shapes.items()):
+            if now - w[0] >= self.WINDOW_S:
+                if w[2]:
+                    self._emit(f"[log] ... {w[2]} more like: {w[3].rstrip()}\n")
+                del self._shapes[k]
 
     @classmethod
     def get(cls, path: Path) -> "_SharedLog":
@@ -61,10 +101,33 @@ class _SharedLog:
 
     def write(self, text: str) -> None:
         with self.lock:
-            try:
-                self.f.write(text)
-            except (OSError, ValueError):
-                pass
+            now = self.clock()
+            if now - self._swept >= self.WINDOW_S:
+                self._swept = now
+                self._sweep(now)
+            body = text.lstrip()
+            always = body.startswith(self.ALWAYS)
+            if self.size >= self.MAX_BYTES and not always:
+                if not self.full:
+                    self.full = True
+                    self._emit(f"[log] today's log reached {self.MAX_BYTES // (1024 * 1024)} MB: "
+                               "only PSRelay's own lines from here\n")
+                self.dropped += 1
+                return
+            if not always:
+                # The engine prefixes libchiaki's lines with its time ("[chiaki +12.34]").
+                key = self._shape(body)
+                w = self._shapes.get(key)
+                if w is None or now - w[0] >= self.WINDOW_S:
+                    if w is not None and w[2]:
+                        self._emit(f"[log] ... {w[2]} more like: {w[3].rstrip()}\n")
+                    w = self._shapes[key] = [now, 0, 0, ""]
+                w[1] += 1
+                if w[1] > self.BURST:
+                    w[2] += 1
+                    w[3] = text
+                    return
+            self._emit(text)
 
 
 class ChiakiProcess:
@@ -231,6 +294,9 @@ class StreamSession:
         self._lifecycle = threading.Lock()  # launch vs stop: one at a time
         self._connecting = False
         self._res_fallback_pending = False
+        self._auto_mbps: dict[str, int] = {}  # auto bitrate: the rate asked for, per route, this stream
+        self._last_state = None
+        self._auto_logged = None
 
     # The PS5's own encoder ("Nagare"/"AvCap") can refuse 1440p or 4K (seen
     # through PSN): it accepts the request, then quits before any video.
@@ -255,7 +321,81 @@ class StreamSession:
                                    "To try again, pick it in the Control Center and Reconnect."})
         if self._res_cap and s.resolution > self._res_cap:
             s = dataclasses.replace(s, resolution=self._res_cap)
+        if s.bitrate_auto:
+            mbps = self._auto_rate(s.bitrate_mbps)
+            if mbps != s.bitrate_mbps:
+                s = dataclasses.replace(s, bitrate_mbps=mbps)
         return s
+
+    def _auto_rate(self, max_mbps: int) -> int:
+        """Auto bitrate: the rate learned for this console and route (core/autobitrate.py)."""
+        from . import autobitrate
+        from .applog import log
+
+        learned = int(getattr(self.console, autobitrate.learned_attr(self.mode), 0) or 0)
+        cur = autobitrate.start_mbps(max_mbps, self._auto_mbps.get(self.mode) or learned)
+        self._auto_mbps[self.mode] = cur
+        if self._auto_logged != (self.mode, cur, max_mbps):
+            self._auto_logged = (self.mode, cur, max_mbps)
+            log.info("Auto bitrate: asking for %d Mbps (%s, learned %s, at most %d)", cur, self.mode,
+                     f"{learned} Mbps" if learned else "nothing yet", max_mbps)
+        self.report.settings["bitrate_mbps"] = cur
+        self.report.settings["bitrate_auto"] = True
+        if getattr(self, "_recovery", None) is not None:
+            self._recovery.asked_kbps = cur * 1000  # the auto refresh compares with what was asked
+        return cur
+
+    def _auto_learn(self, mbps: int, why: str) -> None:
+        from . import autobitrate
+        from .applog import log
+
+        attr = autobitrate.learned_attr(self.mode)
+        self._auto_mbps[self.mode] = mbps
+        log.info("Auto bitrate: %s", why)
+        if getattr(self.console, attr, 0) != mbps:
+            setattr(self.console, attr, mbps)
+            self._save_quietly()
+
+    def bitrate_chosen(self) -> None:
+        """The user picked a bitrate in the Control Center: the next Reconnect
+        asks for it, and auto bitrate learns again from there."""
+        from . import autobitrate
+
+        getattr(self, "_auto_mbps", {}).pop(getattr(self, "mode", "home"), None)
+        attr = autobitrate.learned_attr(getattr(self, "mode", "home"))
+        console = getattr(self, "console", None)
+        if console is not None and getattr(console, attr, 0):
+            setattr(console, attr, 0)
+            self._save_quietly()
+
+    def _auto_after_drop(self) -> None:
+        """A network drop mid-stream: ask for one step less on the reconnect."""
+        from . import autobitrate
+
+        s = self.cfg.stream.normalised()
+        if not s.bitrate_auto:
+            return
+        cur = self._auto_mbps.get(self.mode) or s.bitrate_mbps
+        new = autobitrate.after_drop(cur, s.bitrate_mbps)
+        if new != cur:
+            self._auto_learn(new, f"the stream dropped at {cur} Mbps: reconnecting at {new} Mbps")
+
+    def _auto_after_stream(self) -> None:
+        from . import autobitrate
+
+        s = self.cfg.stream.normalised()
+        if not s.bitrate_auto or self.mode not in self._auto_mbps or not self.report.first_frame:
+            return
+        try:
+            sm = self.report.summary()
+        except Exception:
+            return
+        last = self.report.stats[-1] if self.report.stats else {}
+        cur = self._auto_mbps[self.mode]
+        new, why = autobitrate.after_stream(cur, s.bitrate_mbps, float(sm.get("played_s") or 0),
+                                            int(last.get("fec_fail", 0)), int(sm.get("reconnects") or 0))
+        if why:
+            self._auto_learn(new, why)
 
     @property
     def steps(self):
@@ -502,6 +642,12 @@ class StreamSession:
                  "through PSN" if self.mode == "away" else "home network")
         self._start_wifi()
         log_path = app_dir() / "logs" / f"{name}-{datetime.now():%Y%m%d}.log"
+        try:  # old logs out first (14 days, 200 MB in all), as at app start
+            from .applog import prune
+
+            prune(log_path.parent)
+        except OSError:
+            pass
         traffic = AdapterTraffic(self.console.host)
         self.watchdog = Watchdog(
             wd_settings,
@@ -678,6 +824,9 @@ class StreamSession:
             st.recoveries = max(0, st.recoveries - 1)
             st.reason = "Reconnecting at 1080p"
             wd.retry_now()
+        elif st.state == State.RECOVERING and self._last_state == State.STREAMING:
+            self._auto_after_drop()  # before the watchdog relaunches (it reads _stream() then)
+        self._last_state = st.state
         self.report.on_watchdog(st.state.value, st.reason, st.inbound_kbps, st.recoveries)
         if st.state in (State.STOPPED, State.FAILED) and st.kbps_n:
             self.report.kbps = [st.kbps_sum / st.kbps_n]
@@ -691,6 +840,7 @@ class StreamSession:
             set_own_priority(background=False)
             self._restore_away()
             self._stop_wifi()
+            self._auto_after_stream()
         evt = {"type": "watchdog", **st.as_dict()}
         if st.state in (State.STOPPED, State.FAILED):
             evt["ending"] = self.report.ending().as_dict()
@@ -718,8 +868,9 @@ class StreamSession:
         except OSError:
             pass
 
-    def reconnect(self) -> None:
-        """Manual reconnect from the Control Center (also applies new settings)."""
+    def reconnect(self, why: str = "Reconnecting as you asked") -> None:
+        """Manual reconnect from the Control Center (also applies new settings),
+        or PSRelay's auto refresh."""
         if self.watchdog is None:
             return
         # A reconnect tries a resolution the PS5 refused through PSN again only
@@ -738,6 +889,14 @@ class StreamSession:
                 except OSError:
                     pass
         wd = self.watchdog
+        # v1.69: PSRelay's window shows the reconnecting screen while the old
+        # session closes and the new one connects (it was black for 5-30 s).
+        from .applog import log
+
+        log.info("Reconnecting (%s)", why)
+        self._last_state = None  # not a drop: no auto bitrate step
+        self.on_event({"type": "watchdog", "state": "recovering", "reason": why, "recoveries": 0,
+                       "retry_in": 0, "inbound_kbps": 0, "manual": True})
         # Detach the old engine before asking it to quit: it exits cleanly
         # (code 0) within a few seconds, and if the watchdog saw that it would
         # call it "Stream ended" (summary, Wi-Fi mode off) mid-reconnect.

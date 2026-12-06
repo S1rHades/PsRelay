@@ -86,9 +86,13 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 	private var pageReady = false
 
 	private val streamLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
-		val played = r.data?.getBooleanExtra(StreamActivity.EXTRA_PLAYED, false) ?: false
-		val reason = if(r.resultCode == StreamActivity.RESULT_FAILED) r.data?.getStringExtra(StreamActivity.EXTRA_REASON) else null
-		worker.execute { api.streamEnded(played, reason) }
+		val d = r.data
+		val played = d?.getBooleanExtra(StreamActivity.EXTRA_PLAYED, false) ?: false
+		val again = r.resultCode == StreamActivity.RESULT_RECONNECT
+		val reason = if(r.resultCode == StreamActivity.RESULT_FAILED || again) d?.getStringExtra(StreamActivity.EXTRA_REASON) else null
+		val end = PsrApi.StreamEnd(played, reason, d?.getDoubleExtra(StreamActivity.EXTRA_PLAYED_S, 0.0) ?: 0.0,
+			d?.getLongExtra(StreamActivity.EXTRA_UNREPAIRED, 0L) ?: 0L, d?.getBooleanExtra(StreamActivity.EXTRA_DROP, false) ?: false, again)
+		worker.execute { api.streamEnded(end) }
 	}
 
 	private val psnLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->

@@ -101,6 +101,7 @@ internal class ChiakiNative
 		@JvmStatic external fun sessionSetSurface(ptr: Long, surface: Surface?)
 		@JvmStatic external fun sessionSetControllerState(ptr: Long, controllerState: ControllerState)
 		@JvmStatic external fun sessionSetRecovery(ptr: Long, level: Int)
+		@JvmStatic external fun sessionCounters(ptr: Long): LongArray?
 		@JvmStatic external fun sessionSetLoginPin(ptr: Long, pin: String)
 		@JvmStatic external fun discoveryServiceCreate(result: CreateResult, options: DiscoveryServiceOptions, javaService: DiscoveryService)
 		@JvmStatic external fun discoveryServiceFree(ptr: Long)
@@ -393,6 +394,9 @@ class Session(connectInfo: ConnectInfo, logFile: String?, logVerbose: Boolean)
 
 	/** PSRelay v1.67: smart frame recovery, 0 off, 1 on, 2 strong. */
 	fun setRecovery(level: Int) = ChiakiNative.sessionSetRecovery(nativePtr, level)
+
+	/** PSRelay v1.69: {unrepaired episodes, frames lost, frames shown} so far. */
+	fun counters(): LongArray = ChiakiNative.sessionCounters(nativePtr) ?: LongArray(3)
 
 	fun setControllerState(controllerState: ControllerState)
 	{

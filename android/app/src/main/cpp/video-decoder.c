@@ -131,6 +131,16 @@ fail_p:
 	return err;
 }
 
+// PSRelay v1.69: counters for auto bitrate (since the session started):
+// out[0] frames lost beyond repair (episodes), out[1] frames lost, out[2] frames shown.
+void android_chiaki_video_decoder_counters(AndroidChiakiVideoDecoder *decoder, int64_t out[3])
+{
+	struct psrelay_decoder_private *p = decoder->p;
+	out[0] = p ? p->fec_failures : 0;
+	out[1] = p ? p->net_lost : 0;
+	out[2] = p ? p->frames_shown : 0;
+}
+
 void android_chiaki_video_decoder_set_recovery(AndroidChiakiVideoDecoder *decoder, int level)
 {
 	if(decoder->p)

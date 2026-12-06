@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
+
+package com.metallic.chiaki.home
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+/** The same cases as tests/test_autobitrate.py (Windows). */
+class AutoBitrateTest
+{
+	@Test fun startsAtTheLearnedRateNeverAboveTheSetting()
+	{
+		assertEquals(40, AutoBitrate.startMbps(40, 0))
+		assertEquals(30, AutoBitrate.startMbps(40, 30))
+		assertEquals(25, AutoBitrate.startMbps(25, 35))
+	}
+
+	@Test fun aDropStepsDownToTheFloor()
+	{
+		assertEquals(35, AutoBitrate.afterDrop(40, 40))
+		assertEquals(15, AutoBitrate.afterDrop(15, 40))
+	}
+
+	@Test fun endOfStreamRules()
+	{
+		assertEquals(35, AutoBitrate.afterStream(40, 40, 600.0, 6, 0).first)
+		assertEquals(40, AutoBitrate.afterStream(40, 40, 30.0, 50, 0).first)
+		assertEquals(40, AutoBitrate.afterStream(40, 40, 600.0, 50, 1).first)
+		assertEquals(35, AutoBitrate.afterStream(30, 40, 660.0, 1, 0).first)
+		assertEquals(30, AutoBitrate.afterStream(30, 40, 300.0, 0, 0).first)
+		assertEquals("", AutoBitrate.afterStream(40, 40, 900.0, 0, 0).second)
+	}
+}

@@ -1,5 +1,42 @@
 # Changelog
 
+## v1.69
+
+**Auto bitrate (Windows and Android TV, on by default)**
+- PSRelay now learns the highest bitrate your connection holds, separately for each console at home and through PSN. The Bitrate setting becomes the most it asks for ("Bitrate (at most)"). You can turn it off in Settings → Stream (Auto bitrate).
+- **A drop mid-stream** steps it down 5 Mbps straight away, for the reconnect and the streams after it.
+- **Lasting damage** steps it down at the end of the stream. That means on average 6 or more frames FEC couldn't repair every 10 minutes, over at least a minute of play.
+- **10 or more clean minutes** step it back up, towards your setting. It never goes below 15 Mbps, and streams under a minute don't count.
+- Picking a bitrate in the Control Center starts learning again from that rate.
+- **What it can't do:** change the rate in the middle of a session. libchiaki has no message that asks the PS5 for a new rate mid-stream. The PS5 still manages its own target inside the asked rate, and v1.64's auto refresh still restores it when it stays low.
+- **Honest caveat from your last two streams:** the PS5 was only sending 7 to 15 Mbps when the loss hit. So the drops came from loss on the path (other traffic or Wi-Fi), not from PSRelay asking too much. Auto bitrate makes drops less likely when the rate is the problem, but it can't remove loss on the network.
+
+**The picture recovers sooner from long loss bursts**
+- In your last streams, a burst of 10 to 20% loss left almost every frame broken for 6 seconds or more, and PSRelay asked the PS5 for a fresh keyframe only once. The freeze check then reconnected, which takes 25 to 35 s through PSN.
+- Smart frame recovery now asks for a keyframe again every 1.5 s while the damage lasts, even while loss goes on. Before, it waited for the loss to end.
+- This applies to Windows and Android, which use the same code for it.
+
+**Reconnecting shows a screen, not black**
+- **Windows:** Reconnect in the Control Center, and PSRelay's own refresh of a stuck-low bitrate, now show the reconnecting screen while the old session closes and the new one connects. That's the same screen as a drop (End Stream is there). Before, it was black for 5 to 30 seconds.
+- **Android TV:** a drop no longer shows a dialog over a black picture. The TV goes back to the home screen's reconnecting screen (the same one as Windows) and reconnects by itself. It follows the same rules as Windows: up to 3 tries within 2 minutes, a short wait between tries, and 4 s through PSN so the PS5 can close the old session. A new PSN sign-in token is used each time. The stream menu's Reconnect works the same way.
+
+**Sharper by default**
+- Windows: Sharpening & scaling now defaults to **FSR 1.0**, and existing "Sharp" settings are switched to it once.
+- Why: "Sharp" only sharpens when the picture is scaled, so at 1080p on a 1080p screen it did nothing. FSR's sharpening (RCAS) always works, and that's most of the crisper look you noticed in PXPlay. If you had deliberately picked Sharp, pick it again in Settings and it stays.
+- Android TV keeps Standard as the default until FSR has been seen working on a Shield. You can already turn FSR 1.0 on in Settings.
+
+**Logs: detailed where it matters, small on disk**
+- All logs together (PSRelay's own, the engine's and chiaki-ng's) are kept 14 days and at most 200 MB. The oldest go first, and today's are never deleted. Before, the engine and chiaki-ng logs were never deleted.
+- During a lossy minute, libchiaki wrote the same warning for every frame, hundreds of lines a minute. Same-shaped lines beyond 5 in 2 seconds are now written once as "… N more like: <line>", so the counts are kept.
+- The engine log stops at 64 MB a day; after that only PSRelay's own lines are written.
+- New in the log: every auto bitrate decision and why, and why each reconnect happened.
+- **Not turned on:** libchiaki's "verbose" level. It logs every network packet, which would bury what matters and could cost stream performance.
+- **Android TV:** session logs are capped at about 16 MB each, the same burst collapsing applies, and at most 5 logs and 40 MB in all are kept.
+
+**Android TV parity, so far:** Auto bitrate, the reconnecting screen and the log rules now match Windows. Still Windows-only: the in-stream Control Center, the performance overlay and the end-of-stream summary.
+
+**Not tried on real hardware.** Nothing in this release has been tried on your PC or the Shield yet. CI builds both, and the tests cover the auto bitrate rules (the same cases on Windows and Android), log retention, line collapsing and keyframe timing.
+
 ## v1.68
 
 **Connecting through PSN on Android TV, second round**

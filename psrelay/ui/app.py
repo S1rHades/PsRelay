@@ -353,11 +353,11 @@ class Api:
             sh.session.set_overlay(mode)
         return {"ok": True, "mode": mode}
 
-    def reconnect(self):
+    def reconnect(self, why: str = ""):
         sh = self._shell
         if sh.session:
             def run():
-                sh.session.reconnect()
+                sh.session.reconnect(why or "Reconnecting as you asked")
                 sh._embed_stream()  # a new engine window: frame it again
             threading.Thread(target=run, daemon=True).start()
         return True
@@ -718,7 +718,7 @@ class Shell:
             return
         if evt.get("type") == "auto_refresh":  # v1.64: the PS5's bitrate stuck low: a fresh session restores it
             if self.session and not self.cc_open:
-                self.api.reconnect()
+                self.api.reconnect("Restoring the picture: your PS5 kept its bitrate low after a network hiccup")
             return
         if evt.get("type") == "navkey":  # the controller, via the engine, in the Control Center
             if self.overlay_open:
@@ -976,6 +976,8 @@ class Shell:
                 st.fsr_sharpness = float(vals[0])
             elif key == "bitrate":
                 st.bitrate_mbps = int(vals[0])
+                if s:
+                    s.bitrate_chosen()  # auto bitrate starts again from the rate picked here
             elif key == "picture" and len(vals) >= 2:
                 h, st.fps = int(vals[0]), int(vals[1])
                 # 2K/4K in the Control Center: 1080p from the PS5, upscaled on

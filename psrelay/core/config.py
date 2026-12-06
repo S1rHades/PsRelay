@@ -28,7 +28,8 @@ ENGINES = ("chiaki", "psrelay")
 ACCENTS = ("blue", "purple", "teal", "green", "orange", "red", "pink", "silver")
 BACKGROUNDS = ("animated", "midnight", "aurora", "nebula", "dusk", "ocean", "carbon", "black")
 DECODERS = ("auto", "vulkan", "d3d11va", "cuda", "none")
-CONFIG_VERSION = 3  # 3: 1440p/4K became "Upscale to" (the PS5 is asked for 1080p)
+CONFIG_VERSION = 4  # 4: Upscaling "Sharp" became "FSR 1.0" (v1.69 default, sharper at 1:1)
+# 3: 1440p/4K became "Upscale to" (the PS5 is asked for 1080p)
 
 
 def app_dir() -> Path:
@@ -50,7 +51,8 @@ FSR_SHARPNESS = (0.0, 0.2, 0.5, 1.0, 1.5, 2.0)  # stops, strongest first
 
 @dataclass
 class StreamSettings:
-    bitrate_mbps: int = 30
+    bitrate_mbps: int = 30  # with bitrate_auto: the most PSRelay asks for
+    bitrate_auto: bool = True  # v1.69: learn the highest rate that holds (core/autobitrate.py)
     resolution: int = 1080
     fps: int = 60
     codec: str = "h265"
@@ -61,7 +63,7 @@ class StreamSettings:
     engine: str = "psrelay"  # always PSRelay's engine now; chiaki-ng only pairs consoles (kept for old configs)
     # PSRelay's engine only:
     pacing: str = "adaptive"  # "adaptive" (steady rhythm when the network is jittery) or "low_latency"
-    upscale: str = "sharp"  # "off" (bilinear), "sharp" (EWA Lanczos sharp), "enhanced" (+ debanding), "fsr" (sharp + FSR 1.0 RCAS)
+    upscale: str = "fsr"  # v1.69 default: RCAS sharpens even at 1:1 (PXPlay's crisper look). "off" (bilinear), "sharp" (EWA Lanczos sharp), "enhanced" (+ debanding), "fsr" (sharp + FSR 1.0 RCAS)
     fsr_sharpness: float = 0.2  # FSR 1.0 RCAS in AMD's stops: 0 strongest ... 2 light (AMD's default 0.2)
     fsr_denoise: bool = True  # FSR's noise filter (off: sharper, compression noise sharpened too)
     upscale_to: str = "screen"  # "screen", "1440" or "2160": build the picture at 2K/4K (FSR), like PXPlay
@@ -82,6 +84,7 @@ class StreamSettings:
     def normalised(self) -> "StreamSettings":
         s = StreamSettings()
         s.bitrate_mbps = clamp(self.bitrate_mbps, BITRATE_MIN, BITRATE_MAX, 30)
+        s.bitrate_auto = self.bitrate_auto is not False
         s.resolution = self.resolution if self.resolution in RESOLUTIONS else 1080
         s.fps = self.fps if self.fps in FPS_OPTIONS else 60
         s.codec = self.codec if self.codec in CODECS else "h265"
@@ -160,6 +163,9 @@ class Console:
     # "home" (home network only) or "psn" (always through PSN: the home
     # network isn't searched first, which saves time away from home).
     route: str = "auto"
+    # Auto bitrate (v1.69): the rate learned to hold on each route, 0 = not yet.
+    auto_home_mbps: int = 0
+    auto_away_mbps: int = 0
 
     @property
     def psn_only(self) -> bool:
@@ -185,8 +191,16 @@ class Console:
         route = str(d.get("route", "auto") or "auto")
         if route not in CONSOLE_ROUTES or (route == "home" and not host):
             route = "auto"  # "home" needs a console paired on the home network
+        def learned(key):
+            try:
+                v = int(d.get(key, 0) or 0)
+            except (TypeError, ValueError):
+                return 0
+            return v if BITRATE_MIN <= v <= BITRATE_MAX else 0
+
         return cls(name=name[:40], host=host, nickname=nickname, duid=duid,
-                   refused_res_psn=refused if refused in (1440, 2160) else 0, route=route)
+                   refused_res_psn=refused if refused in (1440, 2160) else 0, route=route,
+                   auto_home_mbps=learned("auto_home_mbps"), auto_away_mbps=learned("auto_away_mbps"))
 
 
 @dataclass
@@ -283,6 +297,12 @@ class AppConfig:
             if cfg.stream.upscale_to == "screen":
                 cfg.stream.upscale_to = str(cfg.stream.resolution)
             cfg.stream.resolution = 1080
+        if version < 4 and cfg.stream.upscale == "sharp":
+            # Sharp (Lanczos) does no sharpening when the picture isn't scaled
+            # (1080p on a 1080p screen); FSR's RCAS does, which is most of the
+            # crispness people see in PXPlay. Switched once; "Sharp" can still
+            # be picked again in Settings.
+            cfg.stream.upscale = "fsr"
         cfg.watchdog = _load_dc(WatchdogSettings, raw.get("watchdog")).normalised()
         cfg.controls = _load_dc(ControlsSettings, raw.get("controls")).normalised()
         consoles = raw.get("consoles")

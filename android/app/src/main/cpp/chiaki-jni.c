@@ -713,6 +713,21 @@ JNIEXPORT void JNICALL JNI_FCN(sessionSetRecovery)(JNIEnv *env, jobject obj, jlo
 	android_chiaki_video_decoder_set_recovery(&session->video_decoder, level);
 }
 
+// PSRelay v1.69: {unrepaired episodes, frames lost, frames shown} for auto bitrate.
+JNIEXPORT jlongArray JNICALL JNI_FCN(sessionCounters)(JNIEnv *env, jobject obj, jlong ptr)
+{
+	AndroidChiakiSession *session = (AndroidChiakiSession *)ptr;
+	int64_t c[3] = { 0, 0, 0 };
+	if(session)
+		android_chiaki_video_decoder_counters(&session->video_decoder, c);
+	jlongArray r = E->NewLongArray(env, 3);
+	if(!r)
+		return NULL;
+	jlong v[3] = { (jlong)c[0], (jlong)c[1], (jlong)c[2] };
+	E->SetLongArrayRegion(env, r, 0, 3, v);
+	return r;
+}
+
 JNIEXPORT void JNICALL JNI_FCN(sessionSetControllerState)(JNIEnv *env, jobject obj, jlong ptr, jobject controller_state_java)
 {
 	AndroidChiakiSession *session = (AndroidChiakiSession *)ptr;

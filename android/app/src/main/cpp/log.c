@@ -69,12 +69,112 @@ void log_cb_android(ChiakiLogLevel level, const char *msg, void *user)
 	}
 }
 
+// PSRelay v1.69: the session log file stays small and readable, as on
+// Windows: lines of the same shape (numbers aside) beyond LOG_BURST in 2 s are
+// counted and written once as "... N more like: <line>", and past LOG_MAX_BYTES
+// only errors and PSRelay's own lines are written. Android's logcat still
+// gets every line.
+#include <ctype.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <time.h>
+#define LOG_BURST 5
+#define LOG_SHAPES 16
+#define LOG_MAX_BYTES (16L * 1024 * 1024)
+typedef struct { uint32_t hash; double since; int lines; int suppressed; char example[160]; } LogShape;
+static LogShape log_shapes[LOG_SHAPES];
+static long log_bytes;
+static bool log_full;
+static pthread_mutex_t log_file_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+static double log_now_s(void)
+{
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return ts.tv_sec + ts.tv_nsec / 1e9;
+}
+
+static uint32_t log_shape_hash(const char *msg)
+{
+	uint32_t h = 2166136261u;
+	bool digit = false;
+	for(const char *c = msg; *c && c - msg < 200; c++)
+	{
+		bool d = isdigit((unsigned char)*c) || (digit && *c == '.');
+		if(d && digit)
+			continue;
+		digit = d;
+		h = (h ^ (uint32_t)(d ? '#' : (unsigned char)*c)) * 16777619u;
+	}
+	return h;
+}
+
+static void log_write_summary(FILE *f, LogShape *s)
+{
+	if(s->suppressed > 0)
+		log_bytes += fprintf(f, "[log] ... %d more like: %s\n", s->suppressed, s->example);
+}
+
+// true: write this line (log_file_mutex held)
+static bool log_admit(FILE *f, ChiakiLogLevel level, const char *msg)
+{
+	bool own = strncmp(msg, "PSRelay", 7) == 0;
+	if(log_bytes >= LOG_MAX_BYTES && level != CHIAKI_LOG_ERROR && !own)
+	{
+		if(!log_full)
+		{
+			log_full = true;
+			log_bytes += fprintf(f, "[log] this log reached 16 MB: only errors and PSRelay's own lines from here\n");
+		}
+		return false;
+	}
+	if(own || level == CHIAKI_LOG_ERROR)
+		return true;
+	double now = log_now_s();
+	uint32_t h = log_shape_hash(msg);
+	LogShape *slot = NULL, *oldest = &log_shapes[0];
+	for(int i = 0; i < LOG_SHAPES; i++)
+	{
+		LogShape *s = &log_shapes[i];
+		if(s->lines && now - s->since >= 2.0)
+		{
+			log_write_summary(f, s);
+			s->lines = 0;
+			s->suppressed = 0;
+		}
+		if(s->lines && s->hash == h)
+			slot = s;
+		if(oldest->lines && (!s->lines || s->since < oldest->since))
+			oldest = s; // an empty slot, else the longest-running one
+	}
+	if(!slot)
+	{
+		slot = oldest;
+		log_write_summary(f, slot);
+		*slot = (LogShape){ .hash = h, .since = now };
+	}
+	if(++slot->lines > LOG_BURST)
+	{
+		slot->suppressed++;
+		snprintf(slot->example, sizeof(slot->example), "%s", msg);
+		return false;
+	}
+	return true;
+}
+
 static void log_cb_android_file(ChiakiLogLevel level, const char *msg, void *user)
 {
 	log_cb_android(level, msg, user);
 	FILE *f = user;
-	if(!f)
+	if(!f || !msg)
 		return;
+	pthread_mutex_lock(&log_file_mutex);
+	if(!log_admit(f, level, msg))
+	{
+		pthread_mutex_unlock(&log_file_mutex);
+		return;
+	}
+	log_bytes += 5 + (long)strlen(msg);
 	switch(level)
 	{
 		case CHIAKI_LOG_DEBUG:
@@ -98,6 +198,7 @@ static void log_cb_android_file(ChiakiLogLevel level, const char *msg, void *use
 	}
 	fwrite(msg, strlen(msg), 1, f);
 	fwrite("\n", 1, 1, f);
+	pthread_mutex_unlock(&log_file_mutex);
 }
 
 ChiakiErrorCode android_chiaki_file_log_init(ChiakiLog *log, uint32_t level, const char *file)
@@ -113,6 +214,11 @@ ChiakiErrorCode android_chiaki_file_log_init(ChiakiLog *log, uint32_t level, con
 		}
 		else
 		{
+			pthread_mutex_lock(&log_file_mutex);
+			memset(log_shapes, 0, sizeof(log_shapes));
+			log_bytes = 0;
+			log_full = false;
+			pthread_mutex_unlock(&log_file_mutex);
 			log->user = f;
 			log->cb = log_cb_android_file;
 			CHIAKI_LOGI(log, "Logging to file %s", file);

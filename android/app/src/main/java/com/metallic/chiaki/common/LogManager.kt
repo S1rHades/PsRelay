@@ -17,6 +17,7 @@ private const val filePrefix = "chiaki_session_"
 private const val filePostfix = ".log"
 private val fileRegex = Regex("$filePrefix(.*)$filePostfix")
 private const val keepLogFilesCount = 5
+private const val maxTotalBytes = 40L * 1024 * 1024
 
 class LogFile private constructor(val logManager: LogManager, val filename: String)
 {
@@ -47,12 +48,15 @@ class LogManager(context: Context)
 
 	fun createNewFile(): LogFile
 	{
-		val currentFiles = files
-		if(currentFiles.size > keepLogFilesCount)
-		{
-			currentFiles.subList(keepLogFilesCount, currentFiles.size).forEach {
-				it.file.delete()
-			}
+		// PSRelay v1.69: the newest 5 logs, and at most 40 MB together (each
+		// caps itself at about 16 MB), oldest deleted first.
+		var total = 0L
+		files.forEachIndexed { i, f ->
+			val size = f.file.length()
+			if(i >= keepLogFilesCount - 1 || total + size > maxTotalBytes)
+				f.file.delete()
+			else
+				total += size
 		}
 
 		val date = Date()

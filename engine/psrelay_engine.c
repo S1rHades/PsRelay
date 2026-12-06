@@ -306,7 +306,12 @@ static bool hold_decide(FrameHold *h, bool damaged, bool keyframe, double arriva
 		return false;
 	double held = arrival - h->since;
 	double ask_after = rtt + 250.0 < cap - frame_ms ? rtt + 250.0 : cap - frame_ms;
-	if(damaged && !keyframe && held >= ask_after && arrival - h->last_idr_ask > 3000.0 && arrival - last_loss_ms > 400.0)
+	// v1.69: damage lasting 1.5 s (a long loss burst: every frame failing,
+	// 5 Dec) asks again even while loss goes on, every 1.5 s: waiting for the
+	// loss to end left the picture frozen until the 6-s freeze check
+	// reconnected (25-35 s through PSN).
+	bool lasting = held >= 1500.0 && arrival - h->last_idr_ask > 1500.0;
+	if(damaged && !keyframe && ((held >= ask_after && arrival - h->last_idr_ask > 3000.0 && arrival - last_loss_ms > 400.0) || lasting))
 	{
 		h->last_idr_ask = arrival;
 		*ask_idr = true;

@@ -32,6 +32,10 @@ import java.util.concurrent.TimeUnit
  */
 class PsrApi(private val home: HomeActivity)
 {
+	/** How a stream screen ended (StreamActivity's result). */
+	data class StreamEnd(val played: Boolean, val reason: String?, val playedS: Double = 0.0, val unrepaired: Long = 0,
+		val drop: Boolean = false, val reconnect: Boolean = false)
+
 	companion object
 	{
 		private const val TAG = "PSRelay"
@@ -39,6 +43,8 @@ class PsrApi(private val home: HomeActivity)
 		val AWAY_STEPS = listOf("Starting the streaming engine", "Loading your settings", "Checking your network", "Signing in to PSN", "Connecting through PSN", "Streaming")
 		const val SESSION_KEY_SIZE = 0x10 // CHIAKI_SESSION_AUTH_SIZE and the morning key
 		private val ROUTES = setOf("auto", "home", "psn")
+		private const val PSN_SETTLE_MS = 4000L // let the PS5 close the old PSN session first (as on Windows)
+
 
 		/** Saved settings over the defaults, section by section (as AppConfig.load does). */
 		fun merge(defaults: JSONObject, saved: JSONObject?): JSONObject
@@ -111,7 +117,11 @@ class PsrApi(private val home: HomeActivity)
 
 	private val ctx: Context = home.applicationContext
 	private val cfgFile = File(ctx.filesDir, "psrelay-config.json")
-	private val defaults: JSONObject = JSONObject(ctx.assets.open("web/default-config.json").bufferedReader().use { it.readText() })
+	private val defaults: JSONObject = JSONObject(ctx.assets.open("web/default-config.json").bufferedReader().use { it.readText() }).also {
+		// v1.69: Windows now defaults to FSR 1.0 (sharper at 1:1). On the TV it
+		// stays Standard until FSR has been seen working on a Shield.
+		it.optJSONObject("stream")?.put("upscale", "sharp")
+	}
 	private val lock = Any()
 	private var cfg: JSONObject = load()
 
@@ -196,7 +206,8 @@ class PsrApi(private val home: HomeActivity)
 		"install_update" -> installUpdate()
 		"connect" -> connect(args.optInt(0, -1))
 		"disconnect" -> { cancelled = true; true }
-		"reconnect", "retry_now", "cancel_remap", "close_overlay" -> true
+		"retry_now" -> { retryNow = true; true }
+		"reconnect", "cancel_remap", "close_overlay" -> true
 		"psn_state" -> psnState()
 		"psn_sign_in" -> psnSignIn()
 		"psn_sign_out" -> { PsnStore.clear(ctx); psnState() }
@@ -406,13 +417,177 @@ class PsrApi(private val home: HomeActivity)
 	}
 
 	// ---- streaming -----------------------------------------------------------
-	private fun progress(step: Int, steps: List<String>, detail: String = "") =
+	private fun progress(step: Int, steps: List<String>, detail: String = "")
+	{
+		if(sessActive)
+		{
+			// Reconnecting: the reconnecting screen says what's happening.
+			watchdog("starting", detail.ifEmpty { steps.getOrElse(step) { "Connecting again" } }, maxOf(1, attempt), 0.0, manual = !lastDrop)
+			return
+		}
 		home.emit(JSONObject().put("type", "progress").put("step", step).put("steps", JSONArray(steps)).put("detail", detail))
+	}
+
+	private fun watchdog(state: String, reason: String, recoveries: Int = 0, retryIn: Double = 0.0, manual: Boolean = false) =
+		home.emit(JSONObject().put("type", "watchdog").put("state", state).put("reason", reason).put("recoveries", recoveries)
+			.put("retry_in", retryIn).put("inbound_kbps", 0).put("manual", manual))
 
 	private fun failed(reason: String)
 	{
 		connecting = false
-		home.emit(JSONObject().put("type", "watchdog").put("state", "failed").put("reason", reason).put("recoveries", 0).put("retry_in", 0).put("inbound_kbps", 0))
+		if(sessActive)
+			return reconnectOrEnd(reason, drop = true, played = false) // a reconnect attempt failed
+		watchdog("failed", reason)
+	}
+
+	// ---- auto bitrate (v1.69, the same rules as Windows: AutoBitrate) ---------
+	private val autoMbps = HashMap<String, Int>() // this stream's rate per route
+	private var sessIndex = -1
+	private var sessAway = false
+
+	private fun bitrateFor(stream: JSONObject, console: JSONObject, away: Boolean): Int
+	{
+		val max = stream.optInt("bitrate_mbps", 30).coerceIn(15, 50)
+		if(!stream.optBoolean("bitrate_auto", true))
+			return max
+		val key = AutoBitrate.learnedKey(away)
+		val learned = console.optInt(key, 0)
+		val cur = AutoBitrate.startMbps(max, autoMbps[key] ?: learned)
+		autoMbps[key] = cur
+		Log.i(TAG, "Auto bitrate: asking for $cur Mbps (${if(away) "away" else "home"}, learned ${if(learned > 0) "$learned Mbps" else "nothing yet"}, at most $max)")
+		return cur
+	}
+
+	private fun learn(key: String, mbps: Int, why: String)
+	{
+		autoMbps[key] = mbps
+		Log.i(TAG, "Auto bitrate: $why")
+		synchronized(lock) {
+			if(sessIndex in 0 until consoles.length())
+			{
+				consoles.getJSONObject(sessIndex).put(key, mbps)
+				save()
+			}
+		}
+	}
+
+	private fun streamMax(): Pair<Int, Boolean> = synchronized(lock) {
+		val st = cfg.getJSONObject("stream")
+		st.optInt("bitrate_mbps", 30).coerceIn(15, 50) to st.optBoolean("bitrate_auto", true)
+	}
+
+	private fun autoAfterDrop()
+	{
+		val (max, auto) = streamMax()
+		val key = AutoBitrate.learnedKey(sessAway)
+		val cur = autoMbps[key] ?: return
+		if(!auto) return
+		val new = AutoBitrate.afterDrop(cur, max)
+		if(new != cur)
+			learn(key, new, "the stream dropped at $cur Mbps: reconnecting at $new Mbps")
+	}
+
+	private fun autoAfterStream()
+	{
+		val (max, auto) = streamMax()
+		val key = AutoBitrate.learnedKey(sessAway)
+		val cur = autoMbps[key] ?: return
+		if(!auto) return
+		val (new, why) = AutoBitrate.afterStream(cur, max, sessPlayedS, sessUnrepaired, sessDrops)
+		if(why.isNotEmpty())
+			learn(key, new, why)
+	}
+
+	// ---- reconnecting (v1.69: as on Windows, the reconnecting screen, not a black stream)
+	@Volatile private var sessActive = false // a stream played and hasn't ended for good
+	@Volatile private var retryNow = false
+	private var sessPlayedS = 0.0
+	private var sessUnrepaired = 0L
+	private var sessDrops = 0
+	private var attempt = 0
+	private var lastDrop = true
+	private val faultTimes = ArrayList<Long>()
+
+	/** A drop, the stream menu's Reconnect, or a reconnect attempt that failed:
+	 *  connect again after the watchdog's back-off, or give up after
+	 *  max_recoveries within recovery_window_s (Settings, as on Windows). */
+	private fun reconnectOrEnd(reason: String, drop: Boolean, played: Boolean)
+	{
+		val wd = synchronized(lock) { cfg.optJSONObject("watchdog") }
+		val max = wd?.optInt("max_recoveries", 3) ?: 3
+		val windowMs = ((wd?.optDouble("recovery_window_s", 120.0) ?: 120.0) * 1000).toLong()
+		val now = android.os.SystemClock.elapsedRealtime()
+		lastDrop = drop
+		var delayMs = 0L
+		if(drop)
+		{
+			faultTimes.removeAll { now - it >= windowMs }
+			if(faultTimes.size >= max)
+				return endSession(reason = "$reason. Gave up after ${faultTimes.size} reconnects.")
+			faultTimes.add(now)
+			attempt = faultTimes.size
+			if(played)
+			{
+				sessDrops++
+				autoAfterDrop() // before connecting again: the reconnect asks for less
+			}
+			delayMs = minOf(8000L, 1000L shl (attempt - 1))
+		}
+		else
+			attempt = 0
+		if(sessAway)
+			delayMs = maxOf(delayMs, PSN_SETTLE_MS)
+		Log.i(TAG, "Reconnecting in ${delayMs / 1000.0} s: $reason")
+		watchdog("recovering", if(drop) reason else "Reconnecting as you asked", attempt, delayMs / 1000.0, manual = !drop)
+		connecting = true
+		retryNow = false
+		val index = sessIndex
+		Thread({
+			val end = android.os.SystemClock.elapsedRealtime() + delayMs
+			while(android.os.SystemClock.elapsedRealtime() < end && !cancelled && !retryNow)
+				Thread.sleep(100)
+			val console = synchronized(lock) { if(index in 0 until consoles.length()) JSONObject(consoles.getJSONObject(index).toString()) else null }
+			if(cancelled || console == null)
+			{
+				connecting = false
+				return@Thread endSession(null)
+			}
+			runConnectGuarded(index, console)
+		}, "psrelay-reconnect").start()
+	}
+
+	/** The stream is over for good: learn from it, and tell the page. */
+	private fun endSession(reason: String?)
+	{
+		connecting = false
+		if(sessActive)
+			autoAfterStream()
+		sessActive = false
+		sessPlayedS = 0.0
+		sessUnrepaired = 0
+		sessDrops = 0
+		attempt = 0
+		faultTimes.clear()
+		if(reason != null)
+			home.emit(JSONObject().put("type", "notice").put("text", reason).put("level", "warn").put("long", true))
+		progress(lastSteps.size - 1, lastSteps)
+		home.emit(JSONObject().put("type", "stream_mode").put("on", true).put("in_app", false))
+		home.emit(JSONObject().put("type", "stream_mode").put("on", false))
+		watchdog("stopped", reason ?: "Stream ended")
+	}
+
+	private fun runConnectGuarded(index: Int, console: JSONObject)
+	{
+		try { runConnect(index, console) }
+		catch(e: Exception) { Log.e(TAG, "connect failed", e); failed("Couldn't connect: ${e.message}") }
+		finally
+		{
+			if(cancelled && !streaming && connecting)
+			{
+				connecting = false
+				if(sessActive) endSession(null)
+			}
+		}
 	}
 
 	private fun connect(index: Int): JSONObject
@@ -428,10 +603,10 @@ class PsrApi(private val home: HomeActivity)
 		}
 		connecting = true
 		cancelled = false
-		Thread({
-			try { runConnect(index, console) }
-			catch(e: Exception) { Log.e(TAG, "connect failed", e); failed("Couldn't connect: ${e.message}") }
-		}, "psrelay-connect").start()
+		sessIndex = index
+		sessActive = false
+		autoMbps.clear()
+		Thread({ runConnectGuarded(index, console) }, "psrelay-connect").start()
 		return ok()
 	}
 
@@ -442,7 +617,8 @@ class PsrApi(private val home: HomeActivity)
 		val nickname = console.optString("nickname")
 		val reg = registered().firstOrNull { it.serverNickname == nickname }
 		val stream = synchronized(lock) { JSONObject(cfg.getJSONObject("stream").toString()) }
-		val profile = videoProfile(stream)
+		val base = videoProfile(stream)
+		val profileFor = { away: Boolean -> base.copy(bitrate = bitrateFor(stream, console, away) * 1000) }
 		val picture = com.metallic.chiaki.stream.PictureSettings.fromStream(stream)
 		progress(0, STEPS)
 		progress(1, STEPS)
@@ -476,7 +652,7 @@ class PsrApi(private val home: HomeActivity)
 			}
 			if(cancelled) return
 			progress(4, STEPS)
-			launch(ConnectInfo(true, host, reg!!.rpRegistKey, reg.rpKey, profile), picture)
+			launch(ConnectInfo(true, host, reg!!.rpRegistKey, reg.rpKey, profileFor(false)), picture)
 			return
 		}
 		// Through PSN, as the Windows engine does it (engine/psrelay_engine.c).
@@ -498,7 +674,7 @@ class PsrApi(private val home: HomeActivity)
 		}
 		if(cancelled) return
 		progress(4, AWAY_STEPS, "Through PSN this can take up to a minute")
-		launch(ConnectInfo(true, host, reg?.rpRegistKey ?: ByteArray(SESSION_KEY_SIZE), reg?.rpKey ?: ByteArray(SESSION_KEY_SIZE), profile,
+		launch(ConnectInfo(true, host, reg?.rpRegistKey ?: ByteArray(SESSION_KEY_SIZE), reg?.rpKey ?: ByteArray(SESSION_KEY_SIZE), profileFor(true),
 			psnToken = acc.accessToken, psnDuid = duid, psnAccountId = acc.accountIdBytes), picture)
 	}
 
@@ -507,27 +683,33 @@ class PsrApi(private val home: HomeActivity)
 	private fun launch(info: ConnectInfo, picture: com.metallic.chiaki.stream.PictureSettings)
 	{
 		lastSteps = if(info.psnToken != null) AWAY_STEPS else STEPS
+		sessAway = info.psnToken != null
 		streaming = true
 		connecting = false
+		if(sessActive)
+			watchdog("streaming", "Streaming") // the reconnecting screen closes; the stream covers it
 		home.runOnUiThread { home.startStream(info, picture) }
 	}
 
 	/** HomeActivity: the stream screen closed. */
-	fun streamEnded(played: Boolean, reason: String?)
+	fun streamEnded(end: StreamEnd)
 	{
 		streaming = false
 		connecting = false
-		if(played)
+		if(end.played)
 		{
-			// As on Windows: "Streaming", stream mode on and off, then stopped.
-			progress(lastSteps.size - 1, lastSteps)
-			home.emit(JSONObject().put("type", "stream_mode").put("on", true).put("in_app", false))
-			home.emit(JSONObject().put("type", "stream_mode").put("on", false))
-			home.emit(JSONObject().put("type", "watchdog").put("state", "stopped").put("reason", "Stream ended").put("recoveries", 0).put("retry_in", 0).put("inbound_kbps", 0))
+			sessActive = true
+			sessPlayedS += end.playedS
+			sessUnrepaired += end.unrepaired
 		}
-		else if(reason != null)
-			failed(reason)
+		// A drop or Reconnect, or a reconnect attempt that never played.
+		if(sessActive && !cancelled && (end.reconnect || (!end.played && end.reason != null)))
+			return reconnectOrEnd(end.reason ?: "The stream dropped", drop = end.drop || !end.played, played = end.played)
+		if(sessActive)
+			return endSession(null)
+		if(end.reason != null)
+			failed(end.reason)
 		else
-			home.emit(JSONObject().put("type", "watchdog").put("state", "stopped").put("reason", "Stream ended").put("recoveries", 0).put("retry_in", 0).put("inbound_kbps", 0))
+			watchdog("stopped", "Stream ended")
 	}
 }

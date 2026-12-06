@@ -42,6 +42,9 @@ class StreamSession(val connectInfo: ConnectInfo, val logManager: LogManager, va
 		}
 	}
 
+	/** PSRelay v1.69: {unrepaired episodes, frames lost, frames shown} of this session. */
+	fun counters(): LongArray = session?.counters() ?: LongArray(3)
+
 	fun shutdown()
 	{
 		session?.stop()

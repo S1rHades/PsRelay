@@ -134,4 +134,4 @@ def test_the_app_reconnects_on_an_auto_refresh():
 
     app = (Path(__file__).resolve().parents[1] / "psrelay" / "ui" / "app.py").read_text(encoding="utf-8")
     i = app.index('if evt.get("type") == "auto_refresh"')
-    assert "self.api.reconnect()" in app[i:i + 300] and "not self.cc_open" in app[i:i + 300]
+    assert "self.api.reconnect(" in app[i:i + 300] and "not self.cc_open" in app[i:i + 300]

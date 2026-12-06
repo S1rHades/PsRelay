@@ -1,0 +1,101 @@
+"""Auto bitrate (v1.69): the rules (core/autobitrate.py), the same on Android
+(AutoBitrate.kt, AutoBitrateTest.kt), and how a stream uses them."""
+
+import re
+from pathlib import Path
+
+from psrelay.core import autobitrate as ab
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_start_uses_the_learned_rate_never_above_the_setting():
+    assert ab.start_mbps(40, 0) == 40
+    assert ab.start_mbps(40, 30) == 30
+    assert ab.start_mbps(25, 35) == 25
+
+
+def test_a_drop_steps_down_to_the_floor():
+    assert ab.after_drop(40, 40) == 35
+    assert ab.after_drop(15, 40) == 15
+
+
+def test_end_of_stream_rules():
+    assert ab.after_stream(40, 40, 600, 6, 0)[0] == 35  # lasting damage
+    assert ab.after_stream(40, 40, 30, 50, 0) == (40, "")  # too short to say
+    assert ab.after_stream(40, 40, 600, 50, 1) == (40, "")  # the drop already stepped down
+    assert ab.after_stream(30, 40, 660, 1, 0)[0] == 35  # long and clean: up
+    assert ab.after_stream(30, 40, 300, 0, 0) == (30, "")  # clean but short
+    assert ab.after_stream(40, 40, 900, 0, 0) == (40, "")  # already at the setting
+
+
+def test_android_uses_the_same_constants():
+    kt = (ROOT / "android/app/src/main/java/com/metallic/chiaki/home/AutoBitrate.kt").read_text(encoding="utf-8")
+    for name, value in (("STEP", ab.STEP), ("FLOOR", ab.FLOOR), ("MIN_PLAYED_S", ab.MIN_PLAYED_S),
+                        ("UP_PLAYED_S", ab.UP_PLAYED_S), ("DOWN_PER_10MIN", ab.DOWN_PER_10MIN)):
+        m = re.search(rf"const val {name} = ([\d.]+)", kt)
+        assert m and float(m.group(1)) == float(value), name
+
+
+def _session(tmp_path, monkeypatch, **console):
+    from psrelay.core import config, runner
+    from psrelay.core.config import AppConfig, Console
+
+    monkeypatch.setattr(config, "app_dir", lambda: tmp_path)
+    cfg = AppConfig()
+    cfg.stream.bitrate_mbps = 40
+    c = Console("PS5", "192.168.1.20", "PS5-1", **console)
+    cfg.consoles = [c]
+    s = runner.StreamSession(cfg, c, lambda e: None)
+    monkeypatch.setattr(s, "_save_quietly", lambda: None)
+    return s, c
+
+
+def test_stream_asks_for_the_learned_rate_and_a_drop_steps_down(tmp_path, monkeypatch):
+    from psrelay.core.watchdog import State, Status
+
+    s, c = _session(tmp_path, monkeypatch, auto_home_mbps=30)
+    assert s._stream().bitrate_mbps == 30
+    assert s.report.settings["bitrate_mbps"] == 30
+    s._on_watchdog(Status(state=State.STREAMING))
+    s._on_watchdog(Status(state=State.RECOVERING, reason="stall"))
+    assert s._stream().bitrate_mbps == 25 and c.auto_home_mbps == 25
+    # A failed connect attempt (never streamed) isn't a drop.
+    s._on_watchdog(Status(state=State.RECOVERING, reason="timeout"))
+    assert s._stream().bitrate_mbps == 25
+
+
+def test_auto_off_asks_for_the_setting(tmp_path, monkeypatch):
+    s, c = _session(tmp_path, monkeypatch, auto_home_mbps=20)
+    s.cfg.stream.bitrate_auto = False
+    assert s._stream().bitrate_mbps == 40
+
+
+def test_control_center_bitrate_restarts_learning(tmp_path, monkeypatch):
+    s, c = _session(tmp_path, monkeypatch, auto_home_mbps=20)
+    assert s._stream().bitrate_mbps == 20
+    s.bitrate_chosen()
+    assert c.auto_home_mbps == 0 and s._stream().bitrate_mbps == 40
+
+
+def test_learned_rates_survive_a_save(tmp_path):
+    from psrelay.core.config import AppConfig, Console
+
+    cfg = AppConfig()
+    cfg.consoles = [Console("PS5", "192.168.1.20", "PS5-1", auto_home_mbps=25, auto_away_mbps=99)]
+    cfg.save(tmp_path / "c.json")
+    back = AppConfig.load(tmp_path / "c.json")
+    assert back.consoles[0].auto_home_mbps == 25 and back.consoles[0].auto_away_mbps == 0  # out of range: unlearned
+    assert back.stream.bitrate_auto is True
+
+
+def test_sharp_becomes_fsr_once(tmp_path):
+    import json
+
+    from psrelay.core.config import AppConfig
+
+    p = tmp_path / "c.json"
+    p.write_text(json.dumps({"config_version": 3, "stream": {"upscale": "sharp"}}))
+    assert AppConfig.load(p).stream.upscale == "fsr"
+    p.write_text(json.dumps({"config_version": 4, "stream": {"upscale": "sharp"}}))
+    assert AppConfig.load(p).stream.upscale == "sharp"  # picked again since: kept

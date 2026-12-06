@@ -32,9 +32,10 @@ int main(void)
      old slideshow hid ~14 of every 15 frames for the whole 2 s). */
   if(hidden < 15 || hidden > 16) return fail("hidden during the first cap only");
   if(shown != 120 - hidden) return fail("past the cap, damaged frames show");
-  /* A keyframe asked for once, before the cap ended the hold (never, before). */
-  if(asks != 1) return fail("one keyframe request in 2 s");
-  if(ask_at < 230 || ask_at > 250) return fail("asked just before the cap");
+  /* A keyframe asked for before the cap ended the hold, and (v1.69) again
+     once the damage has lasted 1.5 s past that request. */
+  if(asks != 2) return fail("two keyframe requests in 2 s");
+  if(ask_at < 1730 || ask_at > 1770) return fail("asked again 1.5 s later");
 
   /* A clean frame ends the episode; new damage starts a new hold. */
   if(hold_decide(&h, false, false, t, F, 250.0, 150.0, 0.0, &ask)) return fail("clean frame shown");
@@ -54,7 +55,14 @@ int main(void)
     hold_decide(&g, true, false, t, F, 250.0, 150.0, t - 100.0, &ask);
     asks_loss += ask;
   }
-  if(asks_loss) return fail("no request mid-loss");
+  if(asks_loss) return fail("no request in the first second mid-loss");
+  /* v1.69: but a loss burst that goes on asks every 1.5 s from 1.5 s in. */
+  for(int i = 60; i < 240; i++, t += F)
+  {
+    hold_decide(&g, true, false, t, F, 250.0, 150.0, t - 100.0, &ask);
+    asks_loss += ask;
+  }
+  if(asks_loss != 2) return fail("lasting loss asks at 1.5 s and 3 s");
 
   /* Strong (cap 500): asks at round trip + 250 = 400 ms, inside the hold. */
   FrameHold s = {0};

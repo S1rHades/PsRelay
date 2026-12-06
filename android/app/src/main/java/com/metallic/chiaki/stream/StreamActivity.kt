@@ -52,6 +52,12 @@ class StreamActivity : AppCompatActivity()
 		const val RESULT_FAILED = RESULT_FIRST_USER
 		const val EXTRA_REASON = "reason"
 		const val EXTRA_PLAYED = "played"
+		// PSRelay v1.69: a drop or the stream menu's Reconnect goes back to the
+		// home screen, which shows the reconnecting screen and connects again.
+		const val RESULT_RECONNECT = RESULT_FIRST_USER + 1
+		const val EXTRA_PLAYED_S = "played_s"
+		const val EXTRA_UNREPAIRED = "unrepaired"
+		const val EXTRA_DROP = "drop"
 		const val EXTRA_FIT = "fit"
 		const val EXTRA_PICTURE = "picture"
 		private const val HIDE_UI_TIMEOUT_MS = 2000L
@@ -223,10 +229,32 @@ class StreamActivity : AppCompatActivity()
 		controlsJob?.cancel()
 	}
 
-	private fun reconnect()
+	private var endReconnect = false
+	private var endDrop = false
+	private var endReason: String? = null
+	private var playStart = 0L
+
+	/** Back to the home screen to connect again: its reconnecting screen shows meanwhile. */
+	private fun reconnect(drop: Boolean, reason: String? = null)
 	{
-		viewModel.session.shutdown()
-		viewModel.session.resume()
+		endReconnect = true
+		endDrop = drop
+		endReason = reason
+		finish()
+	}
+
+	// Every way out of a stream that played reports how it went (auto bitrate).
+	override fun finish()
+	{
+		if(played && ::viewModel.isInitialized)
+		{
+			val c = viewModel.session.counters()
+			val playedS = (android.os.SystemClock.elapsedRealtime() - playStart) / 1000.0
+			setResult(if(endReconnect) RESULT_RECONNECT else RESULT_OK, Intent()
+				.putExtra(EXTRA_PLAYED, true).putExtra(EXTRA_PLAYED_S, playedS).putExtra(EXTRA_UNREPAIRED, c[0])
+				.putExtra(EXTRA_DROP, endDrop).putExtra(EXTRA_REASON, endReason))
+		}
+		super.finish()
 	}
 
 	private val hideSystemUIRunnable = Runnable { hideSystemUI() }
@@ -301,6 +329,7 @@ class StreamActivity : AppCompatActivity()
 		if(state == StreamStateConnected && !played)
 		{
 			played = true
+			playStart = android.os.SystemClock.elapsedRealtime()
 			setResult(RESULT_OK, Intent().putExtra(EXTRA_PLAYED, true))
 		}
 
@@ -314,26 +343,12 @@ class StreamActivity : AppCompatActivity()
 						failToHome(state.reasonString ?: state.reason.toString())
 					else if(state.reason.isError)
 					{
+						// v1.69: a drop mid-stream reconnects by itself, with the home
+						// screen's reconnecting screen (as on Windows), instead of a dialog
+						// over a black picture.
 						dialog?.dismiss()
-						val reasonStr = state.reasonString
-						val dialog = MaterialAlertDialogBuilder(this)
-							.setMessage(getString(R.string.alert_message_session_quit, state.reason.toString())
-									+ (if(reasonStr != null) "\n$reasonStr" else ""))
-							.setPositiveButton(R.string.action_reconnect) { _, _ ->
-								dialog = null
-								reconnect()
-							}
-							.setOnCancelListener {
-								dialog = null
-								finish()
-							}
-							.setNegativeButton(R.string.action_quit_session) { _, _ ->
-								dialog = null
-								finish()
-							}
-							.create()
 						dialogContents = StreamQuitDialog
-						dialog.show()
+						reconnect(true, state.reasonString ?: state.reason.toString())
 					}
 					else
 						finish()
@@ -465,7 +480,7 @@ class StreamActivity : AppCompatActivity()
 			when(menu.choose(position))
 			{
 				StreamMenu.Choice.BACK_TO_GAME -> dialog.dismiss()
-				StreamMenu.Choice.RECONNECT -> { dialog.dismiss(); reconnect() }
+				StreamMenu.Choice.RECONNECT -> { dialog.dismiss(); reconnect(false) }
 				StreamMenu.Choice.END_STREAM -> { dialog.dismiss(); finish() }
 				StreamMenu.Choice.ARMED -> {}
 			}

@@ -337,3 +337,36 @@ def test_psn_failure_names_the_step_and_libchiakis_error():
         assert step in t
     assert "psrelay_last_error(detail, sizeof(detail));" in t
     assert "level == CHIAKI_LOG_ERROR" in read(SRC / "cpp" / "log.c")
+
+
+# ---- v1.69 ------------------------------------------------------------------
+def test_android_drops_reconnect_through_the_reconnecting_screen():
+    act = (KT / "stream/StreamActivity.kt").read_text(encoding="utf-8")
+    api = (KT / "home/PsrApi.kt").read_text(encoding="utf-8")
+    # No dialog over a black stream: back to the home screen, which reconnects.
+    assert "reconnect(true, state.reasonString" in act and "R.string.action_reconnect" not in act
+    assert "RESULT_RECONNECT" in act and "override fun finish()" in act and "EXTRA_UNREPAIRED, c[0]" in act
+    assert 'watchdog("recovering"' in api and 'watchdog("streaming"' in api
+    assert "max_recoveries" in api and "recovery_window_s" in api and "PSN_SETTLE_MS" in api
+    assert '"retry_now" -> { retryNow = true; true }' in api
+
+
+def test_android_auto_bitrate_uses_native_counters_and_learns_per_route():
+    api = (KT / "home/PsrApi.kt").read_text(encoding="utf-8")
+    jni = (SRC / "cpp" / "chiaki-jni.c").read_text(encoding="utf-8")
+    dec = (SRC / "cpp" / "video-decoder.c").read_text(encoding="utf-8")
+    assert "JNI_FCN(sessionCounters)" in jni and "android_chiaki_video_decoder_counters" in dec
+    assert "AutoBitrate.afterDrop" in api and "AutoBitrate.afterStream" in api and "AutoBitrate.startMbps" in api
+    assert "profileFor(false)" in api and "profileFor(true)" in api
+
+
+def test_android_logs_are_capped():
+    log = (SRC / "cpp" / "log.c").read_text(encoding="utf-8")
+    mgr = (KT / "common/LogManager.kt").read_text(encoding="utf-8")
+    assert "LOG_MAX_BYTES (16L * 1024 * 1024)" in log and "more like:" in log and "LOG_BURST 5" in log
+    assert "maxTotalBytes = 40L * 1024 * 1024" in mgr
+
+
+def test_tv_keeps_standard_scaling_by_default_until_fsr_is_seen_on_a_shield():
+    api = (KT / "home/PsrApi.kt").read_text(encoding="utf-8")
+    assert 'it.optJSONObject("stream")?.put("upscale", "sharp")' in api
