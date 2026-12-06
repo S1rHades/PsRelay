@@ -185,10 +185,11 @@
     { pc: true, key: "overlay", label: "Performance overlay", help: "Live numbers in the corner of the stream. Also in the Control Center.", kind: "seg", options: [["off", "Off"], ["top", "Top line"], ["side", "Side"]] },
     { kind: "header", label: "Sound" },
     { pc: true, key: "volume", label: "Volume", help: "The stream's sound on this PC. Also in the Control Center, while you play.", kind: "range", min: 0, max: 100, step: 5, fmt: (v) => `${v}%` },
-    { pc: true, kind: "expander", key: "more", label: "More streaming options", help: "Frame pacing and thread priority, for troubleshooting." },
+    { pc: true, kind: "expander", key: "more", label: "More streaming options", help: "Frame pacing, thread priority and the latency test, for troubleshooting." },
     { pc: true, key: "resolution", label: "Ask the PS5 for", help: "Asks the PS5 itself to send 1440p or 4K (at home only: through PSN it refuses, and PSRelay uses 1080p).", kind: "seg", options: [[720, "720p"], [1080, "1080p"], [1440, "1440p"], [2160, "4K"]], adv: true },
     { pc: true, key: "pacing", label: "Frame pacing", help: "Adaptive evens out an uneven network with a little buffering. Only used in Smooth mode.", kind: "seg", options: [["adaptive", "Adaptive"], ["low_latency", "Off"]], adv: true },
     { pc: true, key: "boost", label: "Priority boost", help: "Game priority for the stream's threads. Leave on unless another program misbehaves.", kind: "seg", options: [[false, "Off"], [true, "On"]], adv: true },
+    { pc: true, key: "latency_test", label: "Latency test", help: "For measuring lag: a square in the corner of the stream lights while you hold a button, PSRelay times each press until the PS5's answer is on screen, and saves per-frame timings with the logs. Leave off to play.", kind: "seg", options: [[false, "Off"], [true, "On"]], adv: true },
   ];
   const ADV_ROWS = [
     { group: "root", key: "lan_search", label: "Look for consoles on this network", help: "PSRelay sends a short discovery message to the devices on your home network to find PS5s, the way Sony's Remote Play app does. Nothing leaves your network. Off: only consoles you add, and PSN.", kind: "seg", options: [["no", "Off"], ["yes", "On"]] },

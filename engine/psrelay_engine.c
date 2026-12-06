@@ -16,6 +16,8 @@
 // stdin (never on the command line), and frames the window into its own
 // (psrelay/core/embed.py). Status goes to stdout, one line per event:
 //   READY  CONNECTED  FIRST_FRAME  STATS fps=.. decode=hw|sw  QUIT <code> <text>
+//   LATENCY n=.. total=p50/p95/max net=.. ... (every 5 s, see latency.h)
+//   LATTEST press_to_frame_ms=.. press_to_screen_ms=.. (latency test mode)
 //
 // Test mode (CI): --test-file <annexb> --test-codec h264|h265 --test-frames N
 // --test-dump out.ppm plays a local stream through the same decode/present
@@ -59,10 +61,13 @@
 #define SDL_MAIN_HANDLED
 #include <SDL.h>
 #include "cc_layout.h"
+#include "latency.h"
+#include <chiaki/time.h>
 
 // Set in PSRelay's libchiaki patches (scripts/patch_libchiaki.py).
 extern int psrelay_launch_rtt_ms;
 extern int psrelay_start_bitrate;
+extern volatile uint64_t psrelay_frame_first_us; // when the frame being built got its first packet (videoreceiver.c)
 
 // ---------------------------------------------------------------------------
 // Configuration (key=value lines on stdin; test mode uses the command line)
@@ -94,6 +99,11 @@ typedef struct {
 	bool present_immediate; // latency: present at once (may tear) instead of mailbox
 	bool boost; // latency: Windows' "Games" scheduling (MMCSS) for the engine's threads
 	int overlay; // performance strip: 0 off, 1 top (horizontal), 2 left (vertical)
+	// Latency test (v1.71, Settings > More streaming options): a marker that
+	// lights while a button is held, button-to-picture timing (latency.h) and
+	// a per-frame CSV in PSRelay's logs folder (latency_csv, set by PSRelay).
+	bool latency_test;
+	char latency_csv[520];
 	// Experiments (hidden settings, off by default): what the PS5 is told at
 	// the start, which may set how high it lets the bitrate go.
 	int exp_launch_rtt_ms;   // RTT in the launch spec instead of the measured one (0: measured)
@@ -206,6 +216,8 @@ static void read_stdin_config(void)
 		else if(!strcmp(k, "boost")) cfg.boost = atoi(v) != 0;
 		else if(!strcmp(k, "menu_hold_ms")) cfg.menu_hold_ms = atoi(v);
 		else if(!strcmp(k, "overlay")) cfg.overlay = atoi(v);
+		else if(!strcmp(k, "latency_test")) cfg.latency_test = atoi(v) != 0;
+		else if(!strcmp(k, "latency_csv")) snprintf(cfg.latency_csv, sizeof(cfg.latency_csv), "%s", v);
 		else if(!strcmp(k, "cc_console")) snprintf(cfg.cc_console, sizeof(cfg.cc_console), "%s", v);
 		else if(!strcmp(k, "cc_route")) snprintf(cfg.cc_route, sizeof(cfg.cc_route), "%s", v);
 		else if(!strcmp(k, "cc_band")) snprintf(cfg.cc_band, sizeof(cfg.cc_band), "%s", v);
@@ -363,7 +375,7 @@ static int total_lost;
 // picture stays up until it arrives.
 #define DECODE_BACKLOG 6
 #define DECODE_LATE_MS 250.0
-typedef struct { uint8_t *data; size_t size; int32_t lost; bool recovered; double arrived_ms; } QueuedFrame;
+typedef struct { uint8_t *data; size_t size; int32_t lost; bool recovered; double arrived_ms, first_ms; } QueuedFrame;
 static QueuedFrame dq[DECODE_QUEUE];
 static int dq_head, dq_len;
 static SRWLOCK dq_lock = SRWLOCK_INIT;
@@ -375,6 +387,13 @@ static atomic_int net_lost, local_dropped; // frames lost on the network / dropp
 // mailbox mode) and the screen always gets the latest picture.
 static ChiakiFfmpegFrame latest;
 static double latest_arrived_ms; // when the newest picture's data arrived from the network
+static LatTimes latest_lat;      // its latency timestamps so far (latest_lock)
+// Latency test: the last button press sent to the PS5 (input thread -> decode
+// thread, µs on now_ms()'s clock), and whether a button is held (the marker).
+static atomic_llong lat_press_us;
+static atomic_bool lat_held;
+static void lat_csv_press(double t);
+static void lat_csv_frame(const LatTimes *t, bool shown);
 // Damaged pictures (v1.41). A frame is damaged when FFmpeg had to decode it
 // against a picture it never got ("Could not find ref with POC", "reference
 // picture missing", ...: logged while that frame decodes, on the decode
@@ -780,6 +799,18 @@ static bool hint_built;
 static wchar_t note_text[200];
 static SRWLOCK note_lock = SRWLOCK_INIT;
 static atomic_bool note_new;
+// Latency test (v1.71): a square in the bottom-right corner, white while any
+// controller button is held (drawn with the next frame), dark otherwise, and
+// above it the last button-to-picture result. Filmed in slow motion next to
+// the controller, it splits glass-to-glass latency into this PC's part (thumb
+// -> square) and the stream's (square -> the PS5's reaction): see
+// docs/latency-test.md.
+static wchar_t lat_text[256] = L"Latency test   \u00B7   on the PS5 home screen, press left or right on the D-pad";
+static SRWLOCK lat_text_lock = SRWLOCK_INIT;
+static atomic_bool lat_text_new = true;
+static pl_tex lat_text_tex, lat_on_tex, lat_off_tex;
+static int lat_text_w, lat_text_h;
+static double present_submitted_ms; // present(): when drawing was handed to the GPU
 
 // Render thread, once a second.
 static void strip_set(double fps, double mbps, double rtt, int net, int local, double draw, bool hw)
@@ -2329,9 +2360,65 @@ static bool present(AVFrame *f)
 		pl_rect2df_aspect_copy(&target.crop, &img.crop, 0.0f);
 	// The performance strip (top-left corner) and the Control Center hint
 	// (bottom centre), blended into the picture; not while the menu is up.
-	struct pl_overlay_part ov_parts[2];
-	struct pl_overlay ovs[2];
+	struct pl_overlay_part ov_parts[4];
+	struct pl_overlay ovs[4];
 	int nov = 0;
+	if(cfg.latency_test && !nav_mode)
+	{
+		if(!lat_on_tex)
+		{
+			pl_fmt fmt = pl_find_named_fmt(gpu, "rgba8");
+			static uint8_t on[4 * 4 * 4], off[4 * 4 * 4];
+			for(int i = 0; i < 16; i++)
+			{
+				memcpy(on + i * 4, (uint8_t[4]){255, 255, 255, 255}, 4);
+				memcpy(off + i * 4, (uint8_t[4]){12, 12, 16, 255}, 4);
+			}
+			if(fmt)
+			{
+				lat_on_tex = pl_tex_create(gpu, pl_tex_params(.w = 4, .h = 4, .format = fmt, .sampleable = true, .initial_data = on));
+				lat_off_tex = pl_tex_create(gpu, pl_tex_params(.w = 4, .h = 4, .format = fmt, .sampleable = true, .initial_data = off));
+			}
+		}
+		if(atomic_exchange(&lat_text_new, false))
+		{
+			static HFONT f;
+			if(!f)
+				f = CreateFontW(-20, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+						CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+			wchar_t text[256];
+			AcquireSRWLockShared(&lat_text_lock);
+			wcscpy(text, lat_text);
+			ReleaseSRWLockShared(&lat_text_lock);
+			if(f)
+				text_texture(gpu, text, f, 14, 6, 220, &lat_text_tex, &lat_text_w, &lat_text_h);
+		}
+		pl_tex sq = lat_held ? lat_on_tex : lat_off_tex;
+		float s = 96, x1 = target.crop.x1 - 16, y1 = target.crop.y1 - 16;
+		if(sq)
+		{
+			ov_parts[nov] = (struct pl_overlay_part) { .src = {0, 0, 4, 4}, .dst = {x1 - s, y1 - s, x1, y1} };
+			ovs[nov] = (struct pl_overlay) {
+				.tex = sq, .mode = PL_OVERLAY_NORMAL, .coords = PL_OVERLAY_COORDS_DST_FRAME,
+				.repr = pl_color_repr_rgb, .color = pl_color_space_srgb, .parts = &ov_parts[nov], .num_parts = 1,
+			};
+			nov++;
+		}
+		if(lat_text_tex && lat_text_w > 0)
+		{
+			float y0 = y1 - s - 10 - lat_text_h;
+			ov_parts[nov] = (struct pl_overlay_part) {
+				.src = {0, 0, (float)lat_text_w, (float)lat_text_h},
+				.dst = {x1 - lat_text_w, y0, x1, y0 + lat_text_h},
+			};
+			ovs[nov] = (struct pl_overlay) {
+				.tex = lat_text_tex, .mode = PL_OVERLAY_NORMAL, .coords = PL_OVERLAY_COORDS_DST_FRAME,
+				.repr = pl_color_repr_rgb, .color = pl_color_space_srgb, .parts = &ov_parts[nov], .num_parts = 1,
+			};
+			ovs[nov].repr.alpha = PL_ALPHA_INDEPENDENT;
+			nov++;
+		}
+	}
 	if(strip_mode && !nav_mode)
 	{
 		strip_refresh(gpu);
@@ -2462,6 +2549,7 @@ static bool present(AVFrame *f)
 		render_failures++;
 		pl_render_image(renderer, &img, &target, &pl_render_fast_params);
 	}
+	present_submitted_ms = now_ms();
 	pl_swapchain_submit_frame(swapchain);
 	pl_swapchain_swap_buffers(swapchain);
 	pl_unmap_avframe(gpu, &img);
@@ -2559,6 +2647,7 @@ static void boost_once(const char *what)
 }
 
 static double taken_arrived_ms; // render thread: arrival time of the picture it holds
+static LatTimes taken_lat;      // render thread: its latency timestamps
 
 static ChiakiFfmpegFrame take_latest(void)
 {
@@ -2568,10 +2657,37 @@ static ChiakiFfmpegFrame take_latest(void)
 	{
 		taken_arrived_ms = latest_arrived_ms;
 		taken_damaged = latest_damaged;
+		taken_lat = latest_lat;
+		taken_lat.taken = now_ms();
 	}
 	latest.frame = NULL;
 	ReleaseSRWLockExclusive(&latest_lock);
 	return fr;
+}
+
+// The 5 s latency line (render thread): median / 95th percentile / worst per stage.
+static void lat_say(LatWindow *w)
+{
+	char buf[640];
+	if(lat_format(w, buf, sizeof(buf), NULL) > 0)
+		say("LATENCY %s", buf);
+}
+
+// Latency test: a picture that answers a button press reached the screen.
+static void lat_test_result(const LatTimes *t)
+{
+	double to_frame = t->first - t->press, to_screen = t->presented - t->press, pc = t->presented - t->first;
+	say("LATTEST press_to_frame_ms=%.1f press_to_screen_ms=%.1f pc_ms=%.1f bytes=%u", to_frame, to_screen, pc, t->bytes);
+	static int results;
+	static double sum;
+	results++;
+	sum += to_screen;
+	AcquireSRWLockExclusive(&lat_text_lock);
+	_snwprintf(lat_text, 255, L"Latency test   \u00B7   press \u2192 picture %.0f ms   (PS5 + network %.0f, this PC %.0f)   \u00B7   average %.0f ms over %d",
+			to_screen, to_frame, pc, sum / results, results);
+	lat_text[255] = 0;
+	ReleaseSRWLockExclusive(&lat_text_lock);
+	lat_text_new = true;
 }
 
 static DWORD WINAPI render_thread(LPVOID arg)
@@ -2587,7 +2703,9 @@ static DWORD WINAPI render_thread(LPVOID arg)
 	// The first frames after a start or a swapchain rebuild wait for the
 	// console's keyframe and the swapchain: hundreds of ms that say nothing
 	// about steady latency (v1.29 showed pc_ms=432 before the first picture).
-	int settle = 30;
+	// (The self-test plays only a few frames: it counts them all.)
+	int settle = cfg.test_file ? 0 : 30;
+	static LatWindow latw; // per-frame latency breakdown, 5 s at a time (latency.h)
 	while(running)
 	{
 		WaitForSingleObject(frame_event, 100);
@@ -2724,8 +2842,11 @@ static DWORD WINAPI render_thread(LPVOID arg)
 			av_frame_free(&fr.frame);
 			continue;
 		}
+		taken_lat.present = now_ms();
 		bool shown = present(fr.frame);
 		last_present = now_ms();
+		taken_lat.submitted = present_submitted_ms;
+		taken_lat.presented = last_present;
 		last_due = due;
 		// The swapchain keeps giving no image while the window is on screen:
 		// nothing reaches the display (a black or frozen stream while frames
@@ -2762,8 +2883,18 @@ static DWORD WINAPI render_thread(LPVOID arg)
 			double pc = last_present - taken_arrived_ms;
 			if(settle > 0)
 				settle--;
-			else if(taken_arrived_ms > 0 && pc >= 0 && pc < 1000)
-				pc_ms_avg = pc_ms_avg ? pc_ms_avg * 0.95 + pc * 0.05 : pc;
+			else
+			{
+				if(taken_arrived_ms > 0 && pc >= 0 && pc < 1000)
+					pc_ms_avg = pc_ms_avg ? pc_ms_avg * 0.95 + pc * 0.05 : pc;
+				lat_add(&latw, &taken_lat);
+			}
+			if(cfg.latency_test)
+			{
+				lat_csv_frame(&taken_lat, true);
+				if(taken_lat.press > 0)
+					lat_test_result(&taken_lat);
+			}
 		}
 		else
 			unshown++;
@@ -2888,6 +3019,7 @@ static DWORD WINAPI render_thread(LPVOID arg)
 					jitter, waits ? wait_sum / waits : 0.0, (int)fec_failures, (int)frames_hidden, draw_ms, upscale_level, map_failures + render_failures, (int)superseded, unshown, decode_ms_avg, pc_ms_avg, (long)audio_underruns, (long)audio_dropped, audio_queue_ms_avg, (int)strip_mode, nav_mode ? 1 : 0, up_used, ps_target_kbps(), (long)audio_target_now,
 					(long)InterlockedExchange(&audio_gap_max_ms, 0), (long)InterlockedExchange(&audio_q_min_ms, -1), (long)psrelay_audio_concealed, (long)psrelay_audio_late,
 					(unsigned long long)(session_running ? session.stream_connection.takion.psrelay_video_late : 0), session_running ? session.rtt_us / 1000.0 : 0.0, (long)psrelay_loss_held, (long)psrelay_loss_reported);
+			lat_say(&latw);
 			count = 0;
 			waits = 0;
 			wait_sum = 0;
@@ -2897,6 +3029,7 @@ static DWORD WINAPI render_thread(LPVOID arg)
 			cc_set_open(true);
 		if(cfg.test_frames && n >= cfg.test_frames)
 		{
+			lat_say(&latw);
 			bool ok = !cfg.test_dump || dump_frame(fr.frame, cfg.test_dump);
 			if(cfg.test_cc)
 				ok = ok && cc_dump(cfg.test_cc);
@@ -2908,6 +3041,139 @@ static DWORD WINAPI render_thread(LPVOID arg)
 		av_frame_free(&fr.frame);
 	}
 	return 0;
+}
+
+// ---------------------------------------------------------------------------
+// Latency test: per-frame CSV (v1.71). Rows go into a ring under a lock (a
+// few hundred bytes a frame, no I/O on the stream's threads); a low-priority
+// thread writes them out once a second, so a crash loses at most a second.
+//   kind,t_s,net,queue,decode,wait,pace,draw,swap,total,bytes,press_to_frame,press_to_screen
+// kind: frame (shown), superseded (decoded but replaced before it was
+// shown), press (a button sent to the PS5). Times in ms, t_s since the
+// first row.
+// ---------------------------------------------------------------------------
+typedef struct { char kind; double t; float st[LAT_STAGES]; uint32_t bytes; float to_frame, to_screen; } LatRow;
+#define LAT_ROWS 8192
+static LatRow lat_rows[LAT_ROWS];
+static int lat_row_head, lat_row_len, lat_row_lost;
+static SRWLOCK lat_row_lock = SRWLOCK_INIT;
+static HANDLE lat_writer;
+static atomic_bool lat_writer_stop; // set once the picture threads have finished
+
+static void lat_row_push(const LatRow *r)
+{
+	AcquireSRWLockExclusive(&lat_row_lock);
+	if(lat_row_len < LAT_ROWS)
+	{
+		lat_rows[(lat_row_head + lat_row_len) % LAT_ROWS] = *r;
+		lat_row_len++;
+	}
+	else
+		lat_row_lost++;
+	ReleaseSRWLockExclusive(&lat_row_lock);
+}
+
+static void lat_csv_press(double t)
+{
+	if(!lat_writer)
+		return;
+	LatRow r = { .kind = 'p', .t = t };
+	lat_row_push(&r);
+}
+
+static void lat_csv_frame(const LatTimes *t, bool shown)
+{
+	if(!lat_writer)
+		return;
+	LatRow r = { .kind = shown ? 'f' : 's', .t = t->first, .bytes = t->bytes };
+	if(shown)
+		lat_stages(t, r.st); // (all zero if they don't make sense)
+	else
+	{
+		r.st[LAT_NET] = (float)(t->complete - t->first);
+		r.st[LAT_QUEUE] = (float)(t->dec_start - t->complete);
+		r.st[LAT_DECODE] = (float)(t->decoded - t->dec_start);
+	}
+	if(shown && t->press > 0)
+	{
+		r.to_frame = (float)(t->first - t->press);
+		r.to_screen = (float)(t->presented - t->press);
+	}
+	lat_row_push(&r);
+}
+
+static DWORD WINAPI lat_writer_thread(LPVOID arg)
+{
+	FILE *fp = (FILE *)arg;
+	static LatRow batch[LAT_ROWS];
+	double t0 = 0;
+	int lost_written = 0;
+	fprintf(fp, "kind,t_s,net,queue,decode,wait,pace,draw,swap,total,bytes,press_to_frame,press_to_screen\n");
+	for(;;)
+	{
+		bool last = lat_writer_stop;
+		AcquireSRWLockExclusive(&lat_row_lock);
+		int n = lat_row_len;
+		for(int i = 0; i < n; i++)
+			batch[i] = lat_rows[(lat_row_head + i) % LAT_ROWS];
+		lat_row_head = (lat_row_head + n) % LAT_ROWS;
+		lat_row_len = 0;
+		int lost = lat_row_lost;
+		ReleaseSRWLockExclusive(&lat_row_lock);
+		for(int i = 0; i < n; i++)
+		{
+			const LatRow *r = &batch[i];
+			if(!t0)
+				t0 = r->t;
+			const char *kind = r->kind == 'f' ? "frame" : r->kind == 's' ? "superseded" : "press";
+			if(r->kind == 'p')
+				fprintf(fp, "%s,%.4f,,,,,,,,,,,\n", kind, (r->t - t0) / 1000.0);
+			else
+			{
+				fprintf(fp, "%s,%.4f", kind, (r->t - t0) / 1000.0);
+				for(int k = 0; k < LAT_STAGES; k++)
+					fprintf(fp, ",%.2f", r->st[k]);
+				fprintf(fp, ",%u,", r->bytes);
+				if(r->to_screen > 0)
+					fprintf(fp, "%.1f,%.1f", r->to_frame, r->to_screen);
+				else
+					fputc(',', fp);
+				fputc('\n', fp);
+			}
+		}
+		if(lost > lost_written)
+		{
+			fprintf(fp, "# %d rows not written (the writer fell behind)\n", lost - lost_written);
+			lost_written = lost;
+		}
+		fflush(fp);
+		if(last)
+			break;
+		for(int i = 0; i < 20 && !lat_writer_stop; i++)
+			Sleep(50);
+	}
+	fclose(fp);
+	return 0;
+}
+
+static void lat_csv_start(void)
+{
+	if(!cfg.latency_test || !cfg.latency_csv[0])
+		return;
+	FILE *fp = fopen(cfg.latency_csv, "w");
+	if(!fp)
+	{
+		fprintf(stderr, "[psrelay] latency test: couldn't write %s\n", cfg.latency_csv);
+		return;
+	}
+	lat_writer = CreateThread(NULL, 0, lat_writer_thread, fp, 0, NULL);
+	if(lat_writer)
+	{
+		SetThreadPriority(lat_writer, THREAD_PRIORITY_BELOW_NORMAL);
+		fprintf(stderr, "[psrelay] latency test: per-frame timings to %s\n", cfg.latency_csv);
+	}
+	else
+		fclose(fp);
 }
 
 // ---------------------------------------------------------------------------
@@ -3576,8 +3842,21 @@ static DWORD WINAPI input_thread(LPVOID arg)
 					chiaki_session_set_controller_state(&session, &idle);
 				}
 				else
+				{
 					chiaki_session_set_controller_state(&session, &pad_state);
+					// Latency test: a button newly down, as it leaves for the PS5
+					// (not Options or PS: they open menus, not move a focus).
+					uint32_t pressed = pad_state.buttons & ~before & ~(uint32_t)(CHIAKI_CONTROLLER_BUTTON_OPTIONS | CHIAKI_CONTROLLER_BUTTON_PS);
+					if(cfg.latency_test && pressed)
+					{
+						double t = now_ms();
+						lat_press_us = (long long)(t * 1000.0);
+						lat_csv_press(t);
+					}
+				}
 			}
+			if(cfg.latency_test)
+				lat_held = !nav_mode && pad_state.buttons != 0;
 		}
 		int l = atomic_exchange(&rumble_left, -1), r = atomic_exchange(&rumble_right, -1);
 		if(l >= 0 || r >= 0)
@@ -3752,7 +4031,13 @@ static bool video_sample_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost, 
 		}
 		fprintf(stderr, "[psrelay] decoding fell behind: dropped %d waiting frames, asking for a keyframe\n", n);
 	}
-	dq[(dq_head + dq_len) % DECODE_QUEUE] = (QueuedFrame){ copy, buf_size, frames_lost, frame_recovered, now_ms() };
+	// When the frame's first packet came out of libchiaki's reorder queue
+	// (patched videoreceiver.c, same thread, same clock): network assembly time.
+	double done = now_ms(), first = done;
+	uint64_t first_us = psrelay_frame_first_us, now_us = chiaki_time_now_monotonic_us();
+	if(first_us && now_us >= first_us && now_us - first_us < 2000000)
+		first = done - (double)(now_us - first_us) / 1000.0;
+	dq[(dq_head + dq_len) % DECODE_QUEUE] = (QueuedFrame){ copy, buf_size, frames_lost, frame_recovered, done, first };
 	dq_len++;
 	ReleaseSRWLockExclusive(&dq_lock);
 	WakeConditionVariable(&dq_cond);
@@ -3798,6 +4083,11 @@ static DWORD WINAPI decode_thread(LPVOID arg)
 		}
 		if(atomic_exchange(&want_idr, false) && session_running)
 			request_idr_limited();
+		static LatProbe probe; // latency test: button -> bigger frame (latency.h)
+		long long press_us = atomic_exchange(&lat_press_us, 0);
+		if(press_us)
+			lat_probe_press(&probe, (double)press_us / 1000.0);
+		double dec_start = now_ms();
 		decode_damage = false;
 		bool ok = chiaki_ffmpeg_decoder_video_sample_cb(f.data, f.size, f.lost, f.recovered, &decoder);
 		free(f.data);
@@ -3811,18 +4101,27 @@ static DWORD WINAPI decode_thread(LPVOID arg)
 			local_dropped += dropped - (f.lost > 0 ? f.lost : 0);
 		if(fr.frame)
 		{
-			double decoded = now_ms() - f.arrived_ms;
+			double decoded_at = now_ms(), decoded = decoded_at - f.arrived_ms;
 			decode_ms_avg = decode_ms_avg ? decode_ms_avg * 0.95 + decoded * 0.05 : decoded;
+			bool damaged = atomic_exchange(&decode_damage, false) || fr.recovered
+					|| (fr.frame->decode_error_flags != 0) || (fr.frame->flags & AV_FRAME_FLAG_CORRUPT);
+			double answers = cfg.latency_test ? lat_probe_frame(&probe, f.first_ms, (double)f.size, is_keyframe(fr.frame), damaged, decoded_at) : 0;
+			LatTimes lt = { .first = f.first_ms, .complete = f.arrived_ms, .dec_start = dec_start, .decoded = decoded_at,
+					.bytes = (uint32_t)f.size, .press = answers };
 			AcquireSRWLockExclusive(&latest_lock);
 			if(latest.frame)
 			{
 				av_frame_free(&latest.frame);
 				superseded++;
+				if(cfg.latency_test)
+					lat_csv_frame(&latest_lat, false);
+				if(!lt.press && latest_lat.press) // the newer picture shows the reaction too
+					lt.press = latest_lat.press;
 			}
 			latest = fr;
 			latest_arrived_ms = f.arrived_ms;
-			latest_damaged = atomic_exchange(&decode_damage, false) || fr.recovered
-					|| (fr.frame->decode_error_flags != 0) || (fr.frame->flags & AV_FRAME_FLAG_CORRUPT);
+			latest_lat = lt;
+			latest_damaged = damaged;
 			ReleaseSRWLockExclusive(&latest_lock);
 			SetEvent(frame_event);
 		}
@@ -4184,6 +4483,8 @@ int main(int argc, char **argv)
 		else if(!strcmp(a, "--test-window") && v) { sscanf(v, "%dx%d", &test_w, &test_h); i++; }
 		else if(!strcmp(a, "--decoder") && v) { snprintf(cfg.decoder, sizeof(cfg.decoder), "%s", v); i++; }
 		else if(!strcmp(a, "--test-input")) return test_input();
+		else if(!strcmp(a, "--latency-test")) cfg.latency_test = true;
+		else if(!strcmp(a, "--latency-csv") && v) { snprintf(cfg.latency_csv, sizeof(cfg.latency_csv), "%s", v); i++; }
 		else if(!strcmp(a, "--version")) { say("psrelay-engine 1 (libchiaki, FFmpeg %s, libplacebo %d)", av_version_info(), PL_API_VER); return 0; }
 	}
 	if(!test)
@@ -4221,6 +4522,9 @@ int main(int argc, char **argv)
 		return 1;
 	}
 	say("READY decode=%s", hw_decode ? "hw" : "sw");
+	lat_csv_start();
+	if(cfg.latency_test)
+		fprintf(stderr, "[psrelay] latency test on: press marker, button-to-picture timing\n");
 
 	HANDLE rt = CreateThread(NULL, 0, render_thread, NULL, 0, NULL);
 	HANDLE dt = CreateThread(NULL, 0, decode_thread, NULL, 0, NULL);
@@ -4273,6 +4577,11 @@ int main(int argc, char **argv)
 	}
 	if(session_done)
 		SetEvent(session_done); // sound can close now
+	if(lat_writer)
+	{
+		lat_writer_stop = true; // the picture threads are done: write the last rows
+		WaitForSingleObject(lat_writer, 3000);
+	}
 	if(it)
 		WaitForSingleObject(it, 2000);
 	if(stuck)
@@ -4298,6 +4607,9 @@ int main(int argc, char **argv)
 	pl_tex_destroy(vk->gpu, &strip_tex);
 	pl_tex_destroy(vk->gpu, &cc_tex);
 	pl_tex_destroy(vk->gpu, &hint_tex);
+	pl_tex_destroy(vk->gpu, &lat_text_tex);
+	pl_tex_destroy(vk->gpu, &lat_on_tex);
+	pl_tex_destroy(vk->gpu, &lat_off_tex);
 	pl_mpv_user_shader_destroy(&rcas_hook);
 	pl_mpv_user_shader_destroy(&easu_hook);
 	pl_renderer_destroy(&renderer);

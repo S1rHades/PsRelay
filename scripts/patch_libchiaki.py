@@ -1007,6 +1007,31 @@ def patch_congestion(src: Path) -> None:
     print("libchiaki: only lasting loss is reported to the PS5, never below 30% of the asked bitrate")
 
 
+# Latency (v1.71): when each video frame's first packet came out of the reorder
+# queue, so the engine can split "network" time (first packet -> frame
+# assembled) from what happens on this PC. Read by the engine's
+# video_sample_cb, which libchiaki calls on this same thread before the next
+# frame's first packet can overwrite it (the flush happens before alloc).
+LAT_DECL_OLD = "static ChiakiErrorCode chiaki_video_receiver_flush_frame(ChiakiVideoReceiver *video_receiver);\n"
+LAT_DECL_NEW = (LAT_DECL_OLD +
+                "volatile uint64_t psrelay_frame_first_us; /* PSRelay: first packet of the frame being built */\n")
+LAT_STAMP_OLD = ("\t\tvideo_receiver->frame_index_cur = frame_index;\n"
+                 "\t\terr = chiaki_frame_processor_alloc_frame(&video_receiver->frame_processor, packet);\n")
+LAT_STAMP_NEW = ("\t\tvideo_receiver->frame_index_cur = frame_index;\n"
+                 "\t\tpsrelay_frame_first_us = chiaki_time_now_monotonic_us(); /* PSRelay: latency */\n"
+                 "\t\terr = chiaki_frame_processor_alloc_frame(&video_receiver->frame_processor, packet);\n")
+
+
+def patch_latency(src: Path) -> None:
+    v = src / "lib" / "src" / "videoreceiver.c"
+    if "psrelay_frame_first_us" in v.read_text(encoding="utf-8"):
+        print("frame timing already patched")
+        return
+    _replace_once(v, LAT_DECL_OLD, LAT_DECL_NEW, "video receiver frame timing declaration")
+    _replace_once(v, LAT_STAMP_OLD, LAT_STAMP_NEW, "video receiver first-packet stamp")
+    print("libchiaki: each video frame's first packet is timed (latency breakdown)")
+
+
 if __name__ == "__main__":
     patch_audio(Path(sys.argv[1]))
     patch_quality(Path(sys.argv[1]))
@@ -1026,3 +1051,4 @@ if __name__ == "__main__":
     patch_psn_wait(Path(sys.argv[1]))
     patch_android_psn(Path(sys.argv[1]))
     patch_congestion(Path(sys.argv[1]))
+    patch_latency(Path(sys.argv[1]))  # after patch_video (same file)
