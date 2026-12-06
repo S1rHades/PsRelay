@@ -18,6 +18,7 @@ object AutoBitrate
 	const val DOWN_PER_10MIN = 6.0
 	const val UP_MAX_UNREPAIRED = 1L
 	const val HEADROOM = 1.25
+	const val GRADUAL_LOSSY = 2
 
 	private fun clamp(v: Int, max: Int) = v.coerceIn(minOf(FLOOR, max), max)
 
@@ -32,6 +33,11 @@ object AutoBitrate
 			new = minOf(new, Math.ceil(measuredMbps * HEADROOM / STEP - 1e-9).toInt() * STEP)
 		return clamp(new, max)
 	}
+
+	/** v1.72, as on Windows (autobitrate.gradual_loss): a drop counts as loss
+	 *  that built up when 2 of the last 4 stats lines with pictures lost frames;
+	 *  after a sudden cliff the rate stays. Fewer than 2 lines: can't tell, true. */
+	fun gradualLoss(lossy: Int, playing: Int) = playing < 2 || lossy >= GRADUAL_LOSSY
 
 	/** The rate for the next stream, and why ("" = unchanged). */
 	fun afterStream(current: Int, max: Int, playedS: Double, unrepaired: Long, drops: Int): Pair<Int, String>

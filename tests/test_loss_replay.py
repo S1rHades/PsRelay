@@ -80,9 +80,10 @@ def test_strong_recovery_hides_more_smear_than_smart(sim):
 def test_a_sustained_burst_gets_a_keyframe_while_it_lasts(sim):
     # The PS5 ignoring corrupt-frame reports (reref=0): only a keyframe heals.
     # 8 s at 15% loss: before hold_decide asked for keyframes during loss the
-    # picture stayed damaged ~6.7-8.5 s.
+    # picture stayed damaged ~6.7-8.5 s. (v1.70-v1.71 asked every 1-1.5 s and
+    # stayed under 3 s; v1.72 asks every 2.5-3 s, so a lost keyframe costs more.)
     for r in runs(sim, "scenario=sustained_burst", "reref=0"):
-        assert r["recovery_max_ms"] < 3000, r
+        assert r["recovery_max_ms"] < 5500, r
 
 
 def test_bursty_loss_never_cuts_the_bitrate_below_the_hard_floor(sim):
@@ -96,9 +97,23 @@ def test_on_and_off_loss_gets_keyframes(sim):
     # frames between damaged ones ended each damage episode before it lasted
     # the 1 s hold_decide waits mid-loss, and no keyframe was ever asked for
     # (0 here with v1.70's hold_decide).
-    for r in runs(sim, "scenario=spiral_1417"):
+    # When only a keyframe heals (reref=0) it keeps asking. When the PS5's
+    # re-referencing heals the smears, at most half the frames are damaged and
+    # v1.72 doesn't add keyframe bursts on top (v1.71 asked ~7 times here).
+    for r in runs(sim, "scenario=spiral_1417", "reref=0"):
         assert r["idr_sent"] >= 3, r
+        assert r["reconnects"] == 0, r
+    for r in runs(sim, "scenario=spiral_1417"):
+        assert r["idr_sent"] <= 2, r
         assert r["episodes_open"] == 0 and r["reconnects"] == 0, r
+
+
+def test_keyframe_asks_are_spaced_like_pxplay(sim):
+    # 6 Dec 15:16-15:25 (v1.71): 61 keyframe requests in 9.5 minutes, several
+    # within a few seconds at 1-5% loss. Now at most one every 2.5 s.
+    for args in (["scenario=congested"], ["scenario=wifi_bursts", "reref=0"], ["scenario=cliff_1419"]):
+        for r in runs(sim, *args):
+            assert r["idr_sent"] <= r["duration_s"] / 2.5 + 1, r
 
 
 def test_frames_that_all_fail_get_keyframes_instead_of_a_reconnect(sim):
@@ -109,13 +124,27 @@ def test_frames_that_all_fail_get_keyframes_instead_of_a_reconnect(sim):
     # asked for from 1 s in; a 10 s outage heals without a reconnect.
     for r in runs(sim, "scenario=cliff_1419"):
         assert r["reconnects"] == 0, r
-        assert r["idr_sent_starved"] >= 5, r
+        assert r["idr_sent_starved"] >= 3, r  # 1 s in, then every 2.5-3 s (v1.72)
         assert r["episodes_open"] == 0, r
         assert r["recovery_max_ms"] < 10000 + 2000, r
 
 
+def test_short_blackouts_are_ridden_out_instead_of_reconnecting(sim):
+    # 6 Dec 15:47-16:02 path test: the route to the PS5 went silent for 7-16 s
+    # about every 50-60 s, stream or not. v1.71 reconnected 6 s into each one
+    # (25-65 s without a picture through PSN). v1.72 keeps the session through
+    # up to 20 s of silence and asks for a keyframe as frames come back.
+    for r in runs(sim, "scenario=blackouts_1547"):
+        assert r["silences"] >= 4 and r["reconnects"] == 0, r
+        assert r["after_silence_max_ms"] < 1000, r  # a round trip and a keyframe
+        assert r["episodes_open"] == 0, r
+    for r in runs(sim, "scenario=blackouts_1547", "silence=6"):
+        assert r["reconnects"] >= 4 and r["blackout_s"] > 100, r
+
+
 def test_a_link_that_stays_dead_still_reconnects(sim):
-    # Nothing arrives at all (100% loss): the freeze check reconnects after 6 s.
+    # Nothing arrives at all (100% loss) for 30 s: reconnects after 20 s of
+    # silence (v1.72; 6 s before).
     r = lr.run(sim, ["scenario=cliff_1419", "duration=60"], 1)
     assert r["reconnects"] == 0
     p = sim.parent / "dead.txt"

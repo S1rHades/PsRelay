@@ -134,3 +134,14 @@ def test_wifi_connection_attributes_are_read_at_the_right_offsets():
     assert s == {"bssid": "aa:bb:cc:01:02:03", "signal": 72, "rx_kbps": 866000, "tx_kbps": 780000}
     s["channel"] = 36
     assert describe_sample(s) == "Wi-Fi: signal 72%, channel 36 (5 GHz), link 866/780 Mbps, AP aa:bb:cc:01:02:03"
+
+
+def test_the_engine_deletes_its_psn_session_before_exiting():
+    # 6 Dec 15:15 (v1.71): after back-to-back reconnects PSN refused the hole
+    # punch accept with HTTP 403. The 4 s reaper had ended earlier engines
+    # before libchiaki deleted their PSN session (in chiaki_session_fini, last).
+    src = (ROOT / "engine/psrelay_engine.c").read_text(encoding="utf-8")
+    assert "int wait_ms = psn_session_used ? 9000 : 4000;" in src
+    i = src.index("chiaki_holepunch_session_fini(session.holepunch_session);")
+    assert src.index("chiaki_session_join(&session);") < i < src.index("WakeAllConditionVariable(&dq_cond);")
+    assert "session.holepunch_session = NULL;" in src[i:i + 200]

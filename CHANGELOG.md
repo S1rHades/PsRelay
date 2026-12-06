@@ -1,5 +1,34 @@
 # Changelog
 
+## v1.72
+
+From the v1.71 test on 6 Dec. The keyframe asks, loss reports, the 15 s grace and the measured-rate reconnect worked. The link itself kept falling off a cliff (15:12, then again 15 s after the reconnect at 15:14), each time to about 1 Mbps whatever the bitrate was.
+
+**Auto bitrate keeps the rate after a sudden cliff**
+- v1.71 stepped down after every drop, 30 → 25 → 20 Mbps, which cost picture quality and didn't prevent the next cliff.
+- Now it only steps down when loss built up while pictures still came, as in the 14:17 spiral: 2 of the last 4 STATS samples (20 s) before the drop had lost packets or frames. A drop out of a clean stream keeps the rate. With fewer than 2 samples it can't tell and steps down as before.
+- Windows and Android TV use the same rule.
+
+**A fresh PSN session after a reconnect**
+- At 15:15 PSN refused the hole punch's accept with HTTP 403, though the PS5 had answered in 3 s. The engine deleted its PSN session last, in libchiaki's cleanup, and the 4 s shutdown limit often ended it before that: the old session was left behind.
+- The engine now deletes its PSN session first, right after the stream stops (or after a PSN connect that failed), and through PSN the shutdown limit is 9 s, so the deletion can finish. The log says "PSN session deleted in … ms".
+
+**Fewer keyframe requests**
+- Between 15:16 and 15:25, v1.71 asked for 61 keyframes in 9.5 minutes, often several within a few seconds while loss was only 1 to 5%. On a link carrying about 12 Mbps each keyframe is a burst of data, which likely made the picture choppier.
+- Requests are now at least 2.5 s apart (they were 1 s apart). While damage lasts, retries come 2.5 s and then every 3 s after the first ask, instead of 1 s and then every 1.5 s. PXPlay asks about every 3 to 4 s.
+- On-and-off damage asks only when at least half of its frames were damaged (it was a third). Smears that the PS5 heals by itself no longer get a keyframe on top.
+- The cost shows in the replay: when only a keyframe can heal the picture and one gets lost, the damage lasts longer (up to about 5 s in an 8 s burst, from 3 s).
+
+**Short blackouts are ridden out instead of reconnecting**
+- A path test on 6 Dec (15:47 to 16:02, no stream running) found the international link between your ISP and the PS5's carrier going silent about every 50 to 60 s, for 7 to 16 s each time. A reconnect through PSN costs 15 to 65 s, so v1.71 turned every 7 s blackout into a minute without a picture.
+- When nothing at all comes from the PS5, the engine now keeps the session for up to 20 s (it reconnected after 6 s). As soon as frames come back it asks for a keyframe, and the usual freeze checks start again from there. After 20 s of silence it still reconnects. A picture frozen for more than 35 s in all always reconnects.
+- libchiaki: when a router on the route answers "unreachable", Windows made the next receive fail and that ended the session at once. Those errors are now waited out for up to 30 s. The PSN control channel now allows 30 s of receive errors (it was 10 s).
+- Through PSN, PSRelay's own "stream stalled" check now waits 25 s, so it doesn't step in before the engine does.
+- In the replay (5 blackouts of 7 to 16 s in 5 minutes): no reconnects, and a clean picture about 0.1 s after packets return. The v1.71 rule reconnected 5 times, with 150 s in all without a picture.
+- How long the PS5 itself keeps a silent session alive is unknown. PXPlay saw the console stop answering after about 30 s.
+
+**Not tried on real hardware.**
+
 ## v1.71
 
 Fixes for the first v1.70 test on a PS5 (6 Dec, through PSN at about 92 ms), where the stream lagged badly, froze and reconnected twice, then gave up.

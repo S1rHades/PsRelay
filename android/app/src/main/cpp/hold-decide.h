@@ -33,8 +33,12 @@
 // one ended the episode, damage never lasted the 1 s and no keyframe was ever
 // asked for. A keyframe, or a clean second, ends the stretch and resets the
 // backoff.
-#define HOLD_IDR_FIRST_GAP 1000.0 // ms between asks: the first retry...
-#define HOLD_IDR_MAX_GAP 1500.0   // ...grows 1.5x per unanswered ask up to this (v1.69 cadence)
+// v1.72: retries 2.5 s, then 3 s apart (were 1 s, then 1.5 s). 6 Dec 15:16-15:25
+// v1.71 asked for 61 keyframes in 9.5 minutes, often several within a few
+// seconds at only 1-5% loss: on a ~12 Mbps link each keyframe's burst made
+// the picture choppier. PXPlay asks about every 3-4 s.
+#define HOLD_IDR_FIRST_GAP 2500.0 // ms between asks: the first retry...
+#define HOLD_IDR_MAX_GAP 3000.0   // ...grows 1.5x per unanswered ask up to this
 #define HOLD_IDR_MID_LOSS 1000.0  // mid-loss, damage must last this long before the first ask
 #define HOLD_TROUBLE_GAP 1000.0   // clean this long (no damage, no loss) ends a stretch of damage
 typedef struct
@@ -92,10 +96,11 @@ static bool hold_decide(FrameHold *h, bool damaged, bool keyframe, double arriva
 	if(losing && ask_after < HOLD_IDR_MID_LOSS)
 		ask_after = HOLD_IDR_MID_LOSS;
 	// a stretch of on-and-off damage that has lasted the mid-loss wait asks
-	// too, when at least a third of its frames were damaged (short smears the
-	// PS5 heals by re-referencing don't need a keyframe's burst of data)
+	// too, when at least half its frames were damaged (short smears the PS5
+	// heals by re-referencing don't need a keyframe's burst of data; v1.71
+	// asked at a third)
 	bool stretch = h->trouble_since > 0.0 && arrival - h->trouble_since >= HOLD_IDR_MID_LOSS
-			&& h->trouble_damaged * 3 >= h->trouble_frames;
+			&& h->trouble_damaged * 2 >= h->trouble_frames;
 	double gap = h->idr_gap > 0.0 ? h->idr_gap : HOLD_IDR_FIRST_GAP;
 	if(damaged && !keyframe && (held >= ask_after || stretch) && arrival - h->last_idr_ask >= gap)
 	{
@@ -132,25 +137,58 @@ static bool hold_decide(FrameHold *h, bool damaged, bool keyframe, double arriva
 //    whole or not (psrelay_frames_seen), so the freeze check asks for keyframes up to
 //    FREEZE_ARRIVING_LIMIT_MS before it reconnects;
 //  - once no frame has reached the decoder for 1 s while frames keep coming,
-//    a keyframe is asked for, then after 1 s, then every 1.5 s (hold_decide's
+//    a keyframe is asked for, then after 2.5 s, then every 3 s (hold_decide's
 //    cadence), without waiting for a decoded frame to carry the request.
+// Silence (v1.72). On 6 Dec a path test found the route to the PS5 blacking
+// out about every 50-60 s for 7-16 s at a time, stream or not, while a
+// reconnect cost 15-65 s. So when nothing at all comes from the PS5 (no frame,
+// whole or not, for SILENT_MS) the watch waits, up to silence_limit_ms, and
+// keeps the session; once frames come back it asks for a keyframe at once
+// (they arrive but can't be decoded) and the freeze clocks start again from
+// there. A picture frozen longer than silence_limit_ms + arriving_limit_ms
+// in all reconnects whatever happens, so frames trickling in seconds apart
+// can't keep a dead stream up.
 // Returns PW_ASK (ask for a keyframe), PW_RECONNECT or PW_NONE.
 #define PW_NONE 0
 #define PW_ASK 1
 #define PW_RECONNECT 2
 #define STARVE_ASK_MS 1000.0
+#define SILENT_MS 1000.0         // nothing at all from the PS5 this long: silence
+#define SILENCE_RIDE_OUT_MS 20000.0 // the engine's silence_limit_ms
+#define BLACKOUT_MIN_MS 3000.0   // a silence this long restarts the freeze clocks when it ends
 typedef struct
 {
 	double last_ask;
 	double gap; // 0: none asked yet in this starved stretch
+	double silent_from; // the last frame before the current silence (0: not silent)
+	double back_at;     // frames came back after a blackout then
+	double last_silence_ms; // how long the last silence lasted (for the log)
 } PictureWatch;
 
-static int picture_watch(PictureWatch *w, double now, double last_decoded_in, double last_seen,
-		double last_shown, double freeze_ms, double arriving_limit_ms)
+static int picture_watch(PictureWatch *w, double now, double last_decoded_in, double last_seen, double last_any,
+		double last_shown, double freeze_ms, double arriving_limit_ms, double silence_limit_ms)
 {
+	double last_in = last_any > last_decoded_in ? last_any : last_decoded_in;
+	if(last_in > 0.0 && now - last_in >= SILENT_MS)
+	{
+		if(w->silent_from <= 0.0)
+			w->silent_from = last_in;
+		w->gap = 0.0;
+		return now - last_in > silence_limit_ms ? PW_RECONNECT : PW_NONE;
+	}
+	if(w->silent_from > 0.0)
+	{
+		w->last_silence_ms = now - w->silent_from;
+		if(w->last_silence_ms >= BLACKOUT_MIN_MS)
+			w->back_at = now;
+		w->silent_from = 0.0;
+	}
 	bool seen = now - last_seen < 1000.0 || now - last_decoded_in < 1000.0; // the PS5 still sends frames
 	bool starved = seen && now - last_decoded_in >= STARVE_ASK_MS;
-	double frozen = last_shown > 0.0 ? now - last_shown : 0.0;
+	double frozen_all = last_shown > 0.0 ? now - last_shown : 0.0;
+	double frozen = last_shown > 0.0 ? now - (last_shown > w->back_at ? last_shown : w->back_at) : 0.0;
+	if(frozen_all > silence_limit_ms + arriving_limit_ms)
+		return PW_RECONNECT;
 	if(frozen > freeze_ms && !(seen && frozen <= arriving_limit_ms))
 		return PW_RECONNECT;
 	if(!starved && frozen <= freeze_ms)
@@ -160,11 +198,11 @@ static int picture_watch(PictureWatch *w, double now, double last_decoded_in, do
 	}
 	if(!seen)
 		return PW_NONE;
-	double gap = w->gap > 0.0 ? w->gap : 1000.0;
+	double gap = w->gap > 0.0 ? w->gap : HOLD_IDR_FIRST_GAP;
 	if(now - w->last_ask < gap)
 		return PW_NONE;
 	w->last_ask = now;
-	w->gap = w->gap <= 0.0 ? 1000.0 : (w->gap * 1.5 < 1500.0 ? w->gap * 1.5 : 1500.0);
+	w->gap = w->gap <= 0.0 ? HOLD_IDR_FIRST_GAP : (w->gap * 1.5 < HOLD_IDR_MAX_GAP ? w->gap * 1.5 : HOLD_IDR_MAX_GAP);
 	return PW_ASK;
 }
 // PICTURE_WATCH_END

@@ -44,6 +44,8 @@ RUNS = [
     # 6 Dec 2026, the first v1.70 test on a PS5 (PSN, 30 fps, 1 FEC unit per frame):
     ("spiral_1417", ["scenario=spiral_1417"]),  # on-and-off loss growing to ~15%
     ("cliff_1419", ["scenario=cliff_1419"]),  # ~75% loss at once for 10 s
+    # 6 Dec 15:47 path test: the route blacks out for 7-16 s about every minute
+    ("blackouts_1547", ["scenario=blackouts_1547"]),
 ]
 SEEDS = [1, 2, 3, 4, 5]
 
@@ -69,6 +71,7 @@ COLUMNS = [
     ("starve_max_ms", "no frame max ms", "{:.0f}"),
     ("idr_sent_starved", "IDR while starved", "{:.0f}"),
     ("reconnects", "reconnects", "{:.0f}"),
+    ("after_silence_max_ms", "silence->picture max ms", "{:.0f}"),
 ]
 
 
@@ -141,7 +144,7 @@ def trace_from_log(log_text: str, step_s: float = 5.0) -> str:
 
 def summarise(results: list[dict]) -> dict:
     """Mean over seeds (max for the worst-case columns)."""
-    worst = {"recovery_max_ms", "freeze_max_ms", "smear_max_ms", "episodes_open", "report_wait_max_ms", "starve_max_ms"}
+    worst = {"recovery_max_ms", "freeze_max_ms", "smear_max_ms", "episodes_open", "report_wait_max_ms", "starve_max_ms", "after_silence_max_ms"}
     out = {}
     for key, _, _ in COLUMNS:
         vals = [r[key] for r in results]

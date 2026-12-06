@@ -293,6 +293,7 @@ class StreamReport:
             # earlier drop mustn't be blamed for a later failure).
             self.quit_code, self.quit_text = None, ""
             self._run_pads = []
+            self.run_start = len(self.stats)  # this run's first STATS sample (auto bitrate's drop rule)
             self._base = {k: self._base.get(k, 0) + self._last.get(k, 0) for k in self.RUN_TOTALS}
             self._last = {}
             return

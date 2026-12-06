@@ -79,6 +79,11 @@ class Watchdog:
     # answer for a while.
     CONNECT_RETRIES = 3  # failed reconnect attempts in a row after a drop, at least
     PSN_CONNECT_RETRY_S = 15.0  # through PSN: wait 15, 30, 45 s after each one
+    # v1.72: through PSN the engine keeps the session through up to 20 s of
+    # silence (6 Dec: the route to the PS5 blacked out for 7-16 s about every
+    # minute; a reconnect costs 15-65 s), so low traffic there only counts as
+    # a stall after this long. The engine reconnects by itself after 20 s.
+    PSN_STALL_S = 25.0
 
     def __init__(
         self,
@@ -238,8 +243,9 @@ class Watchdog:
         self.status.kbps_n += 1
         if kbps < self.cfg.stall_min_kbps:
             self._low_since = self._low_since or now
-            if now - self._low_since >= self.cfg.stall_timeout_s:
-                self._fault(f"Stream stalled (no data for {self.cfg.stall_timeout_s:g}s)")
+            limit = max(self.cfg.stall_timeout_s, self.PSN_STALL_S) if self.video_signal_only else self.cfg.stall_timeout_s
+            if now - self._low_since >= limit:
+                self._fault(f"Stream stalled (no data for {limit:g}s)")
         else:
             self._low_since = None
 

@@ -42,7 +42,7 @@ def patched(tmp_path):
     # Same order as the build: patch_lost touches videoreceiver.c first.
     for name in ("patch_audio", "patch_quality", "patch_packetstats", "patch", "patch_session",
                  "patch_takion", "patch_upnp", "patch_lost", "patch_decoder", "patch_video", "patch_net",
-                 "patch_rtt", "patch_psn_wait", "patch_congestion"):
+                 "patch_rtt", "patch_psn_wait", "patch_congestion", "patch_frames_seen", "patch_silence"):
         fn = getattr(m, name, None)
         if fn is not None:
             try:
@@ -149,6 +149,23 @@ def test_patch_net_applies_to_the_real_source_and_is_idempotent(patched):
     assert "a resend of one we have" in t
     m.patch_net(root)
     assert (root / "lib" / "src" / "takion.c").read_text(encoding="utf-8") == t
+
+
+
+def test_a_blacked_out_route_does_not_end_the_session(patched):
+    # 6 Dec 15:47 path test: the route to the PS5 went silent for 7-16 s about
+    # every minute. A router's "unreachable" answer made Takion's recv() fail
+    # and end the session; the PSN control channel gave up after 10 s.
+    root, m = patched
+    t = (root / "lib" / "src" / "takion.c").read_text(encoding="utf-8")
+    assert t.count("psrelay_net_unreachable") == 2 and "return CHIAKI_ERR_TIMEOUT;\n\t\t}\n\t}" in t
+    assert t.index("static bool psrelay_net_unreachable") < t.index("received_sz = recv(takion->sock")
+    c = (root / "lib" / "src" / "ctrl.c").read_text(encoding="utf-8")
+    assert "#define CTRL_RUDP_ERROR_LIMIT_MS 30000" in c
+    m.patch_silence(root)
+    assert (root / "lib" / "src" / "takion.c").read_text(encoding="utf-8") == t
+    subprocess.run(["gcc", "-fsyntax-only", "-w", f"-I{root}/lib/include", f"-I{root}/lib/src",
+                    str(root / "lib" / "src" / "takion.c")], check=True)
 
 
 FRAME_MAIN = r"""
@@ -376,17 +393,28 @@ int main(void)
   /* A blip: one window with loss, even 20% in menus (35 packets), is told as none. */
   ok &= psrelay_report_loss(28, 7) == 0 && psrelay_loss_held == 1;
   ok &= psrelay_report_loss(35, 0) == 0;
-  /* A 2 s Wi-Fi hiccup that comes and goes within a second at a time. */
-  for(int i = 0; i < 4; i++) ok &= psrelay_report_loss(700, 14) == 0;
+  /* Loss under a second, with a clean report or two in it, is held. */
+  for(int i = 0; i < 3; i++) ok &= psrelay_report_loss(700, 14) == 0;
   ok &= psrelay_report_loss(700, 0) == 0;
-  for(int i = 0; i < 4; i++) ok &= psrelay_report_loss(700, 14) == 0;
+  ok &= psrelay_report_loss(700, 0) == 0;
+  ok &= psrelay_report_loss(700, 14) == 0;
+  /* v1.71: on-and-off loss is told once 5 of the last 6 reports had it
+     (6 Dec 14:17: a clean report every second kept it from the PS5). */
+  ok &= psrelay_report_loss(700, 14) == 0;
+  ok &= psrelay_report_loss(700, 14) == 0;
+  ok &= psrelay_report_loss(700, 0) == 0;
+  ok &= psrelay_report_loss(700, 14) == 0;
+  ok &= psrelay_report_loss(700, 14) == 14;
+  for(int i = 0; i < 6; i++) ok &= psrelay_report_loss(700, 0) == 0;
   /* Below 1% never counts toward congestion. */
   for(int i = 0; i < 10; i++) ok &= psrelay_report_loss(700, 5) == 0;
   /* Loss that lasts a second (5 reports over 1%) is told in full, and keeps being told. */
   for(int i = 0; i < 4; i++) ok &= psrelay_report_loss(700, 30) == 0;
   ok &= psrelay_report_loss(700, 30) == 30;
   ok &= psrelay_report_loss(700, 50) == 50;
-  /* It ends: clean reports again. */
+  /* It ends: clean reports again (one clean report in a lossy second is
+     allowed since v1.71, two end it). */
+  ok &= psrelay_report_loss(700, 0) == 0;
   ok &= psrelay_report_loss(700, 0) == 0;
   ok &= psrelay_report_loss(700, 30) == 0;
   ok &= psrelay_report_loss(700, 0) == 0;
@@ -412,13 +440,13 @@ int main(void)
   psrelay_cc_target_kbps = 20586;
   ok &= psrelay_report_loss(700, 63) == 63;
   /* v1.69: below 90% of the asked bitrate a burst must last 2 s, not 1 s:
-     9 lossy reports in a row are held, the 10th is told. */
-  ok &= psrelay_report_loss(700, 0) == 0;
+     9 lossy reports in a row are held, the 10th is told (v1.71: 10 of the last 12). */
+  for(int i = 0; i < 12; i++) ok &= psrelay_report_loss(700, 0) == 0;
   for(int i = 0; i < 9; i++) ok &= psrelay_report_loss(700, 63) == 0;
   ok &= psrelay_report_loss(700, 63) == 63;
   /* At the asked bitrate (38834 of 40000 is above 90%) 1 s is still enough. */
   psrelay_cc_target_kbps = 38834;
-  ok &= psrelay_report_loss(700, 0) == 0;
+  for(int i = 0; i < 6; i++) ok &= psrelay_report_loss(700, 0) == 0;
   for(int i = 0; i < 4; i++) ok &= psrelay_report_loss(700, 63) == 0;
   ok &= psrelay_report_loss(700, 63) == 63;
   /* Before the PS5's first target (0), nothing is held for the floors. */
@@ -445,7 +473,7 @@ def test_only_lasting_loss_is_reported_to_the_ps5(patched, tmp_path):
     assert "psrelay_cc_target_kbps = q.target_bitrate > 1000000u" in sc
     assert "psrelay_cc_asked_kbps = session->connect_info.video_profile.bitrate;" in sc
     assert sc.index("extern volatile uint32_t psrelay_cc_target_kbps;") < sc.index("psrelay_cc_target_kbps = q.target_bitrate")
-    code = c[c.index("/* PSRelay: reports in a row"):c.index("static void *congestion_control_thread_func")]
+    code = c[c.index("/* PSRelay: the last 16 reports"):c.index("static void *congestion_control_thread_func")]
     cfile = tmp_path / "cong.c"
     cfile.write_text(CONG_MAIN.replace("@CODE@", code), encoding="utf-8")
     exe = tmp_path / "cong"
