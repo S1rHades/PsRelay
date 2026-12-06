@@ -270,6 +270,7 @@ class StreamReport:
     audio: str = ""
     pads: list[str] = field(default_factory=list)
     controller_reconnects: int = 0
+    quit_history: list[str] = field(default_factory=list)  # v1.69: why each engine run ended (non-zero codes)
     _run_pads: list = field(default_factory=list)
     _base: dict = field(default_factory=dict)
     _last: dict = field(default_factory=dict)
@@ -312,6 +313,9 @@ class StreamReport:
             except (IndexError, ValueError):
                 self.quit_code = None
             self.quit_text = parts[2] if len(parts) > 2 else ""
+            if self.quit_code not in (None, 0) and self.quit_text:
+                self.quit_history.append(self.quit_text)
+                del self.quit_history[:-50]
         elif line.startswith("AUDIO "):
             self.audio = line[6:]
         elif line.startswith("PAD "):
@@ -345,6 +349,20 @@ class StreamReport:
     def played(self) -> bool:
         return self.first_frame is not None
 
+    def _earlier(self) -> str:
+        """v1.69: what ended the earlier runs. The summary named only the last
+        failure ("didn't answer through PSN"), which hid that the picture had
+        frozen three times before it (5 Dec)."""
+        earlier = self.quit_history[:-1] if self.quit_history and self.quit_history[-1] == self.quit_text else list(self.quit_history)
+        if not earlier:
+            return ""
+        counts: dict[str, int] = {}
+        for t in earlier:
+            title = explain(t).title
+            counts[title] = counts.get(title, 0) + 1
+        parts = [f"{title} ({n}\u00d7)" if n > 1 else title for title, n in counts.items()]
+        return " Before that: " + "; ".join(parts) + "."
+
     def ending(self) -> Ending:
         if self.user_stopped:
             return Ending("user", "You ended the stream")
@@ -352,12 +370,12 @@ class StreamReport:
         if self.quit_code not in (None, 0) and self.quit_text:
             e = explain(self.quit_text)
             if self.final_state == "failed" and self.recoveries:
-                e.detail = f"{e.detail} PSRelay tried to reconnect {self.recoveries} times.".strip()
+                e.detail = f"{e.detail} PSRelay tried to reconnect {self.recoveries} times.{self._earlier()}".strip()
             return e
         if self.final_state == "failed":
             e = explain(self.final_reason)
             if "gave up" in self.final_reason.lower() and self.recoveries:
-                e.detail = f"{e.detail} PSRelay tried to reconnect {self.recoveries} times.".strip()
+                e.detail = f"{e.detail} PSRelay tried to reconnect {self.recoveries} times.{self._earlier()}".strip()
             return e
         if self.quit_code == 0 and self.quit_text and "stopped" not in self.quit_text.lower():
             return explain(self.quit_text)

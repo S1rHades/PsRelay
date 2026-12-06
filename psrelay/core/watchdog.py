@@ -287,7 +287,9 @@ class Watchdog:
             return
         self._fault_times.append(now)
         self.status.recoveries += 1
-        delay = max(self.min_retry_s, min(8.0, 2 ** (len(self._fault_times) - 1)))
+        # Through PSN each further try waits longer (4, 8, 12 s): tries 32 s
+        # apart failed at registration and at the PS5's answer (5 Dec).
+        delay = max(self.min_retry_s * len(self._fault_times), min(8.0, 2 ** (len(self._fault_times) - 1)))
         self._relaunch_at = now + delay
         self._set(State.RECOVERING, f"{reason}. Reconnecting in {delay:g}s")
 

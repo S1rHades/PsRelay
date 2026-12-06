@@ -25,6 +25,7 @@ import sys
 OPCODE_BACKGROUND_SCAN_ENABLED = 2
 OPCODE_MEDIA_STREAMING_MODE = 3
 OPCODE_CHANNEL_NUMBER = 8
+OPCODE_CURRENT_CONNECTION = 7
 INTERFACE_CONNECTED = 1  # wlan_interface_state_connected
 
 
@@ -52,6 +53,8 @@ class WifiPerformanceMode:
         self.adapters = 0  # Wi-Fi adapters the settings were applied to
         self.channel: int | None = None
         self.error = ""
+        self._guid = None  # the connected adapter, for sample()
+        self._last: dict | None = None
 
     @property
     def band(self) -> str | None:
@@ -106,6 +109,7 @@ class WifiPerformanceMode:
                 if ok:
                     self.adapters += 1
                 if info.isState == INTERFACE_CONNECTED and self.channel is None:
+                    self._guid = guid
                     size = wintypes.DWORD()
                     data = ctypes.c_void_p()
                     if api.WlanQueryInterface(handle, ctypes.byref(guid), OPCODE_CHANNEL_NUMBER, None,
@@ -114,6 +118,45 @@ class WifiPerformanceMode:
                         api.WlanFreeMemory(data)
         finally:
             api.WlanFreeMemory(plist)
+
+    def sample(self) -> dict | None:
+        """v1.69: the connection right now (no scan: Windows' cached state):
+        signal quality 0-100, the access point (BSSID), channel and link rates.
+        Read every 10 s during a stream, to see whether loss bursts line up
+        with the signal dropping or the PC roaming to another access point."""
+        if sys.platform != "win32" or self._handle is None or self._guid is None:
+            return None
+        import ctypes
+        from ctypes import wintypes
+
+        api, out = self._api, {}
+        size, data = wintypes.DWORD(), ctypes.c_void_p()
+        if api.WlanQueryInterface(self._handle, ctypes.byref(self._guid), OPCODE_CURRENT_CONNECTION, None,
+                                  ctypes.byref(size), ctypes.byref(data), None) == 0 and data.value:
+            try:
+                raw = ctypes.string_at(data.value, min(size.value, 600))
+                out.update(parse_connection(raw))
+            finally:
+                api.WlanFreeMemory(data)
+        size, data = wintypes.DWORD(), ctypes.c_void_p()
+        if api.WlanQueryInterface(self._handle, ctypes.byref(self._guid), OPCODE_CHANNEL_NUMBER, None,
+                                  ctypes.byref(size), ctypes.byref(data), None) == 0 and data.value:
+            out["channel"] = ctypes.cast(data, ctypes.POINTER(wintypes.ULONG)).contents.value
+            api.WlanFreeMemory(data)
+        return out or None
+
+    def changes(self) -> str:
+        """What changed since the last sample worth a log line ("" if nothing)."""
+        now = self.sample()
+        if not now:
+            return ""
+        last, self._last = self._last, now
+        if last is None:
+            return describe_sample(now)
+        if (now.get("bssid") != last.get("bssid") or now.get("channel") != last.get("channel")
+                or abs(now.get("signal", 0) - last.get("signal", 0)) >= 10 or now.get("rx_kbps") != last.get("rx_kbps")):
+            return describe_sample(now) + (" (another access point)" if now.get("bssid") != last.get("bssid") else "")
+        return ""
 
     def stop(self) -> None:
         """Windows restores scanning and normal mode when the handle closes."""
@@ -128,3 +171,30 @@ class WifiPerformanceMode:
         if self.adapters:
             return f"Wi-Fi mode on ({self.band or 'band unknown'})"
         return f"Wi-Fi mode not applied{': ' + self.error if self.error else ''}"
+
+
+def parse_connection(raw: bytes) -> dict:
+    """WLAN_CONNECTION_ATTRIBUTES (wlanapi.h): state, mode, profile name
+    (256 WCHAR), then WLAN_ASSOCIATION_ATTRIBUTES: SSID (4 + 32 bytes), BSS
+    type, BSSID (6 bytes, padded to 8), PHY type, PHY index, signal quality,
+    receive and transmit rates (kbps)."""
+    import struct
+
+    if len(raw) < 588:
+        return {}
+    bssid = raw[560:566]
+    signal, rx, tx = struct.unpack_from("<III", raw, 576)
+    return {"bssid": ":".join(f"{b:02x}" for b in bssid), "signal": int(signal), "rx_kbps": int(rx), "tx_kbps": int(tx)}
+
+
+def describe_sample(s: dict) -> str:
+    parts = []
+    if "signal" in s:
+        parts.append(f"signal {s['signal']}%")
+    if s.get("channel"):
+        parts.append(f"channel {s['channel']} ({band_for_channel(s['channel'])})")
+    if "rx_kbps" in s:
+        parts.append(f"link {s['rx_kbps'] / 1000:.0f}/{s.get('tx_kbps', 0) / 1000:.0f} Mbps")
+    if s.get("bssid"):
+        parts.append(f"AP {s['bssid']}")
+    return "Wi-Fi: " + ", ".join(parts)

@@ -727,6 +727,27 @@ class StreamSession:
             self.report.wifi = self.wifi.describe()
             self.report.wifi_band = self.wifi.band
             log.info("%s", self.report.wifi)
+            if self.wifi.adapters:
+                threading.Thread(target=self._watch_wifi, args=(self.wifi,), name="psrelay-wifi", daemon=True).start()
+
+    WIFI_SAMPLE_S = 10.0
+
+    def _watch_wifi(self, wifi) -> None:
+        """v1.69: log the Wi-Fi link when it changes (signal, access point,
+        channel, link rate), every 10 s while the stream runs. One cached
+        query, no scan, so it costs the stream nothing."""
+        from .applog import log
+
+        while self.wifi is wifi:
+            try:
+                note = wifi.changes()
+            except Exception as e:
+                log.info("Wi-Fi watch stopped: %s", e)
+                return
+            if note:
+                log.info("%s", note)
+                self.report.feed_line("WIFI " + note)
+            time.sleep(self.WIFI_SAMPLE_S)
 
     def set_wifi_mode(self, on: bool) -> None:
         """Switched in the Control Center: takes effect at once."""
@@ -832,7 +853,11 @@ class StreamSession:
             self.report.kbps = [st.kbps_sum / st.kbps_n]
         from .applog import log
 
-        log.info("Stream %s: %s", st.state.value, st.reason)
+        if st.state == State.RECOVERING and self.report.quit_text and self.report.quit_code not in (None, 0):
+            # The engine's own reason, not just "stopped unexpectedly (code 2)".
+            log.info("Stream %s: %s (engine: %s)", st.state.value, st.reason, self.report.quit_text)
+        else:
+            log.info("Stream %s: %s", st.state.value, st.reason)
         if st.state == State.STREAMING:
             self._step(5)
             set_own_priority(background=True)

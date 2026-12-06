@@ -390,6 +390,12 @@ static atomic_int superseded; // decoded, then replaced by a newer one before it
 // the stream so PSRelay reconnects, rather than leaving a frozen picture.
 static atomic_llong last_shown_ms;
 #define FREEZE_LIMIT_MS 6000
+// v1.69: video still arriving (frames FEC rebuilt, but the picture stuck on a
+// broken reference chain, 5 Dec) gets keyframe requests up to this long before
+// the reconnect: one keyframe fixes that in a round trip, a reconnect through
+// PSN took 25-60 s and sometimes failed.
+#define FREEZE_ARRIVING_LIMIT_MS 15000
+static atomic_llong last_video_in_ms;
 static double last_loss_ms; // decode thread: start of the current loss episode
 
 static atomic_int exit_code;
@@ -2418,7 +2424,7 @@ static DWORD WINAPI render_thread(LPVOID arg)
 	double jitter = 0, wait_sum = 0, draw_ms = 0, last_strip = now_ms();
 	int count = 0, waits = 0, slow_draws = 0, count1 = 0, unshown = 0;
 	double no_image_since = 0;
-	bool rebuilt = false;
+	bool rebuilt = false, freeze_noted = false;
 	// The first frames after a start or a swapchain rebuild wait for the
 	// console's keyframe and the swapchain: hundreds of ms that say nothing
 	// about steady latency (v1.29 showed pc_ms=432 before the first picture).
@@ -2427,11 +2433,24 @@ static DWORD WINAPI render_thread(LPVOID arg)
 	{
 		WaitForSingleObject(frame_event, 100);
 		long long shown_at = last_shown_ms;
-		if(shown_at && session_running && now_ms() - (double)shown_at > FREEZE_LIMIT_MS)
+		double frozen_ms = shown_at ? now_ms() - (double)shown_at : 0;
+		bool arriving = now_ms() - (double)last_video_in_ms < 1000.0;
+		if(shown_at && session_running && frozen_ms > FREEZE_LIMIT_MS && arriving && frozen_ms <= FREEZE_ARRIVING_LIMIT_MS)
+		{
+			if(!freeze_noted)
+			{
+				freeze_noted = true;
+				fprintf(stderr, "[psrelay] no new picture for %d s, but video is still arriving: asking for a keyframe (up to %d s before reconnecting)\n",
+						FREEZE_LIMIT_MS / 1000, FREEZE_ARRIVING_LIMIT_MS / 1000);
+			}
+			want_idr = true; // the decode thread sends it, at most once a second
+		}
+		else if(shown_at && session_running && frozen_ms > FREEZE_LIMIT_MS)
 			// (last_shown_ms is when a decoded picture last arrived: frames
 			// that arrive but can't be shown, e.g. while minimised, aren't a freeze)
 		{
-			fprintf(stderr, "[psrelay] no new picture for %d s: reconnecting\n", FREEZE_LIMIT_MS / 1000);
+			fprintf(stderr, "[psrelay] no new picture for %.0f s%s: reconnecting\n", frozen_ms / 1000.0,
+					arriving ? " (keyframes asked for didn't bring it back)" : ", and no video arriving");
 			engine_quit(2, "The picture froze: no new frames from the PS5 for a few seconds");
 			break;
 		}
@@ -2439,6 +2458,11 @@ static DWORD WINAPI render_thread(LPVOID arg)
 		if(!fr.frame)
 			continue;
 		last_shown_ms = (long long)now_ms(); // a new picture arrived (freeze guard)
+		if(freeze_noted)
+		{
+			freeze_noted = false;
+			fprintf(stderr, "[psrelay] picture back after %.1f s without a reconnect\n", frozen_ms / 1000.0);
+		}
 
 
 		// How evenly frames arrive: deviation from the expected interval,
@@ -3517,6 +3541,7 @@ static bool video_sample_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost, 
 	// libchiaki's receive thread (packets -> frames -> here) ran at normal
 	// priority while the decode and render threads it feeds were boosted (v1.57).
 	boost_once("network");
+	last_video_in_ms = (long long)now_ms(); // the freeze guard: video is still arriving
 	InterlockedExchangeAdd64(&video_bytes, (LONG64)buf_size);
 	InterlockedExchangeAdd64(&video_bytes_1s, (LONG64)buf_size);
 	if(frames_lost > 0)

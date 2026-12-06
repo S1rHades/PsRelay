@@ -536,7 +536,7 @@ class PsrApi(private val home: HomeActivity)
 		else
 			attempt = 0
 		if(sessAway)
-			delayMs = maxOf(delayMs, PSN_SETTLE_MS)
+			delayMs = maxOf(delayMs, PSN_SETTLE_MS * maxOf(1, attempt)) // 4, 8, 12 s, as on Windows
 		Log.i(TAG, "Reconnecting in ${delayMs / 1000.0} s: $reason")
 		watchdog("recovering", if(drop) reason else "Reconnecting as you asked", attempt, delayMs / 1000.0, manual = !drop)
 		connecting = true
