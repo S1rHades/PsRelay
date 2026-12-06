@@ -202,4 +202,14 @@ static inline bool ds_is_haptics_device(const char *name)
 	return strstr(name, "Wireless Controller") || strstr(name, "DualSense");
 }
 
+// The mic light and the controller's own mic mute (chiaki-ng's
+// SetDualsenseMic): lit, and its mic muted, while PSRelay's mic is muted.
+static inline void ds_mic_report(DsEffects *e, bool muted)
+{
+	memset(e, 0, sizeof(*e));
+	e->enable_bits2 = 0x01 /* mic light */ | 0x02 /* mic mute */;
+	e->mic_light_mode = muted ? 0x01 : 0x00;
+	e->audio_mute_bits = muted ? 0x08 : 0x00;
+}
+
 #endif

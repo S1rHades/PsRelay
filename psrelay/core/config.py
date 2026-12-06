@@ -77,6 +77,9 @@ class StreamSettings:
     wifi_mode: bool = True  # Wi-Fi performance mode while streaming (core/wifi.py)
     dualsense: bool = True  # haptics, adaptive triggers and light bar when a DualSense is connected
     motion: bool = True  # the controller's gyro and accelerometer go to the PS5
+    mic: bool = True  # microphone to the PS5: the DualSense's mic button or the Control Center unmutes it
+    mic_start: bool = False  # start each stream with the mic on (else muted, like a PS5)
+    mic_device: str = ""  # part of an input device's name; "" = a DualSense's mic, else Windows' default
     volume: int = 100  # stream sound on this PC, 0..100 (Control Center)
     # Experiments, not in Settings (edited in config.json for A/B tests): what
     # the PS5 is told at the start, which may set how high it lets the rate go.
@@ -117,6 +120,9 @@ class StreamSettings:
         s.wifi_mode = bool(self.wifi_mode)
         s.dualsense = self.dualsense is not False
         s.motion = self.motion is not False
+        s.mic = self.mic is not False
+        s.mic_start = self.mic_start is True
+        s.mic_device = " ".join(self.mic_device.split())[:120] if isinstance(self.mic_device, str) else ""
         try:
             s.volume = max(0, min(100, int(self.volume)))
         except (TypeError, ValueError):
