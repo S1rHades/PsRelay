@@ -248,6 +248,71 @@ def parse_stats(line: str) -> dict | None:
     return out
 
 
+LATENCY_STAGES = ("total", "net", "queue", "decode", "wait", "pace", "draw", "swap")
+
+
+def parse_latency(line: str) -> dict | None:
+    """v1.71: 'LATENCY n=300 skipped=0 total=31.2/38.0/52.4 net=4.1/9.8/20.0 ...':
+    per stage, the median / 95th percentile / worst of one 5 s window, in ms."""
+    if not line.startswith("LATENCY "):
+        return None
+    out: dict = {}
+    for part in line.split()[1:]:
+        k, _, v = part.partition("=")
+        if k in ("n", "skipped"):
+            out[k] = int(v) if v.isdigit() else 0
+        elif k in LATENCY_STAGES:
+            try:
+                p50, p95, worst = (float(x) for x in v.split("/"))
+            except ValueError:
+                continue
+            out[k] = (p50, p95, worst)
+    return out if "total" in out else None
+
+
+def parse_lattest(line: str) -> dict | None:
+    """v1.71: 'LATTEST press_to_frame_ms=96.0 press_to_screen_ms=121.5 pc_ms=25.5 bytes=18000'."""
+    if not line.startswith("LATTEST "):
+        return None
+    out = {}
+    for part in line.split()[1:]:
+        k, _, v = part.partition("=")
+        try:
+            out[k] = float(v)
+        except ValueError:
+            pass
+    return out if "press_to_screen_ms" in out else None
+
+
+def latency_summary(windows: list[dict], tests: list[dict]) -> dict | None:
+    """The stream's latency on this PC (first packet -> picture handed to the
+    display), per stage: the middle of the 5 s medians and of the 95th
+    percentiles, and the worst frame. Plus the latency test's button-to-picture
+    results, when it was on."""
+    windows = [w for w in windows if w.get("n", 0) > 0]
+    if not windows and not tests:
+        return None
+    out: dict = {}
+    if windows:
+        out["frames"] = sum(w["n"] for w in windows)
+        out["stages_p50_ms"] = {s: _median([w[s][0] for w in windows if s in w]) for s in LATENCY_STAGES}
+        out["stages_p95_ms"] = {s: _median([w[s][1] for w in windows if s in w]) for s in LATENCY_STAGES}
+        out["total_p50_ms"] = out["stages_p50_ms"]["total"]
+        out["total_p95_ms"] = out["stages_p95_ms"]["total"]
+        out["total_worst_ms"] = round(max(w["total"][2] for w in windows), 1)
+    if tests:
+        scr = [x["press_to_screen_ms"] for x in tests]
+        out["test"] = {
+            "presses": len(tests),
+            "press_to_screen_ms": _median(scr),
+            "press_to_screen_min_ms": round(min(scr), 1),
+            "press_to_screen_max_ms": round(max(scr), 1),
+            "press_to_frame_ms": _median([x.get("press_to_frame_ms", 0) for x in tests]),
+            "pc_ms": _median([x.get("pc_ms", 0) for x in tests]),
+        }
+    return out
+
+
 @dataclass
 class StreamReport:
     console: str
@@ -276,6 +341,8 @@ class StreamReport:
     _last: dict = field(default_factory=dict)
     wifi: str = ""  # Wi-Fi performance mode, as applied
     wifi_band: str | None = None  # "2.4 GHz" / "5 GHz" / ..., when on Wi-Fi
+    latency: list[dict] = field(default_factory=list)  # v1.71: LATENCY windows (5 s each)
+    latency_tests: list[dict] = field(default_factory=list)  # v1.71: latency test results (LATTEST)
 
     # ---- feeding -----------------------------------------------------------
     # Counters the engine keeps from the start of its run. A reconnect starts
@@ -296,6 +363,16 @@ class StreamReport:
             self.run_start = len(self.stats)  # this run's first STATS sample (auto bitrate's drop rule)
             self._base = {k: self._base.get(k, 0) + self._last.get(k, 0) for k in self.RUN_TOTALS}
             self._last = {}
+            return
+        lat = parse_latency(line)
+        if lat is not None:
+            self.latency.append(lat)
+            del self.latency[:-8640]
+            return
+        lt = parse_lattest(line)
+        if lt is not None:
+            self.latency_tests.append(lt)
+            del self.latency_tests[:-1000]
             return
         st = parse_stats(line)
         if st is not None:
@@ -447,6 +524,8 @@ class StreamReport:
             "reconnects": self.recoveries,
             "faults": self.faults[-10:],
             "audio": self.audio,
+            # v1.71: where each frame's time went on this PC, and button-to-picture tests.
+            "latency": latency_summary(self.latency, self.latency_tests),
             "wifi": self.wifi,
             "wifi_band": self.wifi_band,
             "controllers": list(dict.fromkeys(self.pads)),
