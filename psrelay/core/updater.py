@@ -139,19 +139,21 @@ class _DropAuthOnRedirect(urllib.request.HTTPRedirectHandler):
 # When the usual address doesn't answer, try GitHub's other front-end
 # servers. The connection still uses the real host name, so TLS checks the
 # certificate for api.github.com / github.com exactly as before.
-GITHUB_HOSTS = ("api.github.com", "github.com")
-FALLBACK_IPS = (
-    "140.82.112.3", "140.82.113.6", "140.82.112.6", "140.82.113.3",
-    "140.82.112.5", "140.82.113.5", "140.82.114.6", "140.82.116.3",
-    "140.82.112.4", "140.82.113.4", "140.82.114.5", "140.82.116.6",
-)
+# GitHub serves the API from its .5/.6 front ends and the website from .3/.4.
+# Ordered by what answered from the blocked laptop on 6 Dec (the rest are
+# GitHub's other front ends; blocking there varied from minute to minute).
+FALLBACK_IPS = {
+    "api.github.com": ("140.82.112.5", "140.82.114.5", "140.82.113.5", "140.82.112.6", "140.82.114.6", "140.82.113.6", "140.82.116.5", "140.82.116.6"),
+    "github.com": ("140.82.112.3", "140.82.112.4", "140.82.116.4", "140.82.114.3", "140.82.114.4", "140.82.113.3", "140.82.113.4", "140.82.116.3"),
+}
+GITHUB_HOSTS = tuple(FALLBACK_IPS)
 FIRST_TRY_S = 6.0  # the usual address; then each fallback in turn
 FALLBACK_TRY_S = 3.0
 _working_ip: dict[str, str] = {}  # host -> fallback IP that answered this run
 _ip_lock = threading.Lock()
 
 
-def connect_github(host: str, port: int, timeout, source_address=None, *, create=socket.create_connection, fallbacks=FALLBACK_IPS):
+def connect_github(host: str, port: int, timeout, source_address=None, *, create=socket.create_connection, fallbacks=None):
     """socket.create_connection, falling back to GitHub's other servers."""
     if host not in GITHUB_HOSTS:
         return create((host, port), timeout, source_address)
@@ -168,7 +170,7 @@ def connect_github(host: str, port: int, timeout, source_address=None, *, create
         return create((host, port), min(limit or FIRST_TRY_S, FIRST_TRY_S), source_address)
     except OSError as first:
         err = first
-    for ip in fallbacks:
+    for ip in FALLBACK_IPS[host] if fallbacks is None else fallbacks:
         try:
             sock = create((ip, port), FALLBACK_TRY_S, source_address)
         except OSError as e:

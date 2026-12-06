@@ -252,3 +252,9 @@ def test_other_hosts_and_unreachable_github_are_unchanged(monkeypatch):
 
 def test_opener_uses_the_fallback_connection():
     assert any(isinstance(h, updater._GitHubHTTPSHandler) for h in updater._opener.handlers)
+
+
+def test_fallbacks_match_the_host():
+    # API front ends end in .5/.6, the website's in .3/.4.
+    assert all(ip.rsplit(".", 1)[1] in ("5", "6") for ip in updater.FALLBACK_IPS["api.github.com"])
+    assert all(ip.rsplit(".", 1)[1] in ("3", "4") for ip in updater.FALLBACK_IPS["github.com"])

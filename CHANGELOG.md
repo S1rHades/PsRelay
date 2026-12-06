@@ -6,7 +6,7 @@ Updates get through when the internet provider blocks some of GitHub's servers. 
 
 **"Couldn't reach GitHub" on a working connection**
 - On 6 Dec the test laptop stayed on v1.72 and never saw v1.73 or v1.74. Its provider (Algérie Télécom) silently drops connections to the GitHub servers that DNS gives for api.github.com and github.com (140.82.121.x), while GitHub's other servers and its download hosts connect fine. A traceroute dies inside the provider's network; no proxy or VPN was involved.
-- When api.github.com or github.com doesn't answer within 6 s, PSRelay now tries GitHub's other front-end servers (3 s each) and keeps using the one that answers for the rest of the run. The connection still uses the real host name, so the certificate is checked for api.github.com exactly as before. Downloads already come from GitHub's download hosts, which weren't blocked.
+- When api.github.com or github.com doesn't answer within 6 s, PSRelay now tries GitHub's other front-end servers for that host, the ones that answered from the blocked laptop first (3 s each), and keeps using the one that answers for the rest of the run. The connection still uses the real host name, so the certificate is checked for api.github.com exactly as before. Downloads already come from GitHub's download hosts, which weren't blocked.
 - The error now says why it couldn't connect (for example "timed out"), and a failed update check or install is written to the log. Before, v1.72 logged nothing.
 
 **A refused update token no longer blocks updates**
