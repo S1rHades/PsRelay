@@ -83,4 +83,7 @@ runs:
         # Controller input: a virtual gamepad's buttons, trigger and stick must reach the console's state.
         ./dist/engine/psrelay-engine.exe --test-input | tee input.txt
         grep -q INPUT_OK input.txt
+        # DualSense features: the PS5's trigger effects, intensity, haptics and motion through the engine's own paths.
+        ./dist/engine/psrelay-engine.exe --test-dualsense | tee dualsense.txt
+        grep -q DUALSENSE_OK dualsense.txt
 
