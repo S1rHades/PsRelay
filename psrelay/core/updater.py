@@ -30,11 +30,14 @@ one is saved. It is dropped on the redirect to GitHub's download host.
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import os
 import re
 import shutil
+import socket
 import subprocess
+import threading
 import sys
 import urllib.error
 import urllib.parse
@@ -50,6 +53,15 @@ REPO = "S1rHades/PsRelay"
 API = f"https://api.github.com/repos/{REPO}/releases/latest"
 USER_AGENT = f"PSRelay-Updater/{__version__}"
 ASSET_RE = re.compile(r"^PSRelay-v\d+\.\d+-win64\.zip$", re.IGNORECASE)
+
+
+def _log_warning(msg: str, *args) -> None:
+    try:
+        from .applog import log
+
+        log.warning(msg, *args)
+    except Exception:
+        pass
 
 
 class UpdateError(Exception):
@@ -121,7 +133,71 @@ class _DropAuthOnRedirect(urllib.request.HTTPRedirectHandler):
         return new
 
 
-_opener = urllib.request.build_opener(_DropAuthOnRedirect)
+# Some internet providers silently drop connections to the GitHub servers
+# that DNS hands out (Algérie Télécom drops 140.82.121.x, so v1.72 showed
+# "Couldn't reach GitHub" on 6 Dec while other GitHub servers connected).
+# When the usual address doesn't answer, try GitHub's other front-end
+# servers. The connection still uses the real host name, so TLS checks the
+# certificate for api.github.com / github.com exactly as before.
+GITHUB_HOSTS = ("api.github.com", "github.com")
+FALLBACK_IPS = (
+    "140.82.112.3", "140.82.113.6", "140.82.112.6", "140.82.113.3",
+    "140.82.112.5", "140.82.113.5", "140.82.114.6", "140.82.116.3",
+    "140.82.112.4", "140.82.113.4", "140.82.114.5", "140.82.116.6",
+)
+FIRST_TRY_S = 6.0  # the usual address; then each fallback in turn
+FALLBACK_TRY_S = 3.0
+_working_ip: dict[str, str] = {}  # host -> fallback IP that answered this run
+_ip_lock = threading.Lock()
+
+
+def connect_github(host: str, port: int, timeout, source_address=None, *, create=socket.create_connection, fallbacks=FALLBACK_IPS):
+    """socket.create_connection, falling back to GitHub's other servers."""
+    if host not in GITHUB_HOSTS:
+        return create((host, port), timeout, source_address)
+    limit = timeout if isinstance(timeout, (int, float)) else None
+    with _ip_lock:
+        known = _working_ip.get(host)
+    if known:
+        try:
+            return create((known, port), min(limit or FIRST_TRY_S, FIRST_TRY_S), source_address)
+        except OSError:
+            with _ip_lock:
+                _working_ip.pop(host, None)
+    try:
+        return create((host, port), min(limit or FIRST_TRY_S, FIRST_TRY_S), source_address)
+    except OSError as first:
+        err = first
+    for ip in fallbacks:
+        try:
+            sock = create((ip, port), FALLBACK_TRY_S, source_address)
+        except OSError as e:
+            err = e
+            continue
+        sock.settimeout(timeout if limit is not None else None)
+        with _ip_lock:
+            _working_ip[host] = ip
+        _log_warning("%s didn't answer (%s); reached it through GitHub's server %s", host, err, ip)
+        return sock
+    raise err
+
+
+class _GitHubHTTPSConnection(http.client.HTTPSConnection):
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        # Through a proxy, self.host is the proxy: connect to it normally.
+        self._create_connection = lambda addr, timeout=None, src=None: connect_github(addr[0], addr[1], timeout, src)
+
+
+class _GitHubHTTPSHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        kw = {"context": self._context}
+        if hasattr(self, "_check_hostname"):  # Python < 3.12
+            kw["check_hostname"] = self._check_hostname
+        return self.do_open(_GitHubHTTPSConnection, req, **kw)
+
+
+_opener = urllib.request.build_opener(_DropAuthOnRedirect, _GitHubHTTPSHandler)
 
 
 def _request(url: str, token: str, accept: str) -> urllib.request.Request:
@@ -135,6 +211,16 @@ def _open(url: str, token: str, accept: str, timeout: float = 15):
     try:
         return _opener.open(_request(url, token, accept), timeout=timeout)
     except urllib.error.HTTPError as e:
+        if e.code in (401, 403, 404) and token:
+            # The repository is public: a saved token that expired or lost
+            # access must not block updates (v1.72 couldn't see v1.73/v1.74).
+            try:
+                r = _opener.open(_request(url, "", accept), timeout=timeout)
+            except Exception:
+                r = None
+            if r is not None:
+                _log_warning("GitHub refused the saved update token (%s); checked without it", e.code)
+                return r
         if e.code == 404 and not token:
             raise UpdateError(
                 "Can't see PSRelay's releases. The GitHub repository is private, so add a read-only "
@@ -144,7 +230,10 @@ def _open(url: str, token: str, accept: str, timeout: float = 15):
             raise UpdateError("GitHub refused the saved token. It may have expired or lack 'Contents: read' access.") from e
         raise UpdateError(f"GitHub answered {e.code} {e.reason}.") from e
     except (urllib.error.URLError, TimeoutError, OSError) as e:
-        raise UpdateError("Couldn't reach GitHub. Check your internet connection.") from e
+        # Say why: v1.72 showed only this line, and nothing was logged.
+        why = getattr(e, "reason", None) or e
+        _log_warning("Couldn't reach GitHub (%s): %r", url, why)
+        raise UpdateError(f"Couldn't reach GitHub ({why}). Check your internet connection.") from e
 
 
 def check(token: str = "") -> tuple[Release | None, bool]:
