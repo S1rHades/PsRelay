@@ -386,7 +386,9 @@ int main(int argc, char **argv)
 			if(ask)
 			{
 				idr_asks++;
-				if(arrival - last_loss_ms <= 400.0) asks_mid_loss++;
+				// mid-loss, and less than 1 s into the damage
+				double since = in_episode ? ep[nep - 1].start : fhold.since;
+				if(arrival - last_loss_ms <= 400.0 && arrival - since < 1000.0) asks_mid_loss++;
 				want_idr = true;
 			}
 		}

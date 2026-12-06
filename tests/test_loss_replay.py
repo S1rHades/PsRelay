@@ -54,10 +54,12 @@ def test_engine_rules_hold_under_every_scenario(sim, args):
         assert r["hold_max_ms"] <= r["hold_cap_ms"], r
         # request_idr_limited: at most one keyframe request a second.
         assert r["idr_sent"] <= r["duration_s"], r
-        # hold_decide doesn't ask for a keyframe while packets are still being
-        # lost (its burst would be lost too). (The request itself goes out with
-        # the next decoded frame, so a loss in between can still precede it:
-        # idr_sent_mid_loss, reported but not limited here.)
+        # hold_decide doesn't ask for a keyframe in the first second of damage
+        # while packets are still being lost (its burst would likely be lost
+        # too, and a short burst heals by itself). Asking later in a long burst
+        # is allowed: without it the picture stays damaged until loss stops.
+        # (The request goes out with the next decoded frame, so a loss in
+        # between can still precede it: idr_sent_mid_loss, reported only.)
         assert r["idr_asks_mid_loss"] == 0, r
 
 
