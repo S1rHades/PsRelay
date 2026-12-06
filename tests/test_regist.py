@@ -6,6 +6,7 @@ from chiaki-ng, not from this port.
 """
 
 import json
+import random
 import socket
 import threading
 from pathlib import Path
@@ -64,10 +65,18 @@ class FakePS5:
         self.pin, self.reply_code = pin, reply_code
         # The same port number for UDP and TCP, like a PS5. A free UDP port can
         # still be refused for TCP on Windows (ranges reserved by Hyper-V/WinNAT:
-        # WinError 10013 on a CI runner), so try a few until both bind.
-        for _ in range(50):
+        # WinError 10013 on a CI runner), so try a few until both bind. Half
+        # the tries use ports below Windows' dynamic range (49152+): on some
+        # runners every dynamic port the OS hands out for UDP is reserved for
+        # TCP (6 Dec: 50 tries in a row failed on windows-latest).
+        rng = random.Random()
+        for i in range(100):
             self.udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            self.udp.bind(("127.0.0.1", 0))
+            try:
+                self.udp.bind(("127.0.0.1", 0 if i % 2 == 0 else rng.randrange(20000, 40000)))
+            except OSError:
+                self.udp.close()
+                continue
             self.port = self.udp.getsockname()[1]
             self.tcp = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             self.tcp.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
