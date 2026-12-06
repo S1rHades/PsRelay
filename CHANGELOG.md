@@ -1,5 +1,30 @@
 # Changelog
 
+## v1.70
+
+**Keyframes come sooner in a long loss burst**
+- v1.69 asked for a fresh keyframe every 1.5 s while damage lasted, starting 1.5 s in. Now the first ask comes 1 s into the damage, the next 1 s later, and then every 1.5 s. A keyframe or a clean frame starts the count again.
+- In the first second of a loss burst it still doesn't ask, because a short burst usually heals on its own and its keyframe would likely be lost too.
+- Outside loss bursts, damage that lasts now gets asked about again after 1 s instead of 3 s.
+- In the burst-loss replay (below), an 8 s burst where only a keyframe can heal the picture now stays damaged at most 2.2 s. That was 3.2 s with v1.69 and 8.5 s with v1.68.
+- This applies to Windows and Android, which use the same code for it.
+
+**The bitrate can't collapse in bursty loss any more**
+- Repeated 10 to 20% Wi-Fi bursts kept telling the PS5 to cut its rate, down towards about 2 Mbps. Now PSRelay stops reporting loss to the PS5 once another cut would take it below **30% of the rate you asked for**.
+- While the PS5 is below 90% of the asked rate and climbing back, loss has to last 2 s, not 1 s, before it's reported, so short bursts don't undo the climb.
+- This works alongside Auto bitrate. Auto bitrate picks the rate to ask for between streams, and the floor stops the PS5 dropping far below it during a stream.
+- In the replay's congested scenario, the lowest rate went from 4.8 to 13.6 Mbps (out of 38.8 asked).
+- This applies to Windows and Android, since they share the libchiaki patch.
+
+**New check: burst-loss replay**
+- `scripts/loss_replay.py` plays a simulated stream under bursty Wi-Fi loss through the engine's real frame-recovery code and libchiaki's real loss-report filter. The link and the PS5's encoder are models, not a PS5.
+- The tests now guard both fixes above: keyframes arrive during a sustained burst, and the rate never drops below 30% of the asked rate.
+
+**Fewer GitHub Actions minutes per release**
+- The Android TV app used to be built three times for a single push. It's now built once, by the release itself, which still won't publish unless that build and its start-up test pass. To check Android changes between releases, run the Android TV workflow by hand.
+
+**Not tried on real hardware.** Nothing here has been tried on your PC or the Shield yet. The tests and the replay cover the keyframe timing and the bitrate floor.
+
 ## v1.69
 
 **Auto bitrate (Windows and Android TV, on by default)**
