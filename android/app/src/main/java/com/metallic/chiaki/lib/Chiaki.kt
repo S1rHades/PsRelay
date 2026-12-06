@@ -102,6 +102,7 @@ internal class ChiakiNative
 		@JvmStatic external fun sessionSetControllerState(ptr: Long, controllerState: ControllerState)
 		@JvmStatic external fun sessionSetRecovery(ptr: Long, level: Int)
 		@JvmStatic external fun sessionCounters(ptr: Long): LongArray?
+		@JvmStatic external fun sessionBitrate(ptr: Long): LongArray?
 		@JvmStatic external fun sessionSetLoginPin(ptr: Long, pin: String)
 		@JvmStatic external fun discoveryServiceCreate(result: CreateResult, options: DiscoveryServiceOptions, javaService: DiscoveryService)
 		@JvmStatic external fun discoveryServiceFree(ptr: Long)
@@ -397,6 +398,9 @@ class Session(connectInfo: ConnectInfo, logFile: String?, logVerbose: Boolean)
 
 	/** PSRelay v1.69: {unrepaired episodes, frames lost, frames shown} so far. */
 	fun counters(): LongArray = ChiakiNative.sessionCounters(nativePtr) ?: LongArray(3)
+
+	/** PSRelay v1.71: {PS5 target kbps, measured kbps, loss reports told, round trip us}. */
+	fun bitrate(): LongArray = ChiakiNative.sessionBitrate(nativePtr) ?: LongArray(4)
 
 	fun setControllerState(controllerState: ControllerState)
 	{

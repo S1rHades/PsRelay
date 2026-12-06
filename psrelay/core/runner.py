@@ -273,8 +273,9 @@ class StreamSession:
         self.report = StreamReport(console.name, settings={"resolution": s.resolution, "fps": s.fps,
                                                            "bitrate_mbps": s.bitrate_mbps, "codec": s.codec,
                                                            "upscale_to": s.upscale_to})
-        if s.exp_launch_rtt_ms or s.exp_start_bitrate:  # an A/B test: record which arm this stream was
-            self.report.settings["experiment"] = {"launch_rtt_ms": s.exp_launch_rtt_ms, "start_bitrate": s.exp_start_bitrate}
+        if s.exp_launch_rtt_ms or s.exp_start_bitrate or s.exp_bitrate_nudge:  # an A/B test: record which arm this stream was
+            self.report.settings["experiment"] = {"launch_rtt_ms": s.exp_launch_rtt_ms, "start_bitrate": s.exp_start_bitrate,
+                                                  "bitrate_nudge": s.exp_bitrate_nudge}
         if console.psn_only or getattr(console, "route", "auto") == "psn":
             self.report.route = "away"  # even if it fails before a route is chosen
         self._away_restore: dict | None = None

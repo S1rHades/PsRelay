@@ -83,6 +83,7 @@ def _stream_lines(s: StreamSettings) -> dict:
         "volume": s.volume,
         "exp_launch_rtt_ms": s.exp_launch_rtt_ms,
         "exp_start_bitrate": int(s.exp_start_bitrate),
+        "exp_bitrate_nudge": int(s.exp_bitrate_nudge),
     }
 
 

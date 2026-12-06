@@ -175,6 +175,11 @@ static bool scenario(const char *name)
 		duration_ms = 180000;
 		burst_train(5000, 125000, 1000, 3000, 500, 2000, 0.10, 0.20);
 	}
+	else if(!strcmp(name, "cut_then_clean")) // v1.71: a minute of congestion, then 15 clean minutes (climb-back)
+	{
+		duration_ms = 960000;
+		burst_train(5000, 65000, 1000, 3000, 500, 2000, 0.10, 0.20);
+	}
 	else
 		return false;
 	return true;
@@ -185,7 +190,7 @@ int main(int argc, char **argv)
 {
 	const char *name = "wifi_bursts", *trace = NULL;
 	uint64_t seed = 1;
-	int recovery = 1, reref = 1;
+	int recovery = 1, reref = 1, timeline = 0;
 	double asked = 38800, dur_override = 0, fps = 60;
 	for(int i = 1; i < argc; i++)
 	{
@@ -200,6 +205,11 @@ int main(int argc, char **argv)
 		else if(!strcmp(argv[i], "fec")) fec_share = atof(v);
 		else if(!strcmp(argv[i], "trace")) trace = v;
 		else if(!strcmp(argv[i], "duration")) dur_override = atof(v) * 1000.0;
+		// climb=0: the PS5 as logged 4 Dec, which never climbs back after a cut
+		else if(!strcmp(argv[i], "climb")) { if(atoi(v) == 0) climb_after = 1e18; }
+		// timeline=1: also a sample every 5 s, as the engine's STATS line
+		// (scripts/loss_replay.py feeds them to the auto refresh's watch)
+		else if(!strcmp(argv[i], "timeline")) timeline = atoi(v);
 	}
 	rng_state = seed * 0x9E3779B97F4A7C15ULL + 0x1234567ULL;
 	if(trace ? !load_trace(trace) : !scenario(name))
@@ -238,6 +248,11 @@ int main(int argc, char **argv)
 	double freeze_start = -1, freeze_max = 0, hold_max = 0, smear = 0, smear_max = 0, freeze_ms = 0, smear_ms = 0;
 	double next_report = 200.0, kbps_sum = 0, kbps_min = asked;
 	double loss_time_ms = 0, idr_during_loss = 0, below_half_ms = 0;
+	// timeline=1: [seconds, PS5 target kbps, video Mbps, loss reports told, rtt ms] every 5 s
+	enum { MAX_SAMPLES = 1024 };
+	static double samples[MAX_SAMPLES][5];
+	int nsamples = 0;
+	double next_sample = 5000.0, sample_bytes = 0;
 
 	for(int i = 0; i < nframes; i++)
 	{
@@ -263,6 +278,18 @@ int main(int argc, char **argv)
 		}
 		if(key) ref[i] = -1;
 		double bytes = ps.target_kbps * 1000.0 / 8.0 / fps * (key ? keyframe_mult : 1.0);
+		sample_bytes += bytes;
+		if(sent >= next_sample)
+		{
+			if(nsamples < MAX_SAMPLES)
+			{
+				double *s = samples[nsamples++];
+				s[0] = next_sample / 1000.0; s[1] = ps.target_kbps; s[2] = sample_bytes * 8.0 / 5000.0 / 1000.0;
+				s[3] = (double)reports_lossy; s[4] = rtt_at(sent);
+			}
+			sample_bytes = 0;
+			next_sample += 5000.0;
+		}
 		int src = (int)ceil(bytes / PACKET_BYTES);
 		int fec = (int)ceil(src * fec_share);
 		int lost = 0;
@@ -452,7 +479,7 @@ int main(int argc, char **argv)
 			"\"shown_clean\":%d,\"shown_damaged\":%d,\"hidden\":%d,\"freeze_s\":%.2f,\"freeze_max_ms\":%.1f,\"hold_max_ms\":%.1f,"
 			"\"smear_s\":%.2f,\"smear_max_ms\":%.1f,"
 			"\"asked_mbps\":%.1f,\"end_mbps\":%.2f,\"min_mbps\":%.2f,\"mean_mbps\":%.2f,\"below_half_s\":%.1f,\"cuts\":%d,\"climbs\":%d,"
-			"\"reports\":%ld,\"reports_lossy\":%ld,\"reports_held\":%ld,\"hold_cap_ms\":%.0f}\n",
+			"\"reports\":%ld,\"reports_lossy\":%ld,\"reports_held\":%ld,\"hold_cap_ms\":%.0f",
 			trace ? "trace" : name, (unsigned long long)seed, recovery, reref, duration_ms / 1000.0, nframes,
 			nbursts, loss_time_ms / 1000.0, packets ? (double)packets_lost / packets : 0.0, frames_lost, fec_failures,
 			nep, open, by_key, by_reref, rec_p50, rec_p95, rec_max, asked_eps, ask_p50,
@@ -460,6 +487,14 @@ int main(int argc, char **argv)
 			shown_clean, shown_damaged, hidden, freeze_ms / 1000.0, freeze_max, hold_max, smear_ms / 1000.0, smear_max,
 			asked / 1000.0, ps.target_kbps / 1000.0, kbps_min / 1000.0, nframes ? kbps_sum / nframes / 1000.0 : 0.0, below_half_ms / 1000.0, ps.cuts, ps.climbs,
 			reports, reports_lossy, reports_held, recovery > 0 ? hold_cap : 0.0);
+	if(timeline)
+	{
+		printf(",\"timeline\":[");
+		for(int k = 0; k < nsamples; k++)
+			printf("%s[%.0f,%.0f,%.2f,%.0f,%.1f]", k ? "," : "", samples[k][0], samples[k][1], samples[k][2], samples[k][3], samples[k][4]);
+		printf("]");
+	}
+	printf("}\n");
 	free(intact); free(ref); free(rec); free(ask_after);
 	return 0;
 }

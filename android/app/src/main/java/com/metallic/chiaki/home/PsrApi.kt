@@ -34,7 +34,7 @@ class PsrApi(private val home: HomeActivity)
 {
 	/** How a stream screen ended (StreamActivity's result). */
 	data class StreamEnd(val played: Boolean, val reason: String?, val playedS: Double = 0.0, val unrepaired: Long = 0,
-		val drop: Boolean = false, val reconnect: Boolean = false)
+		val drop: Boolean = false, val reconnect: Boolean = false, val refresh: Boolean = false)
 
 	companion object
 	{
@@ -507,6 +507,8 @@ class PsrApi(private val home: HomeActivity)
 	private var attempt = 0
 	private var lastDrop = true
 	private val faultTimes = ArrayList<Long>()
+	/** v1.71: when PSRelay refreshed this stream itself to restore the PS5's bitrate (elapsedRealtime). */
+	private val refreshTimes = ArrayList<Long>()
 
 	/** A drop, the stream menu's Reconnect, or a reconnect attempt that failed:
 	 *  connect again after the watchdog's back-off, or give up after
@@ -538,7 +540,8 @@ class PsrApi(private val home: HomeActivity)
 		if(sessAway)
 			delayMs = maxOf(delayMs, PSN_SETTLE_MS * maxOf(1, attempt)) // 4, 8, 12 s, as on Windows
 		Log.i(TAG, "Reconnecting in ${delayMs / 1000.0} s: $reason")
-		watchdog("recovering", if(drop) reason else "Reconnecting as you asked", attempt, delayMs / 1000.0, manual = !drop)
+		val refresh = reason == com.metallic.chiaki.stream.StreamActivity.REFRESH_REASON
+		watchdog("recovering", if(drop || refresh) reason else "Reconnecting as you asked", attempt, delayMs / 1000.0, manual = !drop) // manual: as Windows shows a refresh
 		connecting = true
 		retryNow = false
 		val index = sessIndex
@@ -568,6 +571,7 @@ class PsrApi(private val home: HomeActivity)
 		sessDrops = 0
 		attempt = 0
 		faultTimes.clear()
+		refreshTimes.clear()
 		if(reason != null)
 			home.emit(JSONObject().put("type", "notice").put("text", reason).put("level", "warn").put("long", true))
 		progress(lastSteps.size - 1, lastSteps)
@@ -688,7 +692,8 @@ class PsrApi(private val home: HomeActivity)
 		connecting = false
 		if(sessActive)
 			watchdog("streaming", "Streaming") // the reconnecting screen closes; the stream covers it
-		home.runOnUiThread { home.startStream(info, picture) }
+		val refreshNotBefore = com.metallic.chiaki.stream.TargetRecovery.notBefore(refreshTimes)
+		home.runOnUiThread { home.startStream(info, picture, refreshNotBefore) }
 	}
 
 	/** HomeActivity: the stream screen closed. */
@@ -701,6 +706,11 @@ class PsrApi(private val home: HomeActivity)
 			sessActive = true
 			sessPlayedS += end.playedS
 			sessUnrepaired += end.unrepaired
+			if(end.refresh)
+			{
+				refreshTimes.add(android.os.SystemClock.elapsedRealtime())
+				Log.i(TAG, "Auto refresh ${refreshTimes.size}/${com.metallic.chiaki.stream.TargetRecovery.MAX_REFRESHES}: the PS5 kept its bitrate low")
+			}
 		}
 		// A drop or Reconnect, or a reconnect attempt that never played.
 		if(sessActive && !cancelled && (end.reconnect || (!end.played && end.reason != null)))

@@ -60,6 +60,13 @@ class StreamActivity : AppCompatActivity()
 		const val EXTRA_DROP = "drop"
 		const val EXTRA_FIT = "fit"
 		const val EXTRA_PICTURE = "picture"
+		// PSRelay v1.71: the auto refresh (TargetRecovery). The home screen says
+		// when the next one may happen (elapsedRealtime ms; Long.MAX_VALUE: no
+		// more this stream) and hears back that a reconnect was one.
+		const val EXTRA_REFRESH_NOT_BEFORE = "refresh_not_before"
+		const val EXTRA_REFRESH = "refresh"
+		const val REFRESH_REASON = "Restoring the picture: your PS5 kept its bitrate low after a network hiccup"
+		private const val RECOVERY_TICK_MS = 5000L
 		private const val HIDE_UI_TIMEOUT_MS = 2000L
 	}
 
@@ -194,7 +201,43 @@ class StreamActivity : AppCompatActivity()
 	override fun onPause()
 	{
 		super.onPause()
+		uiVisibilityHandler.removeCallbacks(recoveryTick)
 		viewModel.session.pause()
+	}
+
+	// PSRelay v1.71: the auto refresh. Every 5 s while the stream plays (a few
+	// numbers read from libchiaki, nothing else), as Windows reads STATS.
+	private var recovery: TargetRecovery? = null
+	private var refreshWaitLogged = false
+	private val recoveryTick: Runnable = object: Runnable {
+		override fun run()
+		{
+			val r = recovery ?: return
+			val b = viewModel.session.bitrate()
+			if(r.feed(b[0].toInt(), b[1] / 1000.0, b[2], b[3] / 1000.0))
+			{
+				val notBefore = intent.getLongExtra(EXTRA_REFRESH_NOT_BEFORE, 0L)
+				if(android.os.SystemClock.elapsedRealtime() >= notBefore)
+				{
+					android.util.Log.i("PSRelay", "PS5 target ${b[0]} kbps of ${r.askedKbps} asked, network clean for ${r.lowS.toInt()} s: refreshing the stream to restore it")
+					endRefresh = true
+					reconnect(false, REFRESH_REASON)
+					return
+				}
+				if(!refreshWaitLogged)
+					android.util.Log.i("PSRelay", "PS5 target still low, but PSRelay refreshed this stream recently or ${TargetRecovery.MAX_REFRESHES} times: not again")
+				refreshWaitLogged = true
+			}
+			uiVisibilityHandler.postDelayed(this, RECOVERY_TICK_MS)
+		}
+	}
+
+	private fun startRecoveryWatch()
+	{
+		val asked = viewModel.session.connectInfo.videoProfile.bitrate
+		recovery = TargetRecovery(asked) // a fresh session starts at the asked rate again
+		uiVisibilityHandler.removeCallbacks(recoveryTick)
+		uiVisibilityHandler.postDelayed(recoveryTick, RECOVERY_TICK_MS)
 	}
 
 	// PSRelay v1.67: Settings → Sharpening & scaling → FSR 1.0. The SurfaceView's
@@ -225,6 +268,7 @@ class StreamActivity : AppCompatActivity()
 		fsr?.release()
 		fsr = null
 		uiVisibilityHandler.removeCallbacks(openMenuRunnable)
+		uiVisibilityHandler.removeCallbacks(recoveryTick)
 		streamMenu?.dismiss()
 		controlsJob?.cancel()
 	}
@@ -232,6 +276,7 @@ class StreamActivity : AppCompatActivity()
 	private var endReconnect = false
 	private var endDrop = false
 	private var endReason: String? = null
+	private var endRefresh = false
 	private var playStart = 0L
 
 	/** Back to the home screen to connect again: its reconnecting screen shows meanwhile. */
@@ -252,7 +297,7 @@ class StreamActivity : AppCompatActivity()
 			val playedS = (android.os.SystemClock.elapsedRealtime() - playStart) / 1000.0
 			setResult(if(endReconnect) RESULT_RECONNECT else RESULT_OK, Intent()
 				.putExtra(EXTRA_PLAYED, true).putExtra(EXTRA_PLAYED_S, playedS).putExtra(EXTRA_UNREPAIRED, c[0])
-				.putExtra(EXTRA_DROP, endDrop).putExtra(EXTRA_REASON, endReason))
+				.putExtra(EXTRA_DROP, endDrop).putExtra(EXTRA_REASON, endReason).putExtra(EXTRA_REFRESH, endRefresh))
 		}
 		super.finish()
 	}
@@ -332,6 +377,8 @@ class StreamActivity : AppCompatActivity()
 			playStart = android.os.SystemClock.elapsedRealtime()
 			setResult(RESULT_OK, Intent().putExtra(EXTRA_PLAYED, true))
 		}
+		if(state == StreamStateConnected)
+			startRecoveryWatch()
 
 		when(state)
 		{

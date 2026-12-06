@@ -91,7 +91,8 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 		val again = r.resultCode == StreamActivity.RESULT_RECONNECT
 		val reason = if(r.resultCode == StreamActivity.RESULT_FAILED || again) d?.getStringExtra(StreamActivity.EXTRA_REASON) else null
 		val end = PsrApi.StreamEnd(played, reason, d?.getDoubleExtra(StreamActivity.EXTRA_PLAYED_S, 0.0) ?: 0.0,
-			d?.getLongExtra(StreamActivity.EXTRA_UNREPAIRED, 0L) ?: 0L, d?.getBooleanExtra(StreamActivity.EXTRA_DROP, false) ?: false, again)
+			d?.getLongExtra(StreamActivity.EXTRA_UNREPAIRED, 0L) ?: 0L, d?.getBooleanExtra(StreamActivity.EXTRA_DROP, false) ?: false, again,
+			d?.getBooleanExtra(StreamActivity.EXTRA_REFRESH, false) ?: false)
 		worker.execute { api.streamEnded(end) }
 	}
 
@@ -189,9 +190,9 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 
 	fun openPsnSignIn() = psnLauncher.launch(Intent(this, PsnSignInActivity::class.java))
 
-	fun startStream(info: ConnectInfo, picture: com.metallic.chiaki.stream.PictureSettings) = streamLauncher.launch(Intent(this, StreamActivity::class.java)
+	fun startStream(info: ConnectInfo, picture: com.metallic.chiaki.stream.PictureSettings, refreshNotBefore: Long = 0L) = streamLauncher.launch(Intent(this, StreamActivity::class.java)
 		.putExtra(StreamActivity.EXTRA_CONNECT_INFO, info).putExtra(StreamActivity.EXTRA_FIT, picture.fit)
-		.putExtra(StreamActivity.EXTRA_PICTURE, picture))
+		.putExtra(StreamActivity.EXTRA_PICTURE, picture).putExtra(StreamActivity.EXTRA_REFRESH_NOT_BEFORE, refreshNotBefore))
 
 	// ---- the controller ----------------------------------------------------
 	private fun nav(action: String) = emit(JSONObject().put("type", "nav").put("action", action))

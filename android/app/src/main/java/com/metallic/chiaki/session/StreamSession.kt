@@ -45,6 +45,9 @@ class StreamSession(val connectInfo: ConnectInfo, val logManager: LogManager, va
 	/** PSRelay v1.69: {unrepaired episodes, frames lost, frames shown} of this session. */
 	fun counters(): LongArray = session?.counters() ?: LongArray(3)
 
+	/** PSRelay v1.71: {PS5 target kbps, measured kbps, loss reports told, round trip us}. */
+	fun bitrate(): LongArray = session?.bitrate() ?: LongArray(4)
+
 	fun shutdown()
 	{
 		session?.stop()
