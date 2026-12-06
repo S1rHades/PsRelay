@@ -76,6 +76,7 @@ def _stream_lines(s: StreamSettings) -> dict:
         "fit": s.fit,
         "upscale_to": {"screen": 0, "1440": 1440, "2160": 2160}[s.upscale_to],
         "color": s.color,
+        "hdr": s.hdr,
         "hide_broken": int(s.hide_broken),
         "recovery": {"off": 0, "smart": 1, "strong": 2}[s.recovery],
         "present": s.present,

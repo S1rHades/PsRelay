@@ -23,7 +23,10 @@
 
 #define WIN32_LEAN_AND_MEAN
 #define VK_USE_PLATFORM_WIN32_KHR
+#define COBJMACROS
 #include <windows.h>
+#include <initguid.h> // the DXGI interface ids below, without linking dxguid
+#include <dxgi1_6.h>  // HDR output: is Windows HDR on for the stream's screen
 
 #include <math.h>
 #include <stdarg.h>
@@ -82,6 +85,7 @@ typedef struct {
 	bool stretch;        // picture fit: fill the window (stretch) instead of keeping the 16:9 shape
 	int upscale_to;      // build the picture this tall (1440 = 2K, 2160 = 4K) with FSR, then fit it to the window; 0: the window's size
 	bool vivid;          // colour: a little more saturation and contrast (else accurate)
+	bool hdr_output;     // HDR stream on an HDR screen: HDR10 out (Auto, default), else tone mapped to SDR (Off)
 	int stretch_scaler;  // how Stretch enlarges with FSR (--stretch-scaler to compare): 0 EASU, 1 Lanczos (separable, default), 2 EWA Lanczos sharp, 3 Spline36
 	int chroma_scaler;   // test only (--chroma-scaler): -1 as the upscale level sets it, 0 bilinear, 1 EWA Lanczos sharp, 2 Spline36
 	bool cc_hint;        // show the "hold Options for the Control Center" hint (first streams)
@@ -121,10 +125,11 @@ typedef struct {
 	int test_dump_w, test_dump_h; // test only (--test-dump-size): draw the dump at this size, fitted as a stream window is (else the frame's own size, 1:1)
 	const char *test_cc; // open the Control Center and save what it drew (PPM)
 	bool test_blur;      // --test-dump saves the Control Center's frosted background instead
+	int test_dump_hdr;   // --test-dump-hdr N: draw the dump as HDR10 (PQ) for a screen of N nits, as an HDR swapchain would get it
 } Config;
 
 static Config cfg = {
-	.pacing_adaptive = true, .chroma_scaler = -1, .upscale = 1, .fsr_sharpness = 0.2f, .fsr_denoise = true, .stretch_scaler = 1, .hide_broken = true, .menu_hold_ms = 600, .recovery = 1, .boost = true, .cc_volume = 100,
+	.pacing_adaptive = true, .chroma_scaler = -1, .upscale = 1, .fsr_sharpness = 0.2f, .fsr_denoise = true, .stretch_scaler = 1, .hide_broken = true, .menu_hold_ms = 600, .recovery = 1, .boost = true, .cc_volume = 100, .hdr_output = true,
 	.ps5 = true, .width = 1920, .height = 1080, .fps = 60, .bitrate_kbps = 30000,
 	.codec = CHIAKI_CODEC_H265, .decoder = "vulkan",
 };
@@ -197,6 +202,7 @@ static void read_stdin_config(void)
 		else if(!strcmp(k, "fit")) cfg.stretch = !strcmp(v, "stretch");
 		else if(!strcmp(k, "upscale_to")) cfg.upscale_to = atoi(v) == 2160 ? 2160 : atoi(v) == 1440 ? 1440 : 0;
 		else if(!strcmp(k, "color")) cfg.vivid = !strcmp(v, "vivid");
+		else if(!strcmp(k, "hdr")) cfg.hdr_output = strcmp(v, "off") != 0;
 		else if(!strcmp(k, "cc_hint")) cfg.cc_hint = atoi(v) != 0;
 		else if(!strcmp(k, "hide_broken")) cfg.hide_broken = atoi(v) != 0;
 		else if(!strcmp(k, "recovery")) { cfg.recovery = atoi(v); cfg.hide_broken = cfg.recovery > 0; }
@@ -262,6 +268,7 @@ static pl_log plog;
 static pl_vk_inst vk_inst;
 static pl_vulkan vk;
 static pl_swapchain swapchain;
+static bool hdr_hinted; // the swapchain was told the picture's colour space since it was (re)built
 static pl_renderer renderer;
 static VkSurfaceKHR surface;
 static AVBufferRef *vk_hw_dev;
@@ -478,10 +485,31 @@ static atomic_int strip_mode; // performance strip: 0 off, 1 top, 2 side
 static atomic_bool strip_dirty; // its text changed: redraw the texture
 static void strip_layout(void);
 
+static void display_hdr_refresh(bool force);
+static atomic_bool hdr_stream_seen; // set by the render thread: the stream is HDR
+#define HDR_TIMER 7
+
 static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 {
 	switch(msg)
 	{
+		// HDR output: the screen changed (Windows HDR switched, resolution,
+		// another screen). While an HDR stream plays, it is also looked at
+		// every 5 s (Windows' HDR switch doesn't always say so); on this
+		// thread, never the render thread.
+		case WM_DISPLAYCHANGE:
+		case WM_DPICHANGED:
+		case WM_EXITSIZEMOVE:
+			display_hdr_refresh(true);
+			break;
+		case WM_TIMER:
+			if(wp == HDR_TIMER)
+			{
+				if(hdr_stream_seen)
+					display_hdr_refresh(true);
+				return 0;
+			}
+			break;
 		case WM_SIZE:
 			win_w = LOWORD(lp);
 			win_h = HIWORD(lp);
@@ -499,6 +527,8 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 		case WM_STRIP_UPDATE:
 		case WM_MOVE:
 			strip_layout();
+			if(msg == WM_MOVE)
+				display_hdr_refresh(false); // only if it moved to another screen
 			break;
 		case WM_STRIP_MODE:
 			strip_mode = (int)wp;
@@ -846,6 +876,7 @@ static bool create_swapchain(void)
 	));
 	if(!swapchain)
 		return false;
+	hdr_hinted = false; // a new swapchain starts SDR: ask again for HDR10 if the picture is HDR
 	int w = win_w, h = win_h;
 	pl_swapchain_resize(swapchain, &w, &h);
 	return true;
@@ -1113,6 +1144,236 @@ static bool init_decoder(ChiakiCodec codec)
 }
 
 // ---------------------------------------------------------------------------
+// HDR output (roadmap phase 3). With Video codec "HEVC HDR" the PS5 sends
+// HDR10 (BT.2020 primaries, PQ transfer). Before, the swapchain was always
+// SDR and every HDR picture was tone mapped down to SDR. Now, when Windows
+// has HDR on for the screen the stream window is on (asked of DXGI: the
+// same "Use HDR" switch in Windows' display settings) and "HDR output" is
+// Auto, libplacebo is asked for an HDR10 swapchain (VK_COLOR_SPACE_HDR10_
+// ST2084) and the picture goes out as HDR, tone mapped only where it is
+// brighter than the screen's own peak. Otherwise (SDR screen, Windows HDR
+// off, or HDR output Off) the swapchain stays SDR and libplacebo tone maps
+// HDR to SDR, measuring each scene's real peak (peak detection, delayed one
+// frame so it adds no wait). SDR streams are never touched.
+// ---------------------------------------------------------------------------
+// HDR_DECIDE_BEGIN (compiled on its own by tests/test_hdr_decide.py)
+// What to ask of the swapchain for one stream picture on one screen.
+typedef struct
+{
+	bool hdr;        // ask for an HDR10 (PQ) swapchain
+	float max_nits;  // HDR swapchain: the peak the picture is tone mapped to (the screen's)
+	float min_nits;  // ... and its black level (0: not known)
+} HdrPlan;
+
+#define HDR_DEFAULT_PEAK 1000.0f // an HDR screen that reports no peak: a typical HDR TV
+#define HDR_MIN_PEAK 250.0f      // a reported peak below this is not believable for an HDR mode
+
+static HdrPlan hdr_decide(bool setting_auto, bool stream_hdr, bool display_hdr, float display_max, float display_min)
+{
+	HdrPlan p = { false, 0.0f, 0.0f };
+	if(!setting_auto || !stream_hdr || !display_hdr)
+		return p; // SDR swapchain: an HDR picture is tone mapped to SDR
+	p.hdr = true;
+	p.max_nits = (display_max >= HDR_MIN_PEAK && display_max <= 10000.0f) ? display_max : HDR_DEFAULT_PEAK;
+	p.min_nits = (display_min > 0.0f && display_min < 5.0f) ? display_min : 0.0f;
+	return p;
+}
+
+// Is a decoded picture HDR? Its own tags first (transfer PQ or HLG). A
+// 10-bit picture with no transfer tag while the PS5 was asked for HDR is
+// taken as HDR10 (the PS5's HDR mode), so it is never shown washed out.
+static bool hdr_assume_pq(bool asked_hdr, bool tagged_hdr, bool trc_unspecified, int bits)
+{
+	if(tagged_hdr)
+		return false; // its tags already say so
+	return asked_hdr && trc_unspecified && bits >= 10;
+}
+// HDR_DECIDE_END
+
+// The screen the stream window is on, as DXGI reports it (window thread).
+static atomic_bool disp_hdr;          // Windows has HDR on for this screen
+static atomic_int disp_max_nits;      // its peak brightness (0: not known)
+static atomic_int disp_min_mnits;     // its black level, in 1/1000 nits
+static atomic_bool disp_changed;      // the render thread should look again
+static HMONITOR disp_monitor;
+static int test_display_hdr_nits = -1; // test only (--test-display-hdr N): pretend the screen is HDR at N nits (0: SDR)
+
+// DXGI 1.6 (Windows 10 1703+), loaded at run time: IDXGIOutput6::GetDesc1
+// gives the colour space Windows drives the screen in and its brightness.
+typedef HRESULT (WINAPI *CreateDXGIFactory1Fn)(REFIID, void **);
+
+static void display_hdr_refresh(bool force)
+{
+	if(!hwnd)
+		return;
+	HMONITOR mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+	if(!force && mon == disp_monitor)
+		return;
+	disp_monitor = mon;
+	bool hdr = false;
+	int max_nits = 0, min_mnits = 0, bits = 0;
+	char name[64] = "?";
+	if(test_display_hdr_nits >= 0)
+	{
+		hdr = test_display_hdr_nits > 0;
+		max_nits = test_display_hdr_nits;
+		snprintf(name, sizeof(name), "test screen");
+	}
+	else
+	{
+		static HMODULE dxgi;
+		static CreateDXGIFactory1Fn create;
+		if(!dxgi && (dxgi = LoadLibraryW(L"dxgi.dll")))
+			create = (CreateDXGIFactory1Fn)(void *)GetProcAddress(dxgi, "CreateDXGIFactory1");
+		IDXGIFactory1 *f = NULL;
+		// A new factory each time: an old one keeps reporting the screens as
+		// they were when it was made (HDR switched on later wouldn't show).
+		if(create && SUCCEEDED(create(&IID_IDXGIFactory1, (void **)&f)))
+		{
+			IDXGIAdapter1 *a;
+			bool found = false;
+			for(UINT i = 0; !found && IDXGIFactory1_EnumAdapters1(f, i, &a) != DXGI_ERROR_NOT_FOUND; i++)
+			{
+				IDXGIOutput *o;
+				for(UINT j = 0; !found && IDXGIAdapter1_EnumOutputs(a, j, &o) != DXGI_ERROR_NOT_FOUND; j++)
+				{
+					IDXGIOutput6 *o6;
+					if(SUCCEEDED(IDXGIOutput_QueryInterface(o, &IID_IDXGIOutput6, (void **)&o6)))
+					{
+						DXGI_OUTPUT_DESC1 d;
+						if(SUCCEEDED(IDXGIOutput6_GetDesc1(o6, &d)) && d.Monitor == mon)
+						{
+							found = true;
+							hdr = d.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
+							max_nits = (int)lroundf(d.MaxLuminance);
+							min_mnits = (int)lroundf(d.MinLuminance * 1000.0f);
+							bits = (int)d.BitsPerColor;
+							WideCharToMultiByte(CP_UTF8, 0, d.DeviceName, -1, name, sizeof(name), NULL, NULL);
+						}
+						IDXGIOutput6_Release(o6);
+					}
+					IDXGIOutput_Release(o);
+				}
+				IDXGIAdapter1_Release(a);
+			}
+			IDXGIFactory1_Release(f);
+		}
+	}
+	if(hdr != disp_hdr || max_nits != disp_max_nits || min_mnits != disp_min_mnits || force)
+	{
+		static char last[160];
+		char line[160];
+		snprintf(line, sizeof(line), "%s: Windows HDR %s, peak %d nits, black %.3f nits, %d bits", name, hdr ? "on" : "off",
+				max_nits, min_mnits / 1000.0, bits);
+		if(strcmp(line, last))
+		{
+			fprintf(stderr, "[psrelay] screen %s\n", line);
+			snprintf(last, sizeof(last), "%s", line);
+		}
+		disp_hdr = hdr;
+		disp_max_nits = max_nits;
+		disp_min_mnits = min_mnits;
+		disp_changed = true;
+	}
+}
+
+// Render thread: the picture's real colours (with the HDR fallback above).
+static bool stream_colour(const AVFrame *f, struct pl_frame *img)
+{
+	bool tagged = pl_color_transfer_is_hdr(img->color.transfer);
+	const AVPixFmtDescriptor *d = av_pix_fmt_desc_get(f->hw_frames_ctx
+			? ((AVHWFramesContext *)f->hw_frames_ctx->data)->sw_format : (enum AVPixelFormat)f->format);
+	int bits = d ? d->comp[0].depth : 8;
+	if(hdr_assume_pq(cfg.codec == CHIAKI_CODEC_H265_HDR, tagged, f->color_trc == AVCOL_TRC_UNSPECIFIED, bits))
+	{
+		static bool logged;
+		if(!logged)
+			fprintf(stderr, "[psrelay] HDR: the picture has no transfer tag; taken as HDR10 (PQ, BT.2020) as asked of the PS5\n");
+		logged = true;
+		img->color.primaries = PL_COLOR_PRIM_BT_2020;
+		img->color.transfer = PL_COLOR_TRC_PQ;
+		if(f->colorspace == AVCOL_SPC_UNSPECIFIED) // libplacebo guessed BT.601/709 from the size
+			img->repr.sys = PL_COLOR_SYSTEM_BT_2020_NC;
+		return true;
+	}
+	return tagged;
+}
+
+// Peak detection for HDR pictures, one frame behind (no extra wait).
+static struct pl_peak_detect_params hdr_peak;
+static HdrPlan hdr_plan;            // what the swapchain was last asked for
+static bool hdr_stream_was;
+static bool hdr_out_logged;
+
+static void hdr_render_params(bool stream_hdr)
+{
+	if(!hdr_peak.smoothing_period)
+	{
+		hdr_peak = pl_peak_detect_default_params;
+		hdr_peak.allow_delayed = true;
+	}
+	render_params.peak_detect_params = stream_hdr ? &hdr_peak : NULL;
+}
+
+// Before each frame: ask the swapchain for HDR10 or SDR when the picture or
+// the screen changed (libplacebo rebuilds it at the next frame; nothing
+// happens while they stay the same).
+static void hdr_update(bool stream_hdr, const struct pl_color_space *pic)
+{
+	bool changed = atomic_exchange(&disp_changed, false) || !hdr_hinted || stream_hdr != hdr_stream_was;
+	if(!changed)
+		return;
+	hdr_stream_was = stream_hdr;
+	HdrPlan p = hdr_decide(cfg.hdr_output, stream_hdr, disp_hdr, (float)disp_max_nits, disp_min_mnits / 1000.0f);
+	if(hdr_hinted && p.hdr == hdr_plan.hdr && p.max_nits == hdr_plan.max_nits && p.min_nits == hdr_plan.min_nits)
+		return;
+	struct pl_color_space hint = pl_color_space_srgb;
+	if(p.hdr)
+	{
+		hint = (struct pl_color_space) { .primaries = PL_COLOR_PRIM_BT_2020, .transfer = PL_COLOR_TRC_PQ };
+		// The metadata sent to the screen describes what is sent: the
+		// picture's colours, at most as bright as the screen.
+		hint.hdr.prim = pic->hdr.prim;
+		if(!hint.hdr.prim.red.x)
+			hint.hdr.prim = *pl_raw_primaries_get(PL_COLOR_PRIM_BT_2020);
+		hint.hdr.max_luma = p.max_nits;
+		hint.hdr.min_luma = p.min_nits;
+		hint.hdr.max_cll = pic->hdr.max_cll > 0 && pic->hdr.max_cll < p.max_nits ? pic->hdr.max_cll : p.max_nits;
+		hint.hdr.max_fall = pic->hdr.max_fall > 0 && pic->hdr.max_fall < p.max_nits ? pic->hdr.max_fall : 0;
+	}
+	pl_swapchain_colorspace_hint(swapchain, &hint);
+	hdr_plan = p;
+	hdr_hinted = true;
+	hdr_out_logged = false;
+	if(stream_hdr)
+		fprintf(stderr, "[psrelay] HDR picture: asking for %s (HDR output %s, Windows HDR %s on this screen)\n",
+				p.hdr ? "an HDR10 swapchain" : "an SDR swapchain, tone mapped", cfg.hdr_output ? "Auto" : "Off", disp_hdr ? "on" : "off");
+}
+
+// After the swapchain gave an image: tone map to the screen's real peak
+// (some drivers lack VK_EXT_hdr_metadata, and then libplacebo would assume
+// 10,000 nits and leave the screen to clip the highlights).
+static void hdr_target(struct pl_frame *target, bool stream_hdr)
+{
+	bool out_hdr = pl_color_transfer_is_hdr(target->color.transfer);
+	if(out_hdr && hdr_plan.hdr)
+	{
+		target->color.hdr.max_luma = hdr_plan.max_nits;
+		if(hdr_plan.min_nits > 0)
+			target->color.hdr.min_luma = hdr_plan.min_nits;
+	}
+	if(!hdr_out_logged && stream_hdr)
+	{
+		hdr_out_logged = true;
+		fprintf(stderr, "[psrelay] HDR output: %s\n",
+				out_hdr ? "on, HDR10 to the screen" : hdr_plan.hdr ? "off: the driver gave no HDR10 swapchain, tone mapped to SDR"
+				: "off, tone mapped to SDR");
+		if(out_hdr)
+			fprintf(stderr, "[psrelay] HDR output: tone mapped to the screen's %.0f nits peak\n", hdr_plan.max_nits);
+	}
+}
+
+// ---------------------------------------------------------------------------
 // Presenting
 // ---------------------------------------------------------------------------
 static bool render_blurred(const struct pl_frame *img, struct pl_frame *target);
@@ -1124,7 +1385,8 @@ static bool dump_frame(AVFrame *f, const char *path)
 	int w = f->width, h = f->height;
 	if(cfg.test_dump_w > 0 && cfg.test_dump_h > 0)
 		w = cfg.test_dump_w, h = cfg.test_dump_h;
-	pl_fmt fmt = pl_find_named_fmt(gpu, "rgba8");
+	bool hdr_dump = cfg.test_dump_hdr > 0; // as an HDR10 swapchain gets it: 16 bits, PQ
+	pl_fmt fmt = pl_find_named_fmt(gpu, hdr_dump ? "rgba16" : "rgba8");
 	if(!fmt)
 		return false;
 	pl_tex tex = pl_tex_create(gpu, pl_tex_params(.w = w, .h = h, .format = fmt, .renderable = true, .host_readable = true));
@@ -1135,18 +1397,27 @@ static bool dump_frame(AVFrame *f, const char *path)
 	bool ok = false;
 	if(pl_map_avframe_ex(gpu, &img, pl_avframe_params(.frame = f, .tex = dtex)))
 	{
+		bool stream_hdr = stream_colour(f, &img);
+		hdr_render_params(stream_hdr);
 		struct pl_frame target = {
 			.num_planes = 1,
 			.planes = {{ .texture = tex, .components = 4, .component_mapping = {0, 1, 2, 3} }},
 			.repr = pl_color_repr_rgb,
 			.color = pl_color_space_srgb,
 		};
+		if(hdr_dump)
+		{
+			target.color = (struct pl_color_space) { .primaries = PL_COLOR_PRIM_BT_2020, .transfer = PL_COLOR_TRC_PQ };
+			target.color.hdr.max_luma = (float)cfg.test_dump_hdr;
+			target.color.hdr.prim = *pl_raw_primaries_get(PL_COLOR_PRIM_BT_2020);
+		}
 		target.crop = (pl_rect2df){ 0, 0, (float)w, (float)h };
 		if(cfg.test_dump_w > 0 && !cfg.stretch)
 			pl_rect2df_aspect_copy(&target.crop, &img.crop, 0.0f); // as a stream window: Fit letterboxes
 		if(cfg.test_blur ? render_blurred(&img, &target) : render_picture(&img, &target)) // as a stream draws it
 		{
-			uint8_t *buf = malloc((size_t)w * h * 4);
+			size_t px = hdr_dump ? 8 : 4;
+			uint8_t *buf = malloc((size_t)w * h * px);
 			if(buf && pl_tex_download(gpu, pl_tex_transfer_params(.tex = tex, .ptr = buf)))
 			{
 				FILE *fp = fopen(path, "wb");
@@ -1154,7 +1425,15 @@ static bool dump_frame(AVFrame *f, const char *path)
 				{
 					fprintf(fp, "P6\n%d %d\n255\n", w, h);
 					for(int i = 0; i < w * h; i++)
-						fwrite(buf + i * 4, 1, 3, fp);
+					{
+						if(hdr_dump) // 16-bit PQ codes: their top 8 bits
+						{
+							for(int c = 0; c < 3; c++)
+								fputc(((uint16_t *)buf)[i * 4 + c] >> 8, fp);
+						}
+						else
+							fwrite(buf + i * 4, 1, 3, fp);
+					}
 					fclose(fp);
 					ok = true;
 				}
@@ -2167,6 +2446,11 @@ static bool present(AVFrame *f)
 		map_failures++;
 		return false;
 	}
+	bool stream_hdr = stream_colour(f, &img);
+	if(stream_hdr && !hdr_stream_seen)
+		hdr_stream_seen = true;
+	hdr_render_params(stream_hdr);
+	hdr_update(stream_hdr, &img.color);
 	struct pl_swapchain_frame swf;
 	if(!pl_swapchain_start_frame(swapchain, &swf))
 	{
@@ -2176,6 +2460,7 @@ static bool present(AVFrame *f)
 	}
 	struct pl_frame target;
 	pl_frame_from_swapchain(&target, &swf);
+	hdr_target(&target, stream_hdr);
 	// Letterbox to the stream's aspect ratio (black around it), or fill the
 	// window when Picture fit is Stretch (like PXPlay: 16:9 on a 16:10 screen
 	// is stretched about 11% taller).
@@ -4025,6 +4310,10 @@ int main(int argc, char **argv)
 		else if(!strcmp(a, "--test-dump-size") && v) { sscanf(v, "%dx%d", &cfg.test_dump_w, &cfg.test_dump_h); i++; }
 		else if(!strcmp(a, "--test-cc") && v) { cfg.test_cc = v; i++; }
 		else if(!strcmp(a, "--test-blur")) cfg.test_blur = true;
+		else if(!strcmp(a, "--hdr") && v) { cfg.hdr_output = strcmp(v, "off") != 0; i++; }
+		else if(!strcmp(a, "--test-display-hdr") && v) { test_display_hdr_nits = atoi(v); i++; }
+		else if(!strcmp(a, "--test-dump-hdr") && v) { cfg.test_dump_hdr = atoi(v); i++; }
+		else if(!strcmp(a, "--test-asked-hdr")) cfg.codec = CHIAKI_CODEC_H265_HDR;
 		else if(!strcmp(a, "--fit") && v) { cfg.stretch = !strcmp(v, "stretch"); i++; }
 		else if(!strcmp(a, "--stretch-scaler") && v) { cfg.stretch_scaler = !strcmp(v, "lanczos") ? 1 : !strcmp(v, "ewa") ? 2 : !strcmp(v, "spline") ? 3 : 0; i++; }
 		else if(!strcmp(a, "--chroma-scaler") && v) { cfg.chroma_scaler = !strcmp(v, "bilinear") ? 0 : !strcmp(v, "ewa") ? 1 : !strcmp(v, "spline") ? 2 : -1; i++; }
@@ -4054,6 +4343,8 @@ int main(int argc, char **argv)
 		say("QUIT 1 couldn't create the stream window");
 		return 1;
 	}
+	display_hdr_refresh(true);
+	SetTimer(hwnd, HDR_TIMER, 5000, NULL);
 	create_strip();
 	cc_init();
 	strip_mode = cfg.overlay;

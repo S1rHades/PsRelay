@@ -69,6 +69,7 @@ class StreamSettings:
     upscale_to: str = "screen"  # "screen", "1440" or "2160": build the picture at 2K/4K (FSR), like PXPlay
     fit: str = "fit"  # picture fit: "fit" (keep 16:9, bars if needed) or "stretch" (fill the screen)
     color: str = "accurate"  # "accurate" (as the PS5 sends it) or "vivid" (a bit more saturation and contrast)
+    hdr: str = "auto"  # HEVC HDR on a screen with Windows HDR on: "auto" sends HDR10 to it, "off" tone maps to SDR
     hide_broken: bool = True  # keep the last good picture after a frame FEC couldn't repair
     overlay: str = "off"  # performance strip: "off", "top" (one line) or "side" (stacked, left)
     recovery: str = "smart"  # smart frame recovery: "off", "smart" or "strong" (see engine)
@@ -106,6 +107,7 @@ class StreamSettings:
         s.fit = self.fit if self.fit in ("fit", "stretch") else "fit"
         s.upscale_to = str(self.upscale_to) if str(self.upscale_to) in UPSCALE_TO else "screen"
         s.color = self.color if self.color in ("accurate", "vivid") else "accurate"
+        s.hdr = self.hdr if self.hdr in ("auto", "off") else "auto"
         s.hide_broken = bool(self.hide_broken)
         s.overlay = self.overlay if self.overlay in OVERLAY_MODES else "off"
         s.recovery = self.recovery if self.recovery in RECOVERY_MODES else "smart"
