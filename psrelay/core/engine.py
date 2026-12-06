@@ -81,6 +81,8 @@ def _stream_lines(s: StreamSettings) -> dict:
         "recovery": {"off": 0, "smart": 1, "strong": 2}[s.recovery],
         "present": s.present,
         "boost": int(s.boost),
+        "dualsense": int(s.dualsense),
+        "motion": int(s.motion),
         "volume": s.volume,
         "latency_test": int(s.latency_test),
         "exp_launch_rtt_ms": s.exp_launch_rtt_ms,

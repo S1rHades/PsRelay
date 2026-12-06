@@ -58,6 +58,7 @@
 #include <chiaki/session.h>
 #include <chiaki/opusdecoder.h>
 #include <chiaki/controller.h>
+#include <chiaki/orientation.h>
 #include <chiaki/base64.h>
 #include <chiaki/remote/holepunch.h>
 
@@ -66,6 +67,7 @@
 #include "cc_layout.h"
 #include "latency.h"
 #include <chiaki/time.h>
+#include "dualsense.h"
 
 // Set in PSRelay's libchiaki patches (scripts/patch_libchiaki.py).
 extern int psrelay_launch_rtt_ms;
@@ -108,6 +110,11 @@ typedef struct {
 	// a per-frame CSV in PSRelay's logs folder (latency_csv, set by PSRelay).
 	bool latency_test;
 	char latency_csv[520];
+	// DualSense features: with a DualSense connected when the stream
+	// starts, the PS5 is told the controller is one, and sends haptics,
+	// adaptive trigger effects, light bar colour and its intensity settings.
+	bool dualsense;
+	bool motion; // gyro and accelerometer to the PS5 (any controller with them)
 	// Experiments (hidden settings, off by default): what the PS5 is told at
 	// the start, which may set how high it lets the bitrate go.
 	int exp_launch_rtt_ms;   // RTT in the launch spec instead of the measured one (0: measured)
@@ -140,7 +147,7 @@ typedef struct {
 } Config;
 
 static Config cfg = {
-	.pacing_adaptive = true, .chroma_scaler = -1, .upscale = 1, .fsr_sharpness = 0.2f, .fsr_denoise = true, .stretch_scaler = 1, .hide_broken = true, .menu_hold_ms = 600, .recovery = 1, .boost = true, .cc_volume = 100, .hdr_output = true,
+	.pacing_adaptive = true, .chroma_scaler = -1, .upscale = 1, .fsr_sharpness = 0.2f, .fsr_denoise = true, .stretch_scaler = 1, .hide_broken = true, .menu_hold_ms = 600, .recovery = 1, .boost = true, .cc_volume = 100, .hdr_output = true, .dualsense = true, .motion = true,
 	.ps5 = true, .width = 1920, .height = 1080, .fps = 60, .bitrate_kbps = 30000,
 	.codec = CHIAKI_CODEC_H265, .decoder = "vulkan",
 };
@@ -220,6 +227,8 @@ static void read_stdin_config(void)
 		else if(!strcmp(k, "recovery")) { cfg.recovery = atoi(v); cfg.hide_broken = cfg.recovery > 0; }
 		else if(!strcmp(k, "present")) cfg.present_immediate = !strcmp(v, "immediate");
 		else if(!strcmp(k, "boost")) cfg.boost = atoi(v) != 0;
+		else if(!strcmp(k, "dualsense")) cfg.dualsense = atoi(v) != 0;
+		else if(!strcmp(k, "motion")) cfg.motion = atoi(v) != 0;
 		else if(!strcmp(k, "menu_hold_ms")) cfg.menu_hold_ms = atoi(v);
 		else if(!strcmp(k, "overlay")) cfg.overlay = atoi(v);
 		else if(!strcmp(k, "latency_test")) cfg.latency_test = atoi(v) != 0;
@@ -3794,6 +3803,240 @@ static int8_t touch_ids[MAX_PADS][4];
 static atomic_bool session_live;
 static atomic_int rumble_left = -1, rumble_right = -1;
 
+// DualSense features (dualsense.h). The PS5's messages arrive on
+// libchiaki's threads; SDL is only used on the input thread, so they wait here.
+static atomic_bool ds_on;                // this stream told the PS5 the controller is a DualSense
+static SRWLOCK ds_lock = SRWLOCK_INIT;   // guards the next five
+static DsIntensity ds_intensity;         // the PS5's vibration / trigger intensity settings
+static bool trig_pending;                // a trigger report to send
+static bool trig_set;                    // the PS5 has sent an effect this stream
+static uint8_t trig_type_l = DS_TRIGGER_OFF, trig_type_r = DS_TRIGGER_OFF, trig_l[10], trig_r[10];
+static atomic_int led_pending = -1;      // light bar 0xRRGGBB from the PS5
+static atomic_int player_pending = -1;   // player number (the DualSense's lights)
+static atomic_bool motion_reset_pending; // the PS5 asked to re-centre motion
+// Haptics: played on the DualSense's own sound device (USB), else as rumble.
+static SRWLOCK haptics_lock = SRWLOCK_INIT;
+static SDL_AudioDeviceID haptics_dev;    // under haptics_lock (written on the input thread)
+static DsHapticsResampler haptics_rs;    // haptics callback only
+static atomic_uint haptics_rumble_sum, haptics_rumble_n;
+static int haptics_tries;                // input thread: looks for the sound device a few times
+static Uint32 haptics_retry_at;
+// Per controller (input thread).
+static bool pad_ds[MAX_PADS];            // a DualSense (adaptive triggers, haptics)
+static bool pad_motion[MAX_PADS];        // has a gyro and an accelerometer, turned on
+static ChiakiOrientationTracker pad_orient[MAX_PADS];
+static ChiakiAccelNewZero pad_accel_zero[MAX_PADS], pad_real_accel[MAX_PADS];
+static uint32_t pad_motion_us[MAX_PADS];
+static int motion_pad = -1;              // whose motion goes to the PS5: the first with sensors
+
+static void ds_send(int i, DsEffects *e)
+{
+	if(pads[i] && pad_ds[i] && SDL_GameControllerSendEffect(pads[i], e, sizeof(*e)) != 0)
+		fprintf(stderr, "[psrelay] DualSense effect not sent: %s\n", SDL_GetError());
+}
+
+// The trigger report for now: the PS5's last effect at its intensity, or free
+// triggers when it set trigger effects to Off.
+static void ds_current_triggers(DsEffects *e)
+{
+	AcquireSRWLockShared(&ds_lock);
+	uint8_t ib = ds_intensity_byte(&ds_intensity);
+	if(ds_intensity.trigger_byte < 0)
+		ds_trigger_clear(e, ib);
+	else
+		ds_trigger_report(e, ib, trig_type_l, trig_l, trig_type_r, trig_r);
+	ReleaseSRWLockShared(&ds_lock);
+}
+
+static void pad_motion_reset(int i)
+{
+	chiaki_orientation_tracker_init(&pad_orient[i]);
+	chiaki_accel_new_zero_set_inactive(&pad_accel_zero[i], false);
+	chiaki_accel_new_zero_set_inactive(&pad_real_accel[i], true);
+	pad_motion_us[i] = 0;
+}
+
+// The PS5's "re-centre" (chiaki-ng's resetMotionControls): where the
+// controller points now becomes straight ahead.
+static void pad_motion_recentre(int i)
+{
+	ChiakiAccelNewZero *r = &pad_real_accel[i];
+	chiaki_accel_new_zero_set_active(&pad_accel_zero[i], r->accel_x, r->accel_y, r->accel_z, false);
+	ChiakiOrientationTracker *t = &pad_orient[i];
+	float gx = t->gyro_x, gy = t->gyro_y, gz = t->gyro_z;
+	chiaki_orientation_tracker_init(t);
+	chiaki_orientation_tracker_update(t, gx, gy, gz, r->accel_x, r->accel_y, r->accel_z, &pad_accel_zero[i], false, pad_motion_us[i]);
+	chiaki_orientation_tracker_apply_to_controller_state(t, &pad_state);
+}
+
+static void pick_motion_pad(void)
+{
+	motion_pad = -1;
+	for(int i = 0; i < MAX_PADS; i++)
+		if(pads[i] && pad_motion[i])
+		{
+			motion_pad = i;
+			return;
+		}
+	// No motion: the PS5 gets a still, level controller again.
+	ChiakiControllerState idle;
+	chiaki_controller_state_set_idle(&idle);
+	pad_state.gyro_x = idle.gyro_x; pad_state.gyro_y = idle.gyro_y; pad_state.gyro_z = idle.gyro_z;
+	pad_state.accel_x = idle.accel_x; pad_state.accel_y = idle.accel_y; pad_state.accel_z = idle.accel_z;
+	pad_state.orient_x = idle.orient_x; pad_state.orient_y = idle.orient_y;
+	pad_state.orient_z = idle.orient_z; pad_state.orient_w = idle.orient_w;
+}
+
+// Is a DualSense plugged in or paired now? Asked once, when the stream
+// starts: the PS5 is told then which controller this is.
+static bool dualsense_connected(void)
+{
+	for(int d = 0; d < SDL_NumJoysticks(); d++)
+		if(SDL_IsGameController(d) && (SDL_GameControllerTypeForIndex(d) == SDL_CONTROLLER_TYPE_PS5
+				|| ds_is_dualsense_id(SDL_JoystickGetDeviceVendor(d), SDL_JoystickGetDeviceProduct(d))))
+			return true;
+	return false;
+}
+
+static void haptics_close(void)
+{
+	AcquireSRWLockExclusive(&haptics_lock);
+	SDL_AudioDeviceID dev = haptics_dev;
+	haptics_dev = 0;
+	ReleaseSRWLockExclusive(&haptics_lock);
+	if(dev)
+		SDL_CloseAudioDevice(dev);
+}
+
+// The DualSense's sound device (USB only): 4 channels at 48 kHz, the haptics
+// on the back pair. Its name appears a little after the controller does.
+static void haptics_open(void)
+{
+	int n = SDL_GetNumAudioDevices(0);
+	for(int d = 0; d < n; d++)
+	{
+		const char *name = SDL_GetAudioDeviceName(d, 0);
+		if(!ds_is_haptics_device(name))
+			continue;
+		SDL_AudioSpec want, have;
+		SDL_zero(want);
+		want.freq = DS_HAPTICS_OUT_RATE;
+		want.format = AUDIO_S16SYS;
+		want.channels = 4;
+		want.samples = 480; // 10 ms
+		SDL_AudioDeviceID dev = SDL_OpenAudioDevice(name, 0, &want, &have, 0);
+		if(!dev)
+		{
+			fprintf(stderr, "[psrelay] couldn't open %s for haptics: %s\n", name, SDL_GetError());
+			continue;
+		}
+		SDL_PauseAudioDevice(dev, 0);
+		AcquireSRWLockExclusive(&haptics_lock);
+		haptics_dev = dev;
+		ReleaseSRWLockExclusive(&haptics_lock);
+		fprintf(stderr, "[psrelay] DualSense haptics play on \"%s\" (%d channels, %d Hz)\n", name, have.channels, have.freq);
+		say("HAPTICS device");
+		return;
+	}
+	if(haptics_tries >= 4)
+	{
+		fprintf(stderr, "[psrelay] no DualSense sound device (Bluetooth?): haptics play as rumble\n");
+		say("HAPTICS rumble");
+	}
+}
+
+// libchiaki's thread: a 10 ms haptics packet (3 kHz stereo 16-bit).
+static void haptics_frame_cb(uint8_t *buf, size_t buf_size, void *user)
+{
+	(void)user;
+	if(!buf_size || buf_size % 4 || buf_size > 4 * 64)
+		return;
+	AcquireSRWLockShared(&ds_lock);
+	bool off = ds_intensity.rumble_byte < 0; // the PS5's vibration intensity: Off
+	ReleaseSRWLockShared(&ds_lock);
+	if(off)
+		return;
+	int16_t in[2 * 64];
+	size_t frames = buf_size / 4;
+	memcpy(in, buf, buf_size);
+	AcquireSRWLockShared(&haptics_lock);
+	SDL_AudioDeviceID dev = haptics_dev;
+	if(dev)
+	{
+		static int16_t out[64 * DS_HAPTICS_UPSAMPLE * 4];
+		size_t n = ds_haptics_to_quad48k(&haptics_rs, in, frames, out);
+		// At most 60 ms waiting, so haptics never trail the picture after a
+		// network stall (chiaki-ng does the same).
+		if(SDL_GetQueuedAudioSize(dev) > DS_HAPTICS_OUT_RATE * 4 * 2 * 60 / 1000)
+			SDL_ClearQueuedAudio(dev);
+		SDL_QueueAudio(dev, out, (Uint32)(n * 4 * sizeof(int16_t)));
+	}
+	ReleaseSRWLockShared(&haptics_lock);
+	if(!dev)
+	{
+		atomic_fetch_add(&haptics_rumble_sum, ds_haptics_rumble(in, frames));
+		atomic_fetch_add(&haptics_rumble_n, 1);
+	}
+}
+
+// Input thread: what the PS5 sent since the last pass, to the controllers.
+static void apply_dualsense(void)
+{
+	Uint32 now = SDL_GetTicks();
+	bool send_trig = false;
+	AcquireSRWLockExclusive(&ds_lock);
+	send_trig = trig_pending;
+	trig_pending = false;
+	ReleaseSRWLockExclusive(&ds_lock);
+	if(send_trig)
+	{
+		DsEffects e;
+		ds_current_triggers(&e);
+		for(int i = 0; i < MAX_PADS; i++)
+			ds_send(i, &e);
+	}
+	int led = atomic_exchange(&led_pending, -1);
+	if(led >= 0)
+		for(int i = 0; i < MAX_PADS; i++)
+			if(pads[i] && SDL_GameControllerHasLED(pads[i]))
+				SDL_GameControllerSetLED(pads[i], (Uint8)(led >> 16), (Uint8)(led >> 8), (Uint8)led);
+	int player = atomic_exchange(&player_pending, -1);
+	if(player >= 0)
+		for(int i = 0; i < MAX_PADS; i++)
+			if(pads[i])
+				SDL_GameControllerSetPlayerIndex(pads[i], player);
+	if(atomic_exchange(&motion_reset_pending, false) && motion_pad >= 0)
+		pad_motion_recentre(motion_pad);
+	if(!ds_on)
+		return;
+	if(!haptics_dev && haptics_tries < 5 && (Sint32)(now - haptics_retry_at) >= 0)
+	{
+		bool any = false;
+		for(int i = 0; i < MAX_PADS; i++)
+			any |= pads[i] && pad_ds[i];
+		if(any)
+		{
+			haptics_tries++;
+			haptics_retry_at = now + 2000;
+			haptics_open();
+		}
+	}
+	// Haptics as rumble, every 30 ms (3 packets, chiaki-ng's rhythm).
+	static Uint32 rumble_at;
+	static bool rumbling;
+	if((Sint32)(now - rumble_at) >= 0)
+	{
+		rumble_at = now + 30;
+		unsigned n = atomic_exchange(&haptics_rumble_n, 0), sum = atomic_exchange(&haptics_rumble_sum, 0);
+		unsigned strength = n ? sum / (n > 3 ? n : 3) : 0;
+		if(strength > 0 || rumbling)
+			for(int i = 0; i < MAX_PADS; i++)
+				if(pads[i])
+					SDL_GameControllerRumble(pads[i], (Uint16)strength, (Uint16)strength, 5000);
+		rumbling = strength > 0;
+	}
+}
+
 // A saved remap for this controller (by vendor/product): add it to SDL
 // under the controller's GUID, as chiaki-ng does, before it's opened.
 static void apply_saved_mapping(int index)
@@ -3825,6 +4068,29 @@ static void open_pad(int index)
 			{
 				memset(touch_ids[i], -1, sizeof(touch_ids[i]));
 				say("PAD %s", SDL_GameControllerName(pads[i]) ? SDL_GameControllerName(pads[i]) : "controller");
+				pad_ds[i] = SDL_GameControllerGetType(pads[i]) == SDL_CONTROLLER_TYPE_PS5
+						|| ds_is_dualsense_id(SDL_GameControllerGetVendor(pads[i]), SDL_GameControllerGetProduct(pads[i]));
+				pad_motion[i] = false;
+				pad_motion_reset(i);
+				if(cfg.motion && SDL_GameControllerHasSensor(pads[i], SDL_SENSOR_GYRO) && SDL_GameControllerHasSensor(pads[i], SDL_SENSOR_ACCEL)
+						&& SDL_GameControllerSetSensorEnabled(pads[i], SDL_SENSOR_GYRO, SDL_TRUE) == 0
+						&& SDL_GameControllerSetSensorEnabled(pads[i], SDL_SENSOR_ACCEL, SDL_TRUE) == 0)
+				{
+					pad_motion[i] = true;
+					if(motion_pad < 0)
+						motion_pad = i;
+					fprintf(stderr, "[psrelay] motion controls on (%s)\n", motion_pad == i ? "sent to the PS5" : "another controller's are sent");
+				}
+				if(pad_ds[i] && ds_on)
+				{
+					// Plugged in during the stream: the triggers the game set, and
+					// another look for the haptics sound device.
+					AcquireSRWLockExclusive(&ds_lock);
+					trig_pending |= trig_set;
+					ReleaseSRWLockExclusive(&ds_lock);
+					haptics_tries = 0;
+					haptics_retry_at = SDL_GetTicks() + 1000;
+				}
 				// For the Control Center's header and button hints.
 				SDL_GameControllerType t = SDL_GameControllerGetType(pads[i]);
 				AcquireSRWLockExclusive(&cc_lock);
@@ -3990,8 +4256,13 @@ static bool handle_sdl_event(SDL_Event *e)
 				for(int f = 0; f < 4; f++)
 					if(touch_ids[i][f] >= 0)
 						chiaki_controller_state_stop_touch(&pad_state, (uint8_t)touch_ids[i][f]);
+				if(pad_ds[i] && haptics_dev)
+					haptics_close(); // its sound device goes with it; looked for again on reconnect
 				SDL_GameControllerClose(pads[i]);
 				pads[i] = NULL;
+				pad_ds[i] = pad_motion[i] = false;
+				if(motion_pad == i)
+					pick_motion_pad();
 			}
 			return true;
 		}
@@ -4055,6 +4326,33 @@ static bool handle_sdl_event(SDL_Event *e)
 				}
 			}
 			return true;
+		case SDL_CONTROLLERSENSORUPDATE: {
+			// Gyro (rad/s) and accelerometer (in g) to the PS5, with the
+			// orientation libchiaki works out from both (as chiaki-ng does).
+			int i = pad_slot(e->csensor.which);
+			if(i < 0 || i != motion_pad || nav_mode)
+				return false;
+			ChiakiOrientationTracker *t = &pad_orient[i];
+#if SDL_VERSION_ATLEAST(2, 26, 0)
+			uint32_t us = e->csensor.timestamp_us ? (uint32_t)e->csensor.timestamp_us : e->csensor.timestamp * 1000u;
+#else
+			uint32_t us = e->csensor.timestamp * 1000u;
+#endif
+			const float *d = e->csensor.data;
+			if(e->csensor.sensor == SDL_SENSOR_ACCEL)
+			{
+				float ax = d[0] / SDL_STANDARD_GRAVITY, ay = d[1] / SDL_STANDARD_GRAVITY, az = d[2] / SDL_STANDARD_GRAVITY;
+				chiaki_accel_new_zero_set_active(&pad_real_accel[i], ax, ay, az, true);
+				chiaki_orientation_tracker_update(t, t->gyro_x, t->gyro_y, t->gyro_z, ax, ay, az, &pad_accel_zero[i], false, us);
+			}
+			else if(e->csensor.sensor == SDL_SENSOR_GYRO)
+				chiaki_orientation_tracker_update(t, d[0], d[1], d[2], t->accel_x, t->accel_y, t->accel_z, &pad_accel_zero[i], true, us);
+			else
+				return false;
+			pad_motion_us[i] = us;
+			chiaki_orientation_tracker_apply_to_controller_state(t, &pad_state);
+			return true;
+		}
 		case SDL_CONTROLLERTOUCHPADDOWN:
 		case SDL_CONTROLLERTOUCHPADMOTION:
 		case SDL_CONTROLLERTOUCHPADUP: {
@@ -4148,11 +4446,16 @@ static DWORD WINAPI input_thread(LPVOID arg)
 			for(int i = 0; i < MAX_PADS; i++)
 				if(pads[i])
 					SDL_GameControllerRumble(pads[i], (Uint16)((l < 0 ? 0 : l) << 8), (Uint16)((r < 0 ? 0 : r) << 8), 5000);
+		apply_dualsense();
 	}
+	haptics_close();
+	DsEffects free_triggers;
+	ds_trigger_clear(&free_triggers, 0);
 	for(int i = 0; i < MAX_PADS; i++)
 		if(pads[i])
 		{
 			SDL_GameControllerRumble(pads[i], 0, 0, 0);
+			ds_send(i, &free_triggers); // the triggers stay stiff after the stream otherwise
 			SDL_GameControllerClose(pads[i]);
 		}
 	if(session_done)
@@ -4241,13 +4544,193 @@ static void event_cb(ChiakiEvent *e, void *user)
 				hold_broken = true;
 			}
 			break;
-		case CHIAKI_EVENT_RUMBLE:
-			rumble_left = e->rumble.left;
-			rumble_right = e->rumble.right;
+		case CHIAKI_EVENT_RUMBLE: {
+			AcquireSRWLockShared(&ds_lock);
+			float gain = ds_intensity.rumble_gain; // the PS5's vibration intensity
+			ReleaseSRWLockShared(&ds_lock);
+			rumble_left = (int)(e->rumble.left * gain);
+			rumble_right = (int)(e->rumble.right * gain);
+			break;
+		}
+		case CHIAKI_EVENT_TRIGGER_EFFECTS:
+			AcquireSRWLockExclusive(&ds_lock);
+			trig_type_l = e->trigger_effects.type_left;
+			trig_type_r = e->trigger_effects.type_right;
+			memcpy(trig_l, e->trigger_effects.left, sizeof(trig_l));
+			memcpy(trig_r, e->trigger_effects.right, sizeof(trig_r));
+			trig_set = trig_pending = true;
+			ReleaseSRWLockExclusive(&ds_lock);
+			break;
+		case CHIAKI_EVENT_HAPTIC_INTENSITY:
+		case CHIAKI_EVENT_TRIGGER_INTENSITY:
+			AcquireSRWLockExclusive(&ds_lock);
+			if(e->type == CHIAKI_EVENT_HAPTIC_INTENSITY)
+				ds_intensity_set_haptic(&ds_intensity, (int)e->intensity);
+			else
+				ds_intensity_set_trigger(&ds_intensity, (int)e->intensity);
+			trig_pending = true; // the intensity rides on the trigger report
+			fprintf(stderr, "[psrelay] PS5 intensity: vibration %d, triggers %d\n", ds_intensity.rumble_byte, ds_intensity.trigger_byte);
+			ReleaseSRWLockExclusive(&ds_lock);
+			break;
+		case CHIAKI_EVENT_LED_COLOR:
+			led_pending = (e->led_state[0] << 16) | (e->led_state[1] << 8) | e->led_state[2];
+			break;
+		case CHIAKI_EVENT_PLAYER_INDEX:
+			player_pending = e->player_index;
+			break;
+		case CHIAKI_EVENT_MOTION_RESET:
+			motion_reset_pending = true;
 			break;
 		default:
 			break;
 	}
+}
+
+// Test mode (CI): DualSense features without a DualSense. The PS5's
+// messages go through event_cb as libchiaki delivers them; the trigger
+// report, intensity byte, rumble scaling, haptics (as rumble, and resampled
+// for the sound device) and motion (a virtual SDL pad fed gyro and
+// accelerometer events) must come out as the controller and the PS5 expect.
+static int test_dualsense(void)
+{
+	bool ok = true;
+	char why[160] = "";
+#define DS_CHECK(c, m) do { if(ok && !(c)) { ok = false; snprintf(why, sizeof(why), "%s", m); } } while(0)
+	DS_CHECK(sizeof(DsEffects) == 47, "effects report isn't 47 bytes");
+	ds_intensity_init(&ds_intensity);
+	ChiakiEvent ev;
+	memset(&ev, 0, sizeof(ev));
+	// An adaptive trigger effect from the PS5 becomes SDL's effects report.
+	ev.type = CHIAKI_EVENT_TRIGGER_EFFECTS;
+	ev.trigger_effects.type_left = 0x21;
+	ev.trigger_effects.type_right = 0x26;
+	for(int k = 0; k < 10; k++)
+	{
+		ev.trigger_effects.left[k] = (uint8_t)(k + 1);
+		ev.trigger_effects.right[k] = (uint8_t)(0x80 + k);
+	}
+	event_cb(&ev, NULL);
+	DS_CHECK(trig_pending && trig_set, "trigger effect wasn't queued");
+	DsEffects e;
+	const uint8_t *b = (const uint8_t *)&e;
+	ds_current_triggers(&e);
+	DS_CHECK(b[0] == 0x0c && b[1] == 0x40 && b[21] == 0x21 && b[22] == 1 && b[31] == 10
+			&& b[10] == 0x26 && b[11] == 0x80 && b[20] == 0x89 && b[36] == 0x00, "trigger report bytes");
+	// The PS5's intensity settings: triggers Weak, vibration Medium.
+	ev.type = CHIAKI_EVENT_TRIGGER_INTENSITY;
+	ev.intensity = Weak;
+	event_cb(&ev, NULL);
+	ev.type = CHIAKI_EVENT_HAPTIC_INTENSITY;
+	ev.intensity = Medium;
+	event_cb(&ev, NULL);
+	ds_current_triggers(&e);
+	DS_CHECK(b[36] == 0x92 && b[21] == 0x21, "intensity byte (weak triggers, medium vibration)");
+	ev.type = CHIAKI_EVENT_RUMBLE;
+	ev.rumble.left = 200;
+	ev.rumble.right = 100;
+	event_cb(&ev, NULL);
+	DS_CHECK(rumble_left == 100 && rumble_right == 50, "rumble not scaled by the PS5's vibration intensity");
+	// Trigger effects Off on the PS5: free triggers.
+	ev.type = CHIAKI_EVENT_TRIGGER_INTENSITY;
+	ev.intensity = Off;
+	event_cb(&ev, NULL);
+	ds_current_triggers(&e);
+	DS_CHECK(b[21] == DS_TRIGGER_OFF && b[10] == DS_TRIGGER_OFF && b[22] == 0 && b[36] == 0xF2, "trigger effects Off didn't free the triggers");
+	// Haptics: 10 ms of a 200 Hz buzz. No sound device here: rumble.
+	int16_t pkt[60];
+	for(int k = 0; k < 30; k++)
+		pkt[2 * k] = pkt[2 * k + 1] = (int16_t)(8000 * sin(2 * M_PI * 200 * k / DS_HAPTICS_RATE));
+	haptics_frame_cb((uint8_t *)pkt, sizeof(pkt), NULL);
+	DS_CHECK(haptics_rumble_n == 1 && haptics_rumble_sum > 4000, "haptics didn't become rumble");
+	int16_t silent[60] = { 0 };
+	DS_CHECK(ds_haptics_rumble(silent, 30) == 0, "silent haptics rumbled");
+	static int16_t quad[30 * DS_HAPTICS_UPSAMPLE * 4];
+	DsHapticsResampler rs = { 0 };
+	size_t n = ds_haptics_to_quad48k(&rs, pkt, 30, quad);
+	DS_CHECK(n == 480 && quad[0] == 0 && quad[1] == 0 && quad[4 * 15 + 2] == pkt[0] && quad[4 * 479 + 3] == pkt[59]
+			&& quad[4 * 31 + 2] == pkt[2], "haptics resampled to 48 kHz 4 channels");
+	// Vibration Off on the PS5: haptics stop.
+	ev.type = CHIAKI_EVENT_HAPTIC_INTENSITY;
+	ev.intensity = Off;
+	event_cb(&ev, NULL);
+	haptics_frame_cb((uint8_t *)pkt, sizeof(pkt), NULL);
+	DS_CHECK(haptics_rumble_n == 1, "haptics went on with vibration Off");
+	DS_CHECK(ds_is_haptics_device("Speakers (DualSense Wireless Controller)") && ds_is_haptics_device("Speakers (Wireless Controller)")
+			&& !ds_is_haptics_device("Headset (Xbox Wireless Controller)") && !ds_is_haptics_device("Speakers (Realtek(R) Audio)"),
+			"DualSense sound device names");
+
+	// Motion: a virtual pad (SDL2 can't give it sensors, so it's marked as
+	// having them) fed 0.8 s of turning at 1 rad/s around the vertical axis.
+	SDL_SetHint(SDL_HINT_GAMECONTROLLER_USE_BUTTON_LABELS, "0");
+	if(SDL_Init(SDL_INIT_GAMECONTROLLER | SDL_INIT_EVENTS) != 0)
+	{
+		say("DUALSENSE_FAILED sdl %s", SDL_GetError());
+		return 5;
+	}
+	chiaki_controller_state_set_idle(&pad_state);
+	int idx = SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_GAMECONTROLLER, SDL_CONTROLLER_AXIS_MAX, SDL_CONTROLLER_BUTTON_MAX, 0);
+	SDL_Event se;
+	SDL_Delay(50);
+	while(SDL_PollEvent(&se))
+		handle_sdl_event(&se);
+	if(!pads[0])
+		open_pad(idx);
+	if(!pads[0])
+	{
+		say("DUALSENSE_FAILED no virtual pad: %s", SDL_GetError());
+		return 5;
+	}
+	SDL_JoystickID jid = SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(pads[0]));
+	pad_motion[0] = true;
+	motion_pad = 0;
+	pad_motion_reset(0);
+	float start_w = 0, start_x = 0, start_y = 0, start_z = 0;
+	for(int k = 0; k < 200; k++)
+	{
+		for(int which = 0; which < 2; which++)
+		{
+			memset(&se, 0, sizeof(se));
+			se.type = SDL_CONTROLLERSENSORUPDATE;
+			se.csensor.which = jid;
+			se.csensor.sensor = which ? SDL_SENSOR_GYRO : SDL_SENSOR_ACCEL;
+			se.csensor.timestamp = (Uint32)(k * 4);
+#if SDL_VERSION_ATLEAST(2, 26, 0)
+			se.csensor.timestamp_us = (Uint64)k * 4000 + 1;
+#endif
+			se.csensor.data[0] = 0.0f;
+			se.csensor.data[1] = which ? 1.0f : SDL_STANDARD_GRAVITY;
+			se.csensor.data[2] = 0.0f;
+			DS_CHECK(handle_sdl_event(&se), "sensor event not taken");
+		}
+		if(k == 0)
+		{
+			start_w = pad_state.orient_w; start_x = pad_state.orient_x;
+			start_y = pad_state.orient_y; start_z = pad_state.orient_z;
+		}
+	}
+	DS_CHECK(fabsf(pad_state.gyro_y - 1.0f) < 1e-4f && fabsf(pad_state.accel_y - 1.0f) < 0.01f
+			&& fabsf(pad_state.gyro_x) < 1e-4f, "gyro / accelerometer values");
+	float dot = start_w * pad_state.orient_w + start_x * pad_state.orient_x + start_y * pad_state.orient_y + start_z * pad_state.orient_z;
+	DS_CHECK(fabsf(dot) < 0.99f, "orientation didn't follow the turn");
+	float turned_w = pad_state.orient_w;
+	// The PS5's re-centre: back to straight ahead.
+	ev.type = CHIAKI_EVENT_MOTION_RESET;
+	event_cb(&ev, NULL);
+	apply_dualsense();
+	dot = start_w * pad_state.orient_w + start_x * pad_state.orient_x + start_y * pad_state.orient_y + start_z * pad_state.orient_z;
+	DS_CHECK(fabsf(dot) > 0.999f, "re-centre didn't reset the orientation");
+	// Unplugged: a still, level controller again.
+	SDL_JoystickDetachVirtual(idx);
+	SDL_Delay(20);
+	SDL_GameControllerUpdate();
+	while(SDL_PollEvent(&se))
+		handle_sdl_event(&se);
+	DS_CHECK(!pads[0] && motion_pad < 0 && pad_state.gyro_y == 0.0f, "motion left over after the controller went");
+	say("%s %s turned_w=%.3f rumble=%u", ok ? "DUALSENSE_OK" : "DUALSENSE_FAILED", why, turned_w,
+			haptics_rumble_n ? haptics_rumble_sum / haptics_rumble_n : 0);
+#undef DS_CHECK
+	SDL_Quit();
+	return ok ? 0 : 5;
 }
 
 // ---------------------------------------------------------------------------
@@ -4447,7 +4930,17 @@ static DWORD WINAPI session_thread(LPVOID arg)
 	ci.video_profile.codec = cfg.codec;
 	ci.video_profile_auto_downgrade = true;
 	ci.enable_keyboard = false;
-	ci.enable_dualsense = false;
+	// DualSense features when one is connected now (chiaki-ng always turns
+	// them on; PSRelay only for a DualSense). Other controllers keep plain
+	// rumble: in DualSense mode games send haptics instead, which only a
+	// DualSense plays well.
+	AcquireSRWLockExclusive(&ds_lock);
+	ds_intensity_init(&ds_intensity);
+	ReleaseSRWLockExclusive(&ds_lock);
+	ds_on = cfg.dualsense && dualsense_connected();
+	ci.enable_dualsense = ds_on;
+	fprintf(stderr, "[psrelay] DualSense features %s\n", ds_on ? "on (haptics, adaptive triggers, light bar)"
+			: cfg.dualsense ? "off: no DualSense connected at the start" : "off in Settings");
 	ci.audio_video_disabled = CHIAKI_NONE_DISABLED;
 	// What the console is told about packet loss is capped (libchiaki's
 	// congestion control); the console lowers its bitrate as reported loss
@@ -4487,6 +4980,11 @@ static DWORD WINAPI session_thread(LPVOID arg)
 	chiaki_session_set_audio_sink(&session, &sink);
 	chiaki_session_set_video_sample_cb(&session, video_sample_cb, &decoder);
 	chiaki_session_set_event_cb(&session, event_cb, NULL);
+	if(ds_on)
+	{
+		ChiakiAudioSink haptics_sink = { .user = NULL, .frame_cb = haptics_frame_cb };
+		chiaki_session_set_haptics_sink(&session, &haptics_sink);
+	}
 
 	if(psn)
 	{
@@ -4774,6 +5272,7 @@ int main(int argc, char **argv)
 		else if(!strcmp(a, "--test-input")) return test_input();
 		else if(!strcmp(a, "--latency-test")) cfg.latency_test = true;
 		else if(!strcmp(a, "--latency-csv") && v) { snprintf(cfg.latency_csv, sizeof(cfg.latency_csv), "%s", v); i++; }
+		else if(!strcmp(a, "--test-dualsense")) return test_dualsense();
 		else if(!strcmp(a, "--version")) { say("psrelay-engine 1 (libchiaki, FFmpeg %s, libplacebo %d)", av_version_info(), PL_API_VER); return 0; }
 	}
 	if(!test)
