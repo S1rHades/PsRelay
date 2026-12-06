@@ -129,8 +129,22 @@ def test_frames_that_all_fail_get_keyframes_instead_of_a_reconnect(sim):
         assert r["recovery_max_ms"] < 10000 + 2000, r
 
 
+def test_short_blackouts_are_ridden_out_instead_of_reconnecting(sim):
+    # 6 Dec 15:47-16:02 path test: the route to the PS5 went silent for 7-16 s
+    # about every 50-60 s, stream or not. v1.71 reconnected 6 s into each one
+    # (25-65 s without a picture through PSN). v1.72 keeps the session through
+    # up to 20 s of silence and asks for a keyframe as frames come back.
+    for r in runs(sim, "scenario=blackouts_1547"):
+        assert r["silences"] >= 4 and r["reconnects"] == 0, r
+        assert r["after_silence_max_ms"] < 1000, r  # a round trip and a keyframe
+        assert r["episodes_open"] == 0, r
+    for r in runs(sim, "scenario=blackouts_1547", "silence=6"):
+        assert r["reconnects"] >= 4 and r["blackout_s"] > 100, r
+
+
 def test_a_link_that_stays_dead_still_reconnects(sim):
-    # Nothing arrives at all (100% loss): the freeze check reconnects after 6 s.
+    # Nothing arrives at all (100% loss) for 30 s: reconnects after 20 s of
+    # silence (v1.72; 6 s before).
     r = lr.run(sim, ["scenario=cliff_1419", "duration=60"], 1)
     assert r["reconnects"] == 0
     p = sim.parent / "dead.txt"

@@ -596,7 +596,7 @@ static void psrelay_watch(AndroidChiakiVideoDecoder *decoder)
 	double last_in = p->last_in_ms;
 	if(last_in <= 0.0)
 		return; // nothing decoded yet: the start asks for its own keyframe
-	if(picture_watch(&p->watch, t, last_in, p->seen_at, 0.0, 1e12, 1e12) == PW_ASK)
+	if(picture_watch(&p->watch, t, last_in, p->seen_at, p->seen_at, 0.0, 1e12, 1e12, 1e12) == PW_ASK)
 	{
 		CHIAKI_LOGI(decoder->log, "PSRelay: frames arrive but none can be decoded for %.1f s: asking for a keyframe", (t - last_in) / 1000.0);
 		request_idr_limited(decoder, &p->last_idr_ms);

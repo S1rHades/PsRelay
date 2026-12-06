@@ -467,23 +467,56 @@ extern volatile long psrelay_frames_seen; // libchiaki videoreceiver.c (patched)
 //  - once no frame has reached the decoder for 1 s while frames keep coming,
 //    a keyframe is asked for, then after 2.5 s, then every 3 s (hold_decide's
 //    cadence), without waiting for a decoded frame to carry the request.
+// Silence (v1.72). On 6 Dec a path test found the route to the PS5 blacking
+// out about every 50-60 s for 7-16 s at a time, stream or not, while a
+// reconnect cost 15-65 s. So when nothing at all comes from the PS5 (no frame,
+// whole or not, for SILENT_MS) the watch waits, up to silence_limit_ms, and
+// keeps the session; once frames come back it asks for a keyframe at once
+// (they arrive but can't be decoded) and the freeze clocks start again from
+// there. A picture frozen longer than silence_limit_ms + arriving_limit_ms
+// in all reconnects whatever happens, so frames trickling in seconds apart
+// can't keep a dead stream up.
 // Returns PW_ASK (ask for a keyframe), PW_RECONNECT or PW_NONE.
 #define PW_NONE 0
 #define PW_ASK 1
 #define PW_RECONNECT 2
 #define STARVE_ASK_MS 1000.0
+#define SILENT_MS 1000.0         // nothing at all from the PS5 this long: silence
+#define SILENCE_RIDE_OUT_MS 20000.0 // the engine's silence_limit_ms
+#define BLACKOUT_MIN_MS 3000.0   // a silence this long restarts the freeze clocks when it ends
 typedef struct
 {
 	double last_ask;
 	double gap; // 0: none asked yet in this starved stretch
+	double silent_from; // the last frame before the current silence (0: not silent)
+	double back_at;     // frames came back after a blackout then
+	double last_silence_ms; // how long the last silence lasted (for the log)
 } PictureWatch;
 
-static int picture_watch(PictureWatch *w, double now, double last_decoded_in, double last_seen,
-		double last_shown, double freeze_ms, double arriving_limit_ms)
+static int picture_watch(PictureWatch *w, double now, double last_decoded_in, double last_seen, double last_any,
+		double last_shown, double freeze_ms, double arriving_limit_ms, double silence_limit_ms)
 {
+	double last_in = last_any > last_decoded_in ? last_any : last_decoded_in;
+	if(last_in > 0.0 && now - last_in >= SILENT_MS)
+	{
+		if(w->silent_from <= 0.0)
+			w->silent_from = last_in;
+		w->gap = 0.0;
+		return now - last_in > silence_limit_ms ? PW_RECONNECT : PW_NONE;
+	}
+	if(w->silent_from > 0.0)
+	{
+		w->last_silence_ms = now - w->silent_from;
+		if(w->last_silence_ms >= BLACKOUT_MIN_MS)
+			w->back_at = now;
+		w->silent_from = 0.0;
+	}
 	bool seen = now - last_seen < 1000.0 || now - last_decoded_in < 1000.0; // the PS5 still sends frames
 	bool starved = seen && now - last_decoded_in >= STARVE_ASK_MS;
-	double frozen = last_shown > 0.0 ? now - last_shown : 0.0;
+	double frozen_all = last_shown > 0.0 ? now - last_shown : 0.0;
+	double frozen = last_shown > 0.0 ? now - (last_shown > w->back_at ? last_shown : w->back_at) : 0.0;
+	if(frozen_all > silence_limit_ms + arriving_limit_ms)
+		return PW_RECONNECT;
 	if(frozen > freeze_ms && !(seen && frozen <= arriving_limit_ms))
 		return PW_RECONNECT;
 	if(!starved && frozen <= freeze_ms)
@@ -2550,9 +2583,10 @@ static DWORD WINAPI render_thread(LPVOID arg)
 		// counted only while they come at a healthy rate: at least 10 a
 		// second over the last second. A stream that fades away (PXPlay on
 		// the same PS5, 6 Dec 14:34: 36 Mbps down to a trickle, then nothing
-		// after ~30 s) gets no grace and reconnects after FREEZE_LIMIT_MS.
+		// after ~30 s) gets no grace and reconnects after FREEZE_LIMIT_MS
+		// (v1.72: once nothing at all arrives, after up to SILENCE_RIDE_OUT_MS).
 		static long seen_count, seen_ring[10];
-		static double seen_at, seen_tick;
+		static double seen_at, seen_tick, any_at;
 		static int seen_slot;
 		long seen_now = psrelay_frames_seen;
 		for(int k = 0; k < 10 && now_ms() - seen_tick >= 100.0; k++)
@@ -2565,6 +2599,7 @@ static DWORD WINAPI render_thread(LPVOID arg)
 		{
 			seen_ring[seen_slot] += seen_now - seen_count;
 			seen_count = seen_now;
+			any_at = now_ms(); // any frame at all, whole or not (picture_watch's silence)
 			long last_second = 0;
 			for(int k = 0; k < 10; k++)
 				last_second += seen_ring[k];
@@ -2573,12 +2608,19 @@ static DWORD WINAPI render_thread(LPVOID arg)
 		}
 		static PictureWatch pwatch;
 		static double starved_noted;
-		int pw = session_running ? picture_watch(&pwatch, now_ms(), (double)last_video_in_ms, seen_at,
-				(double)shown_at, FREEZE_LIMIT_MS, FREEZE_ARRIVING_LIMIT_MS) : PW_NONE;
+		double was_silent = pwatch.silent_from, was_back = pwatch.back_at;
+		int pw = session_running ? picture_watch(&pwatch, now_ms(), (double)last_video_in_ms, seen_at, any_at,
+				(double)shown_at, FREEZE_LIMIT_MS, FREEZE_ARRIVING_LIMIT_MS, SILENCE_RIDE_OUT_MS) : PW_NONE;
+		if(pwatch.silent_from > 0.0 && was_silent <= 0.0)
+			fprintf(stderr, "[psrelay] nothing from the PS5 for %.1f s: keeping the session through up to %.0f s of silence (the link may be blacked out)\n",
+					(now_ms() - pwatch.silent_from) / 1000.0, SILENCE_RIDE_OUT_MS / 1000.0);
+		else if(pwatch.silent_from <= 0.0 && was_silent > 0.0)
+			fprintf(stderr, "[psrelay] frames from the PS5 again after %.1f s of silence%s\n", pwatch.last_silence_ms / 1000.0,
+					pwatch.back_at != was_back ? ": asking for a keyframe once they arrive steadily" : "");
 		bool arriving = now_ms() - (double)last_video_in_ms < 1000.0 || now_ms() - seen_at < 1000.0;
 		if(pw == PW_ASK)
 		{
-			if(frozen_ms > FREEZE_LIMIT_MS && !freeze_noted)
+			if(frozen_ms > FREEZE_LIMIT_MS && !freeze_noted && pwatch.back_at <= (double)shown_at)
 			{
 				freeze_noted = true;
 				fprintf(stderr, "[psrelay] no new picture for %d s, but the PS5 is still sending frames: asking for keyframes (up to %d s before reconnecting)\n",
@@ -2597,8 +2639,11 @@ static DWORD WINAPI render_thread(LPVOID arg)
 			// (last_shown_ms is when a decoded picture last arrived: frames
 			// that arrive but can't be shown, e.g. while minimised, aren't a freeze)
 		{
-			fprintf(stderr, "[psrelay] no new picture for %.0f s%s: reconnecting\n", frozen_ms / 1000.0,
-					arriving ? " (keyframes asked for didn't bring it back)" : ", and no video arriving");
+			if(pwatch.silent_from > 0.0)
+				fprintf(stderr, "[psrelay] nothing from the PS5 for %.0f s: reconnecting\n", (now_ms() - pwatch.silent_from) / 1000.0);
+			else
+				fprintf(stderr, "[psrelay] no new picture for %.0f s%s: reconnecting\n", frozen_ms / 1000.0,
+						arriving ? " (keyframes asked for didn't bring it back)" : ", and no video arriving");
 			engine_quit(2, "The picture froze: no new frames from the PS5 for a few seconds");
 			break;
 		}

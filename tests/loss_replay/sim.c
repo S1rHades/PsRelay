@@ -214,6 +214,21 @@ static bool scenario(const char *name)
 		content_kbps = 12000; // the log: 7-13 Mbps
 		add_burst(35000, 45000, 0.75, 90.0);
 	}
+	else if(!strcmp(name, "blackouts_1547")) // 6 Dec 15:47-16:02 path test: nothing gets through for 7-16 s about every 50-60 s
+	{
+		duration_ms = 300000;
+		fps = 30.0;
+		fec_share = 0.03;
+		base_rtt = 92.0;
+		content_kbps = 12000;
+		double t = 20000;
+		while(t < duration_ms - 20000)
+		{
+			double d = uni(7000, 16000);
+			add_burst(t, t + d, 1.0, 92.0);
+			t += uni(50000, 60000);
+		}
+	}
 	else
 		return false;
 	return true;
@@ -226,6 +241,7 @@ int main(int argc, char **argv)
 	uint64_t seed = 1;
 	int recovery = 1, reref = 1;
 	double asked = 38800, dur_override = 0, fps_arg = 0;
+	double silence_ms = SILENCE_RIDE_OUT_MS; // silence=<s>: the ride-out (6 = v1.71, which reconnected at 6 s)
 	for(int i = 1; i < argc; i++)
 	{
 		char *v = strchr(argv[i], '=');
@@ -240,6 +256,7 @@ int main(int argc, char **argv)
 		else if(!strcmp(argv[i], "fps")) fps_arg = atof(v);
 		else if(!strcmp(argv[i], "trace")) trace = v;
 		else if(!strcmp(argv[i], "duration")) dur_override = atof(v) * 1000.0;
+		else if(!strcmp(argv[i], "silence")) silence_ms = atof(v) * 1000.0;
 	}
 	rng_state = seed * 0x9E3779B97F4A7C15ULL + 0x1234567ULL;
 	if(trace ? !load_trace(trace) : !scenario(name))
@@ -285,6 +302,9 @@ int main(int argc, char **argv)
 	double loss_time_ms = 0, idr_during_loss = 0, below_half_ms = 0;
 	int reconnects = 0, idr_sent_starved = 0;
 	double blackout_ms = 0, starve_max = 0, starve_start = -1;
+	// Silences (nothing at all for 3 s or more): frames back .. first intact frame.
+	double silence_back = -1, after_silence_max = 0;
+	int silences = 0;
 	// Loss told to the PS5: from the first lossy report of a stretch (lossy
 	// reports < 2 s apart) to the first one passed on. The longest wait.
 	double lossy_stretch_start = -1, last_lossy_report = -1e9, report_wait_max = 0;
@@ -309,6 +329,7 @@ int main(int argc, char **argv)
 			fhold = (FrameHold){0};
 			pwatch = (PictureWatch){0};
 			last_in = seen_at = last_shown = 0;
+			silence_back = -1;
 			last_loss_ms = -1e9;
 		}
 		if(burst_at(sent)) loss_time_ms += F;
@@ -399,14 +420,21 @@ int main(int argc, char **argv)
 
 		// --- the client receives it
 		if(lost < src + fec)
+		{
+			if(seen_at > 0 && arrival - seen_at >= 3000.0)
+			{
+				silences++;
+				silence_back = arrival;
+			}
 			seen_at = arrival; // libchiaki started receiving it (psrelay_frames_seen)
+		}
 
 		// render thread, ~every frame: the freeze check and keyframes while
 		// nothing can be decoded (real picture_watch); a request goes out
 		// from the decode thread at once, frame or not (request_idr_limited)
 		{
 			double now = arrival;
-			int pw = picture_watch(&pwatch, now, last_in, seen_at, last_shown, 6000.0, 15000.0);
+			int pw = picture_watch(&pwatch, now, last_in, seen_at, seen_at, last_shown, 6000.0, 15000.0, silence_ms);
 			if(last_in > 0 && now - last_in > 1000.0)
 			{
 				if(starve_start < 0) starve_start = last_in;
@@ -466,6 +494,11 @@ int main(int argc, char **argv)
 			last_trouble = arrival;
 		}
 		if(intact[i]) last_good = i;
+		if(intact[i] && silence_back >= 0)
+		{
+			if(arrival - silence_back > after_silence_max) after_silence_max = arrival - silence_back;
+			silence_back = -1;
+		}
 		if(damaged && !in_episode && nep < MAX_EPISODES)
 		{
 			ep[nep++] = (Episode){arrival, 0, 0, 0};
@@ -578,7 +611,7 @@ int main(int argc, char **argv)
 			"\"smear_s\":%.2f,\"smear_max_ms\":%.1f,"
 			"\"asked_mbps\":%.1f,\"end_mbps\":%.2f,\"min_mbps\":%.2f,\"mean_mbps\":%.2f,\"below_half_s\":%.1f,\"cuts\":%d,\"climbs\":%d,"
 			"\"reports\":%ld,\"reports_lossy\":%ld,\"reports_held\":%ld,\"hold_cap_ms\":%.0f,"
-			"\"report_wait_max_ms\":%.0f,\"reconnects\":%d,\"blackout_s\":%.1f,\"starve_max_ms\":%.0f,\"idr_sent_starved\":%d,\"fps\":%.0f}\n",
+			"\"report_wait_max_ms\":%.0f,\"reconnects\":%d,\"blackout_s\":%.1f,\"starve_max_ms\":%.0f,\"idr_sent_starved\":%d,\"silences\":%d,\"after_silence_max_ms\":%.0f,\"fps\":%.0f}\n",
 			trace ? "trace" : name, (unsigned long long)seed, recovery, reref, duration_ms / 1000.0, nframes,
 			nbursts, loss_time_ms / 1000.0, packets ? (double)packets_lost / packets : 0.0, frames_lost, fec_failures,
 			nep, open, by_key, by_reref, rec_p50, rec_p95, rec_max, asked_eps, ask_p50,
@@ -586,7 +619,7 @@ int main(int argc, char **argv)
 			shown_clean, shown_damaged, hidden, freeze_ms / 1000.0, freeze_max, hold_max, smear_ms / 1000.0, smear_max,
 			asked / 1000.0, ps.target_kbps / 1000.0, kbps_min / 1000.0, nframes ? kbps_sum / nframes / 1000.0 : 0.0, below_half_ms / 1000.0, ps.cuts, ps.climbs,
 			reports, reports_lossy, reports_held, recovery > 0 ? hold_cap : 0.0,
-			report_wait_max, reconnects, blackout_ms / 1000.0, starve_max, idr_sent_starved, fps);
+			report_wait_max, reconnects, blackout_ms / 1000.0, starve_max, idr_sent_starved, silences, after_silence_max, fps);
 	free(intact); free(ref); free(rec); free(ask_after);
 	return 0;
 }

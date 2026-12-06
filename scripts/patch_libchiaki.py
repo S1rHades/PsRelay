@@ -1024,6 +1024,63 @@ def patch_congestion(src: Path) -> None:
     print("libchiaki: only lasting loss (5 of 6 reports) is reported to the PS5, never below 30% of the asked bitrate")
 
 
+# Silence (v1.72). On 6 Dec the route to the PS5 blacked out about every
+# 50-60 s for 7-16 s, stream or not; a reconnect costs 15-65 s, so the engine
+# now keeps the session through up to 20 s of silence. Two things in libchiaki
+# could end it sooner:
+#  - a router on a flapping route can answer with "unreachable" (ICMP). On
+#    Windows the next recv() on the UDP socket then fails (WSAECONNRESET,
+#    WSAENETUNREACH...) and Takion's receive thread ended the session at once.
+#    Those errors are now treated like a quiet socket, unless they last 30 s;
+#  - the PSN control channel gave up after 10 s of receive errors; now 30 s.
+SILENCE_RECV_OLD = ("	CHIAKI_SSIZET_TYPE received_sz = recv(takion->sock, buf, *buf_size, 0);\n"
+                    "	if(received_sz <= 0)\n")
+SILENCE_RECV_NEW = ("	CHIAKI_SSIZET_TYPE received_sz = recv(takion->sock, buf, *buf_size, 0);\n"
+                    "	static uint64_t psrelay_unreach_since, psrelay_unreach_logged; /* PSRelay: a blacked-out route */\n"
+                    "	if(received_sz < 0 && psrelay_net_unreachable())\n"
+                    "	{\n"
+                    "		uint64_t now = chiaki_time_now_monotonic_ms();\n"
+                    "		if(!psrelay_unreach_since)\n"
+                    "			psrelay_unreach_since = now;\n"
+                    "		if(now - psrelay_unreach_since < 30000)\n"
+                    "		{\n"
+                    "			if(now - psrelay_unreach_logged >= 5000)\n"
+                    "			{\n"
+                    "				CHIAKI_LOGW(takion->log, \"PSRelay: the route to the console reports it unreachable (\" CHIAKI_SOCKET_ERROR_FMT \"): waiting for it to come back\", CHIAKI_SOCKET_ERROR_VALUE);\n"
+                    "				psrelay_unreach_logged = now;\n"
+                    "			}\n"
+                    "			return CHIAKI_ERR_TIMEOUT;\n"
+                    "		}\n"
+                    "	}\n"
+                    "	else if(received_sz > 0)\n"
+                    "		psrelay_unreach_since = 0;\n"
+                    "	if(received_sz <= 0)\n")
+SILENCE_FN_OLD = "static ChiakiErrorCode takion_recv(ChiakiTakion *takion, uint8_t *buf, size_t *buf_size, uint64_t timeout_ms)\n{\n"
+SILENCE_FN_NEW = ("/* PSRelay: an \"unreachable\" answer from a router (ICMP), not a broken socket */\n"
+                  "static bool psrelay_net_unreachable(void)\n"
+                  "{\n"
+                  "#ifdef _WIN32\n"
+                  "	int e = WSAGetLastError();\n"
+                  "	return e == WSAECONNRESET || e == WSAENETRESET || e == WSAENETUNREACH || e == WSAEHOSTUNREACH || e == WSAECONNREFUSED;\n"
+                  "#else\n"
+                  "	return errno == ECONNREFUSED || errno == ENETUNREACH || errno == EHOSTUNREACH;\n"
+                  "#endif\n"
+                  "}\n\n" + SILENCE_FN_OLD)
+SILENCE_CTRL_OLD = "#define CTRL_RUDP_ERROR_LIMIT_MS 10000"
+SILENCE_CTRL_NEW = "#define CTRL_RUDP_ERROR_LIMIT_MS 30000 /* PSRelay: was 10 s; the engine rides out 20 s of silence */"
+
+
+def patch_silence(src: Path) -> None:
+    p = src / "lib" / "src" / "takion.c"
+    if "psrelay_net_unreachable" in p.read_text(encoding="utf-8"):
+        print("silence already patched")
+        return
+    _replace_once(p, SILENCE_FN_OLD, SILENCE_FN_NEW, "takion_recv")
+    _replace_once(p, SILENCE_RECV_OLD, SILENCE_RECV_NEW, "takion recv")
+    _replace_once(src / "lib" / "src" / "ctrl.c", SILENCE_CTRL_OLD, SILENCE_CTRL_NEW, "ctrl rudp error limit")
+    print("libchiaki: a route that reports the console unreachable is waited out (30 s), PSN control errors too")
+
+
 if __name__ == "__main__":
     patch_audio(Path(sys.argv[1]))
     patch_quality(Path(sys.argv[1]))
@@ -1043,3 +1100,4 @@ if __name__ == "__main__":
     patch_android_psn(Path(sys.argv[1]))
     patch_congestion(Path(sys.argv[1]))
     patch_frames_seen(Path(sys.argv[1]))
+    patch_silence(Path(sys.argv[1]))

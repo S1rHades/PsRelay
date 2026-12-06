@@ -19,6 +19,14 @@ From the v1.71 test on 6 Dec. The keyframe asks, loss reports, the 15 s grace an
 - On-and-off damage asks only when at least half of its frames were damaged (it was a third). Smears that the PS5 heals by itself no longer get a keyframe on top.
 - The cost shows in the replay: when only a keyframe can heal the picture and one gets lost, the damage lasts longer (up to about 5 s in an 8 s burst, from 3 s).
 
+**Short blackouts are ridden out instead of reconnecting**
+- A path test on 6 Dec (15:47 to 16:02, no stream running) found the international link between your ISP and the PS5's carrier going silent about every 50 to 60 s, for 7 to 16 s each time. A reconnect through PSN costs 15 to 65 s, so v1.71 turned every 7 s blackout into a minute without a picture.
+- When nothing at all comes from the PS5, the engine now keeps the session for up to 20 s (it reconnected after 6 s). As soon as frames come back it asks for a keyframe, and the usual freeze checks start again from there. After 20 s of silence it still reconnects. A picture frozen for more than 35 s in all always reconnects.
+- libchiaki: when a router on the route answers "unreachable", Windows made the next receive fail and that ended the session at once. Those errors are now waited out for up to 30 s. The PSN control channel now allows 30 s of receive errors (it was 10 s).
+- Through PSN, PSRelay's own "stream stalled" check now waits 25 s, so it doesn't step in before the engine does.
+- In the replay (5 blackouts of 7 to 16 s in 5 minutes): no reconnects, and a clean picture about 0.1 s after packets return. The v1.71 rule reconnected 5 times, with 150 s in all without a picture.
+- How long the PS5 itself keeps a silent session alive is unknown. PXPlay saw the console stop answering after about 30 s.
+
 **Not tried on real hardware.**
 
 ## v1.71
