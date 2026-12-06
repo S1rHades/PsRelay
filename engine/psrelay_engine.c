@@ -126,6 +126,7 @@ typedef struct {
 	// the start, which may set how high it lets the bitrate go.
 	int exp_launch_rtt_ms;   // RTT in the launch spec instead of the measured one (0: measured)
 	bool exp_start_bitrate;  // send the real bitrate in RP-StartBitrate instead of zeros
+	bool exp_bitrate_nudge;  // v1.71: try Takion's DEBUG/BITRATE message when the PS5's target stays low (see nudge_decide)
 	// Control Center: what PSRelay knows that the engine doesn't (UTF-8), and
 	// settings shown there.
 	char cc_console[128], cc_route[192], cc_band[32];
@@ -217,6 +218,7 @@ static void read_stdin_config(void)
 		else if(!strcmp(k, "bitrate_kbps")) cfg.bitrate_kbps = atoi(v);
 		else if(!strcmp(k, "exp_launch_rtt_ms")) { cfg.exp_launch_rtt_ms = atoi(v); if(cfg.exp_launch_rtt_ms < 0 || cfg.exp_launch_rtt_ms > 500) cfg.exp_launch_rtt_ms = 0; }
 		else if(!strcmp(k, "exp_start_bitrate")) cfg.exp_start_bitrate = atoi(v) != 0;
+		else if(!strcmp(k, "exp_bitrate_nudge")) cfg.exp_bitrate_nudge = atoi(v) != 0;
 		else if(!strcmp(k, "codec")) cfg.codec = !strcmp(v, "h264") ? CHIAKI_CODEC_H264 : !strcmp(v, "h265_hdr") ? CHIAKI_CODEC_H265_HDR : CHIAKI_CODEC_H265;
 		else if(!strcmp(k, "decoder")) snprintf(cfg.decoder, sizeof(cfg.decoder), "%s", v);
 		else if(!strcmp(k, "pacing")) cfg.pacing_adaptive = strcmp(v, "low_latency") != 0;
@@ -2324,6 +2326,150 @@ static double live_rtt_ms(void)
 	return (r ? r : session.rtt_us) / 1000.0;
 }
 
+// Experiment (v1.71, off unless exp_bitrate_nudge): bring the PS5's bitrate
+// back up without a fresh session. After lasting loss the PS5 cuts its target
+// and doesn't climb back (4 Dec: five clean minutes at 7.5 of 40 Mbps); only
+// a fresh session restores it (psrelay/core/report.py, TargetRecoveryWatch).
+// The one message in takion.proto that names a bitrate change is DEBUG with a
+// BITRATE option {bool toggle; float bitrate_change}; nothing says what the
+// PS5 does with it or what unit the change is in. So once the target has been
+// below 60% of the asked bitrate for 30 s with no loss told to the PS5, this
+// tries one form at a time, 20 s apart, and logs the target 20 s after each:
+// a rise of more than 15% (with no loss told meanwhile) marks the form that
+// worked, which is then the only one sent (at most once a minute while the
+// target is low). The toggles come last, and the second one undoes the first.
+// The decision is pure (no globals) so tests/test_bitrate_nudge.py can run it.
+// NUDGE_DECIDE_BEGIN
+#define NUDGE_FORMS 8
+#define NUDGE_LOW 0.6
+#define NUDGE_CLEAN_MS 30000.0
+#define NUDGE_JUDGE_MS 20000.0
+#define NUDGE_REPEAT_MS 60000.0
+#define NUDGE_RISE 1.15
+static const char *const nudge_form_name[NUDGE_FORMS] = {
+	"change +0.25 (a fraction)", "change 1.25 (a multiplier)", "change = shortfall in Mbps",
+	"change = shortfall in kbps", "change = asked kbps", "change = asked bps",
+	"toggle", "toggle again (undo)",
+};
+typedef struct {
+	int step;            // next form to try
+	int worked;          // the form that raised the target, or -1
+	int pending;         // the form sent and not yet judged, or -1
+	int before_kbps;     // the target when it was sent
+	double sent_ms, next_ms, clean_since_ms;
+	long last_reported;  // loss reports told to the PS5, as last seen
+	bool started;
+} Nudge;
+typedef struct {
+	bool send, toggle, has_change;
+	float change;
+	int form;
+	int judged, judged_before, judged_after; // a form judged this tick (-1 none)
+	bool judged_rise, judged_lossy;
+} NudgeAct;
+
+static void nudge_init(Nudge *n)
+{
+	*n = (Nudge){ .worked = -1, .pending = -1 };
+}
+
+static NudgeAct nudge_form(int form, int target, int asked)
+{
+	NudgeAct a = { .send = true, .form = form, .judged = -1, .has_change = true };
+	switch(form)
+	{
+		case 0: a.change = 0.25f; break;
+		case 1: a.change = 1.25f; break;
+		case 2: a.change = (float)(asked - target) / 1000.0f; break;
+		case 3: a.change = (float)(asked - target); break;
+		case 4: a.change = (float)asked; break;
+		case 5: a.change = (float)asked * 1000.0f; break;
+		default: a.toggle = true; a.has_change = false; a.change = 0; break;
+	}
+	return a;
+}
+
+// Once a second: the PS5's target and the asked bitrate (kbps), and the
+// count of loss reports told to the PS5 so far.
+static NudgeAct nudge_decide(Nudge *n, double now, int target, int asked, long reported)
+{
+	NudgeAct none = { .judged = -1 };
+	if(!n->started || reported != n->last_reported)
+	{
+		bool lossy = n->started;
+		n->started = true;
+		n->last_reported = reported;
+		n->clean_since_ms = now;
+		if(lossy && n->pending >= 0)
+		{
+			// Loss told meanwhile: a cut, not the message, moved the target.
+			none.judged = n->pending;
+			none.judged_before = n->before_kbps;
+			none.judged_after = target;
+			none.judged_lossy = true;
+			n->pending = -1;
+		}
+		return none;
+	}
+	if(target <= 0 || asked <= 0)
+		return none;
+	if(n->pending >= 0)
+	{
+		if(now - n->sent_ms < NUDGE_JUDGE_MS)
+			return none;
+		none.judged = n->pending;
+		none.judged_before = n->before_kbps;
+		none.judged_after = target;
+		none.judged_rise = target > n->before_kbps * NUDGE_RISE;
+		if(none.judged_rise && n->worked < 0)
+			n->worked = n->pending;
+		n->pending = -1;
+		return none;
+	}
+	if(target >= asked * NUDGE_LOW || now - n->clean_since_ms < NUDGE_CLEAN_MS || now < n->next_ms)
+		return none;
+	int form;
+	if(n->worked >= 0)
+	{
+		if(n->worked >= 6)
+			return none; // a toggle isn't repeated: it would flip back
+		form = n->worked;
+		n->next_ms = now + NUDGE_REPEAT_MS;
+	}
+	else if(n->step < NUDGE_FORMS)
+		form = n->step++;
+	else
+		return none;
+	n->pending = form;
+	n->before_kbps = target;
+	n->sent_ms = now;
+	return nudge_form(form, target, asked);
+}
+// NUDGE_DECIDE_END
+
+// Render thread, once a second, with the experiment on.
+static void bitrate_nudge_tick(int target)
+{
+	static Nudge n;
+	static bool ready;
+	if(!ready)
+	{
+		nudge_init(&n);
+		ready = true;
+	}
+	NudgeAct a = nudge_decide(&n, now_ms(), target, cfg.bitrate_kbps, (long)psrelay_loss_reported);
+	if(a.judged >= 0)
+		fprintf(stderr, "[psrelay] experiment: bitrate nudge \"%s\": PS5 target %d -> %d kbps in %.0f s (asked %d)%s\n",
+				nudge_form_name[a.judged], a.judged_before, a.judged_after, NUDGE_JUDGE_MS / 1000.0, cfg.bitrate_kbps,
+				a.judged_lossy ? ": loss was told meanwhile, no verdict" : a.judged_rise ? ": IT ROSE" : ": no change");
+	if(a.send && session_running)
+	{
+		fprintf(stderr, "[psrelay] experiment: bitrate nudge \"%s\" (toggle=%d change=%g) at PS5 target %d kbps of %d\n",
+				nudge_form_name[a.form], (int)a.toggle, (double)a.change, target, cfg.bitrate_kbps);
+		psrelay_send_bitrate_debug(&session.stream_connection, a.toggle, a.has_change, a.change);
+	}
+}
+
 static void cc_live(double fps, double mbps, double rtt, int lost, int target_kbps)
 {
 	if(!cc_is_open())
@@ -3329,6 +3475,8 @@ static DWORD WINAPI render_thread(LPVOID arg)
 				fprintf(stderr, "[psrelay] PS5 target bitrate %d -> %d kbps (asked for %d)\n", logged_target, tgt, cfg.bitrate_kbps);
 				logged_target = tgt;
 			}
+			if(cfg.exp_bitrate_nudge && session_running)
+				bitrate_nudge_tick(tgt);
 			last_strip = last_present;
 		}
 		double secs = (last_present - last_stats) / 1000.0;
@@ -5486,6 +5634,8 @@ static DWORD WINAPI session_thread(LPVOID arg)
 	// Experiment switches in PSRelay's libchiaki patches (scripts/patch_libchiaki.py).
 	psrelay_launch_rtt_ms = cfg.exp_launch_rtt_ms;
 	psrelay_start_bitrate = cfg.exp_start_bitrate ? 1 : 0;
+	if(cfg.exp_bitrate_nudge)
+		fprintf(stderr, "[psrelay] experiment: bitrate nudge on (Takion DEBUG/BITRATE when the PS5 target stays low)\n");
 	if(cfg.exp_launch_rtt_ms || cfg.exp_start_bitrate)
 		fprintf(stderr, "[psrelay] experiment: launch rtt %s%d ms, start bitrate %s\n", cfg.exp_launch_rtt_ms ? "" : "measured, not ", cfg.exp_launch_rtt_ms, cfg.exp_start_bitrate ? "sent" : "zeros");
 	if(chiaki_session_start(&session) != CHIAKI_ERR_SUCCESS)

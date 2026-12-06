@@ -11,6 +11,12 @@ fixed seeds and prints a table (Markdown with --markdown).
   python scripts/loss_replay.py --log stream.log # replay a real stream log's
                                                  # loss and RTT (STATS lines)
 
+v1.71 adds a climb-back table: a minute of congestion, then 15 clean
+minutes, with the PS5 that never climbs back after a cut (as logged 4 Dec)
+and the auto refresh's real watch (psrelay/core/report.py
+TargetRecoveryWatch, which Android TV's TargetRecovery.kt matches) fed the
+simulated STATS every 5 s: how long the bitrate stays held back.
+
 Needs a C compiler (gcc or cc). See tests/test_loss_replay.py for what CI
 checks.
 """
@@ -73,6 +79,54 @@ COLUMNS = [
     ("reconnects", "reconnects", "{:.0f}"),
     ("after_silence_max_ms", "silence->picture max ms", "{:.0f}"),
 ]
+
+
+# Climb-back runs: (label, sim arguments, auto refresh on, a menu (little
+# video) from this many seconds, or None for steady play).
+CLIMB_RUNS = [
+    ("PS5 climbs by itself (model)", ["climb=1"], False, None),
+    ("no climb, no refresh (Android before v1.71)", ["climb=0"], False, None),
+    ("no climb + auto refresh, steady play", ["climb=0"], True, None),
+    ("no climb + auto refresh, a menu 3 min in", ["climb=0"], True, 180),
+]
+# A fresh session at home takes a few seconds (an assumption, not measured
+# here); through PSN it can take up to a minute.
+REFRESH_COST_S = 5.0
+RESTORED = 0.9  # back to 90% of the asked bitrate
+
+CLIMB_COLUMNS = [
+    ("held_low_s", "s held back after the loss", "{:.0f}"),
+    ("restored_share", "restored", "{:.0%}"),
+    ("refreshed_at_s", "refresh at s (after loss)", "{:.0f}"),
+    ("low_target_mbps", "target while held Mbps", "{:.1f}"),
+]
+
+
+def climb_back(exe: Path, args: list[str], seed: int, refresh: bool, quiet_at: float | None) -> dict:
+    """How long the bitrate stays held back once the network is clean again."""
+    sys.path.insert(0, str(ROOT))
+    from psrelay.core.report import TargetRecoveryWatch
+
+    r = run(exe, ["scenario=cut_then_clean", "timeline=1", *args], seed)
+    tl = r["timeline"]
+    asked = r["asked_mbps"] * 1000
+    end = tl[-1][0]
+    clean = next(tl[i][0] for i in range(len(tl) - 1, -1, -1) if i == 0 or tl[i][3] > tl[i - 1][3])
+    restored = next((s[0] for s in tl if s[0] >= clean and s[1] >= asked * RESTORED), None)
+    refreshed = None
+    if refresh:
+        w = TargetRecoveryWatch(int(asked))
+        for t, target, mbps, sent, rtt in tl:
+            if quiet_at is not None and t >= quiet_at and t >= clean:
+                mbps = 0.8
+            if w.feed({"ps_target": target, "mbps": mbps, "loss_sent": sent, "rtt_ms": rtt}):
+                refreshed = t + REFRESH_COST_S
+                break
+    done = min(x for x in (restored, refreshed, None) if x is not None) if (restored or refreshed) else None
+    low = [s[1] for s in tl if s[0] >= clean and (done is None or s[0] < done)]
+    return {"held_low_s": (done if done is not None else end) - clean, "restored_share": 1.0 if done is not None else 0.0,
+            "refreshed_at_s": (refreshed - clean) if refreshed is not None else 0.0,
+            "low_target_mbps": (min(low) / 1000) if low else asked / 1000}
 
 
 def _patch_module():
@@ -153,9 +207,10 @@ def summarise(results: list[dict]) -> dict:
     return out
 
 
-def table(rows: list[tuple[str, dict]], markdown: bool) -> str:
-    head = ["run"] + [c[1] for c in COLUMNS]
-    body = [[label] + [fmt.format(s[key]) for key, _, fmt in COLUMNS] for label, s in rows]
+def table(rows: list[tuple[str, dict]], markdown: bool, columns=None) -> str:
+    columns = columns or COLUMNS
+    head = ["run"] + [c[1] for c in columns]
+    body = [[label] + [fmt.format(s[key]) for key, _, fmt in columns] for label, s in rows]
     if markdown:
         lines = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
         lines += ["| " + " | ".join(r) + " |" for r in body]
@@ -171,6 +226,15 @@ real code; the link, the PS5 encoder and its bitrate control are models
 (tests/loss_replay/sim.c). "no-reref" assumes the PS5 ignores corrupt-frame
 reports, so only a keyframe heals the picture.
 """
+
+
+CLIMB_NOTES = """\
+A minute of 10-20% bursts, then 15 clean minutes (scenario cut_then_clean).
+"No climb" is the PS5 as logged on 4 Dec (five clean minutes at 7.5 of 40
+Mbps); the refresh is the real TargetRecoveryWatch fed simulated STATS lines,
+plus {cost:.0f} s for the fresh session (assumed: home; through PSN it can be a
+minute). "Restored" is back to 90% of the asked bitrate.
+""".format(cost=REFRESH_COST_S)
 
 
 def main(argv=None) -> int:
@@ -197,9 +261,21 @@ def main(argv=None) -> int:
             res = [run(exe, args, s) for s in seeds]
             everything[label] = res
             rows.append((label, summarise(res)))
+        climb_rows = []
+        if not a.log:
+            for label, args, refresh, quiet_at in CLIMB_RUNS:
+                res = [climb_back(exe, args, s, refresh, quiet_at) for s in seeds]
+                everything["climb: " + label] = res
+                climb_rows.append((label, {k: statistics.fmean(r[k] for r in res) for k, _, _ in CLIMB_COLUMNS}))
     print(table(rows, markdown=False))
+    if climb_rows:
+        print()
+        print(table(climb_rows, markdown=False, columns=CLIMB_COLUMNS))
     if a.markdown:
-        a.markdown.write_text("## Burst-loss replay\n\n" + table(rows, markdown=True) + "\n\n" + NOTES.format(seeds=seeds), encoding="utf-8")
+        md = "## Burst-loss replay\n\n" + table(rows, markdown=True) + "\n\n" + NOTES.format(seeds=seeds)
+        if climb_rows:
+            md += "\n## Climb-back after a loss episode\n\n" + table(climb_rows, markdown=True, columns=CLIMB_COLUMNS) + "\n\n" + CLIMB_NOTES
+        a.markdown.write_text(md, encoding="utf-8")
     if a.json:
         a.json.write_text(json.dumps(everything, indent=1), encoding="utf-8")
     return 0

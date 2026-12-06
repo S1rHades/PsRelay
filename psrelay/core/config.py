@@ -87,6 +87,9 @@ class StreamSettings:
     # the PS5 is told at the start, which may set how high it lets the rate go.
     exp_launch_rtt_ms: int = 0  # RTT in the launch spec (0: the measured one)
     exp_start_bitrate: bool = False  # send the bitrate in RP-StartBitrate (libchiaki sends zeros)
+    # v1.71: when the PS5 keeps its bitrate low on a clean network, try Takion's
+    # DEBUG/BITRATE message (unknown effect; the engine logs what the target did)
+    exp_bitrate_nudge: bool = False
 
     def normalised(self) -> "StreamSettings":
         s = StreamSettings()
@@ -137,6 +140,7 @@ class StreamSettings:
         except (TypeError, ValueError):
             s.exp_launch_rtt_ms = 0
         s.exp_start_bitrate = self.exp_start_bitrate is True
+        s.exp_bitrate_nudge = self.exp_bitrate_nudge is True
         return s
 
 
@@ -368,7 +372,7 @@ class AppConfig:
                 raise
 
 
-EXPERIMENT_KEYS = ("exp_launch_rtt_ms", "exp_start_bitrate")
+EXPERIMENT_KEYS = ("exp_launch_rtt_ms", "exp_start_bitrate", "exp_bitrate_nudge")
 
 import threading as _threading
 

@@ -728,6 +728,33 @@ JNIEXPORT jlongArray JNICALL JNI_FCN(sessionCounters)(JNIEnv *env, jobject obj, 
 	return r;
 }
 
+// PSRelay v1.71: what the auto refresh watches, as the Windows engine's STATS
+// line has it: {the PS5's target kbps, the video bitrate it measured (kbps),
+// loss reports told to the PS5 so far, the live round trip in microseconds}.
+// libchiaki keeps them (scripts/patch_libchiaki.py: CONNECTIONQUALITY, the
+// loss-report filter and the send buffer's round trip).
+extern volatile long psrelay_loss_reported;
+JNIEXPORT jlongArray JNICALL JNI_FCN(sessionBitrate)(JNIEnv *env, jobject obj, jlong ptr)
+{
+	AndroidChiakiSession *session = (AndroidChiakiSession *)ptr;
+	jlong v[4] = { 0, 0, 0, 0 };
+	if(session && session->session_started)
+	{
+		ChiakiStreamConnection *sc = &session->session.stream_connection;
+		uint32_t t = sc->psrelay_target_bitrate;
+		v[0] = (jlong)(t > 1000000u ? t / 1000u : t);
+		v[1] = (jlong)(sc->measured_bitrate * 1000.0);
+		v[2] = (jlong)psrelay_loss_reported;
+		uint64_t r = sc->takion.send_buffer.psrelay_rtt_us;
+		v[3] = (jlong)(r ? r : session->session.rtt_us);
+	}
+	jlongArray r = E->NewLongArray(env, 4);
+	if(!r)
+		return NULL;
+	E->SetLongArrayRegion(env, r, 0, 4, v);
+	return r;
+}
+
 JNIEXPORT void JNICALL JNI_FCN(sessionSetControllerState)(JNIEnv *env, jobject obj, jlong ptr, jobject controller_state_java)
 {
 	AndroidChiakiSession *session = (AndroidChiakiSession *)ptr;
