@@ -75,6 +75,8 @@ class StreamSettings:
     present: str = "smooth"  # latency: "smooth" (no tearing) or "immediate" (may tear, a little sooner)
     boost: bool = True  # latency: Windows' game scheduling for the engine's threads
     wifi_mode: bool = True  # Wi-Fi performance mode while streaming (core/wifi.py)
+    dualsense: bool = True  # haptics, adaptive triggers and light bar when a DualSense is connected
+    motion: bool = True  # the controller's gyro and accelerometer go to the PS5
     volume: int = 100  # stream sound on this PC, 0..100 (Control Center)
     # Experiments, not in Settings (edited in config.json for A/B tests): what
     # the PS5 is told at the start, which may set how high it lets the rate go.
@@ -113,6 +115,8 @@ class StreamSettings:
         s.present = self.present if self.present in ("smooth", "immediate") else "smooth"
         s.boost = bool(self.boost)
         s.wifi_mode = bool(self.wifi_mode)
+        s.dualsense = self.dualsense is not False
+        s.motion = self.motion is not False
         try:
             s.volume = max(0, min(100, int(self.volume)))
         except (TypeError, ValueError):
