@@ -8,10 +8,11 @@ name: Android TV
 # base64) and ANDROID_KEYSTORE_PASSWORD, the APK is a signed release build
 # (PSRelay-vX.Y-androidtv.apk) that later releases install over. Without them
 # it's a debug build (PSRelay-vX.Y-androidtv-debug.apk).
+#
+# No push trigger: Release.yml builds the APK once per release, and Actions
+# minutes are limited. Run it by hand (Actions tab) to check Android changes
+# between releases.
 on:
-  push:
-    branches: [main]
-    paths: ["android/**", "psrelay/ui/web/**", "scripts/build_android.sh", "scripts/android_smoketest.sh", "scripts/patch_libchiaki.py", ".github/workflows/android.yml"]
   workflow_dispatch:
   workflow_call:
 
