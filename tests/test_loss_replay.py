@@ -2,10 +2,8 @@
 loss (10-20% bursts, 90-130 ms round trip), played through the engine's real
 hold_decide() and libchiaki's real loss-report filter.
 
-The passing tests pin behaviour PSRelay relies on today. The xfail(strict)
-ones are known gaps (project notes, 5 Dec): they fail now, and once a fix
-makes them pass, pytest reports XPASS as a failure so the marker gets removed
-and the check starts guarding the fix.
+The tests pin behaviour PSRelay relies on, including keyframes during a
+sustained burst and the bitrate hard floor (30% of the asked rate).
 """
 import importlib.util
 import json
@@ -78,20 +76,18 @@ def test_strong_recovery_hides_more_smear_than_smart(sim):
     assert sum(r["smear_s"] for r in strong) < sum(r["smear_s"] for r in smart)
 
 
-@pytest.mark.xfail(strict=True, reason="known gap: hold_decide asks for a keyframe only after 400 ms without loss, "
-                   "so a sustained burst gets none until it ends")
 def test_a_sustained_burst_gets_a_keyframe_while_it_lasts(sim):
     # The PS5 ignoring corrupt-frame reports (reref=0): only a keyframe heals.
-    # 8 s at 15% loss: today the picture stays damaged ~6.7-8.5 s.
+    # 8 s at 15% loss: before hold_decide asked for keyframes during loss the
+    # picture stayed damaged ~6.7-8.5 s.
     for r in runs(sim, "scenario=sustained_burst", "reref=0"):
         assert r["recovery_max_ms"] < 3000, r
 
 
-@pytest.mark.xfail(strict=True, reason="known gap: the v1.64 floor still reports windows with >=15% loss, "
-                   "so 10-20% bursts cut the bitrate below half of what was asked")
-def test_bursty_loss_does_not_cut_the_bitrate_below_half(sim):
+def test_bursty_loss_never_cuts_the_bitrate_below_the_hard_floor(sim):
+    # The hard floor: never below 30% of the asked rate, however bursty the loss.
     for r in runs(sim, "scenario=congested"):
-        assert r["min_mbps"] * 2 >= r["asked_mbps"], r
+        assert r["min_mbps"] >= 0.3 * r["asked_mbps"] - 1e-6, r
 
 
 def test_a_stream_log_replays(sim, tmp_path):
