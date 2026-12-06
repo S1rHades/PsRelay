@@ -370,7 +370,7 @@ int main(int argc, char **argv)
 		double use_kbps = content_kbps > 0 && content_kbps < ps.target_kbps ? content_kbps : ps.target_kbps;
 		double bytes = use_kbps * 1000.0 / 8.0 / fps * (key ? keyframe_mult : 1.0);
 		sample_bytes += bytes;
-		if(sent >= next_sample)
+		if(timeline && sent >= next_sample) // only then: rtt_at draws from the RNG
 		{
 			if(nsamples < MAX_SAMPLES)
 			{

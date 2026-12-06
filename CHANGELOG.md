@@ -1,5 +1,36 @@
 # Changelog
 
+## v1.73
+
+The feature pull requests from the roadmap, brought up to date with v1.72's loss recovery (unchanged). Every risky one is off by default or only switches on where it can work. **None of this has been tried on a real PS5 yet.**
+
+**HDR10 output (Windows)**
+- With Video codec on HEVC HDR, the picture goes out as true HDR10 when Windows' *Use HDR* is on for the screen the stream is on, tone mapped to its peak. Otherwise it's tone mapped to SDR, so it never looks washed out. SDR streams are untouched.
+- New setting: Streaming › *HDR output* (Auto, Off). It only shows with HEVC HDR.
+- Android TV: for HEVC HDR, the TV's decoder is told the stream is HDR10.
+
+**DualSense haptics, adaptive triggers and motion controls (Windows)**
+- With a DualSense connected when the stream starts, the PS5 is told it's a DualSense: haptics (over USB; rumble over Bluetooth), adaptive triggers, light bar, player lights and the PS5's intensity settings. The triggers are freed when the stream ends. Other controllers keep plain rumble.
+- Motion: gyro and accelerometer from a DualSense, DualShock 4 or Switch Pro Controller.
+- New settings: Streaming › Controller › *DualSense features*, *Motion controls* (both on, as in chiaki-ng).
+
+**Microphone (Windows)**
+- Party and game chat from a DualSense's own mic (USB) or Windows' default microphone. Every stream starts muted, like a PS5. The DualSense's mic button or *Mic* in the Control Center unmutes it. The device is only open while unmuted.
+- New settings: Streaming › Sound › *Microphone*, *Start with the mic* (Muted by default). No echo cancellation yet: use a headset or the DualSense.
+
+**Latency measurement (Windows)**
+- Every 5 s the log gets a LATENCY line: where each frame's time went (network, queue, decode, pacing, draw, swap), median, p95 and worst. It costs a few numbers per frame.
+- *Latency test* (Streaming › More streaming options, **off by default**): a marker that lights while a button is held, button-to-picture timing, and a per-frame CSV with the logs. The procedure is in docs/latency-test.md.
+
+**Bitrate climb-back**
+- Android TV now has the automatic refresh Windows has had since v1.64: when the PS5's target stays under 60% of the asked bitrate on a clean network for 2 minutes, a fresh session starts at a quiet moment (at most 3 per stream, 10 minutes apart).
+- An experiment, **off by default** and not in Settings: `"exp_bitrate_nudge": true` under `stream` in config.json tries Takion's DEBUG/BITRATE message when the target stays low. What the PS5 does with it is unknown.
+
+**Other**
+- The README describes the current app.
+- CI's Windows download for each pull request now includes the streaming engine, so changes can be tried before a release.
+- The burst-loss replay gets a climb-back scenario (`cut_then_clean`).
+
 ## v1.72
 
 From the v1.71 test on 6 Dec. The keyframe asks, loss reports, the 15 s grace and the measured-rate reconnect worked. The link itself kept falling off a cliff (15:12, then again 15 s after the reconnect at 15:14), each time to about 1 Mbps whatever the bitrate was.

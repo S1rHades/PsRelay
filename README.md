@@ -63,12 +63,14 @@ The Android TV app started from chiaki-ng's Android app. It now has PSRelay's ow
 - 720p or 1080p, at 30 or 60 fps, with H.264, HEVC or HEVC HDR. At home you can also ask the PS5 itself for 1440p or 4K.
 - **FSR 1.0** (AMD's EASU upscaler and RCAS sharpener) can upscale to your screen, 2K or 4K. It steps down by itself if the graphics chip can't keep up. "Picture fit: Stretch" uses Lanczos plus RCAS instead.
 - **Lowest lag** mode shows each frame the moment it's decoded, and may tear. Off, frames are paced to the display.
+- **HDR10 output (Windows).** An HEVC HDR stream goes out as true HDR10 when Windows has HDR on for that screen, tone mapped to its peak brightness. On an SDR screen, or with *HDR output* set to Off, it's tone mapped to SDR. Android TV tells the TV's decoder the stream is HDR10.
 
 **Staying connected on a bad network**
-- **Smart frame recovery.** After a lost frame, the last good picture stays up instead of a smear, for at most 1/4 s (1/2 s on Strong). If the damage lasts, PSRelay asks the PS5 for a fresh keyframe, starting 1 s into a loss burst and repeating while it lasts.
+- **Smart frame recovery.** After a lost frame, the last good picture stays up instead of a smear, for at most 1/4 s (1/2 s on Strong). If the damage lasts, PSRelay asks the PS5 for a fresh keyframe, at most every 2.5 s, and keeps asking while it lasts.
 - **Auto bitrate.** PSRelay learns the highest bitrate your connection holds, per console, at home and through PSN. It never goes above your setting, or below 15 Mbps.
 - **A bitrate floor during a stream.** Once another cut would take the PS5 below 30% of the rate you asked for, PSRelay stops reporting loss, so bursty Wi-Fi can't drag the stream down to a few Mbps. Short blips are repaired without being reported as congestion.
-- **Automatic refresh (Windows).** If the PS5's bitrate stays low on a clean network, PSRelay starts a fresh session at a quiet moment, at most 3 times per stream.
+- **Automatic refresh (Windows and Android TV).** If the PS5's bitrate stays low on a clean network for 2 minutes, PSRelay starts a fresh session at a quiet moment, at most 3 times per stream.
+- **Short blackouts are ridden out.** If nothing at all arrives from the PS5, the session is kept for up to 20 s before reconnecting, and a keyframe is asked for as soon as packets return.
 - **Watchdog.** A frozen picture with video still arriving gets keyframe requests first, and the stream reconnects only if they don't help. No video at all, or a crashed engine, means a reconnect with a growing wait between tries. PSRelay gives up after 3 tries in 2 minutes and tells you why.
 - **Wi-Fi mode (Windows).** While you stream, Windows' background Wi-Fi scans are paused and the adapter goes into media-streaming mode. Both are undone when the stream ends.
 
@@ -81,14 +83,20 @@ The Android TV app started from chiaki-ng's Android app. It now has PSRelay's ow
 - Button prompts follow the controller in your hand: DualSense, DualShock 4, Xbox, Switch Pro or a generic pad.
 - Button remapping, applied inside the engine so it adds no delay.
 - Rumble works. The touchpad is passed through (as a click and as touch on a DualSense or DualShock 4).
+- **DualSense features (Windows).** With a DualSense connected when the stream starts, the game's haptics, adaptive triggers and light bar come through. Haptics play best over USB; over Bluetooth they become rumble. Other controllers keep plain rumble.
+- **Motion controls (Windows).** The gyro and accelerometer of a DualSense, DualShock 4 or Switch Pro Controller go to the PS5.
+- **Microphone (Windows).** Voice chat to the PS5 from a DualSense's own mic (over USB) or Windows' default microphone. Every stream starts muted, like a PS5: unmute with the DualSense's mic button or in the Control Center.
 
 **Tools**
 - **Recommended settings for this PC** checks your graphics chip, processor and link to the console (cable or Wi-Fi, band, signal, ping, jitter, loss). It suggests settings, and changes nothing until you choose to.
-- **Performance overlay** and an **end-of-stream summary** (Windows).
+- **Performance overlay** and an **end-of-stream summary** (Windows), with where each frame's time goes (network, decode, display).
+- **Latency test (Windows, off by default).** A marker lights while you hold a button, PSRelay times each press until the PS5's answer is on screen, and per-frame timings are saved with the logs. See [docs/latency-test.md](docs/latency-test.md).
 - **Diagnostics report:** one text file with versions, PC and network details, settings, recent streams and logs. Keys, tokens and account IDs are removed.
 - **Built-in updates.** Updates are checked against a SHA-256 checksum and swapped in place, with automatic rollback if anything fails.
 
-**Not supported yet:** DualSense haptics and adaptive triggers, motion controls (gyro) and the microphone.
+**Not supported yet on Android TV:** DualSense haptics and adaptive triggers, motion controls and the microphone.
+
+**Not tried on a real PS5 yet:** HDR10 output, DualSense features, motion controls, the microphone, the latency test and the Android TV auto refresh. Each is new in v1.73 and checked only by CI tests.
 
 ## Installing
 
@@ -155,7 +163,7 @@ Settings is a full page, with categories on the left:
 
 | Category | What's there |
 |---|---|
-| **Streaming** | Recommended settings for this PC, resolution, frame rate, bitrate, auto bitrate, codec, upscaling and FSR, picture fit and colour, lowest lag, recovery, overlay, volume. Frame pacing and thread priority are under *More streaming options* |
+| **Streaming** | Recommended settings for this PC, resolution, frame rate, bitrate, auto bitrate, codec, upscaling and FSR, picture fit and colour, lowest lag, recovery, overlay, volume, HDR output, DualSense features, motion controls, microphone. Frame pacing, thread priority and the latency test are under *More streaming options* |
 | **Network & Recovery** | Looking for consoles on the network, Wi-Fi mode, video decoder, network MTU, stall detection, connection timeout, auto-reconnect attempts |
 | **Controls** | Button mapping |
 | **Consoles & Pairing** | Your consoles, your PlayStation account, the pairing helper |
@@ -291,13 +299,7 @@ None of these replace a real PS5, and the changelog says when a change hasn't be
 
 ## Coming next
 
-These are in open pull requests and **not in a release yet**:
-
-- **Bitrate recovery** ([#1](../../pull/1)): the automatic refresh on Android TV, and an experiment to ask the PS5 to raise its bitrate mid-stream (off by default).
-- **HDR output** ([#2](../../pull/2)): true HDR10 on an HDR screen for HEVC HDR streams on Windows, with tone mapping on SDR screens.
-- **Latency measurement** ([#3](../../pull/3)): a per-stage breakdown of where each frame's time goes, and a button-to-picture latency test.
-
-Further out: DualSense haptics and adaptive triggers, motion controls, and the microphone.
+See the [changelog](CHANGELOG.md) for what each release changed. Next up: real-PS5 testing of the v1.73 features, glass-to-glass latency numbers against PXPlay, and DualSense features on Android TV.
 
 ## Credits and licenses
 
