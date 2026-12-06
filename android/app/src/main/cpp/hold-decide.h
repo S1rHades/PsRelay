@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// PSRelay: smart frame recovery, the same decision as the Windows engine.
-// Everything between the markers is copied byte for byte from
-// engine/psrelay_engine.c (tests/test_android.py checks it stays identical).
+// PSRelay: smart frame recovery and the starved-of-frames keyframe asks, the
+// same decisions as the Windows engine. Everything between each pair of
+// markers is copied byte for byte from engine/psrelay_engine.c
+// (tests/test_android.py checks they stay identical).
 
 #ifndef PSRELAY_HOLD_DECIDE_H
 #define PSRELAY_HOLD_DECIDE_H
@@ -24,11 +25,18 @@
 // gap of 1 s, then every 1.5 s (v1.69 asked from 1.5 s in; asking at 1 s
 // shortens a sustained burst's damage). Before v1.69 it waited for 400 ms
 // without loss and at most every 3 s, so a sustained 10-20% loss burst never
-// got a keyframe and the picture froze until the freeze check reconnected. A keyframe or a clean frame
-// resets the backoff.
+// got a keyframe and the picture froze until the freeze check reconnected.
+// Damage that comes and goes counts as one stretch (v1.71): the stretch lasts
+// while damaged frames or losses come less than 1 s apart, and its first ask
+// may come 1 s into it even if clean frames came in between. 6 Dec 14:17: on
+// and off Wi-Fi loss for 15 s gave clean frames every few hundred ms, each
+// one ended the episode, damage never lasted the 1 s and no keyframe was ever
+// asked for. A keyframe, or a clean second, ends the stretch and resets the
+// backoff.
 #define HOLD_IDR_FIRST_GAP 1000.0 // ms between asks: the first retry...
 #define HOLD_IDR_MAX_GAP 1500.0   // ...grows 1.5x per unanswered ask up to this (v1.69 cadence)
 #define HOLD_IDR_MID_LOSS 1000.0  // mid-loss, damage must last this long before the first ask
+#define HOLD_TROUBLE_GAP 1000.0   // clean this long (no damage, no loss) ends a stretch of damage
 typedef struct
 {
 	bool holding;       // the last good picture stays on screen
@@ -36,16 +44,41 @@ typedef struct
 	double since;       // when this damage episode began (ms)
 	double last_idr_ask;
 	double idr_gap;     // wait before the next ask in this episode (0: none asked yet)
+	double trouble_since; // the stretch of on-and-off damage this frame is in began (0: none)
+	double last_trouble;  // its latest damaged frame or loss
+	int trouble_frames, trouble_damaged; // frames in it, and how many of them were damaged
 } FrameHold;
 
 static bool hold_decide(FrameHold *h, bool damaged, bool keyframe, double arrival, double frame_ms,
 		double cap, double rtt, double last_loss_ms, bool *ask_idr)
 {
 	*ask_idr = false;
+	bool losing = arrival - last_loss_ms <= 400.0;
+	if(keyframe)
+		h->trouble_since = 0.0;
+	else if(damaged || losing)
+	{
+		double bad = damaged ? arrival : last_loss_ms;
+		if(h->trouble_since <= 0.0 || bad - h->last_trouble > HOLD_TROUBLE_GAP)
+		{
+			h->trouble_since = bad;
+			h->trouble_frames = h->trouble_damaged = 0;
+		}
+		if(bad > h->last_trouble)
+			h->last_trouble = bad;
+	}
+	else if(h->trouble_since > 0.0 && arrival - h->last_trouble > HOLD_TROUBLE_GAP)
+		h->trouble_since = 0.0;
+	if(h->trouble_since > 0.0)
+	{
+		h->trouble_frames++;
+		h->trouble_damaged += damaged && !keyframe;
+	}
 	if(keyframe || !damaged)
 	{
 		h->cap_spent = false;
-		h->idr_gap = 0.0;
+		if(keyframe || h->trouble_since <= 0.0)
+			h->idr_gap = 0.0;
 	}
 	if(damaged && !keyframe && !h->holding && !h->cap_spent)
 	{
@@ -56,10 +89,15 @@ static bool hold_decide(FrameHold *h, bool damaged, bool keyframe, double arriva
 		return false;
 	double held = arrival - h->since;
 	double ask_after = rtt + 250.0 < cap - frame_ms ? rtt + 250.0 : cap - frame_ms;
-	if(arrival - last_loss_ms <= 400.0 && ask_after < HOLD_IDR_MID_LOSS)
+	if(losing && ask_after < HOLD_IDR_MID_LOSS)
 		ask_after = HOLD_IDR_MID_LOSS;
+	// a stretch of on-and-off damage that has lasted the mid-loss wait asks
+	// too, when at least a third of its frames were damaged (short smears the
+	// PS5 heals by re-referencing don't need a keyframe's burst of data)
+	bool stretch = h->trouble_since > 0.0 && arrival - h->trouble_since >= HOLD_IDR_MID_LOSS
+			&& h->trouble_damaged * 3 >= h->trouble_frames;
 	double gap = h->idr_gap > 0.0 ? h->idr_gap : HOLD_IDR_FIRST_GAP;
-	if(damaged && !keyframe && held >= ask_after && arrival - h->last_idr_ask >= gap)
+	if(damaged && !keyframe && (held >= ask_after || stretch) && arrival - h->last_idr_ask >= gap)
 	{
 		h->last_idr_ask = arrival;
 		*ask_idr = true;
@@ -82,5 +120,53 @@ static bool hold_decide(FrameHold *h, bool damaged, bool keyframe, double arriva
 	return true;
 }
 // HOLD_DECIDE_END
+
+// PICTURE_WATCH_BEGIN (compiled on its own by the loss replay, scripts/loss_replay.py)
+// Starved of frames (v1.71). A frame FEC can't rebuild, or one whose
+// reference is missing, never reaches the decoder. 6 Dec 14:17 (15% loss) and
+// 14:19 (~75%): every frame failed, so nothing was decoded, hold_decide never
+// ran, no keyframe was asked for, and the freeze check saw "no video arriving"
+// and reconnected after 6 s (25-60 s through PSN, and the next one failed)
+// while libchiaki logged a new frame every 33 ms. Now:
+//  - frames the PS5 still sends (10 or more a second) count as arriving,
+//    whole or not (psrelay_frames_seen), so the freeze check asks for keyframes up to
+//    FREEZE_ARRIVING_LIMIT_MS before it reconnects;
+//  - once no frame has reached the decoder for 1 s while frames keep coming,
+//    a keyframe is asked for, then after 1 s, then every 1.5 s (hold_decide's
+//    cadence), without waiting for a decoded frame to carry the request.
+// Returns PW_ASK (ask for a keyframe), PW_RECONNECT or PW_NONE.
+#define PW_NONE 0
+#define PW_ASK 1
+#define PW_RECONNECT 2
+#define STARVE_ASK_MS 1000.0
+typedef struct
+{
+	double last_ask;
+	double gap; // 0: none asked yet in this starved stretch
+} PictureWatch;
+
+static int picture_watch(PictureWatch *w, double now, double last_decoded_in, double last_seen,
+		double last_shown, double freeze_ms, double arriving_limit_ms)
+{
+	bool seen = now - last_seen < 1000.0 || now - last_decoded_in < 1000.0; // the PS5 still sends frames
+	bool starved = seen && now - last_decoded_in >= STARVE_ASK_MS;
+	double frozen = last_shown > 0.0 ? now - last_shown : 0.0;
+	if(frozen > freeze_ms && !(seen && frozen <= arriving_limit_ms))
+		return PW_RECONNECT;
+	if(!starved && frozen <= freeze_ms)
+	{
+		w->gap = 0.0;
+		return PW_NONE;
+	}
+	if(!seen)
+		return PW_NONE;
+	double gap = w->gap > 0.0 ? w->gap : 1000.0;
+	if(now - w->last_ask < gap)
+		return PW_NONE;
+	w->last_ask = now;
+	w->gap = w->gap <= 0.0 ? 1000.0 : (w->gap * 1.5 < 1500.0 ? w->gap * 1.5 : 1500.0);
+	return PW_ASK;
+}
+// PICTURE_WATCH_END
 
 #endif

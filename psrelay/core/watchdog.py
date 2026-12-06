@@ -70,6 +70,15 @@ class Status:
 
 class Watchdog:
     POLL_INTERVAL_S = 0.5
+    # v1.71: after a drop, reconnect attempts that fail before the picture
+    # (PSN registration, the PS5 not answering the hole punch) get their own
+    # allowance and, through PSN, longer waits. 6 Dec 14:19: two drops, then a
+    # registration that failed 30 s later and a reconnect 8 s after it whose
+    # hole punch the PS5 never answered; that used up the reconnects and the
+    # stream ended. Back-to-back PSN sessions seem to leave the PS5 unable to
+    # answer for a while.
+    CONNECT_RETRIES = 3  # failed reconnect attempts in a row after a drop, at least
+    PSN_CONNECT_RETRY_S = 15.0  # through PSN: wait 15, 30, 45 s after each one
 
     def __init__(
         self,
@@ -114,6 +123,7 @@ class Watchdog:
             # A back-off relaunch may have just spawned one: never leave it orphaned.
             old, self.handle = self.handle, None
             self._fault_times.clear()
+            self._connect_fails = 0
             self._ever_streamed = False
             self.status.recoveries = 0
             self._spawn()
@@ -273,9 +283,28 @@ class Watchdog:
 
     def _fault(self, reason: str) -> None:
         now = self._clock()
+        from_stream = self.status.state == State.STREAMING
         if self.handle is not None:
             self._kill(self.handle)
             self.handle = None
+        ever = getattr(self, "_ever_streamed", False)
+        if ever and not from_stream and self.cfg.max_recoveries > 0:
+            # A reconnect attempt after a drop failed before the picture.
+            fails = getattr(self, "_connect_fails", 0) + 1
+            self._connect_fails = fails
+            allowed = max(self.CONNECT_RETRIES, self.cfg.max_recoveries)
+            if fails > allowed:
+                self._set(State.FAILED, f"{reason}. Gave up after {fails} tries to reconnect.")
+                return
+            self.status.recoveries += 1
+            delay = min(8.0, 2.0 ** (fails - 1))
+            if self.min_retry_s > 0:
+                delay = max(delay, self.PSN_CONNECT_RETRY_S * fails)
+            self._relaunch_at = now + delay
+            self._set(State.RECOVERING, f"{reason}. Reconnecting in {delay:g}s")
+            return
+        if from_stream:
+            self._connect_fails = 0
         # Only once the stream has played do old faults age out (a drop now
         # and then mid-stream shouldn't end it). While still connecting,
         # every failed attempt counts: attempts 35-65 s apart through PSN

@@ -91,7 +91,8 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 		val again = r.resultCode == StreamActivity.RESULT_RECONNECT
 		val reason = if(r.resultCode == StreamActivity.RESULT_FAILED || again) d?.getStringExtra(StreamActivity.EXTRA_REASON) else null
 		val end = PsrApi.StreamEnd(played, reason, d?.getDoubleExtra(StreamActivity.EXTRA_PLAYED_S, 0.0) ?: 0.0,
-			d?.getLongExtra(StreamActivity.EXTRA_UNREPAIRED, 0L) ?: 0L, d?.getBooleanExtra(StreamActivity.EXTRA_DROP, false) ?: false, again)
+			d?.getLongExtra(StreamActivity.EXTRA_UNREPAIRED, 0L) ?: 0L, d?.getBooleanExtra(StreamActivity.EXTRA_DROP, false) ?: false, again,
+			(d?.getLongExtra(StreamActivity.EXTRA_MEASURED_KBPS, 0L) ?: 0L) / 1000.0)
 		worker.execute { api.streamEnded(end) }
 	}
 

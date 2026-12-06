@@ -191,8 +191,27 @@ def patch_upnp(src: Path) -> None:
 REGIST_OLD = """		chiaki_regist_stop(&regist);
 		chiaki_regist_fini(&regist);
 		CHECK_STOP(quit);"""
+# v1.71: a failed PSN registration is tried twice more, 1 s apart, on the same
+# connection (each try starts its RUDP session again with INIT). 6 Dec 14:19:
+# the PS5 answered the registration with an Ack where libchiaki expected its
+# reply, the registration failed, and the whole PSN connect (25-60 s) had to
+# be redone, after which the PS5 didn't answer at all.
 REGIST_NEW = """		chiaki_regist_stop(&regist);
 		chiaki_regist_fini(&regist);
+		for(int psrelay_try = 1; psrelay_try <= 2 && session->quit_reason == CHIAKI_QUIT_REASON_PSN_REGIST_FAILED && !session->psn_regist_succeeded; psrelay_try++)
+		{
+			/* PSRelay: try the registration again before giving up the PSN connection */
+			CHIAKI_LOGW(session->log, "PSRelay: PSN registration failed, trying again (%d of 2)", psrelay_try);
+			session->should_stop = false;
+			session->quit_reason = CHIAKI_QUIT_REASON_NONE;
+			chiaki_cond_timedwait(&session->state_cond, &session->state_mutex, 1000);
+			if(session->should_stop)
+				break;
+			chiaki_regist_start(&regist, session->log, &info, regist_cb, session);
+			chiaki_cond_timedwait_pred(&session->state_cond, &session->state_mutex, 10000, session_check_state_pred_regist, session);
+			chiaki_regist_stop(&regist);
+			chiaki_regist_fini(&regist);
+		}
 		if(session->quit_reason == CHIAKI_QUIT_REASON_PSN_REGIST_FAILED) /* PSRelay: keep the real reason */
 			QUIT(quit);
 		CHECK_STOP(quit);"""
@@ -201,17 +220,19 @@ REGIST_NEW = """		chiaki_regist_stop(&regist);
 def patch_session(src: Path) -> None:
     p = src / "lib" / "src" / "session.c"
     text = p.read_text(encoding="utf-8")
-    if REGIST_NEW in text:
+    if "psrelay_try" in text or REGIST_NEW in text:
         print("session.c already patched")
         return
     if text.count(REGIST_OLD) != 1:
         sys.exit("patch_libchiaki: PSN regist block not found in session.c")
     p.write_text(text.replace(REGIST_OLD, REGIST_NEW), encoding="utf-8")
-    print("libchiaki: a failed PSN registration is reported as an error")
+    print("libchiaki: a failed PSN registration is tried twice more, then reported as an error")
 
 
 RCVBUF_OLD = "const int rcvbuf_val = takion->a_rwnd;"
-RCVBUF_NEW = "const int rcvbuf_val = 2 * 1024 * 1024; /* PSRelay: OS buffer, not the advertised a_rwnd */"
+# v1.71: 8 MB, as PXPlay 3.2.0 uses (seen on the same laptop and PS5, 6 Dec),
+# up from 2 MB: room for a keyframe burst while the receive thread is busy.
+RCVBUF_NEW = "const int rcvbuf_val = 8 * 1024 * 1024; /* PSRelay: OS buffer, not the advertised a_rwnd */"
 
 
 def patch_takion(src: Path) -> None:
@@ -223,7 +244,7 @@ def patch_takion(src: Path) -> None:
     if text.count(RCVBUF_OLD) != 2:
         sys.exit("patch_libchiaki: expected 2 SO_RCVBUF settings in takion.c")
     p.write_text(text.replace(RCVBUF_OLD, RCVBUF_NEW), encoding="utf-8")
-    print("libchiaki: 2 MB stream receive buffer")
+    print("libchiaki: 8 MB stream receive buffer")
 
 
 # The PS5's own bitrate target. The console sends CONNECTIONQUALITY reports
@@ -891,11 +912,32 @@ def patch_android_psn(src: Path) -> None:
 #    is, or should be, climbing back), loss has to last 2 s (10 reports in a
 #    row), not 1 s, before it is told, so a short burst doesn't undo the climb.
 # Between 30% and 50%, as in v1.64, only severe loss is reported.
+#
+# Lasting loss, counted over a sliding second (v1.71). Until v1.70 loss had
+# to fill 5 reports in a row; one clean 200 ms report in between started the
+# count again. 6 Dec 14:17 (PSN, 92 ms): Wi-Fi loss came on and off, report by
+# report, for 15 s while it grew to 15% and fps fell from 30 to 11, and 38
+# lossy reports were held back before one got through; by then most frames
+# failed and the picture froze. Now loss is lasting when this report and 5 of
+# the last 6 carry it (10 of the last 12 while the PS5 is below 90% of the
+# asked rate): still a second (two) of loss, but one clean report in it no
+# longer starts the count again. Not sooner than that: in the burst-loss
+# replay, 3 of 5 (or telling 10%+ loss at once) cut the bitrate on everyday
+# short Wi-Fi bursts down to the 30% floor (27.6 -> 12.8 Mbps).
+# A lone blip still isn't told, and both floors stay as they were.
 CC_FN_OLD = "static void *congestion_control_thread_func(void *user)\n{\n"
 CC_FN_NEW = (
-    "/* PSRelay: reports in a row that measured more than 1% loss. One stream at a\n"
-    "   time; reset when it starts. */\n"
+    "/* PSRelay: the last 16 reports, newest in bit 0: 1 when it measured more\n"
+    "   than 1% loss. One stream at a time; reset when it starts. */\n"
     "static unsigned psrelay_lossy_windows;\n"
+
+    "static unsigned psrelay_bits(unsigned v, int n)\n"
+    "{\n"
+    "\tunsigned c = 0;\n"
+    "\tfor(int i = 0; i < n; i++)\n"
+    "\t\tc += (v >> i) & 1u;\n"
+    "\treturn c;\n"
+    "}\n"
     "/* PSRelay: reports with loss told as none (the engine's STATS loss_held) */\n"
     "volatile long psrelay_loss_held;\n"
     "/* PSRelay: the PS5's latest target and the bitrate asked for at launch\n"
@@ -909,15 +951,16 @@ CC_FN_NEW = (
     "static uint64_t psrelay_report_loss(uint64_t received, uint64_t lost)\n"
     "{\n"
     "\tuint64_t total = received + lost;\n"
-    "\tif(total > 0 && lost * 100 > total)\n"
-    "\t\tpsrelay_lossy_windows++;\n"
-    "\telse\n"
-    "\t\tpsrelay_lossy_windows = 0;\n"
+    "\tpsrelay_lossy_windows = ((psrelay_lossy_windows << 1) | (total > 0 && lost * 100 > total ? 1u : 0u)) & 0xffffu;\n"
+
     "\tuint64_t target = psrelay_cc_target_kbps, asked = psrelay_cc_asked_kbps;\n"
     "\tint known = target > 0 && asked > 0;\n"
-    "\t/* while the PS5 is below 90% of the asked bitrate, loss must last 2 s */\n"
-    "\tunsigned needed = known && target * 10 < asked * 9 ? 10 : 5;\n"
-    "\tif(psrelay_lossy_windows >= needed)\n"
+    "\t/* lasting: this report and 5 of the last 6 carried loss (1 s, one clean\n"
+    "\t   report allowed); while the PS5 is below 90% of the asked bitrate, 10 of\n"
+    "\t   the last 12 (2 s) */\n"
+    "\tint below = known && target * 10 < asked * 9;\n"
+    "\tint lasting = below ? psrelay_bits(psrelay_lossy_windows, 12) >= 10 : psrelay_bits(psrelay_lossy_windows, 6) >= 5;\n"
+    "\tif(lost * 100 > total && lasting)\n"
     "\t{\n"
     "\t\t/* the hard floor: never a cut (x0.77) that lands below 30% of the asked bitrate */\n"
     "\t\tint hard_floor = known && target * 77 < asked * 30;\n"
@@ -945,6 +988,31 @@ CC_START_OLD = "\tcontrol->packet_loss = 0;\n"
 CC_START_NEW = CC_START_OLD + "\tpsrelay_lossy_windows = 0; /* PSRelay */\n\tpsrelay_loss_held = 0;\n\tpsrelay_loss_reported = 0;\n"
 
 
+# Frames the PS5 is still sending (v1.71). A frame that FEC can't rebuild, or
+# a P-frame whose reference is missing, never reaches the engine's video
+# callback. 6 Dec 14:17 and 14:19: at 15% and then ~75% loss every frame
+# failed, so the engine saw no video at all, asked for no keyframe and the
+# freeze check took it for a dead link ("no video arriving") and reconnected
+# after 6 s, while libchiaki logged a new frame every 33 ms. This counts each
+# frame libchiaki starts to receive, whole or not.
+FRAMES_OLD = ("\t\tvideo_receiver->frame_index_cur = frame_index;\n"
+              "\t\terr = chiaki_frame_processor_alloc_frame(&video_receiver->frame_processor, packet);\n")
+FRAMES_NEW = ("\t\tpsrelay_frames_seen++; /* PSRelay: a new frame started arriving */\n" + FRAMES_OLD)
+FRAMES_DECL_OLD = "#include <chiaki/videoreceiver.h>\n"
+FRAMES_DECL_NEW = (FRAMES_DECL_OLD + "/* PSRelay: frames the PS5 started sending, whole or not (the engine's freeze check) */\n"
+                   "volatile long psrelay_frames_seen;\n")
+
+
+def patch_frames_seen(src: Path) -> None:
+    p = src / "lib" / "src" / "videoreceiver.c"
+    if "psrelay_frames_seen" in p.read_text(encoding="utf-8"):
+        print("frames seen already patched")
+        return
+    _replace_once(p, FRAMES_OLD, FRAMES_NEW, "frames seen")
+    _replace_once(p, FRAMES_DECL_OLD, FRAMES_DECL_NEW, "frames seen declaration")
+    print("libchiaki: counts every frame the PS5 starts sending (psrelay_frames_seen)")
+
+
 def patch_congestion(src: Path) -> None:
     p = src / "lib" / "src" / "congestioncontrol.c"
     if "psrelay_report_loss" in p.read_text(encoding="utf-8"):
@@ -953,7 +1021,7 @@ def patch_congestion(src: Path) -> None:
     _replace_once(p, CC_FN_OLD, CC_FN_NEW, "congestion thread")
     _replace_once(p, CC_GET_OLD, CC_GET_NEW, "congestion report")
     _replace_once(p, CC_START_OLD, CC_START_NEW, "congestion start")
-    print("libchiaki: only lasting loss is reported to the PS5, never below 30% of the asked bitrate")
+    print("libchiaki: only lasting loss (5 of 6 reports) is reported to the PS5, never below 30% of the asked bitrate")
 
 
 if __name__ == "__main__":
@@ -974,3 +1042,4 @@ if __name__ == "__main__":
     patch_psn_wait(Path(sys.argv[1]))
     patch_android_psn(Path(sys.argv[1]))
     patch_congestion(Path(sys.argv[1]))
+    patch_frames_seen(Path(sys.argv[1]))

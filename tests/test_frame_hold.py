@@ -98,7 +98,7 @@ int main(void)
     if(second - first < 1000 || second - first > 1000 + F + 0.01) return fail("backoff reset by the keyframe");
   }
 
-  /* A clean frame in between also resets the backoff, but asks stay >= 1 s apart. */
+  /* A clean frame now and then: asks stay >= 1 s apart and keep coming. */
   {
     FrameHold c = {0};
     int n = 0;
@@ -111,6 +111,45 @@ int main(void)
       if(ask) { if(t - last < 1000) return fail("asks at least 1 s apart"); last = t; n++; }
     }
     if(n < 3) return fail("each damage episode past its ask time asks");
+  }
+
+  /* On-and-off damage (6 Dec 14:17, PSN, 30 fps): a loss every ~170 ms, 2
+     damaged frames then 3 clean ones, for 5 s. Each clean frame ended the
+     episode, so v1.70 never asked. One stretch now: first ask 1 s in, then
+     1 s, then every 1.5 s. */
+  {
+    FrameHold o = {0};
+    const double F30 = 1000.0 / 30.0;
+    double t0 = 600000, first = -1, prev = -1, loss = 0;
+    int n = 0;
+    t = t0;
+    for(int i = 0; i < 5 * 30; i++, t += F30)
+    {
+      bool dmg = (i % 5) < 2;
+      if(i % 5 == 0) loss = t;
+      hold_decide(&o, dmg, false, t, F30, 250.0, 92.0, loss, &ask);
+      if(ask)
+      {
+        if(prev >= 0 && t - prev < 1000) return fail("on-and-off: asks at least 1 s apart");
+        if(first < 0) first = t - t0;
+        prev = t;
+        n++;
+      }
+    }
+    if(first < 1000 || first > 1000 + 5 * F30) { printf("first at %.0f\n", first); return fail("on-and-off damage: first ask about 1 s in"); }
+    if(n < 3) return fail("on-and-off damage keeps asking");
+    /* A clean second ends the stretch: new on-and-off damage waits 1 s again. */
+    for(int i = 0; i < 40; i++, t += F30)
+      hold_decide(&o, false, false, t, F30, 250.0, 92.0, loss, &ask);
+    double t2 = t;
+    first = -1;
+    for(int i = 0; i < 2 * 30; i++, t += F30)
+    {
+      if(i % 5 == 0) loss = t;
+      hold_decide(&o, (i % 5) < 2, false, t, F30, 250.0, 92.0, loss, &ask);
+      if(ask && first < 0) first = t - t2;
+    }
+    if(first < 1000 || first > 1000 + 5 * F30) return fail("after a clean second, a new stretch waits 1 s");
   }
 
   /* Strong (cap 500): asks at round trip + 250 = 400 ms, inside the hold. */

@@ -7,6 +7,7 @@ sustained burst and the bitrate hard floor (30% of the asked rate).
 """
 import importlib.util
 import json
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -88,6 +89,72 @@ def test_bursty_loss_never_cuts_the_bitrate_below_the_hard_floor(sim):
     # The hard floor: never below 30% of the asked rate, however bursty the loss.
     for r in runs(sim, "scenario=congested"):
         assert r["min_mbps"] >= 0.3 * r["asked_mbps"] - 1e-6, r
+
+
+def test_on_and_off_loss_gets_keyframes(sim):
+    # 6 Dec 14:17 (v1.70 on a PS5): Wi-Fi loss came and went for ~15 s, clean
+    # frames between damaged ones ended each damage episode before it lasted
+    # the 1 s hold_decide waits mid-loss, and no keyframe was ever asked for
+    # (0 here with v1.70's hold_decide).
+    for r in runs(sim, "scenario=spiral_1417"):
+        assert r["idr_sent"] >= 3, r
+        assert r["episodes_open"] == 0 and r["reconnects"] == 0, r
+
+
+def test_frames_that_all_fail_get_keyframes_instead_of_a_reconnect(sim):
+    # 6 Dec 14:19: ~75% loss at once, every frame failed, so none reached the
+    # decoder. v1.70 asked for no keyframe and took it for a dead link: it
+    # reconnected after 6 s (a minute without a picture through PSN, and the
+    # reconnect failed). Frames still arriving now count, and keyframes are
+    # asked for from 1 s in; a 10 s outage heals without a reconnect.
+    for r in runs(sim, "scenario=cliff_1419"):
+        assert r["reconnects"] == 0, r
+        assert r["idr_sent_starved"] >= 5, r
+        assert r["episodes_open"] == 0, r
+        assert r["recovery_max_ms"] < 10000 + 2000, r
+
+
+def test_a_link_that_stays_dead_still_reconnects(sim):
+    # Nothing arrives at all (100% loss): the freeze check reconnects after 6 s.
+    r = lr.run(sim, ["scenario=cliff_1419", "duration=60"], 1)
+    assert r["reconnects"] == 0
+    p = sim.parent / "dead.txt"
+    p.write_text("0 0 90\n20 1.0 90\n50 0 90\n")
+    r = lr.run(sim, [f"trace={p}"], 1)
+    assert r["reconnects"] >= 1 and r["idr_sent_starved"] == 0, r
+
+
+FILTER_MAIN = r"""
+int main(int argc, char **argv)
+{
+  /* the PS5 at the asked rate; a pattern of 200 ms reports: L lossy (5%), C clean */
+  psrelay_cc_asked_kbps = 40000; psrelay_cc_target_kbps = 38834;
+  const char *pat = argv[1];
+  int first = -1;
+  for(int i = 0; pat[i]; i++)
+  {
+    uint64_t lost = pat[i] == 'L' ? 30 : 0;
+    if(psrelay_report_loss(600 - lost, lost) && first < 0) first = i;
+  }
+  printf("%d\n", first);
+  return 0;
+}
+"""
+
+
+def test_on_and_off_loss_is_told_to_the_ps5_but_a_blip_is_not(tmp_path):
+    pl = lr._patch_module()
+    report = pl.CC_FN_NEW[: -len(pl.CC_FN_OLD)]
+    c = tmp_path / "f.c"
+    c.write_text("#include <stdio.h>\n#include <stdint.h>\n" + report + FILTER_MAIN)
+    exe = tmp_path / "f"
+    subprocess.run([lr.compiler(), "-O2", "-Wall", "-Werror", "-Wno-unused-function", "-o", str(exe), str(c)], check=True)
+    first = lambda pat: int(subprocess.run([str(exe), pat], capture_output=True, text=True, check=True).stdout)
+    # One clean report in each second: v1.70 never told this (5 in a row needed).
+    assert 0 <= first("LLLCLLLLCLLLLC") <= 5
+    assert first("LLLLL") == 4  # lasting loss: told after 1 s, as before
+    assert first("LLLCCCCCLLLCCCCC") == -1  # short bursts stay held back
+    assert first("LCLCLCLCLCLC") == -1  # every other report: not lasting
 
 
 def test_a_stream_log_replays(sim, tmp_path):

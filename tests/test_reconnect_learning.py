@@ -13,8 +13,85 @@ def test_engine_asks_for_keyframes_before_reconnecting_while_video_arrives():
     src = (ROOT / "engine/psrelay_engine.c").read_text(encoding="utf-8")
     assert "#define FREEZE_ARRIVING_LIMIT_MS 15000" in src
     assert "last_video_in_ms = (long long)now_ms();" in src
-    i = src.index("frozen_ms <= FREEZE_ARRIVING_LIMIT_MS")
-    assert "want_idr = true;" in src[i:i + 600]
+    # v1.71: the decision is picture_watch (the loss replay runs it); frames
+    # the PS5 still sends count as arriving even when none can be decoded.
+    w = src[src.index("// PICTURE_WATCH_BEGIN"):src.index("// PICTURE_WATCH_END")]
+    assert "frozen > freeze_ms && !(seen && frozen <= arriving_limit_ms)" in w
+    i = src.index("picture_watch(&pwatch, now_ms(),")
+    assert "FREEZE_LIMIT_MS, FREEZE_ARRIVING_LIMIT_MS" in src[i:i + 200]
+    assert "psrelay_frames_seen" in src[i - 1500:i]
+    j = src.index("if(pw == PW_ASK)")
+    assert "want_idr = true;" in src[j:j + 1200]
+    # Only frames that keep coming at a healthy rate (10+ a second) earn the
+    # grace: a stream that fades away still reconnects after 6 s.
+    assert "if(last_second >= 10)\n\t\t\t\tseen_at = now_ms();" in src
+
+
+def test_a_failed_psn_registration_is_tried_again_on_the_same_connection():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("pl", ROOT / "scripts" / "patch_libchiaki.py")
+    pl = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(pl)
+    assert pl.REGIST_NEW.startswith(pl.REGIST_OLD.split("\n")[0])
+    retry = pl.REGIST_NEW[pl.REGIST_NEW.index("for(int psrelay_try"):]
+    assert "psrelay_try <= 2" in retry and "chiaki_regist_start(&regist," in retry
+    assert "if(session->should_stop)\n\t\t\t\tbreak;" in retry  # the user ending it still wins
+    assert retry.index("chiaki_regist_start") < retry.index("CHIAKI_QUIT_REASON_PSN_REGIST_FAILED) /* PSRelay: keep the real reason */")
+
+
+def test_psn_reconnect_attempts_after_a_drop_back_off_and_get_their_own_allowance():
+    # 6 Dec 14:17-14:21: drop, drop, a PSN registration that failed, a
+    # reconnect 8 s later the PS5 never answered: "Gave up". Now failed
+    # reconnect attempts after a drop wait 15, 30, 45 s through PSN and don't
+    # use up the drop allowance.
+    from psrelay.core.config import WatchdogSettings
+    from psrelay.core.watchdog import State, Watchdog
+
+    class Clock:
+        t = 0.0
+        def __call__(self):
+            return self.t
+
+    class P:
+        def __init__(self, clock, video_at, exit_at):
+            self.clock, self.start, self.video_at, self.exit_at = clock, clock(), video_at, exit_at
+            self.killed = False
+        def poll(self):
+            if self.killed:
+                return -9
+            return 2 if self.clock() - self.start >= self.exit_at else None
+        def inbound_bytes(self):
+            return None
+        def is_hung(self):
+            return False
+        @property
+        def video_started(self):
+            return self.video_at is not None and self.clock() - self.start >= self.video_at
+
+    clock = Clock()
+    plan = [(5, 60), (5, 60), (None, 20), (None, 20), (None, 20), (5, 1e9)]  # (picture at, exit at)
+    launched = []
+
+    def launch():
+        v, e = plan.pop(0)
+        p = P(clock, v, e)
+        launched.append(clock.t)
+        return p
+
+    wd = Watchdog(WatchdogSettings(max_recoveries=3, recovery_window_s=600), launch, lambda p: setattr(p, "killed", True),
+                  clock=clock, video_signal_only=True)
+    wd.min_retry_s = 4.0
+    wd.start()
+    while clock.t < 900 and wd.status.state != State.FAILED and plan:
+        clock.t += 0.5
+        wd.tick()
+    while clock.t < 1000:
+        clock.t += 0.5
+        wd.tick()
+    assert wd.status.state == State.STREAMING, wd.status.history
+    gaps = [b - a for a, b in zip(launched, launched[1:])]
+    # each failed attempt (20 s) waits 15, then 30, then 45 s; the fourth try plays
+    assert gaps[2] == 20 + 15 and gaps[3] == 20 + 30 and gaps[4] == 20 + 45, gaps
 
 
 def test_summary_names_the_freezes_before_the_last_failure():

@@ -376,9 +376,14 @@ class StreamSession:
         if not s.bitrate_auto:
             return
         cur = self._auto_mbps.get(self.mode) or s.bitrate_mbps
-        new = autobitrate.after_drop(cur, s.bitrate_mbps)
+        try:
+            measured = autobitrate.measured_mbps(self.report.stats)
+        except Exception:
+            measured = 0.0
+        new = autobitrate.after_drop(cur, s.bitrate_mbps, measured)
         if new != cur:
-            self._auto_learn(new, f"the stream dropped at {cur} Mbps: reconnecting at {new} Mbps")
+            seen = f" (it carried at most {measured:.1f} Mbps)" if measured else ""
+            self._auto_learn(new, f"the stream dropped at {cur} Mbps{seen}: reconnecting at {new} Mbps")
 
     def _auto_after_stream(self) -> None:
         from . import autobitrate
