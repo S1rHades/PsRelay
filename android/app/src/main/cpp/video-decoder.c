@@ -313,6 +313,19 @@ void android_chiaki_video_decoder_set_surface(AndroidChiakiVideoDecoder *decoder
 	AMediaFormat_setInt32(format, "low-latency", 1);
 	AMediaFormat_setInt32(format, "priority", 0);
 	AMediaFormat_setInt32(format, "operating-rate", 32767);
+	// PSRelay: HEVC HDR. The PS5 sends HDR10 (BT.2020, PQ, limited range).
+	// Saying so up front lets the decoder tag its output as HDR10 even if the
+	// stream's own colour tags are missing, so Android switches an HDR TV into
+	// HDR (and tone maps on an SDR one) instead of showing it washed out.
+	// The stream's own tags still win where present. (MediaFormat's
+	// COLOR_STANDARD_BT2020 = 6, COLOR_TRANSFER_ST2084 = 6, COLOR_RANGE_LIMITED = 2.)
+	if(decoder->target_codec == CHIAKI_CODEC_H265_HDR)
+	{
+		AMediaFormat_setInt32(format, "color-standard", 6);
+		AMediaFormat_setInt32(format, "color-transfer", 6);
+		AMediaFormat_setInt32(format, "color-range", 2);
+		CHIAKI_LOGI(decoder->log, "PSRelay HDR: decoder told the stream is HDR10 (BT.2020, PQ)");
+	}
 
 	media_status_t r = AMediaCodec_configure(decoder->codec, format, decoder->window, NULL, 0);
 	if(r != AMEDIA_OK)

@@ -69,17 +69,27 @@ class StreamSettings:
     upscale_to: str = "screen"  # "screen", "1440" or "2160": build the picture at 2K/4K (FSR), like PXPlay
     fit: str = "fit"  # picture fit: "fit" (keep 16:9, bars if needed) or "stretch" (fill the screen)
     color: str = "accurate"  # "accurate" (as the PS5 sends it) or "vivid" (a bit more saturation and contrast)
+    hdr: str = "auto"  # HEVC HDR on a screen with Windows HDR on: "auto" sends HDR10 to it, "off" tone maps to SDR
     hide_broken: bool = True  # keep the last good picture after a frame FEC couldn't repair
     overlay: str = "off"  # performance strip: "off", "top" (one line) or "side" (stacked, left)
     recovery: str = "smart"  # smart frame recovery: "off", "smart" or "strong" (see engine)
     present: str = "smooth"  # latency: "smooth" (no tearing) or "immediate" (may tear, a little sooner)
     boost: bool = True  # latency: Windows' game scheduling for the engine's threads
     wifi_mode: bool = True  # Wi-Fi performance mode while streaming (core/wifi.py)
+    latency_test: bool = False  # v1.71: press marker, button-to-picture timing and a per-frame CSV (docs/latency-test.md)
+    dualsense: bool = True  # haptics, adaptive triggers and light bar when a DualSense is connected
+    motion: bool = True  # the controller's gyro and accelerometer go to the PS5
+    mic: bool = True  # microphone to the PS5: the DualSense's mic button or the Control Center unmutes it
+    mic_start: bool = False  # start each stream with the mic on (else muted, like a PS5)
+    mic_device: str = ""  # part of an input device's name; "" = a DualSense's mic, else Windows' default
     volume: int = 100  # stream sound on this PC, 0..100 (Control Center)
     # Experiments, not in Settings (edited in config.json for A/B tests): what
     # the PS5 is told at the start, which may set how high it lets the rate go.
     exp_launch_rtt_ms: int = 0  # RTT in the launch spec (0: the measured one)
     exp_start_bitrate: bool = False  # send the bitrate in RP-StartBitrate (libchiaki sends zeros)
+    # v1.71: when the PS5 keeps its bitrate low on a clean network, try Takion's
+    # DEBUG/BITRATE message (unknown effect; the engine logs what the target did)
+    exp_bitrate_nudge: bool = False
 
     def normalised(self) -> "StreamSettings":
         s = StreamSettings()
@@ -106,6 +116,7 @@ class StreamSettings:
         s.fit = self.fit if self.fit in ("fit", "stretch") else "fit"
         s.upscale_to = str(self.upscale_to) if str(self.upscale_to) in UPSCALE_TO else "screen"
         s.color = self.color if self.color in ("accurate", "vivid") else "accurate"
+        s.hdr = self.hdr if self.hdr in ("auto", "off") else "auto"
         s.hide_broken = bool(self.hide_broken)
         s.overlay = self.overlay if self.overlay in OVERLAY_MODES else "off"
         s.recovery = self.recovery if self.recovery in RECOVERY_MODES else "smart"
@@ -113,6 +124,12 @@ class StreamSettings:
         s.present = self.present if self.present in ("smooth", "immediate") else "smooth"
         s.boost = bool(self.boost)
         s.wifi_mode = bool(self.wifi_mode)
+        s.latency_test = self.latency_test is True
+        s.dualsense = self.dualsense is not False
+        s.motion = self.motion is not False
+        s.mic = self.mic is not False
+        s.mic_start = self.mic_start is True
+        s.mic_device = " ".join(self.mic_device.split())[:120] if isinstance(self.mic_device, str) else ""
         try:
             s.volume = max(0, min(100, int(self.volume)))
         except (TypeError, ValueError):
@@ -123,6 +140,7 @@ class StreamSettings:
         except (TypeError, ValueError):
             s.exp_launch_rtt_ms = 0
         s.exp_start_bitrate = self.exp_start_bitrate is True
+        s.exp_bitrate_nudge = self.exp_bitrate_nudge is True
         return s
 
 
@@ -354,7 +372,7 @@ class AppConfig:
                 raise
 
 
-EXPERIMENT_KEYS = ("exp_launch_rtt_ms", "exp_start_bitrate")
+EXPERIMENT_KEYS = ("exp_launch_rtt_ms", "exp_start_bitrate", "exp_bitrate_nudge")
 
 import threading as _threading
 

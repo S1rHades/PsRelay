@@ -323,6 +323,57 @@ def patch_quality(src: Path) -> None:
     print("libchiaki: the PS5's bitrate target is kept; launch-spec experiment switches added (off)")
 
 
+
+# Experiment (v1.71, off unless the engine's exp_bitrate_nudge is set): the
+# Takion DEBUG message with a BITRATE option. takion.proto has
+#   DebugOption { type = BITRATE; BitratePayload { bool toggle; float bitrate_change; } }
+# and nothing documents what the PS5 does with it, or the unit of
+# bitrate_change. It is the only message in the protocol that names a bitrate
+# change, so the engine tries it (logging the PS5's target before and after)
+# when the target has stayed low on a clean network: if one form works, the
+# bitrate can climb back without a fresh session.
+NUDGE_H_OLD = "CHIAKI_EXPORT ChiakiErrorCode stream_connection_send_idr_request(ChiakiStreamConnection *stream_connection);\n"
+NUDGE_H_NEW = (NUDGE_H_OLD +
+               "/* PSRelay experiment: Takion DEBUG / BITRATE (see scripts/patch_libchiaki.py) */\n"
+               "CHIAKI_EXPORT ChiakiErrorCode psrelay_send_bitrate_debug(ChiakiStreamConnection *stream_connection, bool toggle, bool has_change, float change);\n")
+NUDGE_C = r"""
+
+/* PSRelay experiment: Takion DEBUG message with a BITRATE option. */
+CHIAKI_EXPORT ChiakiErrorCode psrelay_send_bitrate_debug(ChiakiStreamConnection *stream_connection, bool toggle, bool has_change, float change)
+{
+	tkproto_TakionMessage msg = { 0 };
+	msg.type = tkproto_TakionMessage_PayloadType_DEBUG;
+	msg.has_debug_payload = true;
+	msg.debug_payload.type = tkproto_DebugOption_Type_BITRATE;
+	msg.debug_payload.has_bitrate = true;
+	msg.debug_payload.bitrate.has_toggle = toggle;
+	msg.debug_payload.bitrate.toggle = toggle;
+	msg.debug_payload.bitrate.has_bitrate_change = has_change;
+	msg.debug_payload.bitrate.bitrate_change = change;
+
+	uint8_t buf[0x20];
+	pb_ostream_t stream = pb_ostream_from_buffer(buf, sizeof(buf));
+	if(!pb_encode(&stream, tkproto_TakionMessage_fields, &msg))
+	{
+		CHIAKI_LOGE(stream_connection->log, "PSRelay: bitrate debug message encoding failed");
+		return CHIAKI_ERR_UNKNOWN;
+	}
+	CHIAKI_LOGI(stream_connection->log, "PSRelay: sent DEBUG/BITRATE toggle=%d change=%s%g", (int)toggle, has_change ? "" : "(none) ", (double)change);
+	return chiaki_takion_send_message_data(&stream_connection->takion, 1, 2, buf, stream.bytes_written, NULL);
+}
+"""
+
+
+def patch_bitrate_debug(src: Path) -> None:
+    h = src / "lib" / "include" / "chiaki" / "streamconnection.h"
+    if "psrelay_send_bitrate_debug" in h.read_text(encoding="utf-8"):
+        print("bitrate debug message already added")
+        return
+    _replace_once(h, NUDGE_H_OLD, NUDGE_H_NEW, "IDR request declaration")
+    c = src / "lib" / "src" / "streamconnection.c"
+    c.write_text(c.read_text(encoding="utf-8") + NUDGE_C, encoding="utf-8")
+    print("libchiaki: experimental DEBUG/BITRATE message added (sent only when the engine's experiment is on)")
+
 # The connection test before the stream (Senkusha) sends 10 pings and waits
 # up to 1 s for each answer. Through PSN only 3-8 of 10 came back (2 Dec logs),
 # so each connect spent several seconds waiting out lost pings. 6 pings and
@@ -1468,9 +1519,35 @@ def patch_psn_connect(src: Path) -> None:
     print("libchiaki: PSN connect: no 10 s session id wait, data path keepalive, fewer Sony requests, regist 30 s")
 
 
+# Latency (v1.71): when each video frame's first packet came out of the reorder
+# queue, so the engine can split "network" time (first packet -> frame
+# assembled) from what happens on this PC. Read by the engine's
+# video_sample_cb, which libchiaki calls on this same thread before the next
+# frame's first packet can overwrite it (the flush happens before alloc).
+LAT_DECL_OLD = "static ChiakiErrorCode chiaki_video_receiver_flush_frame(ChiakiVideoReceiver *video_receiver);\n"
+LAT_DECL_NEW = (LAT_DECL_OLD +
+                "volatile uint64_t psrelay_frame_first_us; /* PSRelay: first packet of the frame being built */\n")
+LAT_STAMP_OLD = ("\t\tvideo_receiver->frame_index_cur = frame_index;\n"
+                 "\t\terr = chiaki_frame_processor_alloc_frame(&video_receiver->frame_processor, packet);\n")
+LAT_STAMP_NEW = ("\t\tvideo_receiver->frame_index_cur = frame_index;\n"
+                 "\t\tpsrelay_frame_first_us = chiaki_time_now_monotonic_us(); /* PSRelay: latency */\n"
+                 "\t\terr = chiaki_frame_processor_alloc_frame(&video_receiver->frame_processor, packet);\n")
+
+
+def patch_latency(src: Path) -> None:
+    v = src / "lib" / "src" / "videoreceiver.c"
+    if "psrelay_frame_first_us" in v.read_text(encoding="utf-8"):
+        print("frame timing already patched")
+        return
+    _replace_once(v, LAT_DECL_OLD, LAT_DECL_NEW, "video receiver frame timing declaration")
+    _replace_once(v, LAT_STAMP_OLD, LAT_STAMP_NEW, "video receiver first-packet stamp")
+    print("libchiaki: each video frame's first packet is timed (latency breakdown)")
+
+
 if __name__ == "__main__":
     patch_audio(Path(sys.argv[1]))
     patch_quality(Path(sys.argv[1]))
+    patch_bitrate_debug(Path(sys.argv[1]))
     patch_packetstats(Path(sys.argv[1]))
     # patch_senkusha: off since v1.49. Back to libchiaki's own 10 pings x 1 s,
     # as in v1.46, while the v1.48 PSN stalls are looked into.
@@ -1490,3 +1567,4 @@ if __name__ == "__main__":
     patch_silence(Path(sys.argv[1]))
     patch_rudp(Path(sys.argv[1]))
     patch_psn_connect(Path(sys.argv[1]))  # after patch_session
+    patch_latency(Path(sys.argv[1]))  # after patch_video (same file)

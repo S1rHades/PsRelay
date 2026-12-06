@@ -9,7 +9,7 @@ runs:
       id: engine-cache
       with:
         path: dist/engine
-        key: engine-${{ hashFiles('engine/**', 'scripts/build_engine.sh', 'scripts/patch_libchiaki.py', 'scripts/engine_selftest.py', 'scripts/engine_blur_preview.py', 'scripts/engine_upscale_preview.py', '.github/actions/build-engine/action.yml', 'tests/assets/chroma-test.png') }}
+        key: engine-${{ hashFiles('engine/**', 'scripts/build_engine.sh', 'scripts/patch_libchiaki.py', 'scripts/engine_selftest.py', 'scripts/engine_blur_preview.py', 'scripts/engine_upscale_preview.py', 'scripts/engine_hdr_selftest.py', 'scripts/make_hdr_test_video.py', '.github/actions/build-engine/action.yml', 'tests/assets/chroma-test.png') }}
     - uses: msys2/setup-msys2@v2
       if: steps.engine-cache.outputs.cache-hit != 'true'
       with:
@@ -49,6 +49,11 @@ runs:
         ffmpeg -hide_banner -loglevel error -f lavfi -i "zoneplate=size=1920x1080:rate=60:kx2=60:ky2=60" -frames:v 30 -pix_fmt yuv420p -c:v libx265 -x265-params log-level=error:crf=12 -f hevc zone.h265
         # Colour detail (a still: coloured HUD text, red/blue text, 3 px red/blue stripes) for the colour-plane scaler preview.
         ffmpeg -hide_banner -loglevel error -loop 1 -i tests/assets/chroma-test.png -frames:v 30 -r 60 -pix_fmt yuv420p -c:v libx265 -x265-params log-level=error:crf=12 -f hevc chroma.h265
+        # HDR10 (BT.2020, PQ): red left, blue right at 150 nits; tagged, and with no colour tags.
+        python scripts/make_hdr_test_video.py hdr.yuv hdr-expected.json
+        hdr10="colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:range=limited:hdr10=1:master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,1):max-cll=1000,400"
+        ffmpeg -hide_banner -loglevel error -f rawvideo -pix_fmt yuv420p10le -s 640x360 -r 60 -i hdr.yuv -c:v libx265 -pix_fmt yuv420p10le -profile:v main10 -x265-params "log-level=error:crf=12:$hdr10" -f hevc hdr.h265
+        ffmpeg -hide_banner -loglevel error -f rawvideo -pix_fmt yuv420p10le -s 640x360 -r 60 -i hdr.yuv -c:v libx265 -pix_fmt yuv420p10le -profile:v main10 -x265-params "log-level=error:crf=12" -f hevc hdr-untagged.h265
 
     - name: Self-test on software Vulkan (lavapipe)
       if: steps.engine-cache.outputs.cache-hit != 'true'
@@ -64,6 +69,8 @@ runs:
         # Upscaled into a bigger window with the high-quality scalers and adaptive pacing.
         python scripts/engine_selftest.py ./dist/engine/psrelay-engine.exe test.h265 h265 --test-window 960x540 --upscale enhanced --pacing adaptive
         python scripts/engine_selftest.py ./dist/engine/psrelay-engine.exe test.h265 h265 --upscale fsr
+        # v1.71: latency test mode (press marker, per-frame CSV) still renders the picture right
+        python scripts/engine_selftest.py ./dist/engine/psrelay-engine.exe test.h265 h265 --test-window 1280x720 --latency-test --latency-csv latency-test.csv
         python scripts/engine_selftest.py ./dist/engine/psrelay-engine.exe test.h265 h265 --test-window 960x540 --upscale fsr
         # FSR's upscaler on an enlarged, stretched picture (16:10 window), and vivid colour.
         python scripts/engine_selftest.py ./dist/engine/psrelay-engine.exe test.h265 h265 --test-window 960x600 --upscale fsr --fit stretch
@@ -78,7 +85,15 @@ runs:
         # Colour planes enlarged with EWA Lanczos (today), Spline36 and bilinear (cheaper): zoomed crops in the log.
         python scripts/engine_upscale_preview.py ./dist/engine/psrelay-engine.exe chroma.h265 --chroma
         python scripts/engine_upscale_preview.py ./dist/engine/psrelay-engine.exe chroma.h265 --stretch
+        # HDR output: tone mapped on SDR, HDR10 unchanged for an HDR screen, untagged HDR, the Off setting.
+        python scripts/engine_hdr_selftest.py ./dist/engine/psrelay-engine.exe hdr.h265 hdr-untagged.h265 test.h265 hdr-expected.json
         # Controller input: a virtual gamepad's buttons, trigger and stick must reach the console's state.
         ./dist/engine/psrelay-engine.exe --test-input | tee input.txt
         grep -q INPUT_OK input.txt
+        # DualSense features: the PS5's trigger effects, intensity, haptics and motion through the engine's own paths.
+        ./dist/engine/psrelay-engine.exe --test-dualsense | tee dualsense.txt
+        grep -q DUALSENSE_OK dualsense.txt
+        # Microphone: a tone through the capture path and Opus at libchiaki's 40-byte frames, the mic button and light.
+        ./dist/engine/psrelay-engine.exe --test-mic | tee mic.txt
+        grep -q MIC_OK mic.txt
 

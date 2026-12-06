@@ -1,6 +1,7 @@
 """Smart frame recovery, latency settings and Wi-Fi performance mode."""
 
 import json
+from pathlib import Path
 
 from psrelay.core import engine, report, wifi
 from psrelay.core.config import AppConfig, Console, StreamSettings
@@ -82,6 +83,16 @@ def test_picture_fit_colour_and_fsr_noise_filter_reach_the_engine():
     assert (d["fit"], d["color"], d["fsr_denoise"]) == ("stretch", "vivid", 0)
     s = StreamSettings(fit="zoom", color="neon").normalised()
     assert (s.fit, s.color, s.fsr_denoise) == ("fit", "accurate", True)
+
+
+def test_hdr_output_reaches_the_engine_auto_by_default():
+    from psrelay.core.config import StreamSettings
+    from psrelay.core import engine
+    assert engine._stream_lines(StreamSettings().normalised())["hdr"] == "auto"
+    assert engine._stream_lines(StreamSettings(hdr="off").normalised())["hdr"] == "off"
+    assert StreamSettings(hdr="dolby").normalised().hdr == "auto"
+    src = (Path(__file__).resolve().parents[1] / "engine" / "psrelay_engine.c").read_text(encoding="utf-8")
+    assert '!strcmp(k, "hdr")' in src, "the engine reads hdr= from PSRelay"
 
 
 def test_upscale_to_2k_and_4k_reaches_the_engine_and_the_ps5_still_sends_1080p():
