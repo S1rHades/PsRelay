@@ -23,6 +23,7 @@ import androidx.core.view.isVisible
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.*
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.metallic.chiaki.home.AutoBitrate
 import com.metallic.chiaki.R
 import com.metallic.chiaki.common.Preferences
 import com.metallic.chiaki.common.ext.viewModelFactory
@@ -59,6 +60,7 @@ class StreamActivity : AppCompatActivity()
 		const val EXTRA_UNREPAIRED = "unrepaired"
 		const val EXTRA_DROP = "drop"
 		const val EXTRA_MEASURED_KBPS = "measured_kbps"
+		const val EXTRA_GRADUAL = "gradual"
 		const val EXTRA_FIT = "fit"
 		const val EXTRA_PICTURE = "picture"
 		private const val HIDE_UI_TIMEOUT_MS = 2000L
@@ -254,6 +256,7 @@ class StreamActivity : AppCompatActivity()
 			setResult(if(endReconnect) RESULT_RECONNECT else RESULT_OK, Intent()
 				.putExtra(EXTRA_PLAYED, true).putExtra(EXTRA_PLAYED_S, playedS).putExtra(EXTRA_UNREPAIRED, c[0])
 				.putExtra(EXTRA_MEASURED_KBPS, if(c.size > 3) c[3] else 0L)
+				.putExtra(EXTRA_GRADUAL, c.size <= 5 || AutoBitrate.gradualLoss(c[4].toInt(), c[5].toInt()))
 				.putExtra(EXTRA_DROP, endDrop).putExtra(EXTRA_REASON, endReason))
 		}
 		super.finish()

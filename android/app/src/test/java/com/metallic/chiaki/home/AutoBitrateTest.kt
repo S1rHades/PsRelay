@@ -26,6 +26,13 @@ class AutoBitrateTest
 		assertEquals(15, AutoBitrate.afterDrop(40, 40, 3.0))
 	}
 
+	@Test fun aCliffIsNotGradualLoss()
+	{
+		assertEquals(true, AutoBitrate.gradualLoss(4, 4))  // 14:17: loss built up
+		assertEquals(false, AutoBitrate.gradualLoss(1, 4)) // a cliff out of a clean stream
+		assertEquals(true, AutoBitrate.gradualLoss(0, 1))  // too little to tell
+	}
+
 	@Test fun endOfStreamRules()
 	{
 		assertEquals(35, AutoBitrate.afterStream(40, 40, 600.0, 6, 0).first)

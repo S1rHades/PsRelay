@@ -79,6 +79,11 @@ struct psrelay_decoder_private
 	// Mbps of the last 24 stats lines (2 minutes): auto bitrate's measured rate after a drop
 	double mbps_hist[24];
 	int mbps_n;
+	// v1.72: whether each of the last 4 stats lines that showed pictures lost
+	// frames (auto bitrate tells loss that built up from a sudden cliff)
+	bool lossy_hist[4];
+	int lossy_n;
+	long lossy_last_lost;
 
 	// stats (approximate counters, logged every 5 s like the Windows STATS line)
 	volatile long frames_in, bytes_in, frames_shown, frames_hidden, net_lost, local_dropped, queue_flushes, fec_failures;
@@ -141,7 +146,7 @@ fail_p:
 
 // PSRelay v1.69: counters for auto bitrate (since the session started):
 // out[0] frames lost beyond repair (episodes), out[1] frames lost, out[2] frames shown.
-void android_chiaki_video_decoder_counters(AndroidChiakiVideoDecoder *decoder, int64_t out[4])
+void android_chiaki_video_decoder_counters(AndroidChiakiVideoDecoder *decoder, int64_t out[6])
 {
 	struct psrelay_decoder_private *p = decoder->p;
 	out[0] = p ? p->fec_failures : 0;
@@ -153,6 +158,11 @@ void android_chiaki_video_decoder_counters(AndroidChiakiVideoDecoder *decoder, i
 			if(p->mbps_hist[i] > peak)
 				peak = p->mbps_hist[i];
 	out[3] = (int64_t)(peak * 1000.0); // kbps
+	int lossy = 0, n = p ? (p->lossy_n < 4 ? p->lossy_n : 4) : 0;
+	for(int i = 0; i < n; i++)
+		lossy += p->lossy_hist[i];
+	out[4] = lossy; // of the last out[5] stats lines with pictures, how many lost frames
+	out[5] = n;
 }
 
 void android_chiaki_video_decoder_set_recovery(AndroidChiakiVideoDecoder *decoder, int level)
@@ -611,7 +621,11 @@ static void psrelay_stats(AndroidChiakiVideoDecoder *decoder)
 			p->frames_in / secs, p->frames_shown / secs, p->bytes_in * 8.0 / secs / 1e6, live_rtt_ms(decoder),
 			p->net_lost, p->fec_failures, p->frames_hidden, p->local_dropped, p->queue_flushes);
 	if(p->frames_shown > 0)
+	{
 		p->mbps_hist[p->mbps_n++ % 24] = p->bytes_in * 8.0 / secs / 1e6;
+		p->lossy_hist[p->lossy_n++ % 4] = p->net_lost > p->lossy_last_lost;
+	}
+	p->lossy_last_lost = p->net_lost;
 	p->frames_in = p->frames_shown = p->bytes_in = 0;
 	p->stats_since = t;
 }

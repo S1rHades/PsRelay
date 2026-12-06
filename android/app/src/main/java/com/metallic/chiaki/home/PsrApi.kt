@@ -34,7 +34,8 @@ class PsrApi(private val home: HomeActivity)
 {
 	/** How a stream screen ended (StreamActivity's result). */
 	data class StreamEnd(val played: Boolean, val reason: String?, val playedS: Double = 0.0, val unrepaired: Long = 0,
-		val drop: Boolean = false, val reconnect: Boolean = false, val measuredMbps: Double = 0.0)
+		val drop: Boolean = false, val reconnect: Boolean = false, val measuredMbps: Double = 0.0,
+		val gradual: Boolean = true)
 
 	companion object
 	{
@@ -485,6 +486,11 @@ class PsrApi(private val home: HomeActivity)
 		val cur = autoMbps[key] ?: return
 		if(!auto) return
 		val measured = sessMeasuredMbps
+		if(!sessGradual)
+		{
+			Log.i(TAG, "Auto bitrate: the stream dropped at $cur Mbps after a sudden cliff, not loss that built up: reconnecting at the same rate")
+			return
+		}
 		val new = AutoBitrate.afterDrop(cur, max, measured)
 		if(new != cur)
 			learn(key, new, "the stream dropped at $cur Mbps" + (if(measured > 0) " (it carried at most ${"%.1f".format(measured)} Mbps)" else "") + ": reconnecting at $new Mbps")
@@ -506,6 +512,7 @@ class PsrApi(private val home: HomeActivity)
 	@Volatile private var retryNow = false
 	private var sessPlayedS = 0.0
 	private var sessUnrepaired = 0L
+	private var sessGradual = true // the last stream's loss built up before it dropped (not a sudden cliff)
 	private var sessMeasuredMbps = 0.0 // the last stream's busiest 5 s in its last 2 minutes (auto bitrate)
 	private var connectFails = 0 // reconnect attempts in a row after a drop that never played (v1.71)
 	private var sessDrops = 0
@@ -732,6 +739,7 @@ class PsrApi(private val home: HomeActivity)
 			sessPlayedS += end.playedS
 			sessUnrepaired += end.unrepaired
 			sessMeasuredMbps = end.measuredMbps
+			sessGradual = end.gradual
 		}
 		// A drop or Reconnect, or a reconnect attempt that never played.
 		if(sessActive && !cancelled && (end.reconnect || (!end.played && end.reason != null)))

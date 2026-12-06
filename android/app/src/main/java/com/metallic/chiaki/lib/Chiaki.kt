@@ -396,7 +396,7 @@ class Session(connectInfo: ConnectInfo, logFile: String?, logVerbose: Boolean)
 	fun setRecovery(level: Int) = ChiakiNative.sessionSetRecovery(nativePtr, level)
 
 	/** PSRelay v1.69: {unrepaired episodes, frames lost, frames shown} so far. */
-	fun counters(): LongArray = ChiakiNative.sessionCounters(nativePtr) ?: LongArray(4)
+	fun counters(): LongArray = ChiakiNative.sessionCounters(nativePtr) ?: LongArray(6)
 
 	fun setControllerState(controllerState: ControllerState)
 	{

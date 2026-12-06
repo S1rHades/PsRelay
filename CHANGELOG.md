@@ -1,5 +1,20 @@
 # Changelog
 
+## v1.72
+
+From the v1.71 test on 6 Dec. The keyframe asks, loss reports, the 15 s grace and the measured-rate reconnect worked. The link itself kept falling off a cliff (15:12, then again 15 s after the reconnect at 15:14), each time to about 1 Mbps whatever the bitrate was.
+
+**Auto bitrate keeps the rate after a sudden cliff**
+- v1.71 stepped down after every drop, 30 → 25 → 20 Mbps, which cost picture quality and didn't prevent the next cliff.
+- Now it only steps down when loss built up while pictures still came, as in the 14:17 spiral: 2 of the last 4 STATS samples (20 s) before the drop had lost packets or frames. A drop out of a clean stream keeps the rate. With fewer than 2 samples it can't tell and steps down as before.
+- Windows and Android TV use the same rule.
+
+**A fresh PSN session after a reconnect**
+- At 15:15 PSN refused the hole punch's accept with HTTP 403, though the PS5 had answered in 3 s. The engine deleted its PSN session last, in libchiaki's cleanup, and the 4 s shutdown limit often ended it before that: the old session was left behind.
+- The engine now deletes its PSN session first, right after the stream stops (or after a PSN connect that failed), and through PSN the shutdown limit is 9 s, so the deletion can finish. The log says "PSN session deleted in … ms".
+
+**Not tried on real hardware.**
+
 ## v1.71
 
 Fixes for the first v1.70 test on a PS5 (6 Dec, through PSN at about 92 ms), where the stream lagged badly, froze and reconnected twice, then gave up.

@@ -378,8 +378,16 @@ class StreamSession:
         cur = self._auto_mbps.get(self.mode) or s.bitrate_mbps
         try:
             measured = autobitrate.measured_mbps(self.report.stats)
+            run = self.report.stats[getattr(self.report, "run_start", 0):]
+            gradual = autobitrate.gradual_loss(run)
         except Exception:
-            measured = 0.0
+            measured, gradual = 0.0, True
+        if not gradual:
+            from .applog import log
+
+            log.info("Auto bitrate: the stream dropped at %d Mbps after a sudden cliff, not loss that built up: "
+                     "reconnecting at the same rate", cur)
+            return
         new = autobitrate.after_drop(cur, s.bitrate_mbps, measured)
         if new != cur:
             seen = f" (it carried at most {measured:.1f} Mbps)" if measured else ""

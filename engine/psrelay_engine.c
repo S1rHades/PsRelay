@@ -510,13 +510,20 @@ static atomic_bool internal_close;
 // After QUIT the process must end even if a library shutdown step hangs
 // (seen: an engine still running minutes after "QUIT 2", so PSRelay waited
 // on it). 4 s covers a clean shutdown, including telling the PS5.
+// v1.72: through PSN, 9 s, so the PSN session can be deleted (the engine does
+// that first, see the shutdown in main; libchiaki waits up to 3 s for PSN to
+// confirm). 6 Dec: after freeze reconnects the 4 s reaper ended the engine
+// before the old PSN session was deleted, and at 15:15 PSN refused the next
+// session's hole-punch accept with HTTP 403.
+static atomic_bool psn_session_used;
 static DWORD WINAPI reaper_thread(LPVOID arg)
 {
 	(void)arg;
 	// By now the PS5 has been told (Disconnect is sent first); what's left
 	// is library cleanup, which can hang on the PSN connection.
-	Sleep(4000);
-	fprintf(stderr, "[psrelay] shutdown took more than 4 s: exiting anyway\n");
+	int wait_ms = psn_session_used ? 9000 : 4000;
+	Sleep(wait_ms);
+	fprintf(stderr, "[psrelay] shutdown took more than %d s: exiting anyway\n", wait_ms / 1000);
 	fflush(stdout);
 	fflush(stderr);
 	ExitProcess((UINT)exit_code);
@@ -3868,6 +3875,7 @@ static DWORD WINAPI session_thread(LPVOID arg)
 		// the PSN account (libchiaki session.c), so no keys are needed here.
 		say("STATUS Signing in to PSN's connection service");
 		holepunch = chiaki_holepunch_session_init(cfg.psn_token, &engine_log);
+		psn_session_used = holepunch != NULL;
 		if(!holepunch)
 		{
 			engine_quit(1, "Couldn't start a PSN connection. Sign in to PSN again in PSRelay");
@@ -4248,6 +4256,17 @@ int main(int argc, char **argv)
 	{
 		chiaki_session_stop(&session);
 		chiaki_session_join(&session);
+	}
+	// v1.72: delete the PSN session before anything else is cleaned up, so a
+	// reconnect right after gets a fresh one (see reaper_thread). Also after a
+	// PSN connect that failed before the stream started.
+	if(!stuck && session_started && session.holepunch_session)
+	{
+		double t0 = now_ms();
+		chiaki_holepunch_session_fini(session.holepunch_session);
+		session.holepunch_session = NULL;
+		holepunch = NULL;
+		fprintf(stderr, "[psrelay] PSN session deleted in %.0f ms\n", now_ms() - t0);
 	}
 	WakeAllConditionVariable(&dq_cond);
 	if(WaitForSingleObject(dt, 3000) == WAIT_TIMEOUT || WaitForSingleObject(rt, 3000) == WAIT_TIMEOUT)

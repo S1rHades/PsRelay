@@ -32,7 +32,8 @@ def test_end_of_stream_rules():
 def test_android_uses_the_same_constants():
     kt = (ROOT / "android/app/src/main/java/com/metallic/chiaki/home/AutoBitrate.kt").read_text(encoding="utf-8")
     for name, value in (("STEP", ab.STEP), ("FLOOR", ab.FLOOR), ("MIN_PLAYED_S", ab.MIN_PLAYED_S),
-                        ("UP_PLAYED_S", ab.UP_PLAYED_S), ("DOWN_PER_10MIN", ab.DOWN_PER_10MIN)):
+                        ("UP_PLAYED_S", ab.UP_PLAYED_S), ("DOWN_PER_10MIN", ab.DOWN_PER_10MIN),
+                        ("HEADROOM", ab.HEADROOM), ("GRADUAL_LOSSY", ab.GRADUAL_LOSSY)):
         m = re.search(rf"const val {name} = ([\d.]+)", kt)
         assert m and float(m.group(1)) == float(value), name
 
@@ -62,6 +63,54 @@ def test_stream_asks_for_the_learned_rate_and_a_drop_steps_down(tmp_path, monkey
     assert s._stream().bitrate_mbps == 25 and c.auto_home_mbps == 25
     # A failed connect attempt (never streamed) isn't a drop.
     s._on_watchdog(Status(state=State.RECOVERING, reason="timeout"))
+    assert s._stream().bitrate_mbps == 25
+
+
+SPIRAL_1417 = [  # 6 Dec 14:17 (v1.70): loss built up while pictures still came
+    "STATS fps=30.0 mbps=9.1 loss=0.0000 lost=0 net_lost=0",
+    "STATS fps=30.0 mbps=14.3 loss=0.0000 lost=0 net_lost=0",
+    "STATS fps=22.6 mbps=13.8 loss=0.0072 lost=6 net_lost=6",
+    "STATS fps=17.0 mbps=16.4 loss=0.0052 lost=23 net_lost=23",
+    "STATS fps=10.9 mbps=10.0 loss=0.0457 lost=69 net_lost=69",
+    "STATS fps=10.9 mbps=9.9 loss=0.1485 lost=114 net_lost=114",
+]
+CLIFF = [  # 6 Dec 14:19 and 15:12: clean, then the link fell away within a second
+    "STATS fps=29.7 mbps=4.7 loss=0.0000 lost=0 net_lost=0",
+    "STATS fps=29.9 mbps=12.0 loss=0.0000 lost=0 net_lost=0",
+    "STATS fps=30.0 mbps=13.3 loss=0.0000 lost=0 net_lost=0",
+    "STATS fps=29.6 mbps=12.0 loss=0.0000 lost=0 net_lost=0",
+    "STATS fps=18.2 mbps=6.1 loss=0.7500 lost=9 net_lost=9",  # the cliff's own second
+]
+
+
+def test_gradual_loss_tells_a_spiral_from_a_cliff():
+    from psrelay.core.report import parse_stats
+
+    assert ab.gradual_loss([parse_stats(l) for l in SPIRAL_1417])
+    assert not ab.gradual_loss([parse_stats(l) for l in CLIFF])
+    assert ab.gradual_loss([])  # nothing to tell from: step down as before
+    assert ab.after_drop(30, 40, 13.3, gradual=False) == 30
+
+
+def test_a_drop_after_a_cliff_keeps_the_rate_but_a_spiral_steps_down(tmp_path, monkeypatch):
+    # v1.71 on 6 Dec 15:12 and 15:14: two cliffs to ~1 Mbps at any bitrate,
+    # and auto bitrate went 30 -> 25 -> 20 for nothing.
+    from psrelay.core.watchdog import State, Status
+
+    s, c = _session(tmp_path, monkeypatch, auto_home_mbps=30)
+    assert s._stream().bitrate_mbps == 30
+    s.report.feed_line("READY decode=hw")
+    for line in CLIFF:
+        s.report.feed_line(line)
+    s._on_watchdog(Status(state=State.STREAMING))
+    s._on_watchdog(Status(state=State.RECOVERING, reason="froze"))
+    assert s._stream().bitrate_mbps == 30 and c.auto_home_mbps == 30
+    # The next run spirals: steps down near what it carried (16.4 x 1.25 -> 25).
+    s.report.feed_line("READY decode=hw")
+    for line in SPIRAL_1417:
+        s.report.feed_line(line)
+    s._on_watchdog(Status(state=State.STREAMING))
+    s._on_watchdog(Status(state=State.RECOVERING, reason="froze"))
     assert s._stream().bitrate_mbps == 25
 
 
