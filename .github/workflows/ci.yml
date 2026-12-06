@@ -43,6 +43,8 @@ jobs:
     needs: test
     runs-on: windows-latest
     steps:
+      - shell: pwsh
+        run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
@@ -52,6 +54,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: ./scripts/fetch_chiaki.ps1
+      # PSRelay's own streaming engine, built from this commit's engine/ and
+      # bundled the same way Release.yml does, so the download below can
+      # stream and test this branch's engine changes. Cached by its sources,
+      # so an unchanged engine costs no build time.
+      - name: Build and test the streaming engine
+        uses: ./.github/actions/build-engine
+      - name: Stage the engine
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force vendor | Out-Null
+          Copy-Item -Recurse -Force dist/engine vendor/engine
       - name: Build PSRelay.exe
         shell: pwsh
         run: ./scripts/build.ps1
