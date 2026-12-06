@@ -83,6 +83,14 @@ def main():
     print(p.stderr[-4000:], file=sys.stderr)
     assert "READY" in p.stdout and "FIRST_FRAME" in p.stdout, "engine didn't render"
     assert "TEST_OK" in p.stdout, "engine didn't finish the test"
+    # v1.71: the per-frame latency breakdown (engine/latency.h) reaches the log.
+    assert "LATENCY n=" in p.stdout and " total=" in p.stdout, "no LATENCY line"
+    if "--latency-csv" in extra:
+        csv = Path(extra[extra.index("--latency-csv") + 1])
+        rows = csv.read_text(encoding="utf-8").splitlines() if csv.exists() else []
+        assert rows and rows[0].startswith("kind,t_s,net,"), "latency test CSV missing or without its header"
+        assert sum(r.startswith("frame,") for r in rows) >= 5, f"latency test CSV has too few frames: {rows[:5]}"
+        assert "latency test on" in p.stderr, "latency test mode didn't start"
     if "--upscale-to" in extra:
         # v1.51: never built taller than the window; a 2K/4K choice on a
         # smaller window upscales straight to the window and says so.

@@ -81,6 +81,7 @@ def _stream_lines(s: StreamSettings) -> dict:
         "present": s.present,
         "boost": int(s.boost),
         "volume": s.volume,
+        "latency_test": int(s.latency_test),
         "exp_launch_rtt_ms": s.exp_launch_rtt_ms,
         "exp_start_bitrate": int(s.exp_start_bitrate),
     }
