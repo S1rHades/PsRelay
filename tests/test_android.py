@@ -224,6 +224,10 @@ def _c_string(src: str, name: str) -> str:
 def test_smart_recovery_is_the_windows_decision_unchanged():
     block = lambda s: re.search(r"// HOLD_DECIDE_BEGIN.*?// HOLD_DECIDE_END", s, re.S).group(0)
     assert block(read(SRC / "cpp" / "hold-decide.h")) == block(read(ENGINE))
+    # v1.71: keyframes while frames arrive but none can be decoded, the same rule.
+    watch = lambda s: re.search(r"// PICTURE_WATCH_BEGIN.*?// PICTURE_WATCH_END", s, re.S).group(0)
+    assert watch(read(SRC / "cpp" / "hold-decide.h")) == watch(read(ENGINE))
+    assert "picture_watch(&p->watch," in read(SRC / "cpp" / "video-decoder.c") and "psrelay_frames_seen" in read(SRC / "cpp" / "video-decoder.c")
     dec = read(SRC / "cpp" / "video-decoder.c")
     assert '#include "hold-decide.h"' in dec and "hold_decide(&p->hold," in dec
     # Same caps as Windows: 1/4 s, 1/2 s on Strong.

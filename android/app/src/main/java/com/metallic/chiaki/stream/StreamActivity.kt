@@ -58,6 +58,7 @@ class StreamActivity : AppCompatActivity()
 		const val EXTRA_PLAYED_S = "played_s"
 		const val EXTRA_UNREPAIRED = "unrepaired"
 		const val EXTRA_DROP = "drop"
+		const val EXTRA_MEASURED_KBPS = "measured_kbps"
 		const val EXTRA_FIT = "fit"
 		const val EXTRA_PICTURE = "picture"
 		private const val HIDE_UI_TIMEOUT_MS = 2000L
@@ -252,6 +253,7 @@ class StreamActivity : AppCompatActivity()
 			val playedS = (android.os.SystemClock.elapsedRealtime() - playStart) / 1000.0
 			setResult(if(endReconnect) RESULT_RECONNECT else RESULT_OK, Intent()
 				.putExtra(EXTRA_PLAYED, true).putExtra(EXTRA_PLAYED_S, playedS).putExtra(EXTRA_UNREPAIRED, c[0])
+				.putExtra(EXTRA_MEASURED_KBPS, if(c.size > 3) c[3] else 0L)
 				.putExtra(EXTRA_DROP, endDrop).putExtra(EXTRA_REASON, endReason))
 		}
 		super.finish()

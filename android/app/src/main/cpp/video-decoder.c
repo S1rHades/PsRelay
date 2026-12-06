@@ -68,9 +68,17 @@ struct psrelay_decoder_private
 	// output thread only
 	FrameHold hold;
 	double last_idr_ms;
+	PictureWatch watch;   // keyframes while frames arrive but none can be decoded (v1.71)
+	long seen_count;
+	double seen_at;
+	double last_in_ms;    // a frame last reached the decoder (network thread writes)
 	double stats_since;
 
 	volatile int recovery; // 0 off, 1 smart, 2 strong
+
+	// Mbps of the last 24 stats lines (2 minutes): auto bitrate's measured rate after a drop
+	double mbps_hist[24];
+	int mbps_n;
 
 	// stats (approximate counters, logged every 5 s like the Windows STATS line)
 	volatile long frames_in, bytes_in, frames_shown, frames_hidden, net_lost, local_dropped, queue_flushes, fec_failures;
@@ -133,12 +141,18 @@ fail_p:
 
 // PSRelay v1.69: counters for auto bitrate (since the session started):
 // out[0] frames lost beyond repair (episodes), out[1] frames lost, out[2] frames shown.
-void android_chiaki_video_decoder_counters(AndroidChiakiVideoDecoder *decoder, int64_t out[3])
+void android_chiaki_video_decoder_counters(AndroidChiakiVideoDecoder *decoder, int64_t out[4])
 {
 	struct psrelay_decoder_private *p = decoder->p;
 	out[0] = p ? p->fec_failures : 0;
 	out[1] = p ? p->net_lost : 0;
 	out[2] = p ? p->frames_shown : 0;
+	double peak = 0;
+	if(p)
+		for(int i = 0; i < 24; i++)
+			if(p->mbps_hist[i] > peak)
+				peak = p->mbps_hist[i];
+	out[3] = (int64_t)(peak * 1000.0); // kbps
 }
 
 void android_chiaki_video_decoder_set_recovery(AndroidChiakiVideoDecoder *decoder, int level)
@@ -398,6 +412,7 @@ bool android_chiaki_video_decoder_video_sample(uint8_t *buf, size_t buf_size, in
 	memcpy(copy, buf, buf_size);
 	p->frames_in++;
 	p->bytes_in += (long)buf_size;
+	p->last_in_ms = t;
 
 	bool ask_idr = false;
 	chiaki_mutex_lock(&p->mutex);
@@ -549,6 +564,35 @@ static bool psrelay_hide(AndroidChiakiVideoDecoder *decoder, uint64_t pts)
 	return hide;
 }
 
+extern volatile long psrelay_frames_seen; // libchiaki videoreceiver.c (patched): frames the PS5 started sending
+
+// Frames that all fail (FEC can't rebuild them, or their reference is
+// missing) never reach the decoder, so psrelay_hide never runs and nothing
+// asked for a keyframe (Windows, 6 Dec 14:19). The Windows engine's
+// picture_watch decides when to ask; Android has no freeze reconnect, so only
+// its keyframe asks are used. Output thread, about every 100 ms.
+static void psrelay_watch(AndroidChiakiVideoDecoder *decoder)
+{
+	struct psrelay_decoder_private *p = decoder->p;
+	if(!decoder->session)
+		return;
+	double t = now_ms();
+	long seen = psrelay_frames_seen;
+	if(seen != p->seen_count)
+	{
+		p->seen_count = seen;
+		p->seen_at = t;
+	}
+	double last_in = p->last_in_ms;
+	if(last_in <= 0.0)
+		return; // nothing decoded yet: the start asks for its own keyframe
+	if(picture_watch(&p->watch, t, last_in, p->seen_at, 0.0, 1e12, 1e12) == PW_ASK)
+	{
+		CHIAKI_LOGI(decoder->log, "PSRelay: frames arrive but none can be decoded for %.1f s: asking for a keyframe", (t - last_in) / 1000.0);
+		request_idr_limited(decoder, &p->last_idr_ms);
+	}
+}
+
 // One line every 5 s in the stream log, like the Windows engine's stats: what
 // arrived, what was shown, what recovery hid and what was lost.
 static void psrelay_stats(AndroidChiakiVideoDecoder *decoder)
@@ -566,6 +610,8 @@ static void psrelay_stats(AndroidChiakiVideoDecoder *decoder)
 	CHIAKI_LOGI(decoder->log, "PSRelay stats: %.1f fps in, %.1f fps shown, %.1f Mbps, rtt %.0f ms, lost %ld (%ld episodes), hidden %ld, dropped here %ld (%ld flushes)",
 			p->frames_in / secs, p->frames_shown / secs, p->bytes_in * 8.0 / secs / 1e6, live_rtt_ms(decoder),
 			p->net_lost, p->fec_failures, p->frames_hidden, p->local_dropped, p->queue_flushes);
+	if(p->frames_shown > 0)
+		p->mbps_hist[p->mbps_n++ % 24] = p->bytes_in * 8.0 / secs / 1e6;
 	p->frames_in = p->frames_shown = p->bytes_in = 0;
 	p->stats_since = t;
 }
@@ -578,6 +624,8 @@ static void *android_chiaki_video_decoder_output_thread_func(void *user)
 	{
 		AMediaCodecBufferInfo info;
 		ssize_t status = AMediaCodec_dequeueOutputBuffer(decoder->codec, &info, 100000);
+		if(decoder->p)
+			psrelay_watch(decoder);
 		if(status >= 0)
 		{
 			bool render = info.size != 0;

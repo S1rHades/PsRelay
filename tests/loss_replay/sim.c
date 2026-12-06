@@ -1,9 +1,12 @@
 // Burst-loss replay: a 60 fps PS5 stream played, frame by frame, through a
 // simulated Wi-Fi link with bursty packet loss and a 90-130 ms round trip.
 //
-// Built by scripts/loss_replay.py, which puts two pieces of PSRelay's real
+// Built by scripts/loss_replay.py, which puts three pieces of PSRelay's real
 // code in front of this file, unchanged:
 //   - hold_decide()          engine/psrelay_engine.c (HOLD_DECIDE markers)
+//   - picture_watch()        engine/psrelay_engine.c (PICTURE_WATCH markers):
+//                            keyframes while no frame can be decoded, and the
+//                            freeze check's reconnect
 //   - psrelay_report_loss()  scripts/patch_libchiaki.py (CC_FN_NEW), what
 //                            libchiaki tells the PS5 about loss every 200 ms
 // Everything else here is a MODEL, written to match the engine's code paths
@@ -13,7 +16,7 @@
 // so they can be tuned once a real PS5 log disagrees.
 //
 //   sim scenario=<name> [seed=N] [recovery=0|1|2] [reref=0|1] [bitrate=kbps]
-//       [fec=0.25] [trace=file] [duration=s]
+//       [fec=0.25] [fps=60] [trace=file] [duration=s]
 // prints one JSON object (the measurements) on stdout.
 
 #include <math.h>
@@ -71,6 +74,11 @@ static bool packet_lost(double t)
 		gilbert_bad = 0;
 		return false;
 	}
+	if(loss >= 1.0) // the link is down
+	{
+		gilbert_bad = 1;
+		return true;
+	}
 	double leave = 1.0 / run_len;                        // bad -> good
 	double enter = loss * leave / (1.0 - loss);          // good -> bad: bad share == loss
 	if(gilbert_bad) gilbert_bad = rnd() >= leave;
@@ -86,6 +94,9 @@ static double cut_gap = 15000.0, climb_after = 80000.0, min_kbps = 2000.0;
 static double keyframe_mult = 5.0; // a keyframe is this many average frames
 static double fec_share = 0.25;    // FEC packets per source packet (assumption)
 static double link_mbps = 150.0;   // Wi-Fi airtime: a big keyframe takes time
+static double fps = 60.0;
+static double content_kbps = 0;      // what the game needs: frames no bigger than this (0: the target)
+static double reconnect_ms = 30000.0; // a reconnect through PSN: 25-60 s without a picture (6 Dec logs: 54-58 s)
 #define PACKET_BYTES 1400
 
 typedef struct
@@ -175,6 +186,33 @@ static bool scenario(const char *name)
 		duration_ms = 180000;
 		burst_train(5000, 125000, 1000, 3000, 500, 2000, 0.10, 0.20);
 	}
+	else if(!strcmp(name, "spiral_1417")) // 6 Dec 14:17, PSN at 92 ms, 30 fps, 1 FEC unit per frame
+	{
+		// On-and-off Wi-Fi loss for 25 s, growing from ~1% to ~15%: short
+		// bursts with short clean gaps, so a 200 ms report is often clean.
+		duration_ms = 60000;
+		fps = 30.0;
+		fec_share = 0.03;
+		base_rtt = 92.0;
+		content_kbps = 14000; // the log: 9-16 Mbps used of a 38.8 Mbps target
+		double t = 10000;
+		while(t < 35000)
+		{
+			double k = (t - 10000) / 25000.0; // 0 .. 1 through the spiral
+			double d = uni(80, 250 + 650 * k), lo = 0.02 + 0.13 * k;
+			add_burst(t, t + d, uni(lo, lo + 0.08), uni(92.0, 100.0));
+			t += d + uni(120, 700 - 550 * k);
+		}
+	}
+	else if(!strcmp(name, "cliff_1419")) // 6 Dec 14:19: clean, then ~75% loss at once for 10 s
+	{
+		duration_ms = 60000;
+		fps = 30.0;
+		fec_share = 0.03;
+		base_rtt = 86.0;
+		content_kbps = 12000; // the log: 7-13 Mbps
+		add_burst(35000, 45000, 0.75, 90.0);
+	}
 	else
 		return false;
 	return true;
@@ -183,10 +221,10 @@ static bool scenario(const char *name)
 // ---------------------------------------------------------------- the run
 int main(int argc, char **argv)
 {
-	const char *name = "wifi_bursts", *trace = NULL;
+	const char *name = "wifi_bursts", *trace = NULL, *fec_arg = NULL;
 	uint64_t seed = 1;
 	int recovery = 1, reref = 1;
-	double asked = 38800, dur_override = 0, fps = 60;
+	double asked = 38800, dur_override = 0, fps_arg = 0;
 	for(int i = 1; i < argc; i++)
 	{
 		char *v = strchr(argv[i], '=');
@@ -197,7 +235,8 @@ int main(int argc, char **argv)
 		else if(!strcmp(argv[i], "recovery")) recovery = atoi(v);
 		else if(!strcmp(argv[i], "reref")) reref = atoi(v);
 		else if(!strcmp(argv[i], "bitrate")) asked = atof(v);
-		else if(!strcmp(argv[i], "fec")) fec_share = atof(v);
+		else if(!strcmp(argv[i], "fec")) fec_arg = v; // applied after the scenario's own
+		else if(!strcmp(argv[i], "fps")) fps_arg = atof(v);
 		else if(!strcmp(argv[i], "trace")) trace = v;
 		else if(!strcmp(argv[i], "duration")) dur_override = atof(v) * 1000.0;
 	}
@@ -208,6 +247,8 @@ int main(int argc, char **argv)
 		return 2;
 	}
 	if(dur_override > 0) duration_ms = dur_override;
+	if(fps_arg > 0) fps = fps_arg;
+	if(fec_arg) fec_share = atof(fec_arg);
 
 	const double F = 1000.0 / fps;
 	const int nframes = (int)(duration_ms / F);
@@ -229,6 +270,9 @@ int main(int argc, char **argv)
 	double hold_cap = recovery >= 2 ? 500.0 : 250.0;
 	int last_good = -1;
 	double last_arrival = 0;
+	PictureWatch pwatch = {0};
+	double last_in = 0, seen_at = 0, last_shown = 0; // last_video_in_ms, frames seen, last_shown_ms
+	double reconnect_until = -1;                      // a reconnect is under way until then
 
 	// Measurements.
 	long packets = 0, packets_lost = 0, win_recv = 0, win_lost = 0;
@@ -238,10 +282,34 @@ int main(int argc, char **argv)
 	double freeze_start = -1, freeze_max = 0, hold_max = 0, smear = 0, smear_max = 0, freeze_ms = 0, smear_ms = 0;
 	double next_report = 200.0, kbps_sum = 0, kbps_min = asked;
 	double loss_time_ms = 0, idr_during_loss = 0, below_half_ms = 0;
+	int reconnects = 0, idr_sent_starved = 0;
+	double blackout_ms = 0, starve_max = 0, starve_start = -1;
+	// Loss told to the PS5: from the first lossy report of a stretch (lossy
+	// reports < 2 s apart) to the first one passed on. The longest wait.
+	double lossy_stretch_start = -1, last_lossy_report = -1e9, report_wait_max = 0;
+	bool stretch_told = false;
+	// Mid-loss keyframe asks: the trouble (losses or damage < 1 s apart) began then.
+	double trouble_start = -1, last_trouble = -1e9;
 
 	for(int i = 0; i < nframes; i++)
 	{
 		double sent = i * F;
+		if(reconnect_until >= 0)
+		{
+			// A reconnect: no picture until the new session's first keyframe.
+			if(sent < reconnect_until)
+			{
+				blackout_ms += F;
+				continue;
+			}
+			reconnect_until = -1;
+			ps.idr_due = sent; // a new session starts with a keyframe...
+			ps.target_kbps = ps.asked_kbps; // ...at the rate asked for
+			fhold = (FrameHold){0};
+			pwatch = (PictureWatch){0};
+			last_in = seen_at = last_shown = 0;
+			last_loss_ms = -1e9;
+		}
 		if(burst_at(sent)) loss_time_ms += F;
 		kbps_sum += ps.target_kbps;
 		if(ps.target_kbps < kbps_min) kbps_min = ps.target_kbps;
@@ -262,7 +330,8 @@ int main(int argc, char **argv)
 			ps.reref_due = 0;
 		}
 		if(key) ref[i] = -1;
-		double bytes = ps.target_kbps * 1000.0 / 8.0 / fps * (key ? keyframe_mult : 1.0);
+		double use_kbps = content_kbps > 0 && content_kbps < ps.target_kbps ? content_kbps : ps.target_kbps;
+		double bytes = use_kbps * 1000.0 / 8.0 / fps * (key ? keyframe_mult : 1.0);
 		int src = (int)ceil(bytes / PACKET_BYTES);
 		int fec = (int)ceil(src * fec_share);
 		int lost = 0;
@@ -288,6 +357,21 @@ int main(int argc, char **argv)
 		{
 			uint64_t told = psrelay_report_loss((uint64_t)win_recv, (uint64_t)win_lost);
 			reports++;
+			if(win_lost * 100 > win_recv + win_lost)
+			{
+				if(next_report - last_lossy_report > 2000.0)
+				{
+					lossy_stretch_start = next_report;
+					stretch_told = false;
+				}
+				last_lossy_report = next_report;
+			}
+			if(lossy_stretch_start >= 0 && !stretch_told)
+			{
+				double w = next_report - lossy_stretch_start;
+				if(told) stretch_told = true;
+				if(told && w > report_wait_max) report_wait_max = w;
+			}
 			if(told) reports_lossy++;
 			else if(win_lost) reports_held++;
 			double at_ps5 = next_report + rtt / 2.0;
@@ -313,8 +397,41 @@ int main(int argc, char **argv)
 		}
 
 		// --- the client receives it
+		if(lost < src + fec)
+			seen_at = arrival; // libchiaki started receiving it (psrelay_frames_seen)
+
+		// render thread, ~every frame: the freeze check and keyframes while
+		// nothing can be decoded (real picture_watch); a request goes out
+		// from the decode thread at once, frame or not (request_idr_limited)
+		{
+			double now = arrival;
+			int pw = picture_watch(&pwatch, now, last_in, seen_at, last_shown, 6000.0, 15000.0);
+			if(last_in > 0 && now - last_in > 1000.0)
+			{
+				if(starve_start < 0) starve_start = last_in;
+				if(now - starve_start > starve_max) starve_max = now - starve_start;
+			}
+			if(pw == PW_RECONNECT)
+			{
+				reconnects++;
+				reconnect_until = sent + reconnect_ms;
+				if(in_episode) { ep[nep - 1].end = arrival; ep[nep - 1].healed_by = 3; in_episode = false; }
+				continue;
+			}
+			if(pw == PW_ASK && now - last_idr_sent >= 1000.0)
+			{
+				last_idr_sent = now;
+				idr_sent++;
+				idr_sent_starved++;
+				ps.idr_due = now + rtt_at(now) / 2.0;
+				if(in_episode && ep[nep - 1].first_ask == 0) ep[nep - 1].first_ask = now;
+				if(now - last_loss_ms < 400.0) idr_during_loss++;
+			}
+		}
 		if(!whole)
 		{
+			if(arrival - last_trouble > 1000.0) trouble_start = arrival;
+			last_trouble = arrival;
 			// video_sample_cb: a frame lost beyond repair
 			frames_lost++;
 			intact[i] = false;
@@ -340,6 +457,13 @@ int main(int argc, char **argv)
 		}
 		intact[i] = key || (ref[i] >= 0 && intact[ref[i]]);
 		bool damaged = !intact[i];
+		last_in = last_shown = arrival; // video_sample_cb, then the render thread takes it
+		starve_start = -1;
+		if(damaged)
+		{
+			if(arrival - last_trouble > 1000.0) trouble_start = arrival;
+			last_trouble = arrival;
+		}
 		if(intact[i]) last_good = i;
 		if(damaged && !in_episode && nep < MAX_EPISODES)
 		{
@@ -386,9 +510,9 @@ int main(int argc, char **argv)
 			if(ask)
 			{
 				idr_asks++;
-				// mid-loss, and less than 1 s into the damage
-				double since = in_episode ? ep[nep - 1].start : fhold.since;
-				if(arrival - last_loss_ms <= 400.0 && arrival - since < 1000.0) asks_mid_loss++;
+				// mid-loss, and less than 1 s into the trouble (losses or
+				// damage less than 1 s apart, clean frames or not)
+				if(arrival - last_loss_ms <= 400.0 && arrival - trouble_start < 1000.0) asks_mid_loss++;
 				want_idr = true;
 			}
 		}
@@ -452,14 +576,16 @@ int main(int argc, char **argv)
 			"\"shown_clean\":%d,\"shown_damaged\":%d,\"hidden\":%d,\"freeze_s\":%.2f,\"freeze_max_ms\":%.1f,\"hold_max_ms\":%.1f,"
 			"\"smear_s\":%.2f,\"smear_max_ms\":%.1f,"
 			"\"asked_mbps\":%.1f,\"end_mbps\":%.2f,\"min_mbps\":%.2f,\"mean_mbps\":%.2f,\"below_half_s\":%.1f,\"cuts\":%d,\"climbs\":%d,"
-			"\"reports\":%ld,\"reports_lossy\":%ld,\"reports_held\":%ld,\"hold_cap_ms\":%.0f}\n",
+			"\"reports\":%ld,\"reports_lossy\":%ld,\"reports_held\":%ld,\"hold_cap_ms\":%.0f,"
+			"\"report_wait_max_ms\":%.0f,\"reconnects\":%d,\"blackout_s\":%.1f,\"starve_max_ms\":%.0f,\"idr_sent_starved\":%d,\"fps\":%.0f}\n",
 			trace ? "trace" : name, (unsigned long long)seed, recovery, reref, duration_ms / 1000.0, nframes,
 			nbursts, loss_time_ms / 1000.0, packets ? (double)packets_lost / packets : 0.0, frames_lost, fec_failures,
 			nep, open, by_key, by_reref, rec_p50, rec_p95, rec_max, asked_eps, ask_p50,
 			idr_asks, asks_mid_loss, idr_sent, idr_during_loss, keyframes, keyframes_lost,
 			shown_clean, shown_damaged, hidden, freeze_ms / 1000.0, freeze_max, hold_max, smear_ms / 1000.0, smear_max,
 			asked / 1000.0, ps.target_kbps / 1000.0, kbps_min / 1000.0, nframes ? kbps_sum / nframes / 1000.0 : 0.0, below_half_ms / 1000.0, ps.cuts, ps.climbs,
-			reports, reports_lossy, reports_held, recovery > 0 ? hold_cap : 0.0);
+			reports, reports_lossy, reports_held, recovery > 0 ? hold_cap : 0.0,
+			report_wait_max, reconnects, blackout_ms / 1000.0, starve_max, idr_sent_starved, fps);
 	free(intact); free(ref); free(rec); free(ask_after);
 	return 0;
 }

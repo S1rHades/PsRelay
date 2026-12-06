@@ -287,11 +287,18 @@ static double hold_since;
 // gap of 1 s, then every 1.5 s (v1.69 asked from 1.5 s in; asking at 1 s
 // shortens a sustained burst's damage). Before v1.69 it waited for 400 ms
 // without loss and at most every 3 s, so a sustained 10-20% loss burst never
-// got a keyframe and the picture froze until the freeze check reconnected. A keyframe or a clean frame
-// resets the backoff.
+// got a keyframe and the picture froze until the freeze check reconnected.
+// Damage that comes and goes counts as one stretch (v1.71): the stretch lasts
+// while damaged frames or losses come less than 1 s apart, and its first ask
+// may come 1 s into it even if clean frames came in between. 6 Dec 14:17: on
+// and off Wi-Fi loss for 15 s gave clean frames every few hundred ms, each
+// one ended the episode, damage never lasted the 1 s and no keyframe was ever
+// asked for. A keyframe, or a clean second, ends the stretch and resets the
+// backoff.
 #define HOLD_IDR_FIRST_GAP 1000.0 // ms between asks: the first retry...
 #define HOLD_IDR_MAX_GAP 1500.0   // ...grows 1.5x per unanswered ask up to this (v1.69 cadence)
 #define HOLD_IDR_MID_LOSS 1000.0  // mid-loss, damage must last this long before the first ask
+#define HOLD_TROUBLE_GAP 1000.0   // clean this long (no damage, no loss) ends a stretch of damage
 typedef struct
 {
 	bool holding;       // the last good picture stays on screen
@@ -299,16 +306,41 @@ typedef struct
 	double since;       // when this damage episode began (ms)
 	double last_idr_ask;
 	double idr_gap;     // wait before the next ask in this episode (0: none asked yet)
+	double trouble_since; // the stretch of on-and-off damage this frame is in began (0: none)
+	double last_trouble;  // its latest damaged frame or loss
+	int trouble_frames, trouble_damaged; // frames in it, and how many of them were damaged
 } FrameHold;
 
 static bool hold_decide(FrameHold *h, bool damaged, bool keyframe, double arrival, double frame_ms,
 		double cap, double rtt, double last_loss_ms, bool *ask_idr)
 {
 	*ask_idr = false;
+	bool losing = arrival - last_loss_ms <= 400.0;
+	if(keyframe)
+		h->trouble_since = 0.0;
+	else if(damaged || losing)
+	{
+		double bad = damaged ? arrival : last_loss_ms;
+		if(h->trouble_since <= 0.0 || bad - h->last_trouble > HOLD_TROUBLE_GAP)
+		{
+			h->trouble_since = bad;
+			h->trouble_frames = h->trouble_damaged = 0;
+		}
+		if(bad > h->last_trouble)
+			h->last_trouble = bad;
+	}
+	else if(h->trouble_since > 0.0 && arrival - h->last_trouble > HOLD_TROUBLE_GAP)
+		h->trouble_since = 0.0;
+	if(h->trouble_since > 0.0)
+	{
+		h->trouble_frames++;
+		h->trouble_damaged += damaged && !keyframe;
+	}
 	if(keyframe || !damaged)
 	{
 		h->cap_spent = false;
-		h->idr_gap = 0.0;
+		if(keyframe || h->trouble_since <= 0.0)
+			h->idr_gap = 0.0;
 	}
 	if(damaged && !keyframe && !h->holding && !h->cap_spent)
 	{
@@ -319,10 +351,15 @@ static bool hold_decide(FrameHold *h, bool damaged, bool keyframe, double arriva
 		return false;
 	double held = arrival - h->since;
 	double ask_after = rtt + 250.0 < cap - frame_ms ? rtt + 250.0 : cap - frame_ms;
-	if(arrival - last_loss_ms <= 400.0 && ask_after < HOLD_IDR_MID_LOSS)
+	if(losing && ask_after < HOLD_IDR_MID_LOSS)
 		ask_after = HOLD_IDR_MID_LOSS;
+	// a stretch of on-and-off damage that has lasted the mid-loss wait asks
+	// too, when at least a third of its frames were damaged (short smears the
+	// PS5 heals by re-referencing don't need a keyframe's burst of data)
+	bool stretch = h->trouble_since > 0.0 && arrival - h->trouble_since >= HOLD_IDR_MID_LOSS
+			&& h->trouble_damaged * 3 >= h->trouble_frames;
 	double gap = h->idr_gap > 0.0 ? h->idr_gap : HOLD_IDR_FIRST_GAP;
-	if(damaged && !keyframe && held >= ask_after && arrival - h->last_idr_ask >= gap)
+	if(damaged && !keyframe && (held >= ask_after || stretch) && arrival - h->last_idr_ask >= gap)
 	{
 		h->last_idr_ask = arrival;
 		*ask_idr = true;
@@ -381,6 +418,7 @@ static atomic_bool decode_damage;     // set by the FFmpeg log callback during a
 static bool latest_damaged;           // with latest (latest_lock)
 static bool taken_damaged;            // render thread: the picture it holds
 static atomic_bool want_idr;          // decode thread: ask the PS5 for a fresh keyframe
+static atomic_int idr_requests;       // keyframe requests sent to the PS5 (STATS idr_asked, v1.71)
 static atomic_int queue_flushes;
 // Latency on this PC, smoothed: network arrival -> decoded, and -> handed to the display.
 static double decode_ms_avg, pc_ms_avg;
@@ -409,6 +447,55 @@ static atomic_llong last_shown_ms;
 // PSN took 25-60 s and sometimes failed.
 #define FREEZE_ARRIVING_LIMIT_MS 15000
 static atomic_llong last_video_in_ms;
+extern volatile long psrelay_frames_seen; // libchiaki videoreceiver.c (patched): frames the PS5 started sending
+
+// PICTURE_WATCH_BEGIN (compiled on its own by the loss replay, scripts/loss_replay.py)
+// Starved of frames (v1.71). A frame FEC can't rebuild, or one whose
+// reference is missing, never reaches the decoder. 6 Dec 14:17 (15% loss) and
+// 14:19 (~75%): every frame failed, so nothing was decoded, hold_decide never
+// ran, no keyframe was asked for, and the freeze check saw "no video arriving"
+// and reconnected after 6 s (25-60 s through PSN, and the next one failed)
+// while libchiaki logged a new frame every 33 ms. Now:
+//  - frames the PS5 still sends count as arriving, whole or not
+//    (psrelay_frames_seen), so the freeze check asks for keyframes up to
+//    FREEZE_ARRIVING_LIMIT_MS before it reconnects;
+//  - once no frame has reached the decoder for 1 s while frames keep coming,
+//    a keyframe is asked for, then after 1 s, then every 1.5 s (hold_decide's
+//    cadence), without waiting for a decoded frame to carry the request.
+// Returns PW_ASK (ask for a keyframe), PW_RECONNECT or PW_NONE.
+#define PW_NONE 0
+#define PW_ASK 1
+#define PW_RECONNECT 2
+#define STARVE_ASK_MS 1000.0
+typedef struct
+{
+	double last_ask;
+	double gap; // 0: none asked yet in this starved stretch
+} PictureWatch;
+
+static int picture_watch(PictureWatch *w, double now, double last_decoded_in, double last_seen,
+		double last_shown, double freeze_ms, double arriving_limit_ms)
+{
+	bool seen = now - last_seen < 1000.0 || now - last_decoded_in < 1000.0; // the PS5 still sends frames
+	bool starved = seen && now - last_decoded_in >= STARVE_ASK_MS;
+	double frozen = last_shown > 0.0 ? now - last_shown : 0.0;
+	if(frozen > freeze_ms && !(seen && frozen <= arriving_limit_ms))
+		return PW_RECONNECT;
+	if(!starved && frozen <= freeze_ms)
+	{
+		w->gap = 0.0;
+		return PW_NONE;
+	}
+	if(!seen)
+		return PW_NONE;
+	double gap = w->gap > 0.0 ? w->gap : 1000.0;
+	if(now - w->last_ask < gap)
+		return PW_NONE;
+	w->last_ask = now;
+	w->gap = w->gap <= 0.0 ? 1000.0 : (w->gap * 1.5 < 1500.0 ? w->gap * 1.5 : 1500.0);
+	return PW_ASK;
+}
+// PICTURE_WATCH_END
 static double last_loss_ms; // decode thread: start of the current loss episode
 
 static atomic_int exit_code;
@@ -2447,18 +2534,38 @@ static DWORD WINAPI render_thread(LPVOID arg)
 		WaitForSingleObject(frame_event, 100);
 		long long shown_at = last_shown_ms;
 		double frozen_ms = shown_at ? now_ms() - (double)shown_at : 0;
-		bool arriving = now_ms() - (double)last_video_in_ms < 1000.0;
-		if(shown_at && session_running && frozen_ms > FREEZE_LIMIT_MS && arriving && frozen_ms <= FREEZE_ARRIVING_LIMIT_MS)
+		// Frames the PS5 is still sending, whole or not (see picture_watch).
+		static long seen_count;
+		static double seen_at;
+		long seen_now = psrelay_frames_seen;
+		if(seen_now != seen_count)
 		{
-			if(!freeze_noted)
+			seen_count = seen_now;
+			seen_at = now_ms();
+		}
+		static PictureWatch pwatch;
+		static double starved_noted;
+		int pw = session_running ? picture_watch(&pwatch, now_ms(), (double)last_video_in_ms, seen_at,
+				(double)shown_at, FREEZE_LIMIT_MS, FREEZE_ARRIVING_LIMIT_MS) : PW_NONE;
+		bool arriving = now_ms() - (double)last_video_in_ms < 1000.0 || now_ms() - seen_at < 1000.0;
+		if(pw == PW_ASK)
+		{
+			if(frozen_ms > FREEZE_LIMIT_MS && !freeze_noted)
 			{
 				freeze_noted = true;
-				fprintf(stderr, "[psrelay] no new picture for %d s, but video is still arriving: asking for a keyframe (up to %d s before reconnecting)\n",
+				fprintf(stderr, "[psrelay] no new picture for %d s, but the PS5 is still sending frames: asking for keyframes (up to %d s before reconnecting)\n",
 						FREEZE_LIMIT_MS / 1000, FREEZE_ARRIVING_LIMIT_MS / 1000);
 			}
-			want_idr = true; // the decode thread sends it, at most once a second
+			else if(now_ms() - starved_noted > 5000.0)
+			{
+				starved_noted = now_ms();
+				fprintf(stderr, "[psrelay] frames arrive but none can be decoded (lost or missing their reference) for %.1f s: asking for a keyframe\n",
+						(now_ms() - (double)last_video_in_ms) / 1000.0);
+			}
+			want_idr = true; // the decode thread sends it, at most once a second, even with no frame to decode
+			WakeConditionVariable(&dq_cond);
 		}
-		else if(shown_at && session_running && frozen_ms > FREEZE_LIMIT_MS)
+		else if(pw == PW_RECONNECT)
 			// (last_shown_ms is when a decoded picture last arrived: frames
 			// that arrive but can't be shown, e.g. while minimised, aren't a freeze)
 		{
@@ -2735,11 +2842,11 @@ static DWORD WINAPI render_thread(LPVOID arg)
 						fr.frame->width, fr.frame->height, win_w, win_h);
 			if(draw_ms > 0)
 				prev_draw = draw_ms;
-			say("STATS fps=%.1f mbps=%.1f loss=%.4f lost=%d net_lost=%d local_drop=%d rtt_ms=%.1f decode=%s res=%dx%d jitter_ms=%.1f pacing_ms=%.1f fec_fail=%d hidden=%d draw_ms=%.1f upscale=%d skipped=%d superseded=%d unshown=%d decode_ms=%.1f pc_ms=%.1f audio_underrun=%ld audio_drop=%ld audio_q_ms=%.0f overlay=%d nav=%d out_h=%d ps_target=%d audio_target_ms=%ld audio_gap_max_ms=%ld audio_q_min_ms=%ld audio_concealed=%ld audio_late=%ld video_late=%llu rtt_start_ms=%.1f loss_held=%ld loss_sent=%ld",
+			say("STATS fps=%.1f mbps=%.1f loss=%.4f lost=%d net_lost=%d local_drop=%d rtt_ms=%.1f decode=%s res=%dx%d jitter_ms=%.1f pacing_ms=%.1f fec_fail=%d hidden=%d draw_ms=%.1f upscale=%d skipped=%d superseded=%d unshown=%d decode_ms=%.1f pc_ms=%.1f audio_underrun=%ld audio_drop=%ld audio_q_ms=%.0f overlay=%d nav=%d out_h=%d ps_target=%d audio_target_ms=%ld audio_gap_max_ms=%ld audio_q_min_ms=%ld audio_concealed=%ld audio_late=%ld video_late=%llu rtt_start_ms=%.1f loss_held=%ld loss_sent=%ld idr_asked=%d frames_seen=%ld",
 					count / secs, mbps, loss, (int)net_lost + (int)local_dropped, (int)net_lost, (int)local_dropped, rtt, hw_decode ? "hw" : "sw", fr.frame->width, fr.frame->height,
 					jitter, waits ? wait_sum / waits : 0.0, (int)fec_failures, (int)frames_hidden, draw_ms, upscale_level, map_failures + render_failures, (int)superseded, unshown, decode_ms_avg, pc_ms_avg, (long)audio_underruns, (long)audio_dropped, audio_queue_ms_avg, (int)strip_mode, nav_mode ? 1 : 0, up_used, ps_target_kbps(), (long)audio_target_now,
 					(long)InterlockedExchange(&audio_gap_max_ms, 0), (long)InterlockedExchange(&audio_q_min_ms, -1), (long)psrelay_audio_concealed, (long)psrelay_audio_late,
-					(unsigned long long)(session_running ? session.stream_connection.takion.psrelay_video_late : 0), session_running ? session.rtt_us / 1000.0 : 0.0, (long)psrelay_loss_held, (long)psrelay_loss_reported);
+					(unsigned long long)(session_running ? session.stream_connection.takion.psrelay_video_late : 0), session_running ? session.rtt_us / 1000.0 : 0.0, (long)psrelay_loss_held, (long)psrelay_loss_reported, (int)idr_requests, (long)psrelay_frames_seen);
 			count = 0;
 			waits = 0;
 			wait_sum = 0;
@@ -3622,6 +3729,7 @@ static void request_idr_limited(void)
 	if(t - last_sent < 1000.0)
 		return;
 	last_sent = t;
+	idr_requests++;
 	chiaki_session_request_idr(&session);
 }
 
@@ -3632,12 +3740,22 @@ static DWORD WINAPI decode_thread(LPVOID arg)
 	while(true)
 	{
 		AcquireSRWLockExclusive(&dq_lock);
-		while(running && dq_len == 0)
+		while(running && dq_len == 0 && !want_idr)
 			SleepConditionVariableSRW(&dq_cond, &dq_lock, 100, 0);
 		if(!running && dq_len == 0)
 		{
 			ReleaseSRWLockExclusive(&dq_lock);
 			break;
+		}
+		if(dq_len == 0)
+		{
+			// v1.71: a keyframe asked for while no frame reaches the decoder
+			// (every one lost, see picture_watch) goes out now; before, it
+			// waited for a frame to decode and so never went out.
+			ReleaseSRWLockExclusive(&dq_lock);
+			if(atomic_exchange(&want_idr, false) && session_running)
+				request_idr_limited();
+			continue;
 		}
 		QueuedFrame f = dq[dq_head];
 		dq_head = (dq_head + 1) % DECODE_QUEUE;

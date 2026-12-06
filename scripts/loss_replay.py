@@ -41,6 +41,9 @@ RUNS = [
     ("sustained_burst", ["scenario=sustained_burst"]),
     ("sustained_burst no-reref", ["scenario=sustained_burst", "reref=0"]),
     ("congested", ["scenario=congested"]),
+    # 6 Dec 2026, the first v1.70 test on a PS5 (PSN, 30 fps, 1 FEC unit per frame):
+    ("spiral_1417", ["scenario=spiral_1417"]),  # on-and-off loss growing to ~15%
+    ("cliff_1419", ["scenario=cliff_1419"]),  # ~75% loss at once for 10 s
 ]
 SEEDS = [1, 2, 3, 4, 5]
 
@@ -62,6 +65,10 @@ COLUMNS = [
     ("below_half_s", "s below half", "{:.0f}"),
     ("cuts", "cuts", "{:.0f}"),
     ("reports_held", "reports held", "{:.0f}"),
+    ("report_wait_max_ms", "loss told after ms", "{:.0f}"),
+    ("starve_max_ms", "no frame max ms", "{:.0f}"),
+    ("idr_sent_starved", "IDR while starved", "{:.0f}"),
+    ("reconnects", "reconnects", "{:.0f}"),
 ]
 
 
@@ -78,6 +85,9 @@ def sim_source() -> str:
     hold = re.search(r"// HOLD_DECIDE_BEGIN.*?// HOLD_DECIDE_END", engine, re.S)
     if not hold:
         raise SystemExit("HOLD_DECIDE markers missing from engine/psrelay_engine.c")
+    watch = re.search(r"// PICTURE_WATCH_BEGIN.*?// PICTURE_WATCH_END", engine, re.S)
+    if not watch:
+        raise SystemExit("PICTURE_WATCH markers missing from engine/psrelay_engine.c")
     pl = _patch_module()
     if not pl.CC_FN_NEW.endswith(pl.CC_FN_OLD):
         raise SystemExit("patch_libchiaki.CC_FN_NEW no longer ends with CC_FN_OLD")
@@ -85,7 +95,7 @@ def sim_source() -> str:
     sim = (ROOT / "tests" / "loss_replay" / "sim.c").read_text(encoding="utf-8")
     return (
         "#include <stdio.h>\n#include <stdbool.h>\n#include <stdint.h>\n\n"
-        "/* ---- engine/psrelay_engine.c ---- */\n" + hold.group(0) + "\n\n"
+        "/* ---- engine/psrelay_engine.c ---- */\n" + hold.group(0) + "\n\n" + watch.group(0) + "\n\n"
         "/* ---- scripts/patch_libchiaki.py: CC_FN_NEW ---- */\n" + report + "\n"
         "/* ---- tests/loss_replay/sim.c ---- */\n" + sim
     )
@@ -131,7 +141,7 @@ def trace_from_log(log_text: str, step_s: float = 5.0) -> str:
 
 def summarise(results: list[dict]) -> dict:
     """Mean over seeds (max for the worst-case columns)."""
-    worst = {"recovery_max_ms", "freeze_max_ms", "smear_max_ms", "episodes_open"}
+    worst = {"recovery_max_ms", "freeze_max_ms", "smear_max_ms", "episodes_open", "report_wait_max_ms", "starve_max_ms"}
     out = {}
     for key, _, _ in COLUMNS:
         vals = [r[key] for r in results]

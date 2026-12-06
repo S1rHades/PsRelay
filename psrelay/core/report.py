@@ -241,7 +241,7 @@ def parse_stats(line: str) -> dict | None:
                 pass
         elif k in ("lost", "fec_fail", "hidden", "net_lost", "local_drop", "upscale", "skipped", "superseded", "unshown",
                    "audio_underrun", "audio_drop", "out_h", "ps_target", "audio_target_ms", "audio_gap_max_ms", "audio_q_min_ms",
-                   "audio_concealed", "audio_late", "video_late", "loss_held", "loss_sent"):
+                   "audio_concealed", "audio_late", "video_late", "loss_held", "loss_sent", "idr_asked", "frames_seen"):
             out[k] = int(v) if v.lstrip("-").isdigit() else 0
         elif k in ("decode", "res"):
             out[k] = v

@@ -19,6 +19,11 @@ class AutoBitrateTest
 	{
 		assertEquals(35, AutoBitrate.afterDrop(40, 40))
 		assertEquals(15, AutoBitrate.afterDrop(15, 40))
+		// v1.71: near what the stream carried (+25%, up to a step), never below 15
+		assertEquals(25, AutoBitrate.afterDrop(40, 40, 16.4))
+		assertEquals(20, AutoBitrate.afterDrop(35, 40, 13.3))
+		assertEquals(35, AutoBitrate.afterDrop(40, 40, 30.0))
+		assertEquals(15, AutoBitrate.afterDrop(40, 40, 3.0))
 	}
 
 	@Test fun endOfStreamRules()

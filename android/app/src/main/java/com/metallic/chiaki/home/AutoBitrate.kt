@@ -17,12 +17,21 @@ object AutoBitrate
 	const val UP_PLAYED_S = 600.0
 	const val DOWN_PER_10MIN = 6.0
 	const val UP_MAX_UNREPAIRED = 1L
+	const val HEADROOM = 1.25
 
 	private fun clamp(v: Int, max: Int) = v.coerceIn(minOf(FLOOR, max), max)
 
 	fun startMbps(max: Int, learned: Int) = clamp(if(learned > 0) learned else max, max)
 
-	fun afterDrop(current: Int, max: Int) = clamp(current - STEP, max)
+	/** A drop: one step down, or lower, to near what the stream measured before
+	 *  it (+25%, rounded up to a step); v1.71, as on Windows. */
+	fun afterDrop(current: Int, max: Int, measuredMbps: Double = 0.0): Int
+	{
+		var new = current - STEP
+		if(measuredMbps > 0)
+			new = minOf(new, Math.ceil(measuredMbps * HEADROOM / STEP - 1e-9).toInt() * STEP)
+		return clamp(new, max)
+	}
 
 	/** The rate for the next stream, and why ("" = unchanged). */
 	fun afterStream(current: Int, max: Int, playedS: Double, unrepaired: Long, drops: Int): Pair<Int, String>

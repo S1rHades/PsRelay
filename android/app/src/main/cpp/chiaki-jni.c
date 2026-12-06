@@ -717,14 +717,14 @@ JNIEXPORT void JNICALL JNI_FCN(sessionSetRecovery)(JNIEnv *env, jobject obj, jlo
 JNIEXPORT jlongArray JNICALL JNI_FCN(sessionCounters)(JNIEnv *env, jobject obj, jlong ptr)
 {
 	AndroidChiakiSession *session = (AndroidChiakiSession *)ptr;
-	int64_t c[3] = { 0, 0, 0 };
+	int64_t c[4] = { 0, 0, 0, 0 };
 	if(session)
 		android_chiaki_video_decoder_counters(&session->video_decoder, c);
-	jlongArray r = E->NewLongArray(env, 3);
+	jlongArray r = E->NewLongArray(env, 4);
 	if(!r)
 		return NULL;
-	jlong v[3] = { (jlong)c[0], (jlong)c[1], (jlong)c[2] };
-	E->SetLongArrayRegion(env, r, 0, 3, v);
+	jlong v[4] = { (jlong)c[0], (jlong)c[1], (jlong)c[2], (jlong)c[3] };
+	E->SetLongArrayRegion(env, r, 0, 4, v);
 	return r;
 }
 

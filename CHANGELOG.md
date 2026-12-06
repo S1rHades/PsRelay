@@ -1,5 +1,38 @@
 # Changelog
 
+## v1.71
+
+Fixes for the first v1.70 test on a PS5 (6 Dec, through PSN at about 92 ms), where the stream lagged badly, froze and reconnected twice, then gave up.
+
+**Keyframes when loss comes and goes**
+- At 14:17 Wi-Fi loss came on and off for about 15 s. Each clean frame between damaged ones ended the damage, so it never lasted the 1 s PSRelay waits mid-loss, and **no keyframe was ever asked for** while fps fell from 30 to 11.
+- Damage and loss less than 1 s apart now count as one stretch. Once a stretch has lasted 1 s and at least a third of its frames were damaged, PSRelay asks for a keyframe, then again after 1 s, then every 1.5 s. A keyframe, or a clean second, ends the stretch.
+
+**Keyframes, not a reconnect, when every frame fails**
+- When FEC can't rebuild a frame, or its reference is missing, it never reaches the decoder. At 14:17 (15% loss) and 14:19 (about 75%) every frame failed, so nothing asked for a keyframe, and the freeze check read "no video arriving" and reconnected after 6 s, while the PS5 was still sending a frame every 33 ms. A reconnect through PSN costs about a minute.
+- PSRelay now counts every frame the PS5 starts sending, whole or not. Once no frame has reached the decoder for 1 s while frames keep coming, it asks for a keyframe, then after 1 s, then every 1.5 s, without waiting for a frame to carry the request. While frames keep coming, the freeze check asks for keyframes for up to 15 s before it reconnects. A link that is really down still reconnects after 6 s.
+- STATS lines now show `idr_asked` (keyframe requests sent) and `frames_seen`.
+
+**Loss is reported a little sooner**
+- Lasting loss used to need 5 reports with loss in a row, so one clean 200 ms report started the count again. At 14:17, 38 reports with loss were held back over about 10 s. Now 5 of the last 6 count (10 of the last 12 while the PS5 is below 90% of the asked rate). A short blip is still held back, and both bitrate floors stay.
+- Reporting sooner than that would cut the rate on everyday 1 s Wi-Fi bursts down to the 30% floor in the replay, so it doesn't.
+
+**Auto bitrate reconnects near what the stream carried**
+- After a drop, the reconnect now asks for the stream's busiest 5 s in the last two minutes plus 25%, rounded up to 5 Mbps, when that's lower than one step down. It never goes below 15 Mbps. On 6 Dec a 40 Mbps stream that carried 9 to 16 Mbps reconnected at 35, then at 30. It would now reconnect at 25.
+
+**Reconnects through PSN wait longer after a failed attempt**
+- At 14:19 a reconnect failed at PSN registration (the PS5 sent an Ack where PSRelay expected its reply). The next try started 8 s later, the PS5 never answered its hole punch, and the stream gave up. Back-to-back PSN sessions seem to leave the PS5 unable to answer for a while.
+- After a drop, reconnect attempts that fail before the picture now have their own allowance (3, or your Auto-reconnect setting if higher), and through PSN they wait 15, 30, then 45 s. Drops still count against the usual limit.
+- The registration hiccup itself isn't fixed inside libchiaki yet. It's now retried after a longer wait.
+
+**8 MB network receive buffer**, as PXPlay uses, up from 2 MB.
+
+**Android TV** gets the same keyframe rules (shared code), the same loss reporting (shared libchiaki patch), the measured-rate reconnect and the longer PSN waits.
+
+**Burst-loss replay** has two new scenarios modelled on the 6 Dec log: `spiral_1417` (on-and-off loss growing to about 15%, 30 fps, 1 FEC packet per frame) and `cliff_1419` (75% loss at once for 10 s). With v1.70's code the spiral got no keyframe and the cliff reconnected after 6 s. Now the spiral gets 4 to 13 keyframes and the cliff heals without a reconnect.
+
+**Not tried on real hardware.** The tests and the replay cover these rules. The real PS5 test is next.
+
 ## v1.70
 
 **Keyframes come sooner in a long loss burst**

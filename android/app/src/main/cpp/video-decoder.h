@@ -38,7 +38,7 @@ typedef struct android_chiaki_video_decoder_t
 ChiakiErrorCode android_chiaki_video_decoder_init(AndroidChiakiVideoDecoder *decoder, ChiakiLog *log, int32_t target_width, int32_t target_height, int32_t fps, ChiakiCodec codec);
 /** 0 off, 1 smart, 2 strong (Settings → Recovery, as on Windows). */
 void android_chiaki_video_decoder_set_recovery(AndroidChiakiVideoDecoder *decoder, int level);
-void android_chiaki_video_decoder_counters(AndroidChiakiVideoDecoder *decoder, int64_t out[3]);
+void android_chiaki_video_decoder_counters(AndroidChiakiVideoDecoder *decoder, int64_t out[4]); // fec failures, lost, shown, peak kbps (2 min)
 void android_chiaki_video_decoder_fini(AndroidChiakiVideoDecoder *decoder);
 void android_chiaki_video_decoder_set_surface(AndroidChiakiVideoDecoder *decoder, JNIEnv *env, jobject surface);
 bool android_chiaki_video_decoder_video_sample(uint8_t *buf, size_t buf_size, int32_t frames_lost, bool frame_recovered, void *user);

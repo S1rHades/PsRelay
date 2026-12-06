@@ -34,7 +34,7 @@ class PsrApi(private val home: HomeActivity)
 {
 	/** How a stream screen ended (StreamActivity's result). */
 	data class StreamEnd(val played: Boolean, val reason: String?, val playedS: Double = 0.0, val unrepaired: Long = 0,
-		val drop: Boolean = false, val reconnect: Boolean = false)
+		val drop: Boolean = false, val reconnect: Boolean = false, val measuredMbps: Double = 0.0)
 
 	companion object
 	{
@@ -44,6 +44,8 @@ class PsrApi(private val home: HomeActivity)
 		const val SESSION_KEY_SIZE = 0x10 // CHIAKI_SESSION_AUTH_SIZE and the morning key
 		private val ROUTES = setOf("auto", "home", "psn")
 		private const val PSN_SETTLE_MS = 4000L // let the PS5 close the old PSN session first (as on Windows)
+		private const val CONNECT_RETRIES = 3 // failed reconnect attempts in a row after a drop, at least (as on Windows)
+		private const val PSN_CONNECT_RETRY_MS = 15000L // through PSN: 15, 30, 45 s after each one
 
 
 		/** Saved settings over the defaults, section by section (as AppConfig.load does). */
@@ -482,9 +484,10 @@ class PsrApi(private val home: HomeActivity)
 		val key = AutoBitrate.learnedKey(sessAway)
 		val cur = autoMbps[key] ?: return
 		if(!auto) return
-		val new = AutoBitrate.afterDrop(cur, max)
+		val measured = sessMeasuredMbps
+		val new = AutoBitrate.afterDrop(cur, max, measured)
 		if(new != cur)
-			learn(key, new, "the stream dropped at $cur Mbps: reconnecting at $new Mbps")
+			learn(key, new, "the stream dropped at $cur Mbps" + (if(measured > 0) " (it carried at most ${"%.1f".format(measured)} Mbps)" else "") + ": reconnecting at $new Mbps")
 	}
 
 	private fun autoAfterStream()
@@ -503,6 +506,8 @@ class PsrApi(private val home: HomeActivity)
 	@Volatile private var retryNow = false
 	private var sessPlayedS = 0.0
 	private var sessUnrepaired = 0L
+	private var sessMeasuredMbps = 0.0 // the last stream's busiest 5 s in its last 2 minutes (auto bitrate)
+	private var connectFails = 0 // reconnect attempts in a row after a drop that never played (v1.71)
 	private var sessDrops = 0
 	private var attempt = 0
 	private var lastDrop = true
@@ -519,6 +524,26 @@ class PsrApi(private val home: HomeActivity)
 		val now = android.os.SystemClock.elapsedRealtime()
 		lastDrop = drop
 		var delayMs = 0L
+		if(drop && !played && max > 0 && faultTimes.isNotEmpty())
+		{
+			// v1.71, as on Windows (core/watchdog.py, CONNECT_RETRIES): a
+			// reconnect attempt after a drop that failed before the picture
+			// (PSN registration, no answer to the hole punch) has its own
+			// allowance, and through PSN waits 15, 30, 45 s: back-to-back PSN
+			// sessions left the PS5 unable to answer (6 Dec).
+			connectFails++
+			if(connectFails > maxOf(CONNECT_RETRIES, max))
+				return endSession(reason = "$reason. Gave up after $connectFails tries to reconnect.")
+			attempt = faultTimes.size + connectFails
+			delayMs = minOf(8000L, 1000L shl (connectFails - 1))
+			if(sessAway)
+				delayMs = maxOf(delayMs, PSN_CONNECT_RETRY_MS * connectFails)
+			Log.i(TAG, "Reconnecting in ${delayMs / 1000.0} s: $reason")
+			watchdog("recovering", reason, attempt, delayMs / 1000.0, manual = false)
+			return reconnectAfter(delayMs)
+		}
+		if(played)
+			connectFails = 0
 		if(drop)
 		{
 			faultTimes.removeAll { now - it >= windowMs }
@@ -539,6 +564,11 @@ class PsrApi(private val home: HomeActivity)
 			delayMs = maxOf(delayMs, PSN_SETTLE_MS * maxOf(1, attempt)) // 4, 8, 12 s, as on Windows
 		Log.i(TAG, "Reconnecting in ${delayMs / 1000.0} s: $reason")
 		watchdog("recovering", if(drop) reason else "Reconnecting as you asked", attempt, delayMs / 1000.0, manual = !drop)
+		reconnectAfter(delayMs)
+	}
+
+	private fun reconnectAfter(delayMs: Long)
+	{
 		connecting = true
 		retryNow = false
 		val index = sessIndex
@@ -701,6 +731,7 @@ class PsrApi(private val home: HomeActivity)
 			sessActive = true
 			sessPlayedS += end.playedS
 			sessUnrepaired += end.unrepaired
+			sessMeasuredMbps = end.measuredMbps
 		}
 		// A drop or Reconnect, or a reconnect attempt that never played.
 		if(sessActive && !cancelled && (end.reconnect || (!end.played && end.reason != null)))
