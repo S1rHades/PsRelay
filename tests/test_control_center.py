@@ -64,13 +64,13 @@ def test_circle_while_adjusting_only_leaves_adjust_mode(harness):
 
 def test_options_closes_and_end_stream_asks_first(harness):
     assert keys(harness, "options")[0]["what"] == "2"
-    s = keys(harness, "right right right right right right cross cross")
-    assert s[-2]["focus"] == "10" and s[-2]["what"] == "1" and s[-2]["end_armed"] == "1"  # "Press again"
+    s = keys(harness, "right right right right right right right cross cross")
+    assert s[-2]["focus"] == "11" and s[-2]["what"] == "1" and s[-2]["end_armed"] == "1"  # "Press again"
     assert s[-1]["what"] == "4"                                                           # ends
 
 
 def test_anything_else_cancels_end_stream(harness):
-    end = "right " * 6
+    end = "right " * 7
     s = keys(harness, end + "cross circle")
     assert s[-1]["what"] == "1" and s[-1]["end_armed"] == "0"   # Circle only cancels; the menu stays
     s = keys(harness, end + "cross left right cross")
@@ -106,7 +106,7 @@ def texts(items):
 def test_captions_say_what_to_do(harness):
     t = texts(layout(harness, 1920, 1200, focus=2, pending=1))
     assert t.count("Reconnect to apply") == 1 and "Picture \u00b7 next reconnect" in t
-    t = texts(layout(harness, 1920, 1200, focus=10, end_armed=1))
+    t = texts(layout(harness, 1920, 1200, focus=11, end_armed=1))
     assert "Press again" in t and "End stream" in t and "Cancel" in t   # label, and the Cross hint
     assert "Overlay \u00b7 Top" in texts(layout(harness, 1920, 1200, focus=4))
 
@@ -124,10 +124,23 @@ def test_bigger_text_doesnt_collide(harness):
     neighbours, estimating 0.56 em per character."""
     items = layout(harness, 1920, 1200, focus=8)
     labels = [d for d in items if d.get("kind") == 2 and abs(d["y"] - 1036) < 4]
-    assert len(labels) == 7
+    assert len(labels) == 8
     spans = sorted((d["x"] - len(d["text"]) * d["size"] * 0.28, d["x"] + len(d["text"]) * d["size"] * 0.28) for d in labels)
     for a, b in zip(spans, spans[1:]):
         assert a[1] < b[0], (a, b)
+
+
+def test_mic_button_sits_before_end_stream(harness):
+    # Right from Full screen: Mic, then End stream. Cross on Mic asks the
+    # engine (what=5); the engine shows the result when the mic is open.
+    s = keys(harness, "right right right right right right cross")
+    assert s[5]["focus"] == "10" and s[6]["what"] == "5" and s[6]["item"] == "10"
+    t = texts(layout(harness, 1920, 1200, focus=10))
+    assert "Mic \u00b7 Muted" in t
+    assert click(harness, 1920, 1200, 1094, 968)["what"] == "5"
+    # Up from Mic: the nearest card (FSR); down from FSR stays on Full screen.
+    s = keys(harness, "right right right right right right up down")
+    assert s[-2]["focus"] == "1" and s[-1]["focus"] == "9"
 
 
 def test_values_stay_in_range(harness):
@@ -151,9 +164,9 @@ def test_mouse_click_outside_closes_inside_acts(harness):
     assert plus["what"] == "5" and plus["bitrate"] == "35"
     vol = click(harness, 1920, 1200, 594 + 222 * 0.8, 829)          # 80% along the volume bar
     assert vol["volume"] == "80"
-    end = click(harness, 1920, 1200, 1133, 968)                     # End stream: asks first
+    end = click(harness, 1920, 1200, 1279, 968)                     # End stream: asks first
     assert end["what"] == "1" and end["end_armed"] == "1"
-    assert subprocess.run([harness, "click", "1920", "1200", "1133", "968", "twice"], capture_output=True,
+    assert subprocess.run([harness, "click", "1920", "1200", "1279", "968", "twice"], capture_output=True,
                           text=True, check=True).stdout.startswith("what=4")
 
 

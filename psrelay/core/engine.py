@@ -76,13 +76,21 @@ def _stream_lines(s: StreamSettings) -> dict:
         "fit": s.fit,
         "upscale_to": {"screen": 0, "1440": 1440, "2160": 2160}[s.upscale_to],
         "color": s.color,
+        "hdr": s.hdr,
         "hide_broken": int(s.hide_broken),
         "recovery": {"off": 0, "smart": 1, "strong": 2}[s.recovery],
         "present": s.present,
         "boost": int(s.boost),
+        "dualsense": int(s.dualsense),
+        "motion": int(s.motion),
+        "mic": int(s.mic),
+        "mic_start": int(s.mic_start),
+        "mic_device": s.mic_device,
         "volume": s.volume,
+        "latency_test": int(s.latency_test),
         "exp_launch_rtt_ms": s.exp_launch_rtt_ms,
         "exp_start_bitrate": int(s.exp_start_bitrate),
+        "exp_bitrate_nudge": int(s.exp_bitrate_nudge),
     }
 
 

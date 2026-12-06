@@ -6,7 +6,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 ICONS = {"play": "▶", "refresh": "↻", "stats": "☰", "wifi": "≈", "shield": "◐", "fullscreen": "⛶",
          "power": "⏻", "volume": "♪", "mute": "×", "sharp": "◆", "plus": "+", "minus": "−",
-         "prev": "‹", "next": "›", "menu": "≡", "lr": "↔", "cross": "✕", "circle": "○"}
+         "prev": "‹", "next": "›", "menu": "≡", "lr": "↔", "cross": "✕", "circle": "○", "mic": "◉"}
 FONT = "/usr/share/fonts/opentype/inter/Inter-Regular.otf"
 BOLD = "/usr/share/fonts/opentype/inter/Inter-SemiBold.otf"
 SYM = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"

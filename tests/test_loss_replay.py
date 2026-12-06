@@ -203,4 +203,37 @@ def test_report_writes_markdown_and_json(tmp_path):
     md, js = tmp_path / "r.md", tmp_path / "r.json"
     assert lr.main(["--markdown", str(md), "--json", str(js), "--seeds", "1"]) == 0
     assert "| wifi_bursts |" in md.read_text()
-    assert set(json.loads(js.read_text())) == {l for l, _ in lr.RUNS}
+    assert set(json.loads(js.read_text())) == {l for l, _ in lr.RUNS} | {"climb: " + c[0] for c in lr.CLIMB_RUNS}
+    assert "## Climb-back after a loss episode" in md.read_text()
+
+
+# ---- v1.71: climb-back after a loss episode (auto refresh on both platforms)
+
+def climb(sim, label):
+    _, args, refresh, quiet_at = next(r for r in lr.CLIMB_RUNS if r[0].startswith(label))
+    return [lr.climb_back(sim, args, s, refresh, quiet_at) for s in SEEDS]
+
+
+def test_cut_then_clean_holds_the_target_back_when_the_ps5_never_climbs(sim):
+    for r in climb(sim, "no climb, no refresh"):
+        assert r["restored_share"] == 0 and r["held_low_s"] > 800
+        # the hard floor keeps it at or above 30% of the asked bitrate, but under the
+        # refresh's 60%
+        assert 0.3 * 38.8 <= r["low_target_mbps"] < 0.6 * 38.8
+
+
+def test_auto_refresh_restores_within_ten_minutes_in_steady_play(sim):
+    for r in climb(sim, "no climb + auto refresh, steady play"):
+        assert r["restored_share"] == 1 and r["held_low_s"] <= 600 + lr.REFRESH_COST_S + 5
+
+
+def test_auto_refresh_takes_a_quiet_moment_after_two_clean_minutes(sim):
+    for r in climb(sim, "no climb + auto refresh, a menu"):
+        assert r["restored_share"] == 1 and 120 <= r["held_low_s"] <= 140
+
+
+def test_timeline_samples_every_5_s(sim):
+    r = lr.run(sim, ["scenario=cut_then_clean", "timeline=1", "climb=0"], 1)
+    tl = r["timeline"]
+    assert [s[0] for s in tl[:3]] == [5, 10, 15] and len(tl) == 191
+    assert all(b[3] >= a[3] for a, b in zip(tl, tl[1:]))  # loss reports only add up

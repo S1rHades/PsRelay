@@ -3,262 +3,324 @@
 <h1 align="center">PSRelay</h1>
 
 <p align="center">
-  <b>A low-latency PS5 Remote Play client for Windows, controlled entirely with a DualSense.</b><br>
-  PSRelay is a stability-first shell around <a href="https://github.com/streetpea/chiaki-ng">chiaki-ng</a>, with an interface modelled on the PS5 system menu.
+  <b>A PS5 Remote Play client for Windows and Android TV, driven entirely with a controller.</b><br>
+  PSRelay has its own streaming engine, built on libchiaki (from <a href="https://github.com/streetpea/chiaki-ng">chiaki-ng</a>), FFmpeg Vulkan Video, libplacebo and SDL, behind an interface modelled on the PS5 system menu.
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/consoles.png" width="80%" alt="PSRelay's Consoles screen: a row of console cards, the focused one with a glowing white ring, its name in large type, and a white Connect button">
+  <img src="docs/screenshots/home.png" width="80%" alt="PSRelay's home screen: a row of console cards with the focused one ringed in white, the console's name in large type with its address, resolution, bitrate and codec below, a white Connect button, and controller prompts along the bottom">
 </p>
 
 > [!IMPORTANT]
-> **Status: pre-release (v1.0 candidate).** The watchdog, settings writer and UI are built and covered by automated tests, but PSRelay has **not yet been tested against a real PS5**. See [Verification status](#verification-status) for what still needs checking on real hardware.
+> **Status: an active personal project.** The Windows app streams from a real PS5 at home and through PSN, and every release is built and checked automatically (see [How releases are checked](#how-releases-are-checked)). Many recent changes have only been checked by those tests and simulations, and the [changelog](CHANGELOG.md) says so for each release. The Android TV app is newer and is still being verified on real hardware.
 
 ---
 
-## Why PSRelay?
+## Contents
 
-Remote Play clients usually stutter for one of three reasons:
+- [What it is](#what-it-is)
+- [Platforms](#platforms)
+- [Features](#features)
+- [Installing](#installing)
+- [Adding a console (pairing)](#adding-a-console-pairing)
+- [Controls](#controls)
+- [Settings](#settings)
+- [Troubleshooting](#troubleshooting)
+- [Architecture](#architecture)
+- [Building from source](#building-from-source)
+- [How releases are checked](#how-releases-are-checked)
+- [Coming next](#coming-next)
+- [Credits and licenses](#credits-and-licenses)
 
-1. **Frame-pacing stalls from the app shell itself.** PSRelay uses the system WebView2 through pywebview, not a bundled Chromium. Its menu window is hidden and every animation is paused while a stream runs, so the video pipeline has the GPU to itself.
-2. **Software decoding.** PSRelay defaults to D3D11VA hardware decoding with HEVC.
-3. **Silent drop-outs that never recover.** A background watchdog notices when video stops arriving, the process crashes, or the stream window freezes, and restarts the stream cleanly without blocking the UI.
+## What it is
 
-The streaming itself (the Sony Remote Play protocol, decoding and rendering) is done by **chiaki-ng**, which is mature and well tuned. PSRelay does not reimplement it. It configures chiaki-ng, launches it, watches it, and gives you a controller-first front end.
+PSRelay lets you play your PS5 on a Windows PC or an Android TV box, at home or away through PSN. You pick a console, press Cross, and play. Everything, including pairing, settings and the in-stream menu, works from the controller.
+
+Under the hood there are two parts:
+
+- **The streaming engine** (`engine/psrelay_engine.c`) is a native C program. It speaks Sony's Remote Play protocol through **libchiaki**, the protocol library inside chiaki-ng, with PSRelay's own patches. It decodes video on the graphics card with **FFmpeg's Vulkan Video** decoder, draws it with **libplacebo** (including AMD's FSR 1.0 upscaler and sharpener), and handles sound and controllers with **SDL**.
+- **The app** (`psrelay/`, Python) is the menu, the PSN sign-in, pairing, settings, updates and a watchdog that reconnects a dropped stream. It isn't involved while frames are on screen: its window is hidden and its animations stop during a stream.
+
+**chiaki-ng isn't used for streaming.** A copy ships inside the Windows release (`PSRelay/chiaki-ng/`) as a fallback pairing window. You never install it separately.
+
+## Platforms
+
+| | Windows | Android TV |
+|---|---|---|
+| Download | `PSRelay-v1.X-win64.zip` | `PSRelay-v1.X-androidtv.apk` |
+| OS | Windows 10 (21H2 or later) or 11, 64-bit | Android 7.0 or later (developed for the NVIDIA Shield) |
+| Video decoding | Vulkan Video on the graphics card, software as a fallback | Android's hardware decoder (MediaCodec) |
+| Picture | libplacebo: FSR 1.0, Lanczos, colour options | FSR 1.0 (the same shaders) or the TV box's own scaler |
+| In-stream menu | Control Center (hold Options) | Stream menu (hold Options, or Back) |
+| Status | Streams from a real PS5 at home and through PSN | Builds, tests and emulator start-up checked in CI; real-hardware testing in progress |
+
+The Android TV app started from chiaki-ng's Android app. It now has PSRelay's own home screen, pairing flow and settings, and runs the same patched libchiaki and the same frame-recovery code as Windows.
+
+## Features
+
+**Streaming**
+- PSRelay's own engine: libchiaki for the protocol, FFmpeg Vulkan Video decoding straight into the swapchain with no extra copy, and libplacebo for drawing. Video is decoded on its own thread, so a slow decode never blocks the packets arriving.
+- 720p or 1080p, at 30 or 60 fps, with H.264, HEVC or HEVC HDR. At home you can also ask the PS5 itself for 1440p or 4K.
+- **FSR 1.0** (AMD's EASU upscaler and RCAS sharpener) can upscale to your screen, 2K or 4K. It steps down by itself if the graphics chip can't keep up. "Picture fit: Stretch" uses Lanczos plus RCAS instead.
+- **Lowest lag** mode shows each frame the moment it's decoded, and may tear. Off, frames are paced to the display.
+- **HDR10 output (Windows).** An HEVC HDR stream goes out as true HDR10 when Windows has HDR on for that screen, tone mapped to its peak brightness. On an SDR screen, or with *HDR output* set to Off, it's tone mapped to SDR. Android TV tells the TV's decoder the stream is HDR10.
+
+**Staying connected on a bad network**
+- **Smart frame recovery.** After a lost frame, the last good picture stays up instead of a smear, for at most 1/4 s (1/2 s on Strong). If the damage lasts, PSRelay asks the PS5 for a fresh keyframe, at most every 2.5 s, and keeps asking while it lasts.
+- **Auto bitrate.** PSRelay learns the highest bitrate your connection holds, per console, at home and through PSN. It never goes above your setting, or below 15 Mbps.
+- **A bitrate floor during a stream.** Once another cut would take the PS5 below 30% of the rate you asked for, PSRelay stops reporting loss, so bursty Wi-Fi can't drag the stream down to a few Mbps. Short blips are repaired without being reported as congestion.
+- **Automatic refresh (Windows and Android TV).** If the PS5's bitrate stays low on a clean network for 2 minutes, PSRelay starts a fresh session at a quiet moment, at most 3 times per stream.
+- **Short blackouts are ridden out.** If nothing at all arrives from the PS5, the session is kept for up to 20 s before reconnecting, and a keyframe is asked for as soon as packets return.
+- **Watchdog.** A frozen picture with video still arriving gets keyframe requests first, and the stream reconnects only if they don't help. No video at all, or a crashed engine, means a reconnect with a growing wait between tries. PSRelay gives up after 3 tries in 2 minutes and tells you why.
+- **Wi-Fi mode (Windows).** While you stream, Windows' background Wi-Fi scans are paused and the adapter goes into media-streaming mode. Both are undone when the stream ends.
+
+**Playing from anywhere**
+- **PSN sign-in on Sony's own page.** PSRelay never sees your password. Your sign-in is stored encrypted: Windows DPAPI on the PC, the Android Keystore on the TV.
+- **Connecting through PSN**, including waking a PS5 from rest mode. Consoles on your PSN account can be added without a code.
+
+**Controller-first interface**
+- A PS5-style home screen and a full-page Settings, with D-pad and stick navigation and an on-screen keyboard.
+- Button prompts follow the controller in your hand: DualSense, DualShock 4, Xbox, Switch Pro or a generic pad.
+- Button remapping, applied inside the engine so it adds no delay.
+- Rumble works. The touchpad is passed through (as a click and as touch on a DualSense or DualShock 4).
+- **DualSense features (Windows).** With a DualSense connected when the stream starts, the game's haptics, adaptive triggers and light bar come through. Haptics play best over USB; over Bluetooth they become rumble. Other controllers keep plain rumble.
+- **Motion controls (Windows).** The gyro and accelerometer of a DualSense, DualShock 4 or Switch Pro Controller go to the PS5.
+- **Microphone (Windows).** Voice chat to the PS5 from a DualSense's own mic (over USB) or Windows' default microphone. Every stream starts muted, like a PS5: unmute with the DualSense's mic button or in the Control Center.
+
+**Tools**
+- **Recommended settings for this PC** checks your graphics chip, processor and link to the console (cable or Wi-Fi, band, signal, ping, jitter, loss). It suggests settings, and changes nothing until you choose to.
+- **Performance overlay** and an **end-of-stream summary** (Windows), with where each frame's time goes (network, decode, display).
+- **Latency test (Windows, off by default).** A marker lights while you hold a button, PSRelay times each press until the PS5's answer is on screen, and per-frame timings are saved with the logs. See [docs/latency-test.md](docs/latency-test.md).
+- **Diagnostics report:** one text file with versions, PC and network details, settings, recent streams and logs. Keys, tokens and account IDs are removed.
+- **Built-in updates.** Updates are checked against a SHA-256 checksum and swapped in place, with automatic rollback if anything fails.
+
+**Not supported yet on Android TV:** DualSense haptics and adaptive triggers, motion controls and the microphone.
+
+**Not tried on a real PS5 yet:** HDR10 output, DualSense features, motion controls, the microphone, the latency test and the Android TV auto refresh. Each is new in v1.73 and checked only by CI tests.
+
+## Installing
+
+### Windows
+
+1. Download `PSRelay-v1.X-win64.zip` from [Releases](../../releases).
+2. Right-click it and choose **Extract All…**. Pick a folder your account can write to, such as `Documents\PSRelay`. Avoid `Program Files`, because the updater can't write there.
+3. Open the extracted `PSRelay` folder and run `PSRelay.exe`.
+
+> [!WARNING]
+> Don't run `PSRelay.exe` from inside the zip. Windows copies out only the `.exe`, not the `_internal` folder next to it, and you get **"Failed to load Python DLL … python312.dll"**. Extract first.
+
+**You'll need:**
+- WebView2, which comes with Windows 11. On Windows 10, get the [Evergreen installer](https://developer.microsoft.com/microsoft-edge/webview2/) if PSRelay asks for it.
+- A graphics card with a current Vulkan driver. Hardware decoding uses Vulkan Video, which recent NVIDIA, AMD and Intel drivers support. Software decoding is there as a last resort.
+- A controller over USB or Bluetooth. A keyboard works too.
+- Ideally, the PS5 on a cable and the PC on a cable or 5 GHz Wi-Fi.
+
+Your consoles and settings live in `%APPDATA%\PSRelay`, outside the app folder, so updates never touch them.
+
+### Android TV
+
+1. Download `PSRelay-v1.X-androidtv.apk` from [Releases](../../releases).
+2. Install it with the Downloader app, or with `adb install PSRelay-v1.X-androidtv.apk`.
+3. Later versions are offered inside the app, under **Settings → System → Software update**. Android asks once to let PSRelay install them.
+
+### Updating
+
+PSRelay checks for a new release a few seconds after it starts. To install it, go to **Settings → System → Software update**. Updating is disabled while you're streaming.
+
+## Adding a console (pairing)
+
+On the home screen, choose **Add Console** and follow the steps:
+
+1. **Sign in to PSN** on Sony's sign-in page. This fills in your account ID, which pairing needs.
+2. **Choose your PS5.** PSRelay lists the consoles it finds on your network, plus the ones on your PSN account. You can also type an IP address (on the PS5: *Settings → Network → Connection Status*).
+3. **Enter the code.** On the PS5, go to *Settings → System → Remote Play → Link Device* and type the 8-digit code into PSRelay. The PS5 has to be on, not in rest mode.
+
+That's it. Once you're signed in, PSRelay pairs the console itself, using a port of chiaki-ng's pairing code that is tested byte for byte against chiaki-ng's C code. If you skip the PSN sign-in, chiaki-ng's pairing window opens for the last step.
+
+**Consoles on your PSN account** can be added from anywhere, without a code. They connect through PSN. A console paired at home also connects through PSN when it doesn't answer on the local network.
+
+## Controls
+
+Buttons work by position, so "Cross" means the bottom face button on any pad (A on Xbox, B on Switch).
+
+| Button | Home screen and menus | During a stream |
+|---|---|---|
+| D-pad / left stick | Move focus (hold to repeat) | Goes to the PS5 |
+| ✕ Cross | Confirm | Goes to the PS5 |
+| ○ Circle | Back | Goes to the PS5 |
+| △ Triangle | Move focus to the Settings gear (then Cross opens it) | Goes to the PS5 |
+| □ Square | Open the focused console's menu | Goes to the PS5 |
+| Options (Start) | Switch full screen (Windows) | Short press goes to the PS5. **Hold about 0.6 s** for the Control Center (Windows) or the stream menu (Android TV) |
+| PS | – | PS5 home, as usual |
+
+On a keyboard, the arrow keys move, Enter confirms, and Esc or Backspace goes back. F11 switches full screen.
+
+The **Control Center** (Windows) has Resume, Reconnect, bitrate and quality for the next reconnect, the performance strip, and Disconnect. Ending a stream takes a second press, so it can't happen by accident.
+
+## Settings
+
+Settings is a full page, with categories on the left:
+
+| Category | What's there |
+|---|---|
+| **Streaming** | Recommended settings for this PC, resolution, frame rate, bitrate, auto bitrate, codec, upscaling and FSR, picture fit and colour, lowest lag, recovery, overlay, volume, HDR output, DualSense features, motion controls, microphone. Frame pacing, thread priority and the latency test are under *More streaming options* |
+| **Network & Recovery** | Looking for consoles on the network, Wi-Fi mode, video decoder, network MTU, stall detection, connection timeout, auto-reconnect attempts |
+| **Controls** | Button mapping |
+| **Consoles & Pairing** | Your consoles, your PlayStation account, the pairing helper |
+| **Appearance** | Accent colour and background |
+| **System** | Diagnostics report, software update, restore defaults |
+
+The defaults are 1080p, 60 fps, HEVC, 30 Mbps, auto bitrate on, and FSR 1.0 on Windows. The Android TV app shows only the settings that apply there.
+
+## Troubleshooting
+
+Start with **Settings → Streaming → Recommended settings for this PC**, and change one thing at a time.
+
+| Symptom | Try |
+|---|---|
+| Blocky or smeared picture in fast motion | Raise the bitrate in 5 Mbps steps, or try 30 fps (each frame gets twice the data) |
+| The picture breaks up or freezes on Wi-Fi | Lower the bitrate, use 5 GHz, turn on **Wi-Fi mode**, and put the PS5 on a cable if you can |
+| The picture looks soft | Use **Picture fit: Fit** on a 16:10 screen, and keep **FSR 1.0** on |
+| Input feels late | Turn on **Lowest lag** (it may tear) and check the round trip in the overlay |
+| Black screen or decoder errors | Update your graphics driver. As a last resort, set **Video decoder** to Software |
+| The stream never starts through a VPN or some routers | Set **Network MTU** to 1450. Needs admin, and resets when you restart |
+| Connecting through PSN from rest mode takes a while | That's normal. A waking PS5 can take a minute or two to join |
+| PSRelay won't start after extracting | Make sure the whole `PSRelay` folder was extracted, not just the `.exe` |
+
+If something still goes wrong, create a **Diagnostics report** (Settings → System). It's saved to your Desktop and copied, ready to attach to an [issue](../../issues). Logs are in `%APPDATA%\PSRelay\logs\` and are kept for 14 days, up to 200 MB in total.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-  subgraph PSRelay["PSRelay (Python)"]
+  subgraph APP["PSRelay app (Python)"]
     UI["PS5-style UI<br/>pywebview + WebView2"]
-    GP["Gamepad thread<br/>SDL2 via pygame-ce"]
-    SS["StreamSession"]
-    WD["Watchdog<br/>2 Hz probes"]
-    NET["Latency monitor<br/>ICMP 1 Hz"]
+    PAIR["PSN sign-in<br/>+ pairing"]
+    SS["Stream session<br/>auto bitrate"]
+    WD["Watchdog<br/>reconnects"]
   end
-  CH["chiaki-ng<br/>stream + D3D11VA decode"]
+  subgraph ENG["psrelay-engine.exe (C)"]
+    LC["libchiaki (patched)<br/>Takion, FEC, congestion"]
+    DEC["FFmpeg<br/>Vulkan Video decode"]
+    PL["libplacebo<br/>FSR 1.0, present"]
+    SDL["SDL<br/>audio + controllers"]
+  end
   PS5[("PS5")]
-  REG[("chiaki-ng settings<br/>registry / ini")]
+  PSN[("PSN")]
 
   UI <--> SS
-  GP -- "nav, long-press PS" --> UI
-  SS -- "writes bitrate, res, fps, codec" --> REG
-  SS -- "launch: chiaki stream nickname host" --> CH
-  WD -- "adapter rx bytes, IsHungAppWindow, exit code" --> CH
-  WD -- "kill + relaunch" --> CH
-  CH <== "UDP video / input" ==> PS5
-  NET -. "ping / loss" .-> PS5
+  PAIR -. "sign-in, pairing" .-> PSN
+  SS -- "settings on stdin" --> ENG
+  ENG -- "stats, events" --> WD
+  WD -- "restart" --> ENG
+  LC <== "UDP video, audio, input" ==> PS5
+  LC -. "PSN connection" .-> PSN
+  LC --> DEC --> PL
+  SDL --> LC
 ```
 
-| Concern | How PSRelay handles it |
-|---|---|
-| Hardware decoding | Writes `hw_decoder=d3d11va` and the HEVC codec into chiaki-ng's settings before every launch |
-| Buffering | No extra queueing anywhere in PSRelay's path: chiaki-ng renders frames as they decode, and PSRelay never touches the video |
-| CPU contention | chiaki-ng runs at *Above normal* priority; PSRelay drops itself to *Below normal* while streaming |
-| UDP stall | Receive rate on the adapter that reaches the console below 300 kbps for 4 s means a stall: kill, back off (1 s, 2 s, 4 s…), relaunch |
-| Decoder hang | Stream window "Not responding" for 5 s: kill and relaunch |
-| Crash | Non-zero exit: relaunch. A clean exit (you quit) is never restarted |
-| Endless loops | Gives up after 3 recoveries in 2 minutes and tells you why |
-| Packet fragmentation | Optional per-adapter MTU (e.g. 1450), applied with `netsh … store=active` (reverts on reboot) |
+- **One process per stream.** The app starts the engine, passes its settings on stdin (never on the command line), and reads its stats and events. A crash in the engine never takes the menu down, and the watchdog can restart it cleanly.
+- **Network first.** Packets are received on their own thread and put into a queue, and a separate thread feeds the decoder. If decoding falls more than 1/4 s behind, the backlog is dropped and a keyframe is requested.
+- **libchiaki is patched at build time** by `scripts/patch_libchiaki.py`, on top of chiaki-ng v1.10.1. The patches cover the PSN connection (retries on fresh connections, IPv4), a larger socket receive buffer, live round-trip measurement, the loss-report filter and the bitrate floor.
+- **Shared code.** The frame-recovery decision and the loss handling are the same code on Windows and Android, and tests fail the build if they ever differ.
 
-## Features
+### Project layout
 
-- **Hardware decoding by default:** D3D11VA, HEVC, optional HEVC HDR
-- **Watchdog and auto-recovery** for stalls, hangs and crashes, with exponential backoff
-- **Stream tuning panel:** locked bitrate from 15 to 50 Mbps, 720p/1080p, 30/60 fps, codec, plus an *Advanced* drawer for decoder, MTU, timeouts and the chiaki-ng location
-- **Live telemetry** in the Control Center: received bitrate, ping, jitter, packet loss, link state, recoveries, controller battery
-- **PS5-style UI:** glass cards, focus glow, L1/R1 tabs, a status bar (ping, battery, clock, settings), and button prompts on every screen
-- **Never needs a mouse:** D-pad and left-stick spatial navigation, an on-screen keyboard, and Circle = Back / Cross = Confirm everywhere. A keyboard works too.
-- **Console discovery** on your LAN, with on/rest-mode status
-- **Forgiving input:** `192.168.001.020`, `http://ps5.local:9295/` and `1234 5678` are all accepted and cleaned up
+```
+engine/                 # the streaming engine (C): psrelay_engine.c, CMake build
+psrelay/
+├── core/               # no UI imports, testable headless
+│   ├── engine.py       # starts the engine and talks to it
+│   ├── runner.py       # stream session: connect steps, process launch
+│   ├── watchdog.py     # stall / crash / freeze detection and reconnects
+│   ├── autobitrate.py  # per-console bitrate learning
+│   ├── psn.py          # PSN sign-in
+│   ├── regist.py       # PS5 pairing (port of chiaki-ng's regist.c)
+│   ├── network.py      # console discovery, ping, MTU
+│   ├── updater.py      # checksummed in-place updates with rollback
+│   └── ...
+├── input/              # controller reading for the menus
+└── ui/                 # pywebview shell; web/ holds the HTML, CSS and JS
+android/                # the Android TV app (Kotlin + JNI)
+scripts/                # builds, self-tests, loss replay, libchiaki patches
+tests/                  # pytest
+```
 
-<p align="center">
-  <img src="docs/screenshots/stream.png" width="48%" alt="Stream tab: bitrate slider at 30 Mbps, resolution 720p/1080p, frame rate 30/60 and codec H.264/HEVC/HEVC HDR as segmented options">
-  <img src="docs/screenshots/advanced.png" width="48%" alt="Advanced drawer: video decoder D3D11VA, network MTU Auto, stall detection 4 s, connection timeout 25 s, auto-reconnect attempts 3 and chiaki-ng location">
-</p>
-<p align="center">
-  <img src="docs/screenshots/control-center.png" width="80%" alt="Control Center overlay: telemetry badges for bitrate, ping, jitter, loss, link state and battery above five tiles: Resume, Reconnect, Bitrate, Quality and Disconnect">
-</p>
+To work on the UI without Windows, open `psrelay/ui/web/index.html#mock` in a browser. The `#mock` suffix swaps in a fake backend.
 
-## Prerequisites
+## Building from source
 
-| | |
-|---|---|
-| OS | Windows 10 (21H2+) or Windows 11, 64-bit |
-| WebView2 runtime | Pre-installed on Windows 11; [Evergreen installer](https://developer.microsoft.com/microsoft-edge/webview2/) for Windows 10 |
-| chiaki-ng | Install from its [releases page](https://github.com/streetpea/chiaki-ng/releases), or drop a portable copy into `vendor/chiaki-ng/` |
-| GPU | Any DirectX 11 GPU with HEVC decode (NVIDIA GTX 950+, AMD RX 400+, Intel 6th gen+) |
-| Network | PS5 on wired Ethernet strongly recommended; PC on Ethernet or 5 GHz Wi-Fi |
-| Controller | DualSense (USB or Bluetooth). Other SDL-supported pads work too |
-
-## Installation
-
-### Option A: download a release
-
-1. Download `PSRelay-v1.X-win64.zip` from [Releases](../../releases).
-2. Right-click it and choose **Extract All…**. Extract to a folder you own, e.g. `Documents\PSRelay-app` (not `Program Files`, which the updater can't write to).
-3. Open the extracted `PSRelay` folder and run `PSRelay.exe`.
-
-> [!WARNING]
-> Don't run `PSRelay.exe` straight from inside the zip. Windows copies out only the `.exe`, not the `_internal` folder beside it, and you get **"Failed to load Python DLL … python312.dll"**. Extract first.
-
-### Option B: run from source
+**Run the app from source (Windows):**
 
 ```powershell
-git clone https://github.com/S1rHades/psrelay
-cd psrelay
+git clone https://github.com/S1rHades/PsRelay
+cd PsRelay
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 python -m psrelay
 ```
 
-### Updating
+**Build the engine** in an MSYS2 MINGW64 shell. It fetches chiaki-ng v1.10.1, applies PSRelay's libchiaki patches, and writes `dist/engine/`:
 
-PSRelay checks GitHub for a newer release each time it starts. When there is one, you'll see a notice. Open **Advanced → Software update → Install and Restart** and PSRelay will:
+```bash
+bash scripts/build_engine.sh
+```
 
-1. download the new zip and check it against its SHA-256 checksum,
-2. close, swap in the new version (keeping the old one as `PSRelay.old` until the next update),
-3. reopen. If anything fails, it rolls back to the old version automatically.
-
-Your consoles and settings live in `%APPDATA%\PSRelay`, outside the app folder, so updates never touch them. Updating is disabled during a stream. Keep the PSRelay folder somewhere your account can write to (e.g. `Documents\PSRelay`, not `Program Files`).
-
-> [!NOTE]
-> **While this repository is private**, GitHub only shows its releases to signed-in requests, so the updater needs a token once. On github.com go to *Settings → Developer settings → Fine-grained tokens → Generate new token*, select only the **PsRelay** repository, and grant **Contents: Read-only**. Copy it, then in PSRelay choose **Advanced → Update access → Paste Token**. It's stored encrypted with Windows DPAPI for your user account only. If the repository is made public, no token is needed.
-
-### Build the .exe yourself
+**Build the Windows app** (runs the tests first, then writes `dist\PSRelay\PSRelay.exe`):
 
 ```powershell
-.\scripts\build.ps1      # runs the tests, then builds dist\PSRelay\PSRelay.exe
+.\scripts\build.ps1
 ```
 
-It's a one-folder build on purpose: `--onefile` unpacks itself to a temp folder on every launch, which would cost the sub-400 ms startup.
+**Build the Android TV APK.** This needs JDK 17+, the Android SDK (platform 35), NDK 28.2.13676358 and CMake 3.22.1. Without signing variables it makes a debug build.
 
-## First run
-
-1. **Install chiaki-ng** if you haven't. PSRelay's **Add Console** screen detects that it's missing and opens its official download page for you.
-2. **Register your PS5 once, with PSN.** Choose **Add Console → Sign in with PSN**. chiaki-ng opens: choose *Register*, sign in to your PlayStation account there (that fills in your account ID), and enter the 8-digit PIN from the PS5 (*Settings → System → Remote Play → Link Device*). PSRelay notices the new registration by itself. **Register with PIN only** is still there if you'd rather enter the account ID yourself.
-3. Back in PSRelay, check the IP address (or use **Find on my network**) and select **Save Console**.
-4. Select the console card and press **✕** to connect.
-
-> **Why sign in through chiaki-ng?** Signing in to PSN needs Sony's private login credentials for its own Remote Play app. PSRelay doesn't copy those, so it hands off to chiaki-ng, which does the sign-in itself.
-
-> chiaki-ng handles the PIN registration itself; PSRelay doesn't reimplement Sony's pairing handshake.
-
-## Controller mapping
-
-PSRelay detects your controller (DualSense, DualShock 4, Xbox, Switch Pro or a generic pad) and shows matching button prompts. Buttons work by position, so "Cross" below means the bottom face button on any pad (A on Xbox, B on Switch).
-
-| Button | Menus | During a stream |
-|---|---|---|
-| D-pad / left stick | Move focus (hold to repeat) | Goes to the PS5 |
-| ✕ Cross | Confirm / select | Goes to the PS5 |
-| ○ Circle | Back / cancel / close | Goes to the PS5 |
-| △ Triangle | **Open / close Settings** (like the PS5 home screen) | Goes to the PS5 |
-| □ Square | Delete (on-screen keyboard) | Goes to the PS5 |
-| Options (≡) | Options for the focused console (connect, remove) | Goes to the PS5 |
-| **PS (tap)** | – | **PS5 home / menu**, as normal |
-| **PS (hold 0.6 s)** | – | **Open / close the PSRelay Control Center** |
-
-Keyboard equivalents: arrows move, Enter confirms, Esc/Backspace goes back, T is Triangle (Settings), S is Square, Tab is Options.
-
-> [!NOTE]
-> chiaki-ng forwards every controller input to the console, and PSRelay has no way to block one. When you hold PS to open the Control Center, the PS5 also sees that press. Hiding inputs from chiaki-ng would need a driver-level tool such as HidHide, or a change to chiaki-ng itself. That's on the [roadmap](#roadmap).
-
-## Stream tuning guide
-
-Everything lives under the **gear** (top right, or press △): **Streaming** first, then **Advanced** below it.
-
-The quickest start is **Settings → Check hardware & Wi-Fi**. It looks at your graphics card (can it decode HEVC in hardware?), your processor, and your link to the console (Ethernet or Wi-Fi, which band, signal, link speed, plus ping, jitter and loss over 10 test pings). It then shows **Current vs Recommended** for each setting with the reason, and you choose **Apply Recommended** or **Keep Current**. Nothing changes unless you apply it.
-
-To tune by hand, start from the defaults (1080p · 60 fps · HEVC · 30 Mbps · D3D11VA) and change one thing at a time.
-
-| Symptom | Try |
-|---|---|
-| Blocky or smeared picture during fast motion | Raise bitrate in steps of 5 Mbps (wired networks handle 40–50) |
-| Periodic freezes or drops on Wi-Fi | Lower bitrate to 15–20 Mbps; prefer 5 GHz; put the PS5 on Ethernet |
-| Stream never starts through a VPN or some routers | Set **MTU** to 1450 (Advanced). Needs admin; reverts on reboot |
-| Picture fine but input feels late | Check ping in the Control Center (aim for under 5 ms on a LAN); try 720p 60 |
-| Black screen / decoder errors | Set **Video decoder** to Auto, then Software, and update your GPU driver |
-| Reconnect loops | Increase **Connection timeout** (a console waking from rest can take 20–30 s) |
-
-**What the telemetry means**
-
-- **Bitrate:** receive rate on the network adapter that reaches the console. During a stream that is almost all video, but a big download on the same PC adds to it.
-- **Ping / Jitter / Loss:** ICMP echo to the console every second; median, spread and loss over the last 30 samples.
-- **Link:** watchdog state: Starting → Streaming, or Recovering → Failed.
-
-## Verification status
-
-| Area | Checked here | Needs your hardware |
-|---|---|---|
-| Watchdog: stall, crash, hang, backoff, give-up, user quit | ✅ unit tests (fake clock) and real-process tests (`tests/fake_chiaki.py`) | Thresholds on a real stream |
-| Stall signal | ✅ Detection and recovery logic, with real processes on Windows and Linux CI. The first CI run showed per-process I/O counters miss Winsock traffic, so PSRelay reads the adapter receive counter instead | That a real stream shows up on the adapter counter as expected |
-| Settings writer (registry / ini, backup) | ✅ tests | **Key names for your chiaki-ng version** (see below) |
-| `chiaki stream <nickname> <host> --fullscreen --exit-app-on-stream-exit` | – | Confirm the flags on your build |
-| UI, navigation, on-screen keyboard, overlay | ✅ headless browser with a mock backend | DualSense through SDL, WebView2 rendering |
-| MTU change, ICMP ping | – | Windows + admin |
-| Updater | ✅ version check against the real GitHub API (private-repo path), checksum, safe unzip, rollback script, UI flow | First real v1.0 → v1.1 update on your PC |
-
-To confirm the settings keys on your PC:
-
-```powershell
-PSRelay.exe --dump-chiaki-settings     # also saved to %APPDATA%\PSRelay\diagnostics.txt
+```bash
+bash scripts/build_android.sh
 ```
 
-If the key names differ from `SETTING_KEYS` in `psrelay/core/chiaki.py`, that table is the only place to change. Your original chiaki-ng values are backed up to `%APPDATA%\PSRelay\chiaki-settings-backup.json` the first time PSRelay writes them.
+**Run the tests:**
 
-## Project layout
-
-```
-psrelay/
-├── core/                 # no UI imports: testable headless
-│   ├── chiaki.py         # locate chiaki-ng, build command, write its settings
-│   ├── runner.py         # StreamSession: connect steps, process launch, priorities
-│   ├── watchdog.py       # crash / stall / hang detection and recovery
-│   ├── probes.py         # Windows I/O counters + IsHungAppWindow
-│   ├── network.py        # PS5 discovery (UDP 9302), ICMP latency, MTU
-│   ├── config.py         # PSRelay settings (%APPDATA%\PSRelay\config.json)
-│   └── validation.py     # forgiving IP / PIN / MTU parsing
-├── input/gamepad.py      # SDL2 reader: nav actions, long-press PS, battery
-└── ui/
-    ├── app.py            # pywebview shell, overlay window, stream mode
-    └── web/              # HTML/CSS/JS: spatial nav, OSK, ambient canvas
-tests/                    # pytest, incl. fake_chiaki.py stand-in
-scripts/                  # build.ps1, PyInstaller entry, changelog extractor
-.github/workflows/        # CI (Windows + Linux) and tag-driven releases
+```bash
+pip install -r requirements-dev.txt
+pytest
 ```
 
-UI development without Windows: open `psrelay/ui/web/index.html#mock` in a browser. The `#mock` suffix swaps in a fake backend.
+## How releases are checked
 
-## Releases and versioning
+Releases are published by GitHub Actions when the version in `psrelay/__init__.py` changes. A release isn't published unless these pass:
 
-Versions go `v1.0`, `v1.1`, `v1.2`, … and are never reused.
+- the test suite on Windows, which includes the **burst-loss replay** (`scripts/loss_replay.py`): a simulated stream under bursty Wi-Fi loss is played through the engine's real recovery code and libchiaki's real loss filter. The link and the PS5's encoder are models, not a real PS5;
+- the **engine picture test**: known HEVC and H.264 clips are played through the real engine on a software Vulkan driver, and the rendered frame is checked pixel by pixel;
+- a **downloaded-style self-test** of the zip, and an **in-place update test**;
+- the Android TV build, its tests, and a start-up test on an emulator (including HTTPS to the Sony servers a PSN connection uses).
 
-1. Add a `## v1.X` section to `CHANGELOG.md`.
-2. Bump `__version__` in `psrelay/__init__.py` to `"1.X"`.
-3. Push to `main`.
+None of these replace a real PS5, and the changelog says when a change hasn't been tried on one yet.
 
-Changing the version triggers the **Release** workflow. It builds on Windows (tests first), zips the app with a SHA-256 checksum, creates the `v1.X` tag, and publishes the GitHub Release with that CHANGELOG section as the notes. Installed copies pick it up through the built-in updater. Pushing a `v1.X` tag, or running the workflow by hand from the Actions tab, works too. A version that's already released is skipped.
+## Coming next
 
-## Roadmap
+See the [changelog](CHANGELOG.md) for what each release changed. Next up: real-PS5 testing of the v1.73 features, glass-to-glass latency numbers against PXPlay, and DualSense features on Android TV.
 
-- Input isolation, so a held PS button reaches PSRelay without also reaching the PS5 (HidHide integration or an upstream chiaki-ng hook)
-- Read chiaki-ng's own stream statistics (decode time, dropped frames) instead of only process-level signals
-- Optional UI sounds
-- Update chiaki-ng from inside PSRelay too
+## Credits and licenses
 
-## Design references
+PSRelay is licensed under the **GNU Affero General Public License v3.0** (see [LICENSE](LICENSE)), the same licence as chiaki-ng and libchiaki. If you distribute a modified version, or run one for others over a network, the AGPL requires you to offer its source code.
 
-The interface applies the 20 principles collected by Yablonski (2020). The main ones:
+PSRelay builds on the work of others:
 
-- **Large, well-spaced focus targets.** Fitts (1954) shows that targeting time grows with distance and shrinks with target size.
-- **Few choices on the launch screen.** Hick (1952) shows that decision time rises with the number of options.
-- **Five tiles in the Control Center, not seven.** Miller's (1956) "seven, plus or minus two" is the classic figure, but Cowan (2001) argues working memory holds closer to four chunks, so the smaller end is the safer target.
-- **A fast launch screen.** Doherty and Thadani (1982) found productivity rises sharply when system response time drops below about 400 ms.
+- **[chiaki-ng](https://github.com/streetpea/chiaki-ng)** by Street Pea and contributors, and the original **[Chiaki](https://git.sr.ht/~thestr4ng3r/chiaki)** by Florian Märkl and contributors (AGPL-3.0). All of the Remote Play protocol work in libchiaki is theirs. PSRelay's engine links a patched libchiaki, its pairing code is a port of chiaki-ng's `regist.c` and `rpcrypt.c`, the Android TV app started from chiaki-ng's Android app, and the Windows release bundles an unmodified chiaki-ng build (with its licence) as a fallback pairing tool.
+- **[FFmpeg](https://ffmpeg.org/)** (LGPL/GPL) for video decoding.
+- **[libplacebo](https://code.videolan.org/videolan/libplacebo)** (LGPL-2.1) for rendering.
+- **[SDL](https://www.libsdl.org/)** (zlib licence) for audio and controllers.
+- **[AMD FidelityFX Super Resolution 1.0](https://github.com/GPUOpen-Effects/FidelityFX-FSR)** (MIT). PSRelay's EASU and RCAS passes are ports of it. See [engine/LICENSE-FidelityFX-FSR.txt](engine/LICENSE-FidelityFX-FSR.txt).
+- **[pywebview](https://pywebview.flowrl.com/)** (BSD-3-Clause) for the Windows interface.
 
-### References
+The release builds use FFmpeg, libplacebo and SDL as shared libraries, and their sources are available from those projects.
+
+PSRelay is a personal project. It is not affiliated with or endorsed by Sony Interactive Entertainment. "PlayStation", "PS5", "DualSense" and "DualShock" are trademarks of Sony Interactive Entertainment Inc. The button glyphs are original drawings, and no Sony artwork is included.
+
+### Design references
+
+The interface follows principles collected by Yablonski (2020). Focus targets are large and well spaced, since targeting time grows with distance and shrinks with target size (Fitts, 1954). The home screen offers few choices, since decision time rises with the number of options (Hick, 1952). The Control Center keeps its tiles to a handful: Miller (1956) gave "seven, plus or minus two", but Cowan (2001) argues working memory holds closer to four chunks. And the launch screen aims to respond in under about 400 ms, where Doherty and Thadani (1982) found productivity rises sharply.
 
 Cowan, N. (2001) 'The magical number 4 in short-term memory: a reconsideration of mental storage capacity', *Behavioral and Brain Sciences*, 24(1), pp. 87–114.
 
@@ -271,9 +333,3 @@ Hick, W.E. (1952) 'On the rate of gain of information', *Quarterly Journal of Ex
 Miller, G.A. (1956) 'The magical number seven, plus or minus two: some limits on our capacity for processing information', *Psychological Review*, 63(2), pp. 81–97.
 
 Yablonski, J. (2020) *Laws of UX: using psychology to design better products & services*. Sebastopol, CA: O'Reilly Media.
-
-## License and credits
-
-PSRelay is licensed under the **GNU AGPL-3.0**, matching chiaki-ng. All Remote Play protocol work belongs to the [chiaki-ng](https://github.com/streetpea/chiaki-ng) project and the original [Chiaki](https://git.sr.ht/~thestr4ng3r/chiaki) by Florian Märkl.
-
-PSRelay is a personal project and is not affiliated with or endorsed by Sony Interactive Entertainment. "PlayStation", "PS5" and "DualSense" are trademarks of Sony Interactive Entertainment Inc. The button glyphs are original drawings; no Sony artwork is included.

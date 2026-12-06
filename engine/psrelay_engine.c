@@ -16,6 +16,8 @@
 // stdin (never on the command line), and frames the window into its own
 // (psrelay/core/embed.py). Status goes to stdout, one line per event:
 //   READY  CONNECTED  FIRST_FRAME  STATS fps=.. decode=hw|sw  QUIT <code> <text>
+//   LATENCY n=.. total=p50/p95/max net=.. ... (every 5 s, see latency.h)
+//   LATTEST press_to_frame_ms=.. press_to_screen_ms=.. (latency test mode)
 //
 // Test mode (CI): --test-file <annexb> --test-codec h264|h265 --test-frames N
 // --test-dump out.ppm plays a local stream through the same decode/present
@@ -23,7 +25,10 @@
 
 #define WIN32_LEAN_AND_MEAN
 #define VK_USE_PLATFORM_WIN32_KHR
+#define COBJMACROS
 #include <windows.h>
+#include <initguid.h> // the DXGI interface ids below, without linking dxguid
+#include <dxgi1_6.h>  // HDR output: is Windows HDR on for the stream's screen
 
 #include <math.h>
 #include <stdarg.h>
@@ -52,17 +57,25 @@
 #include <chiaki/log.h>
 #include <chiaki/session.h>
 #include <chiaki/opusdecoder.h>
+#include <chiaki/opusencoder.h>
+#include <opus/opus.h> // the microphone self-test (libchiaki links it already)
 #include <chiaki/controller.h>
+#include <chiaki/orientation.h>
 #include <chiaki/base64.h>
 #include <chiaki/remote/holepunch.h>
 
 #define SDL_MAIN_HANDLED
 #include <SDL.h>
 #include "cc_layout.h"
+#include "latency.h"
+#include <chiaki/time.h>
+#include "dualsense.h"
+#include "mic.h"
 
 // Set in PSRelay's libchiaki patches (scripts/patch_libchiaki.py).
 extern int psrelay_launch_rtt_ms;
 extern int psrelay_start_bitrate;
+extern volatile uint64_t psrelay_frame_first_us; // when the frame being built got its first packet (videoreceiver.c)
 
 // ---------------------------------------------------------------------------
 // Configuration (key=value lines on stdin; test mode uses the command line)
@@ -82,6 +95,7 @@ typedef struct {
 	bool stretch;        // picture fit: fill the window (stretch) instead of keeping the 16:9 shape
 	int upscale_to;      // build the picture this tall (1440 = 2K, 2160 = 4K) with FSR, then fit it to the window; 0: the window's size
 	bool vivid;          // colour: a little more saturation and contrast (else accurate)
+	bool hdr_output;     // HDR stream on an HDR screen: HDR10 out (Auto, default), else tone mapped to SDR (Off)
 	int stretch_scaler;  // how Stretch enlarges with FSR (--stretch-scaler to compare): 0 EASU, 1 Lanczos (separable, default), 2 EWA Lanczos sharp, 3 Spline36
 	int chroma_scaler;   // test only (--chroma-scaler): -1 as the upscale level sets it, 0 bilinear, 1 EWA Lanczos sharp, 2 Spline36
 	bool cc_hint;        // show the "hold Options for the Control Center" hint (first streams)
@@ -94,10 +108,25 @@ typedef struct {
 	bool present_immediate; // latency: present at once (may tear) instead of mailbox
 	bool boost; // latency: Windows' "Games" scheduling (MMCSS) for the engine's threads
 	int overlay; // performance strip: 0 off, 1 top (horizontal), 2 left (vertical)
+	// Latency test (v1.71, Settings > More streaming options): a marker that
+	// lights while a button is held, button-to-picture timing (latency.h) and
+	// a per-frame CSV in PSRelay's logs folder (latency_csv, set by PSRelay).
+	bool latency_test;
+	char latency_csv[520];
+	// DualSense features: with a DualSense connected when the stream
+	// starts, the PS5 is told the controller is one, and sends haptics,
+	// adaptive trigger effects, light bar colour and its intensity settings.
+	bool dualsense;
+	bool motion; // gyro and accelerometer to the PS5 (any controller with them)
+	// Microphone to the PS5 (mic.h): the DualSense's mic button or the
+	// Control Center mutes and unmutes it. Starts muted unless mic_start.
+	bool mic, mic_start;
+	char mic_device[128]; // part of an input device's name ("": a DualSense's mic, else Windows' default)
 	// Experiments (hidden settings, off by default): what the PS5 is told at
 	// the start, which may set how high it lets the bitrate go.
 	int exp_launch_rtt_ms;   // RTT in the launch spec instead of the measured one (0: measured)
 	bool exp_start_bitrate;  // send the real bitrate in RP-StartBitrate instead of zeros
+	bool exp_bitrate_nudge;  // v1.71: try Takion's DEBUG/BITRATE message when the PS5's target stays low (see nudge_decide)
 	// Control Center: what PSRelay knows that the engine doesn't (UTF-8), and
 	// settings shown there.
 	char cc_console[128], cc_route[192], cc_band[32];
@@ -121,10 +150,11 @@ typedef struct {
 	int test_dump_w, test_dump_h; // test only (--test-dump-size): draw the dump at this size, fitted as a stream window is (else the frame's own size, 1:1)
 	const char *test_cc; // open the Control Center and save what it drew (PPM)
 	bool test_blur;      // --test-dump saves the Control Center's frosted background instead
+	int test_dump_hdr;   // --test-dump-hdr N: draw the dump as HDR10 (PQ) for a screen of N nits, as an HDR swapchain would get it
 } Config;
 
 static Config cfg = {
-	.pacing_adaptive = true, .chroma_scaler = -1, .upscale = 1, .fsr_sharpness = 0.2f, .fsr_denoise = true, .stretch_scaler = 1, .hide_broken = true, .menu_hold_ms = 600, .recovery = 1, .boost = true, .cc_volume = 100,
+	.pacing_adaptive = true, .chroma_scaler = -1, .upscale = 1, .fsr_sharpness = 0.2f, .fsr_denoise = true, .stretch_scaler = 1, .hide_broken = true, .menu_hold_ms = 600, .recovery = 1, .boost = true, .cc_volume = 100, .dualsense = true, .motion = true, .mic = true, .hdr_output = true,
 	.ps5 = true, .width = 1920, .height = 1080, .fps = 60, .bitrate_kbps = 30000,
 	.codec = CHIAKI_CODEC_H265, .decoder = "vulkan",
 };
@@ -188,6 +218,7 @@ static void read_stdin_config(void)
 		else if(!strcmp(k, "bitrate_kbps")) cfg.bitrate_kbps = atoi(v);
 		else if(!strcmp(k, "exp_launch_rtt_ms")) { cfg.exp_launch_rtt_ms = atoi(v); if(cfg.exp_launch_rtt_ms < 0 || cfg.exp_launch_rtt_ms > 500) cfg.exp_launch_rtt_ms = 0; }
 		else if(!strcmp(k, "exp_start_bitrate")) cfg.exp_start_bitrate = atoi(v) != 0;
+		else if(!strcmp(k, "exp_bitrate_nudge")) cfg.exp_bitrate_nudge = atoi(v) != 0;
 		else if(!strcmp(k, "codec")) cfg.codec = !strcmp(v, "h264") ? CHIAKI_CODEC_H264 : !strcmp(v, "h265_hdr") ? CHIAKI_CODEC_H265_HDR : CHIAKI_CODEC_H265;
 		else if(!strcmp(k, "decoder")) snprintf(cfg.decoder, sizeof(cfg.decoder), "%s", v);
 		else if(!strcmp(k, "pacing")) cfg.pacing_adaptive = strcmp(v, "low_latency") != 0;
@@ -197,13 +228,21 @@ static void read_stdin_config(void)
 		else if(!strcmp(k, "fit")) cfg.stretch = !strcmp(v, "stretch");
 		else if(!strcmp(k, "upscale_to")) cfg.upscale_to = atoi(v) == 2160 ? 2160 : atoi(v) == 1440 ? 1440 : 0;
 		else if(!strcmp(k, "color")) cfg.vivid = !strcmp(v, "vivid");
+		else if(!strcmp(k, "hdr")) cfg.hdr_output = strcmp(v, "off") != 0;
 		else if(!strcmp(k, "cc_hint")) cfg.cc_hint = atoi(v) != 0;
 		else if(!strcmp(k, "hide_broken")) cfg.hide_broken = atoi(v) != 0;
 		else if(!strcmp(k, "recovery")) { cfg.recovery = atoi(v); cfg.hide_broken = cfg.recovery > 0; }
 		else if(!strcmp(k, "present")) cfg.present_immediate = !strcmp(v, "immediate");
 		else if(!strcmp(k, "boost")) cfg.boost = atoi(v) != 0;
+		else if(!strcmp(k, "dualsense")) cfg.dualsense = atoi(v) != 0;
+		else if(!strcmp(k, "motion")) cfg.motion = atoi(v) != 0;
+		else if(!strcmp(k, "mic")) cfg.mic = atoi(v) != 0;
+		else if(!strcmp(k, "mic_start")) cfg.mic_start = atoi(v) != 0;
+		else if(!strcmp(k, "mic_device")) snprintf(cfg.mic_device, sizeof(cfg.mic_device), "%s", v);
 		else if(!strcmp(k, "menu_hold_ms")) cfg.menu_hold_ms = atoi(v);
 		else if(!strcmp(k, "overlay")) cfg.overlay = atoi(v);
+		else if(!strcmp(k, "latency_test")) cfg.latency_test = atoi(v) != 0;
+		else if(!strcmp(k, "latency_csv")) snprintf(cfg.latency_csv, sizeof(cfg.latency_csv), "%s", v);
 		else if(!strcmp(k, "cc_console")) snprintf(cfg.cc_console, sizeof(cfg.cc_console), "%s", v);
 		else if(!strcmp(k, "cc_route")) snprintf(cfg.cc_route, sizeof(cfg.cc_route), "%s", v);
 		else if(!strcmp(k, "cc_band")) snprintf(cfg.cc_band, sizeof(cfg.cc_band), "%s", v);
@@ -262,6 +301,7 @@ static pl_log plog;
 static pl_vk_inst vk_inst;
 static pl_vulkan vk;
 static pl_swapchain swapchain;
+static bool hdr_hinted; // the swapchain was told the picture's colour space since it was (re)built
 static pl_renderer renderer;
 static VkSurfaceKHR surface;
 static AVBufferRef *vk_hw_dev;
@@ -403,7 +443,7 @@ static int total_lost;
 // picture stays up until it arrives.
 #define DECODE_BACKLOG 6
 #define DECODE_LATE_MS 250.0
-typedef struct { uint8_t *data; size_t size; int32_t lost; bool recovered; double arrived_ms; } QueuedFrame;
+typedef struct { uint8_t *data; size_t size; int32_t lost; bool recovered; double arrived_ms, first_ms; } QueuedFrame;
 static QueuedFrame dq[DECODE_QUEUE];
 static int dq_head, dq_len;
 static SRWLOCK dq_lock = SRWLOCK_INIT;
@@ -415,6 +455,13 @@ static atomic_int net_lost, local_dropped; // frames lost on the network / dropp
 // mailbox mode) and the screen always gets the latest picture.
 static ChiakiFfmpegFrame latest;
 static double latest_arrived_ms; // when the newest picture's data arrived from the network
+static LatTimes latest_lat;      // its latency timestamps so far (latest_lock)
+// Latency test: the last button press sent to the PS5 (input thread -> decode
+// thread, µs on now_ms()'s clock), and whether a button is held (the marker).
+static atomic_llong lat_press_us;
+static atomic_bool lat_held;
+static void lat_csv_press(double t);
+static void lat_csv_frame(const LatTimes *t, bool shown);
 // Damaged pictures (v1.41). A frame is damaged when FFmpeg had to decode it
 // against a picture it never got ("Could not find ref with POC", "reference
 // picture missing", ...: logged while that frame decodes, on the decode
@@ -610,10 +657,31 @@ static atomic_int strip_mode; // performance strip: 0 off, 1 top, 2 side
 static atomic_bool strip_dirty; // its text changed: redraw the texture
 static void strip_layout(void);
 
+static void display_hdr_refresh(bool force);
+static atomic_bool hdr_stream_seen; // set by the render thread: the stream is HDR
+#define HDR_TIMER 7
+
 static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 {
 	switch(msg)
 	{
+		// HDR output: the screen changed (Windows HDR switched, resolution,
+		// another screen). While an HDR stream plays, it is also looked at
+		// every 5 s (Windows' HDR switch doesn't always say so); on this
+		// thread, never the render thread.
+		case WM_DISPLAYCHANGE:
+		case WM_DPICHANGED:
+		case WM_EXITSIZEMOVE:
+			display_hdr_refresh(true);
+			break;
+		case WM_TIMER:
+			if(wp == HDR_TIMER)
+			{
+				if(hdr_stream_seen)
+					display_hdr_refresh(true);
+				return 0;
+			}
+			break;
 		case WM_SIZE:
 			win_w = LOWORD(lp);
 			win_h = HIWORD(lp);
@@ -631,6 +699,8 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 		case WM_STRIP_UPDATE:
 		case WM_MOVE:
 			strip_layout();
+			if(msg == WM_MOVE)
+				display_hdr_refresh(false); // only if it moved to another screen
 			break;
 		case WM_STRIP_MODE:
 			strip_mode = (int)wp;
@@ -910,6 +980,18 @@ static bool hint_built;
 static wchar_t note_text[200];
 static SRWLOCK note_lock = SRWLOCK_INIT;
 static atomic_bool note_new;
+// Latency test (v1.71): a square in the bottom-right corner, white while any
+// controller button is held (drawn with the next frame), dark otherwise, and
+// above it the last button-to-picture result. Filmed in slow motion next to
+// the controller, it splits glass-to-glass latency into this PC's part (thumb
+// -> square) and the stream's (square -> the PS5's reaction): see
+// docs/latency-test.md.
+static wchar_t lat_text[256] = L"Latency test   \u00B7   on the PS5 home screen, press left or right on the D-pad";
+static SRWLOCK lat_text_lock = SRWLOCK_INIT;
+static atomic_bool lat_text_new = true;
+static pl_tex lat_text_tex, lat_on_tex, lat_off_tex;
+static int lat_text_w, lat_text_h;
+static double present_submitted_ms; // present(): when drawing was handed to the GPU
 
 // Render thread, once a second.
 static void strip_set(double fps, double mbps, double rtt, int net, int local, double draw, bool hw)
@@ -978,6 +1060,7 @@ static bool create_swapchain(void)
 	));
 	if(!swapchain)
 		return false;
+	hdr_hinted = false; // a new swapchain starts SDR: ask again for HDR10 if the picture is HDR
 	int w = win_w, h = win_h;
 	pl_swapchain_resize(swapchain, &w, &h);
 	return true;
@@ -1245,6 +1328,236 @@ static bool init_decoder(ChiakiCodec codec)
 }
 
 // ---------------------------------------------------------------------------
+// HDR output (roadmap phase 3). With Video codec "HEVC HDR" the PS5 sends
+// HDR10 (BT.2020 primaries, PQ transfer). Before, the swapchain was always
+// SDR and every HDR picture was tone mapped down to SDR. Now, when Windows
+// has HDR on for the screen the stream window is on (asked of DXGI: the
+// same "Use HDR" switch in Windows' display settings) and "HDR output" is
+// Auto, libplacebo is asked for an HDR10 swapchain (VK_COLOR_SPACE_HDR10_
+// ST2084) and the picture goes out as HDR, tone mapped only where it is
+// brighter than the screen's own peak. Otherwise (SDR screen, Windows HDR
+// off, or HDR output Off) the swapchain stays SDR and libplacebo tone maps
+// HDR to SDR, measuring each scene's real peak (peak detection, delayed one
+// frame so it adds no wait). SDR streams are never touched.
+// ---------------------------------------------------------------------------
+// HDR_DECIDE_BEGIN (compiled on its own by tests/test_hdr_decide.py)
+// What to ask of the swapchain for one stream picture on one screen.
+typedef struct
+{
+	bool hdr;        // ask for an HDR10 (PQ) swapchain
+	float max_nits;  // HDR swapchain: the peak the picture is tone mapped to (the screen's)
+	float min_nits;  // ... and its black level (0: not known)
+} HdrPlan;
+
+#define HDR_DEFAULT_PEAK 1000.0f // an HDR screen that reports no peak: a typical HDR TV
+#define HDR_MIN_PEAK 250.0f      // a reported peak below this is not believable for an HDR mode
+
+static HdrPlan hdr_decide(bool setting_auto, bool stream_hdr, bool display_hdr, float display_max, float display_min)
+{
+	HdrPlan p = { false, 0.0f, 0.0f };
+	if(!setting_auto || !stream_hdr || !display_hdr)
+		return p; // SDR swapchain: an HDR picture is tone mapped to SDR
+	p.hdr = true;
+	p.max_nits = (display_max >= HDR_MIN_PEAK && display_max <= 10000.0f) ? display_max : HDR_DEFAULT_PEAK;
+	p.min_nits = (display_min > 0.0f && display_min < 5.0f) ? display_min : 0.0f;
+	return p;
+}
+
+// Is a decoded picture HDR? Its own tags first (transfer PQ or HLG). A
+// 10-bit picture with no transfer tag while the PS5 was asked for HDR is
+// taken as HDR10 (the PS5's HDR mode), so it is never shown washed out.
+static bool hdr_assume_pq(bool asked_hdr, bool tagged_hdr, bool trc_unspecified, int bits)
+{
+	if(tagged_hdr)
+		return false; // its tags already say so
+	return asked_hdr && trc_unspecified && bits >= 10;
+}
+// HDR_DECIDE_END
+
+// The screen the stream window is on, as DXGI reports it (window thread).
+static atomic_bool disp_hdr;          // Windows has HDR on for this screen
+static atomic_int disp_max_nits;      // its peak brightness (0: not known)
+static atomic_int disp_min_mnits;     // its black level, in 1/1000 nits
+static atomic_bool disp_changed;      // the render thread should look again
+static HMONITOR disp_monitor;
+static int test_display_hdr_nits = -1; // test only (--test-display-hdr N): pretend the screen is HDR at N nits (0: SDR)
+
+// DXGI 1.6 (Windows 10 1703+), loaded at run time: IDXGIOutput6::GetDesc1
+// gives the colour space Windows drives the screen in and its brightness.
+typedef HRESULT (WINAPI *CreateDXGIFactory1Fn)(REFIID, void **);
+
+static void display_hdr_refresh(bool force)
+{
+	if(!hwnd)
+		return;
+	HMONITOR mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+	if(!force && mon == disp_monitor)
+		return;
+	disp_monitor = mon;
+	bool hdr = false;
+	int max_nits = 0, min_mnits = 0, bits = 0;
+	char name[64] = "?";
+	if(test_display_hdr_nits >= 0)
+	{
+		hdr = test_display_hdr_nits > 0;
+		max_nits = test_display_hdr_nits;
+		snprintf(name, sizeof(name), "test screen");
+	}
+	else
+	{
+		static HMODULE dxgi;
+		static CreateDXGIFactory1Fn create;
+		if(!dxgi && (dxgi = LoadLibraryW(L"dxgi.dll")))
+			create = (CreateDXGIFactory1Fn)(void *)GetProcAddress(dxgi, "CreateDXGIFactory1");
+		IDXGIFactory1 *f = NULL;
+		// A new factory each time: an old one keeps reporting the screens as
+		// they were when it was made (HDR switched on later wouldn't show).
+		if(create && SUCCEEDED(create(&IID_IDXGIFactory1, (void **)&f)))
+		{
+			IDXGIAdapter1 *a;
+			bool found = false;
+			for(UINT i = 0; !found && IDXGIFactory1_EnumAdapters1(f, i, &a) != DXGI_ERROR_NOT_FOUND; i++)
+			{
+				IDXGIOutput *o;
+				for(UINT j = 0; !found && IDXGIAdapter1_EnumOutputs(a, j, &o) != DXGI_ERROR_NOT_FOUND; j++)
+				{
+					IDXGIOutput6 *o6;
+					if(SUCCEEDED(IDXGIOutput_QueryInterface(o, &IID_IDXGIOutput6, (void **)&o6)))
+					{
+						DXGI_OUTPUT_DESC1 d;
+						if(SUCCEEDED(IDXGIOutput6_GetDesc1(o6, &d)) && d.Monitor == mon)
+						{
+							found = true;
+							hdr = d.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
+							max_nits = (int)lroundf(d.MaxLuminance);
+							min_mnits = (int)lroundf(d.MinLuminance * 1000.0f);
+							bits = (int)d.BitsPerColor;
+							WideCharToMultiByte(CP_UTF8, 0, d.DeviceName, -1, name, sizeof(name), NULL, NULL);
+						}
+						IDXGIOutput6_Release(o6);
+					}
+					IDXGIOutput_Release(o);
+				}
+				IDXGIAdapter1_Release(a);
+			}
+			IDXGIFactory1_Release(f);
+		}
+	}
+	if(hdr != disp_hdr || max_nits != disp_max_nits || min_mnits != disp_min_mnits || force)
+	{
+		static char last[160];
+		char line[160];
+		snprintf(line, sizeof(line), "%s: Windows HDR %s, peak %d nits, black %.3f nits, %d bits", name, hdr ? "on" : "off",
+				max_nits, min_mnits / 1000.0, bits);
+		if(strcmp(line, last))
+		{
+			fprintf(stderr, "[psrelay] screen %s\n", line);
+			snprintf(last, sizeof(last), "%s", line);
+		}
+		disp_hdr = hdr;
+		disp_max_nits = max_nits;
+		disp_min_mnits = min_mnits;
+		disp_changed = true;
+	}
+}
+
+// Render thread: the picture's real colours (with the HDR fallback above).
+static bool stream_colour(const AVFrame *f, struct pl_frame *img)
+{
+	bool tagged = pl_color_transfer_is_hdr(img->color.transfer);
+	const AVPixFmtDescriptor *d = av_pix_fmt_desc_get(f->hw_frames_ctx
+			? ((AVHWFramesContext *)f->hw_frames_ctx->data)->sw_format : (enum AVPixelFormat)f->format);
+	int bits = d ? d->comp[0].depth : 8;
+	if(hdr_assume_pq(cfg.codec == CHIAKI_CODEC_H265_HDR, tagged, f->color_trc == AVCOL_TRC_UNSPECIFIED, bits))
+	{
+		static bool logged;
+		if(!logged)
+			fprintf(stderr, "[psrelay] HDR: the picture has no transfer tag; taken as HDR10 (PQ, BT.2020) as asked of the PS5\n");
+		logged = true;
+		img->color.primaries = PL_COLOR_PRIM_BT_2020;
+		img->color.transfer = PL_COLOR_TRC_PQ;
+		if(f->colorspace == AVCOL_SPC_UNSPECIFIED) // libplacebo guessed BT.601/709 from the size
+			img->repr.sys = PL_COLOR_SYSTEM_BT_2020_NC;
+		return true;
+	}
+	return tagged;
+}
+
+// Peak detection for HDR pictures, one frame behind (no extra wait).
+static struct pl_peak_detect_params hdr_peak;
+static HdrPlan hdr_plan;            // what the swapchain was last asked for
+static bool hdr_stream_was;
+static bool hdr_out_logged;
+
+static void hdr_render_params(bool stream_hdr)
+{
+	if(!hdr_peak.smoothing_period)
+	{
+		hdr_peak = pl_peak_detect_default_params;
+		hdr_peak.allow_delayed = true;
+	}
+	render_params.peak_detect_params = stream_hdr ? &hdr_peak : NULL;
+}
+
+// Before each frame: ask the swapchain for HDR10 or SDR when the picture or
+// the screen changed (libplacebo rebuilds it at the next frame; nothing
+// happens while they stay the same).
+static void hdr_update(bool stream_hdr, const struct pl_color_space *pic)
+{
+	bool changed = atomic_exchange(&disp_changed, false) || !hdr_hinted || stream_hdr != hdr_stream_was;
+	if(!changed)
+		return;
+	hdr_stream_was = stream_hdr;
+	HdrPlan p = hdr_decide(cfg.hdr_output, stream_hdr, disp_hdr, (float)disp_max_nits, disp_min_mnits / 1000.0f);
+	if(hdr_hinted && p.hdr == hdr_plan.hdr && p.max_nits == hdr_plan.max_nits && p.min_nits == hdr_plan.min_nits)
+		return;
+	struct pl_color_space hint = pl_color_space_srgb;
+	if(p.hdr)
+	{
+		hint = (struct pl_color_space) { .primaries = PL_COLOR_PRIM_BT_2020, .transfer = PL_COLOR_TRC_PQ };
+		// The metadata sent to the screen describes what is sent: the
+		// picture's colours, at most as bright as the screen.
+		hint.hdr.prim = pic->hdr.prim;
+		if(!hint.hdr.prim.red.x)
+			hint.hdr.prim = *pl_raw_primaries_get(PL_COLOR_PRIM_BT_2020);
+		hint.hdr.max_luma = p.max_nits;
+		hint.hdr.min_luma = p.min_nits;
+		hint.hdr.max_cll = pic->hdr.max_cll > 0 && pic->hdr.max_cll < p.max_nits ? pic->hdr.max_cll : p.max_nits;
+		hint.hdr.max_fall = pic->hdr.max_fall > 0 && pic->hdr.max_fall < p.max_nits ? pic->hdr.max_fall : 0;
+	}
+	pl_swapchain_colorspace_hint(swapchain, &hint);
+	hdr_plan = p;
+	hdr_hinted = true;
+	hdr_out_logged = false;
+	if(stream_hdr)
+		fprintf(stderr, "[psrelay] HDR picture: asking for %s (HDR output %s, Windows HDR %s on this screen)\n",
+				p.hdr ? "an HDR10 swapchain" : "an SDR swapchain, tone mapped", cfg.hdr_output ? "Auto" : "Off", disp_hdr ? "on" : "off");
+}
+
+// After the swapchain gave an image: tone map to the screen's real peak
+// (some drivers lack VK_EXT_hdr_metadata, and then libplacebo would assume
+// 10,000 nits and leave the screen to clip the highlights).
+static void hdr_target(struct pl_frame *target, bool stream_hdr)
+{
+	bool out_hdr = pl_color_transfer_is_hdr(target->color.transfer);
+	if(out_hdr && hdr_plan.hdr)
+	{
+		target->color.hdr.max_luma = hdr_plan.max_nits;
+		if(hdr_plan.min_nits > 0)
+			target->color.hdr.min_luma = hdr_plan.min_nits;
+	}
+	if(!hdr_out_logged && stream_hdr)
+	{
+		hdr_out_logged = true;
+		fprintf(stderr, "[psrelay] HDR output: %s\n",
+				out_hdr ? "on, HDR10 to the screen" : hdr_plan.hdr ? "off: the driver gave no HDR10 swapchain, tone mapped to SDR"
+				: "off, tone mapped to SDR");
+		if(out_hdr)
+			fprintf(stderr, "[psrelay] HDR output: tone mapped to the screen's %.0f nits peak\n", hdr_plan.max_nits);
+	}
+}
+
+// ---------------------------------------------------------------------------
 // Presenting
 // ---------------------------------------------------------------------------
 static bool render_blurred(const struct pl_frame *img, struct pl_frame *target);
@@ -1256,7 +1569,8 @@ static bool dump_frame(AVFrame *f, const char *path)
 	int w = f->width, h = f->height;
 	if(cfg.test_dump_w > 0 && cfg.test_dump_h > 0)
 		w = cfg.test_dump_w, h = cfg.test_dump_h;
-	pl_fmt fmt = pl_find_named_fmt(gpu, "rgba8");
+	bool hdr_dump = cfg.test_dump_hdr > 0; // as an HDR10 swapchain gets it: 16 bits, PQ
+	pl_fmt fmt = pl_find_named_fmt(gpu, hdr_dump ? "rgba16" : "rgba8");
 	if(!fmt)
 		return false;
 	pl_tex tex = pl_tex_create(gpu, pl_tex_params(.w = w, .h = h, .format = fmt, .renderable = true, .host_readable = true));
@@ -1267,18 +1581,27 @@ static bool dump_frame(AVFrame *f, const char *path)
 	bool ok = false;
 	if(pl_map_avframe_ex(gpu, &img, pl_avframe_params(.frame = f, .tex = dtex)))
 	{
+		bool stream_hdr = stream_colour(f, &img);
+		hdr_render_params(stream_hdr);
 		struct pl_frame target = {
 			.num_planes = 1,
 			.planes = {{ .texture = tex, .components = 4, .component_mapping = {0, 1, 2, 3} }},
 			.repr = pl_color_repr_rgb,
 			.color = pl_color_space_srgb,
 		};
+		if(hdr_dump)
+		{
+			target.color = (struct pl_color_space) { .primaries = PL_COLOR_PRIM_BT_2020, .transfer = PL_COLOR_TRC_PQ };
+			target.color.hdr.max_luma = (float)cfg.test_dump_hdr;
+			target.color.hdr.prim = *pl_raw_primaries_get(PL_COLOR_PRIM_BT_2020);
+		}
 		target.crop = (pl_rect2df){ 0, 0, (float)w, (float)h };
 		if(cfg.test_dump_w > 0 && !cfg.stretch)
 			pl_rect2df_aspect_copy(&target.crop, &img.crop, 0.0f); // as a stream window: Fit letterboxes
 		if(cfg.test_blur ? render_blurred(&img, &target) : render_picture(&img, &target)) // as a stream draws it
 		{
-			uint8_t *buf = malloc((size_t)w * h * 4);
+			size_t px = hdr_dump ? 8 : 4;
+			uint8_t *buf = malloc((size_t)w * h * px);
 			if(buf && pl_tex_download(gpu, pl_tex_transfer_params(.tex = tex, .ptr = buf)))
 			{
 				FILE *fp = fopen(path, "wb");
@@ -1286,7 +1609,15 @@ static bool dump_frame(AVFrame *f, const char *path)
 				{
 					fprintf(fp, "P6\n%d %d\n255\n", w, h);
 					for(int i = 0; i < w * h; i++)
-						fwrite(buf + i * 4, 1, 3, fp);
+					{
+						if(hdr_dump) // 16-bit PQ codes: their top 8 bits
+						{
+							for(int c = 0; c < 3; c++)
+								fputc(((uint16_t *)buf)[i * 4 + c] >> 8, fp);
+						}
+						else
+							fwrite(buf + i * 4, 1, 3, fp);
+					}
 					fclose(fp);
 					ok = true;
 				}
@@ -1771,6 +2102,8 @@ static uint8_t *cc_px;
 static int cc_pw, cc_ph;
 static double now_ms(void);
 
+static void mic_request_toggle(void);
+
 static void cc_widen(wchar_t *dst, size_t n, const char *utf8)
 {
 	if(!MultiByteToWideChar(CP_UTF8, 0, utf8, -1, dst, (int)n))
@@ -1797,6 +2130,7 @@ static void cc_init(void)
 	cc.wifi = cfg.cc_wifi;
 	cc.recovery = cfg.recovery;
 	cc.fullscreen = cfg.cc_fullscreen;
+	cc.mic = cfg.mic ? 0 : 3;
 	cc_widen(cc.console, 64, cfg.cc_console[0] ? cfg.cc_console : "PS5");
 	cc_widen(cc.route, 96, cfg.cc_route);
 	cc_widen(cc.band, 16, cfg.cc_band);
@@ -1932,6 +2266,9 @@ static void cc_do(CcAction a)
 		case CC_FULLSCREEN:
 			say("CCSET fullscreen %d", s.fullscreen ? 1 : 0);
 			break;
+		case CC_MIC:
+			mic_request_toggle(); // the mic thread shows the result
+			break;
 	}
 }
 
@@ -1987,6 +2324,150 @@ static double live_rtt_ms(void)
 		return 0;
 	uint64_t r = session.stream_connection.takion.send_buffer.psrelay_rtt_us;
 	return (r ? r : session.rtt_us) / 1000.0;
+}
+
+// Experiment (v1.71, off unless exp_bitrate_nudge): bring the PS5's bitrate
+// back up without a fresh session. After lasting loss the PS5 cuts its target
+// and doesn't climb back (4 Dec: five clean minutes at 7.5 of 40 Mbps); only
+// a fresh session restores it (psrelay/core/report.py, TargetRecoveryWatch).
+// The one message in takion.proto that names a bitrate change is DEBUG with a
+// BITRATE option {bool toggle; float bitrate_change}; nothing says what the
+// PS5 does with it or what unit the change is in. So once the target has been
+// below 60% of the asked bitrate for 30 s with no loss told to the PS5, this
+// tries one form at a time, 20 s apart, and logs the target 20 s after each:
+// a rise of more than 15% (with no loss told meanwhile) marks the form that
+// worked, which is then the only one sent (at most once a minute while the
+// target is low). The toggles come last, and the second one undoes the first.
+// The decision is pure (no globals) so tests/test_bitrate_nudge.py can run it.
+// NUDGE_DECIDE_BEGIN
+#define NUDGE_FORMS 8
+#define NUDGE_LOW 0.6
+#define NUDGE_CLEAN_MS 30000.0
+#define NUDGE_JUDGE_MS 20000.0
+#define NUDGE_REPEAT_MS 60000.0
+#define NUDGE_RISE 1.15
+static const char *const nudge_form_name[NUDGE_FORMS] = {
+	"change +0.25 (a fraction)", "change 1.25 (a multiplier)", "change = shortfall in Mbps",
+	"change = shortfall in kbps", "change = asked kbps", "change = asked bps",
+	"toggle", "toggle again (undo)",
+};
+typedef struct {
+	int step;            // next form to try
+	int worked;          // the form that raised the target, or -1
+	int pending;         // the form sent and not yet judged, or -1
+	int before_kbps;     // the target when it was sent
+	double sent_ms, next_ms, clean_since_ms;
+	long last_reported;  // loss reports told to the PS5, as last seen
+	bool started;
+} Nudge;
+typedef struct {
+	bool send, toggle, has_change;
+	float change;
+	int form;
+	int judged, judged_before, judged_after; // a form judged this tick (-1 none)
+	bool judged_rise, judged_lossy;
+} NudgeAct;
+
+static void nudge_init(Nudge *n)
+{
+	*n = (Nudge){ .worked = -1, .pending = -1 };
+}
+
+static NudgeAct nudge_form(int form, int target, int asked)
+{
+	NudgeAct a = { .send = true, .form = form, .judged = -1, .has_change = true };
+	switch(form)
+	{
+		case 0: a.change = 0.25f; break;
+		case 1: a.change = 1.25f; break;
+		case 2: a.change = (float)(asked - target) / 1000.0f; break;
+		case 3: a.change = (float)(asked - target); break;
+		case 4: a.change = (float)asked; break;
+		case 5: a.change = (float)asked * 1000.0f; break;
+		default: a.toggle = true; a.has_change = false; a.change = 0; break;
+	}
+	return a;
+}
+
+// Once a second: the PS5's target and the asked bitrate (kbps), and the
+// count of loss reports told to the PS5 so far.
+static NudgeAct nudge_decide(Nudge *n, double now, int target, int asked, long reported)
+{
+	NudgeAct none = { .judged = -1 };
+	if(!n->started || reported != n->last_reported)
+	{
+		bool lossy = n->started;
+		n->started = true;
+		n->last_reported = reported;
+		n->clean_since_ms = now;
+		if(lossy && n->pending >= 0)
+		{
+			// Loss told meanwhile: a cut, not the message, moved the target.
+			none.judged = n->pending;
+			none.judged_before = n->before_kbps;
+			none.judged_after = target;
+			none.judged_lossy = true;
+			n->pending = -1;
+		}
+		return none;
+	}
+	if(target <= 0 || asked <= 0)
+		return none;
+	if(n->pending >= 0)
+	{
+		if(now - n->sent_ms < NUDGE_JUDGE_MS)
+			return none;
+		none.judged = n->pending;
+		none.judged_before = n->before_kbps;
+		none.judged_after = target;
+		none.judged_rise = target > n->before_kbps * NUDGE_RISE;
+		if(none.judged_rise && n->worked < 0)
+			n->worked = n->pending;
+		n->pending = -1;
+		return none;
+	}
+	if(target >= asked * NUDGE_LOW || now - n->clean_since_ms < NUDGE_CLEAN_MS || now < n->next_ms)
+		return none;
+	int form;
+	if(n->worked >= 0)
+	{
+		if(n->worked >= 6)
+			return none; // a toggle isn't repeated: it would flip back
+		form = n->worked;
+		n->next_ms = now + NUDGE_REPEAT_MS;
+	}
+	else if(n->step < NUDGE_FORMS)
+		form = n->step++;
+	else
+		return none;
+	n->pending = form;
+	n->before_kbps = target;
+	n->sent_ms = now;
+	return nudge_form(form, target, asked);
+}
+// NUDGE_DECIDE_END
+
+// Render thread, once a second, with the experiment on.
+static void bitrate_nudge_tick(int target)
+{
+	static Nudge n;
+	static bool ready;
+	if(!ready)
+	{
+		nudge_init(&n);
+		ready = true;
+	}
+	NudgeAct a = nudge_decide(&n, now_ms(), target, cfg.bitrate_kbps, (long)psrelay_loss_reported);
+	if(a.judged >= 0)
+		fprintf(stderr, "[psrelay] experiment: bitrate nudge \"%s\": PS5 target %d -> %d kbps in %.0f s (asked %d)%s\n",
+				nudge_form_name[a.judged], a.judged_before, a.judged_after, NUDGE_JUDGE_MS / 1000.0, cfg.bitrate_kbps,
+				a.judged_lossy ? ": loss was told meanwhile, no verdict" : a.judged_rise ? ": IT ROSE" : ": no change");
+	if(a.send && session_running)
+	{
+		fprintf(stderr, "[psrelay] experiment: bitrate nudge \"%s\" (toggle=%d change=%g) at PS5 target %d kbps of %d\n",
+				nudge_form_name[a.form], (int)a.toggle, (double)a.change, target, cfg.bitrate_kbps);
+		psrelay_send_bitrate_debug(&session.stream_connection, a.toggle, a.has_change, a.change);
+	}
 }
 
 static void cc_live(double fps, double mbps, double rtt, int lost, int target_kbps)
@@ -2075,7 +2556,7 @@ static const wchar_t *cc_icon_glyph(const wchar_t *name)
 		{L"shield", L""}, {L"fullscreen", L""}, {L"power", L""}, {L"volume", L""},
 		{L"mute", L""}, {L"sharp", L""}, {L"plus", L""}, {L"minus", L""},
 		{L"prev", L""}, {L"next", L""}, {L"menu", L""}, {L"lr", L""},
-		{L"cross", L""}, {L"circle", L""},
+		{L"cross", L""}, {L"circle", L""}, {L"mic", L""},
 	};
 	for(size_t i = 0; i < sizeof(map) / sizeof(map[0]); i++)
 		if(!wcscmp(name, map[i].name))
@@ -2299,6 +2780,11 @@ static bool present(AVFrame *f)
 		map_failures++;
 		return false;
 	}
+	bool stream_hdr = stream_colour(f, &img);
+	if(stream_hdr && !hdr_stream_seen)
+		hdr_stream_seen = true;
+	hdr_render_params(stream_hdr);
+	hdr_update(stream_hdr, &img.color);
 	struct pl_swapchain_frame swf;
 	if(!pl_swapchain_start_frame(swapchain, &swf))
 	{
@@ -2308,6 +2794,7 @@ static bool present(AVFrame *f)
 	}
 	struct pl_frame target;
 	pl_frame_from_swapchain(&target, &swf);
+	hdr_target(&target, stream_hdr);
 	// Letterbox to the stream's aspect ratio (black around it), or fill the
 	// window when Picture fit is Stretch (like PXPlay: 16:9 on a 16:10 screen
 	// is stretched about 11% taller).
@@ -2315,9 +2802,65 @@ static bool present(AVFrame *f)
 		pl_rect2df_aspect_copy(&target.crop, &img.crop, 0.0f);
 	// The performance strip (top-left corner) and the Control Center hint
 	// (bottom centre), blended into the picture; not while the menu is up.
-	struct pl_overlay_part ov_parts[2];
-	struct pl_overlay ovs[2];
+	struct pl_overlay_part ov_parts[4];
+	struct pl_overlay ovs[4];
 	int nov = 0;
+	if(cfg.latency_test && !nav_mode)
+	{
+		if(!lat_on_tex)
+		{
+			pl_fmt fmt = pl_find_named_fmt(gpu, "rgba8");
+			static uint8_t on[4 * 4 * 4], off[4 * 4 * 4];
+			for(int i = 0; i < 16; i++)
+			{
+				memcpy(on + i * 4, (uint8_t[4]){255, 255, 255, 255}, 4);
+				memcpy(off + i * 4, (uint8_t[4]){12, 12, 16, 255}, 4);
+			}
+			if(fmt)
+			{
+				lat_on_tex = pl_tex_create(gpu, pl_tex_params(.w = 4, .h = 4, .format = fmt, .sampleable = true, .initial_data = on));
+				lat_off_tex = pl_tex_create(gpu, pl_tex_params(.w = 4, .h = 4, .format = fmt, .sampleable = true, .initial_data = off));
+			}
+		}
+		if(atomic_exchange(&lat_text_new, false))
+		{
+			static HFONT f;
+			if(!f)
+				f = CreateFontW(-20, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+						CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+			wchar_t text[256];
+			AcquireSRWLockShared(&lat_text_lock);
+			wcscpy(text, lat_text);
+			ReleaseSRWLockShared(&lat_text_lock);
+			if(f)
+				text_texture(gpu, text, f, 14, 6, 220, &lat_text_tex, &lat_text_w, &lat_text_h);
+		}
+		pl_tex sq = lat_held ? lat_on_tex : lat_off_tex;
+		float s = 96, x1 = target.crop.x1 - 16, y1 = target.crop.y1 - 16;
+		if(sq)
+		{
+			ov_parts[nov] = (struct pl_overlay_part) { .src = {0, 0, 4, 4}, .dst = {x1 - s, y1 - s, x1, y1} };
+			ovs[nov] = (struct pl_overlay) {
+				.tex = sq, .mode = PL_OVERLAY_NORMAL, .coords = PL_OVERLAY_COORDS_DST_FRAME,
+				.repr = pl_color_repr_rgb, .color = pl_color_space_srgb, .parts = &ov_parts[nov], .num_parts = 1,
+			};
+			nov++;
+		}
+		if(lat_text_tex && lat_text_w > 0)
+		{
+			float y0 = y1 - s - 10 - lat_text_h;
+			ov_parts[nov] = (struct pl_overlay_part) {
+				.src = {0, 0, (float)lat_text_w, (float)lat_text_h},
+				.dst = {x1 - lat_text_w, y0, x1, y0 + lat_text_h},
+			};
+			ovs[nov] = (struct pl_overlay) {
+				.tex = lat_text_tex, .mode = PL_OVERLAY_NORMAL, .coords = PL_OVERLAY_COORDS_DST_FRAME,
+				.repr = pl_color_repr_rgb, .color = pl_color_space_srgb, .parts = &ov_parts[nov], .num_parts = 1,
+			};
+			ovs[nov].repr.alpha = PL_ALPHA_INDEPENDENT;
+			nov++;
+		}
+	}
 	if(strip_mode && !nav_mode)
 	{
 		strip_refresh(gpu);
@@ -2448,6 +2991,7 @@ static bool present(AVFrame *f)
 		render_failures++;
 		pl_render_image(renderer, &img, &target, &pl_render_fast_params);
 	}
+	present_submitted_ms = now_ms();
 	pl_swapchain_submit_frame(swapchain);
 	pl_swapchain_swap_buffers(swapchain);
 	pl_unmap_avframe(gpu, &img);
@@ -2545,6 +3089,7 @@ static void boost_once(const char *what)
 }
 
 static double taken_arrived_ms; // render thread: arrival time of the picture it holds
+static LatTimes taken_lat;      // render thread: its latency timestamps
 
 static ChiakiFfmpegFrame take_latest(void)
 {
@@ -2554,10 +3099,37 @@ static ChiakiFfmpegFrame take_latest(void)
 	{
 		taken_arrived_ms = latest_arrived_ms;
 		taken_damaged = latest_damaged;
+		taken_lat = latest_lat;
+		taken_lat.taken = now_ms();
 	}
 	latest.frame = NULL;
 	ReleaseSRWLockExclusive(&latest_lock);
 	return fr;
+}
+
+// The 5 s latency line (render thread): median / 95th percentile / worst per stage.
+static void lat_say(LatWindow *w)
+{
+	char buf[640];
+	if(lat_format(w, buf, sizeof(buf), NULL) > 0)
+		say("LATENCY %s", buf);
+}
+
+// Latency test: a picture that answers a button press reached the screen.
+static void lat_test_result(const LatTimes *t)
+{
+	double to_frame = t->first - t->press, to_screen = t->presented - t->press, pc = t->presented - t->first;
+	say("LATTEST press_to_frame_ms=%.1f press_to_screen_ms=%.1f pc_ms=%.1f bytes=%u", to_frame, to_screen, pc, t->bytes);
+	static int results;
+	static double sum;
+	results++;
+	sum += to_screen;
+	AcquireSRWLockExclusive(&lat_text_lock);
+	_snwprintf(lat_text, 255, L"Latency test   \u00B7   press \u2192 picture %.0f ms   (PS5 + network %.0f, this PC %.0f)   \u00B7   average %.0f ms over %d",
+			to_screen, to_frame, pc, sum / results, results);
+	lat_text[255] = 0;
+	ReleaseSRWLockExclusive(&lat_text_lock);
+	lat_text_new = true;
 }
 
 static DWORD WINAPI render_thread(LPVOID arg)
@@ -2573,7 +3145,9 @@ static DWORD WINAPI render_thread(LPVOID arg)
 	// The first frames after a start or a swapchain rebuild wait for the
 	// console's keyframe and the swapchain: hundreds of ms that say nothing
 	// about steady latency (v1.29 showed pc_ms=432 before the first picture).
-	int settle = 30;
+	// (The self-test plays only a few frames: it counts them all.)
+	int settle = cfg.test_file ? 0 : 30;
+	static LatWindow latw; // per-frame latency breakdown, 5 s at a time (latency.h)
 	while(running)
 	{
 		WaitForSingleObject(frame_event, 100);
@@ -2758,8 +3332,11 @@ static DWORD WINAPI render_thread(LPVOID arg)
 			av_frame_free(&fr.frame);
 			continue;
 		}
+		taken_lat.present = now_ms();
 		bool shown = present(fr.frame);
 		last_present = now_ms();
+		taken_lat.submitted = present_submitted_ms;
+		taken_lat.presented = last_present;
 		last_due = due;
 		// The swapchain keeps giving no image while the window is on screen:
 		// nothing reaches the display (a black or frozen stream while frames
@@ -2796,8 +3373,18 @@ static DWORD WINAPI render_thread(LPVOID arg)
 			double pc = last_present - taken_arrived_ms;
 			if(settle > 0)
 				settle--;
-			else if(taken_arrived_ms > 0 && pc >= 0 && pc < 1000)
-				pc_ms_avg = pc_ms_avg ? pc_ms_avg * 0.95 + pc * 0.05 : pc;
+			else
+			{
+				if(taken_arrived_ms > 0 && pc >= 0 && pc < 1000)
+					pc_ms_avg = pc_ms_avg ? pc_ms_avg * 0.95 + pc * 0.05 : pc;
+				lat_add(&latw, &taken_lat);
+			}
+			if(cfg.latency_test)
+			{
+				lat_csv_frame(&taken_lat, true);
+				if(taken_lat.press > 0)
+					lat_test_result(&taken_lat);
+			}
 		}
 		else
 			unshown++;
@@ -2888,6 +3475,8 @@ static DWORD WINAPI render_thread(LPVOID arg)
 				fprintf(stderr, "[psrelay] PS5 target bitrate %d -> %d kbps (asked for %d)\n", logged_target, tgt, cfg.bitrate_kbps);
 				logged_target = tgt;
 			}
+			if(cfg.exp_bitrate_nudge && session_running)
+				bitrate_nudge_tick(tgt);
 			last_strip = last_present;
 		}
 		double secs = (last_present - last_stats) / 1000.0;
@@ -2920,6 +3509,7 @@ static DWORD WINAPI render_thread(LPVOID arg)
 					jitter, waits ? wait_sum / waits : 0.0, (int)fec_failures, (int)frames_hidden, draw_ms, upscale_level, map_failures + render_failures, (int)superseded, unshown, decode_ms_avg, pc_ms_avg, (long)audio_underruns, (long)audio_dropped, audio_queue_ms_avg, (int)strip_mode, nav_mode ? 1 : 0, up_used, ps_target_kbps(), (long)audio_target_now,
 					(long)InterlockedExchange(&audio_gap_max_ms, 0), (long)InterlockedExchange(&audio_q_min_ms, -1), (long)psrelay_audio_concealed, (long)psrelay_audio_late,
 					(unsigned long long)(session_running ? session.stream_connection.takion.psrelay_video_late : 0), session_running ? session.rtt_us / 1000.0 : 0.0, (long)psrelay_loss_held, (long)psrelay_loss_reported, (int)idr_requests, (long)psrelay_frames_seen);
+			lat_say(&latw);
 			count = 0;
 			waits = 0;
 			wait_sum = 0;
@@ -2929,6 +3519,7 @@ static DWORD WINAPI render_thread(LPVOID arg)
 			cc_set_open(true);
 		if(cfg.test_frames && n >= cfg.test_frames)
 		{
+			lat_say(&latw);
 			bool ok = !cfg.test_dump || dump_frame(fr.frame, cfg.test_dump);
 			if(cfg.test_cc)
 				ok = ok && cc_dump(cfg.test_cc);
@@ -2940,6 +3531,139 @@ static DWORD WINAPI render_thread(LPVOID arg)
 		av_frame_free(&fr.frame);
 	}
 	return 0;
+}
+
+// ---------------------------------------------------------------------------
+// Latency test: per-frame CSV (v1.71). Rows go into a ring under a lock (a
+// few hundred bytes a frame, no I/O on the stream's threads); a low-priority
+// thread writes them out once a second, so a crash loses at most a second.
+//   kind,t_s,net,queue,decode,wait,pace,draw,swap,total,bytes,press_to_frame,press_to_screen
+// kind: frame (shown), superseded (decoded but replaced before it was
+// shown), press (a button sent to the PS5). Times in ms, t_s since the
+// first row.
+// ---------------------------------------------------------------------------
+typedef struct { char kind; double t; float st[LAT_STAGES]; uint32_t bytes; float to_frame, to_screen; } LatRow;
+#define LAT_ROWS 8192
+static LatRow lat_rows[LAT_ROWS];
+static int lat_row_head, lat_row_len, lat_row_lost;
+static SRWLOCK lat_row_lock = SRWLOCK_INIT;
+static HANDLE lat_writer;
+static atomic_bool lat_writer_stop; // set once the picture threads have finished
+
+static void lat_row_push(const LatRow *r)
+{
+	AcquireSRWLockExclusive(&lat_row_lock);
+	if(lat_row_len < LAT_ROWS)
+	{
+		lat_rows[(lat_row_head + lat_row_len) % LAT_ROWS] = *r;
+		lat_row_len++;
+	}
+	else
+		lat_row_lost++;
+	ReleaseSRWLockExclusive(&lat_row_lock);
+}
+
+static void lat_csv_press(double t)
+{
+	if(!lat_writer)
+		return;
+	LatRow r = { .kind = 'p', .t = t };
+	lat_row_push(&r);
+}
+
+static void lat_csv_frame(const LatTimes *t, bool shown)
+{
+	if(!lat_writer)
+		return;
+	LatRow r = { .kind = shown ? 'f' : 's', .t = t->first, .bytes = t->bytes };
+	if(shown)
+		lat_stages(t, r.st); // (all zero if they don't make sense)
+	else
+	{
+		r.st[LAT_NET] = (float)(t->complete - t->first);
+		r.st[LAT_QUEUE] = (float)(t->dec_start - t->complete);
+		r.st[LAT_DECODE] = (float)(t->decoded - t->dec_start);
+	}
+	if(shown && t->press > 0)
+	{
+		r.to_frame = (float)(t->first - t->press);
+		r.to_screen = (float)(t->presented - t->press);
+	}
+	lat_row_push(&r);
+}
+
+static DWORD WINAPI lat_writer_thread(LPVOID arg)
+{
+	FILE *fp = (FILE *)arg;
+	static LatRow batch[LAT_ROWS];
+	double t0 = 0;
+	int lost_written = 0;
+	fprintf(fp, "kind,t_s,net,queue,decode,wait,pace,draw,swap,total,bytes,press_to_frame,press_to_screen\n");
+	for(;;)
+	{
+		bool last = lat_writer_stop;
+		AcquireSRWLockExclusive(&lat_row_lock);
+		int n = lat_row_len;
+		for(int i = 0; i < n; i++)
+			batch[i] = lat_rows[(lat_row_head + i) % LAT_ROWS];
+		lat_row_head = (lat_row_head + n) % LAT_ROWS;
+		lat_row_len = 0;
+		int lost = lat_row_lost;
+		ReleaseSRWLockExclusive(&lat_row_lock);
+		for(int i = 0; i < n; i++)
+		{
+			const LatRow *r = &batch[i];
+			if(!t0)
+				t0 = r->t;
+			const char *kind = r->kind == 'f' ? "frame" : r->kind == 's' ? "superseded" : "press";
+			if(r->kind == 'p')
+				fprintf(fp, "%s,%.4f,,,,,,,,,,,\n", kind, (r->t - t0) / 1000.0);
+			else
+			{
+				fprintf(fp, "%s,%.4f", kind, (r->t - t0) / 1000.0);
+				for(int k = 0; k < LAT_STAGES; k++)
+					fprintf(fp, ",%.2f", r->st[k]);
+				fprintf(fp, ",%u,", r->bytes);
+				if(r->to_screen > 0)
+					fprintf(fp, "%.1f,%.1f", r->to_frame, r->to_screen);
+				else
+					fputc(',', fp);
+				fputc('\n', fp);
+			}
+		}
+		if(lost > lost_written)
+		{
+			fprintf(fp, "# %d rows not written (the writer fell behind)\n", lost - lost_written);
+			lost_written = lost;
+		}
+		fflush(fp);
+		if(last)
+			break;
+		for(int i = 0; i < 20 && !lat_writer_stop; i++)
+			Sleep(50);
+	}
+	fclose(fp);
+	return 0;
+}
+
+static void lat_csv_start(void)
+{
+	if(!cfg.latency_test || !cfg.latency_csv[0])
+		return;
+	FILE *fp = fopen(cfg.latency_csv, "w");
+	if(!fp)
+	{
+		fprintf(stderr, "[psrelay] latency test: couldn't write %s\n", cfg.latency_csv);
+		return;
+	}
+	lat_writer = CreateThread(NULL, 0, lat_writer_thread, fp, 0, NULL);
+	if(lat_writer)
+	{
+		SetThreadPriority(lat_writer, THREAD_PRIORITY_BELOW_NORMAL);
+		fprintf(stderr, "[psrelay] latency test: per-frame timings to %s\n", cfg.latency_csv);
+	}
+	else
+		fclose(fp);
 }
 
 // ---------------------------------------------------------------------------
@@ -3275,6 +3999,432 @@ static int8_t touch_ids[MAX_PADS][4];
 static atomic_bool session_live;
 static atomic_int rumble_left = -1, rumble_right = -1;
 
+// DualSense features (dualsense.h). The PS5's messages arrive on
+// libchiaki's threads; SDL is only used on the input thread, so they wait here.
+static atomic_bool ds_on;                // this stream told the PS5 the controller is a DualSense
+static SRWLOCK ds_lock = SRWLOCK_INIT;   // guards the next five
+static DsIntensity ds_intensity;         // the PS5's vibration / trigger intensity settings
+static bool trig_pending;                // a trigger report to send
+static bool trig_set;                    // the PS5 has sent an effect this stream
+static uint8_t trig_type_l = DS_TRIGGER_OFF, trig_type_r = DS_TRIGGER_OFF, trig_l[10], trig_r[10];
+static atomic_int led_pending = -1;      // light bar 0xRRGGBB from the PS5
+static atomic_int player_pending = -1;   // player number (the DualSense's lights)
+static atomic_bool motion_reset_pending; // the PS5 asked to re-centre motion
+// Haptics: played on the DualSense's own sound device (USB), else as rumble.
+static SRWLOCK haptics_lock = SRWLOCK_INIT;
+static SDL_AudioDeviceID haptics_dev;    // under haptics_lock (written on the input thread)
+static DsHapticsResampler haptics_rs;    // haptics callback only
+static atomic_uint haptics_rumble_sum, haptics_rumble_n;
+static int haptics_tries;                // input thread: looks for the sound device a few times
+static Uint32 haptics_retry_at;
+// Per controller (input thread).
+static bool pad_ds[MAX_PADS];            // a DualSense (adaptive triggers, haptics)
+static bool pad_motion[MAX_PADS];        // has a gyro and an accelerometer, turned on
+static ChiakiOrientationTracker pad_orient[MAX_PADS];
+static ChiakiAccelNewZero pad_accel_zero[MAX_PADS], pad_real_accel[MAX_PADS];
+static uint32_t pad_motion_us[MAX_PADS];
+static int motion_pad = -1;              // whose motion goes to the PS5: the first with sensors
+
+static void ds_send(int i, DsEffects *e)
+{
+	if(pads[i] && pad_ds[i] && SDL_GameControllerSendEffect(pads[i], e, sizeof(*e)) != 0)
+		fprintf(stderr, "[psrelay] DualSense effect not sent: %s\n", SDL_GetError());
+}
+
+// The trigger report for now: the PS5's last effect at its intensity, or free
+// triggers when it set trigger effects to Off.
+static void ds_current_triggers(DsEffects *e)
+{
+	AcquireSRWLockShared(&ds_lock);
+	uint8_t ib = ds_intensity_byte(&ds_intensity);
+	if(ds_intensity.trigger_byte < 0)
+		ds_trigger_clear(e, ib);
+	else
+		ds_trigger_report(e, ib, trig_type_l, trig_l, trig_type_r, trig_r);
+	ReleaseSRWLockShared(&ds_lock);
+}
+
+static void pad_motion_reset(int i)
+{
+	chiaki_orientation_tracker_init(&pad_orient[i]);
+	chiaki_accel_new_zero_set_inactive(&pad_accel_zero[i], false);
+	chiaki_accel_new_zero_set_inactive(&pad_real_accel[i], true);
+	pad_motion_us[i] = 0;
+}
+
+// The PS5's "re-centre" (chiaki-ng's resetMotionControls): where the
+// controller points now becomes straight ahead.
+static void pad_motion_recentre(int i)
+{
+	ChiakiAccelNewZero *r = &pad_real_accel[i];
+	chiaki_accel_new_zero_set_active(&pad_accel_zero[i], r->accel_x, r->accel_y, r->accel_z, false);
+	ChiakiOrientationTracker *t = &pad_orient[i];
+	float gx = t->gyro_x, gy = t->gyro_y, gz = t->gyro_z;
+	chiaki_orientation_tracker_init(t);
+	chiaki_orientation_tracker_update(t, gx, gy, gz, r->accel_x, r->accel_y, r->accel_z, &pad_accel_zero[i], false, pad_motion_us[i]);
+	chiaki_orientation_tracker_apply_to_controller_state(t, &pad_state);
+}
+
+static void pick_motion_pad(void)
+{
+	motion_pad = -1;
+	for(int i = 0; i < MAX_PADS; i++)
+		if(pads[i] && pad_motion[i])
+		{
+			motion_pad = i;
+			return;
+		}
+	// No motion: the PS5 gets a still, level controller again.
+	ChiakiControllerState idle;
+	chiaki_controller_state_set_idle(&idle);
+	pad_state.gyro_x = idle.gyro_x; pad_state.gyro_y = idle.gyro_y; pad_state.gyro_z = idle.gyro_z;
+	pad_state.accel_x = idle.accel_x; pad_state.accel_y = idle.accel_y; pad_state.accel_z = idle.accel_z;
+	pad_state.orient_x = idle.orient_x; pad_state.orient_y = idle.orient_y;
+	pad_state.orient_z = idle.orient_z; pad_state.orient_w = idle.orient_w;
+}
+
+// Is a DualSense plugged in or paired now? Asked once, when the stream
+// starts: the PS5 is told then which controller this is.
+static bool dualsense_connected(void)
+{
+	for(int d = 0; d < SDL_NumJoysticks(); d++)
+		if(SDL_IsGameController(d) && (SDL_GameControllerTypeForIndex(d) == SDL_CONTROLLER_TYPE_PS5
+				|| ds_is_dualsense_id(SDL_JoystickGetDeviceVendor(d), SDL_JoystickGetDeviceProduct(d))))
+			return true;
+	return false;
+}
+
+static void haptics_close(void)
+{
+	AcquireSRWLockExclusive(&haptics_lock);
+	SDL_AudioDeviceID dev = haptics_dev;
+	haptics_dev = 0;
+	ReleaseSRWLockExclusive(&haptics_lock);
+	if(dev)
+		SDL_CloseAudioDevice(dev);
+}
+
+// The DualSense's sound device (USB only): 4 channels at 48 kHz, the haptics
+// on the back pair. Its name appears a little after the controller does.
+static void haptics_open(void)
+{
+	int n = SDL_GetNumAudioDevices(0);
+	for(int d = 0; d < n; d++)
+	{
+		const char *name = SDL_GetAudioDeviceName(d, 0);
+		if(!ds_is_haptics_device(name))
+			continue;
+		SDL_AudioSpec want, have;
+		SDL_zero(want);
+		want.freq = DS_HAPTICS_OUT_RATE;
+		want.format = AUDIO_S16SYS;
+		want.channels = 4;
+		want.samples = 480; // 10 ms
+		SDL_AudioDeviceID dev = SDL_OpenAudioDevice(name, 0, &want, &have, 0);
+		if(!dev)
+		{
+			fprintf(stderr, "[psrelay] couldn't open %s for haptics: %s\n", name, SDL_GetError());
+			continue;
+		}
+		SDL_PauseAudioDevice(dev, 0);
+		AcquireSRWLockExclusive(&haptics_lock);
+		haptics_dev = dev;
+		ReleaseSRWLockExclusive(&haptics_lock);
+		fprintf(stderr, "[psrelay] DualSense haptics play on \"%s\" (%d channels, %d Hz)\n", name, have.channels, have.freq);
+		say("HAPTICS device");
+		return;
+	}
+	if(haptics_tries >= 4)
+	{
+		fprintf(stderr, "[psrelay] no DualSense sound device (Bluetooth?): haptics play as rumble\n");
+		say("HAPTICS rumble");
+	}
+}
+
+// libchiaki's thread: a 10 ms haptics packet (3 kHz stereo 16-bit).
+static void haptics_frame_cb(uint8_t *buf, size_t buf_size, void *user)
+{
+	(void)user;
+	if(!buf_size || buf_size % 4 || buf_size > 4 * 64)
+		return;
+	AcquireSRWLockShared(&ds_lock);
+	bool off = ds_intensity.rumble_byte < 0; // the PS5's vibration intensity: Off
+	ReleaseSRWLockShared(&ds_lock);
+	if(off)
+		return;
+	int16_t in[2 * 64];
+	size_t frames = buf_size / 4;
+	memcpy(in, buf, buf_size);
+	AcquireSRWLockShared(&haptics_lock);
+	SDL_AudioDeviceID dev = haptics_dev;
+	if(dev)
+	{
+		static int16_t out[64 * DS_HAPTICS_UPSAMPLE * 4];
+		size_t n = ds_haptics_to_quad48k(&haptics_rs, in, frames, out);
+		// At most 60 ms waiting, so haptics never trail the picture after a
+		// network stall (chiaki-ng does the same).
+		if(SDL_GetQueuedAudioSize(dev) > DS_HAPTICS_OUT_RATE * 4 * 2 * 60 / 1000)
+			SDL_ClearQueuedAudio(dev);
+		SDL_QueueAudio(dev, out, (Uint32)(n * 4 * sizeof(int16_t)));
+	}
+	ReleaseSRWLockShared(&haptics_lock);
+	if(!dev)
+	{
+		atomic_fetch_add(&haptics_rumble_sum, ds_haptics_rumble(in, frames));
+		atomic_fetch_add(&haptics_rumble_n, 1);
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Microphone to the PS5 (mic.h; chiaki-ng's ToggleMute / InitMic / ReadMic).
+// Presses (the DualSense's mic button on the input thread, the Control
+// Center on the window thread) are counted here; the mic thread opens and
+// closes the input device and tells the PS5, so a slow device never holds
+// up input or the picture. The capture callback (SDL's own thread) cuts
+// the sound into 10 ms frames and libchiaki encodes and sends them.
+// ---------------------------------------------------------------------------
+static ChiakiOpusEncoder mic_enc;
+static atomic_bool mic_enc_ready;        // main thread: set up after the session (cfg.mic)
+static atomic_bool mic_sending;          // the capture callback may encode and send
+static atomic_bool mic_live_shown;       // unmuted, for the DualSense's light on a pad plugged in later
+static atomic_int mic_toggles;           // presses not handled yet
+static atomic_int mic_led_pending = -1;  // DualSense mic light: 1 lit (muted), 0 off
+static atomic_bool mic_quit;
+static atomic_uint mic_frames;           // 10 ms frames encoded (log)
+static HANDLE mic_wake, mic_thread_h;
+static SDL_AudioDeviceID mic_dev;        // mic thread only
+static MicState mic_st;                  // mic thread only
+static MicFramer mic_framer;             // capture callback only (reset while the device is closed)
+static char mic_name[160];               // mic thread only (log)
+
+static void mic_encode_chiaki(int16_t *frame, void *user)
+{
+	(void)user;
+	chiaki_opus_encoder_frame(frame, &mic_enc);
+	atomic_fetch_add(&mic_frames, 1);
+}
+static MicFrameFn mic_encode = mic_encode_chiaki; // the self-test swaps in its own
+
+static void SDLCALL mic_capture_cb(void *user, Uint8 *stream, int len)
+{
+	(void)user;
+	if(!atomic_load(&mic_sending) || len <= 0)
+		return;
+	mic_framer_push(&mic_framer, (const int16_t *)stream, (size_t)len / sizeof(int16_t), mic_encode, NULL);
+}
+
+// The Control Center's Mic button: 0 muted, 1 on, 2 no microphone, 3 off in Settings.
+static void cc_mic_show(int v)
+{
+	AcquireSRWLockExclusive(&cc_lock);
+	cc.mic = v;
+	cc_relayout();
+	ReleaseSRWLockExclusive(&cc_lock);
+}
+
+static void mic_request_toggle(void)
+{
+	if(!cfg.mic || !mic_wake)
+		return;
+	atomic_fetch_add(&mic_toggles, 1);
+	SetEvent(mic_wake);
+}
+
+// Mic thread: the input device named in Settings, else a DualSense's own
+// mic, else Windows' default (falling back to it if the first one fails).
+static bool mic_open(void)
+{
+	const char *names[32];
+	int n = SDL_GetNumAudioDevices(1);
+	if(n > 32)
+		n = 32;
+	for(int i = 0; i < n; i++)
+		names[i] = SDL_GetAudioDeviceName(i, 1);
+	int pick = mic_pick(names, n, cfg.mic_device);
+	if(cfg.mic_device[0] && (pick < 0 || !mic_name_has(names[pick], cfg.mic_device)))
+		fprintf(stderr, "[psrelay] microphone \"%s\" not found\n", cfg.mic_device);
+	snprintf(mic_name, sizeof(mic_name), "%s", pick >= 0 && names[pick] ? names[pick] : "");
+	SDL_AudioSpec want, have;
+	SDL_zero(want);
+	want.freq = MIC_RATE;
+	want.format = AUDIO_S16SYS;
+	want.channels = MIC_CHANNELS;
+	want.samples = MIC_FRAME;
+	want.callback = mic_capture_cb;
+	mic_framer_reset(&mic_framer);
+	// No format changes allowed: SDL converts whatever the device has to 48 kHz stereo.
+	SDL_AudioDeviceID d = SDL_OpenAudioDevice(mic_name[0] ? mic_name : NULL, 1, &want, &have, 0);
+	if(!d && mic_name[0])
+	{
+		fprintf(stderr, "[psrelay] couldn't open microphone \"%s\": %s; trying Windows' default\n", mic_name, SDL_GetError());
+		mic_name[0] = 0;
+		d = SDL_OpenAudioDevice(NULL, 1, &want, &have, 0);
+	}
+	if(!d)
+	{
+		fprintf(stderr, "[psrelay] no microphone: %s\n", SDL_GetError());
+		return false;
+	}
+	fprintf(stderr, "[psrelay] microphone \"%s\" open (%d Hz, %d channels, %d-sample buffer)\n",
+			mic_name[0] ? mic_name : "Windows default", have.freq, have.channels, have.samples);
+	mic_dev = d;
+	SDL_PauseAudioDevice(d, 0);
+	return true;
+}
+
+static void mic_close(void)
+{
+	atomic_store(&mic_sending, false);
+	if(mic_dev)
+		SDL_CloseAudioDevice(mic_dev); // waits for a callback in progress
+	mic_dev = 0;
+}
+
+static DWORD WINAPI mic_thread(LPVOID arg)
+{
+	(void)arg;
+	while(WaitForSingleObject(mic_wake, INFINITE) == WAIT_OBJECT_0 && !atomic_load(&mic_quit))
+	{
+		int presses = atomic_exchange(&mic_toggles, 0);
+		if(!(presses & 1))
+			continue; // pressed twice before this thread got to it: no change
+		if(!session_live)
+		{
+			fprintf(stderr, "[psrelay] mic button ignored: not connected yet\n");
+			continue;
+		}
+		MicPlan p = mic_toggle(&mic_st);
+		if(!p.steps)
+			continue;
+		if((p.steps & MIC_DO_OPEN) && !mic_open())
+		{
+			mic_open_failed(&mic_st);
+			cc_mic_show(2);
+			say("MIC none");
+			continue;
+		}
+		if(p.steps & MIC_DO_CONNECT)
+			chiaki_session_connect_microphone(&session);
+		if(p.steps & MIC_DO_TOGGLE)
+			chiaki_session_toggle_microphone(&session, p.toggle_arg);
+		if(p.steps & MIC_DO_OPEN)
+			atomic_store(&mic_sending, true);
+		if(p.steps & MIC_DO_CLOSE)
+			mic_close();
+		mic_done(&mic_st, &p);
+		atomic_store(&mic_live_shown, mic_st.live);
+		if(p.steps & MIC_DO_LED)
+			atomic_store(&mic_led_pending, mic_st.live ? 0 : 1);
+		cc_mic_show(mic_st.live ? 1 : 0);
+		fprintf(stderr, "[psrelay] microphone %s (%u frames sent so far)\n", mic_st.live ? "on" : "muted", atomic_load(&mic_frames));
+		say("MIC %s", mic_st.live ? "on" : "muted");
+	}
+	mic_close();
+	return 0;
+}
+
+// Main thread, after chiaki_session_init: the encoder and its sender
+// (48 kHz stereo, 480-sample frames, as chiaki-ng sets them up).
+static void mic_setup(void)
+{
+	mic_st.enabled = cfg.mic;
+	if(!cfg.mic)
+	{
+		cc_mic_show(3);
+		fprintf(stderr, "[psrelay] microphone off in Settings\n");
+		return;
+	}
+	chiaki_opus_encoder_init(&mic_enc, &engine_log);
+	ChiakiAudioHeader h;
+	chiaki_audio_header_set(&h, MIC_CHANNELS, 16, MIC_RATE, MIC_FRAME);
+	chiaki_opus_encoder_header(&h, &mic_enc, &session);
+	mic_enc_ready = true;
+	mic_wake = CreateEventW(NULL, FALSE, FALSE, NULL);
+	mic_thread_h = CreateThread(NULL, 0, mic_thread, NULL, 0, NULL);
+	atomic_store(&mic_led_pending, 1); // muted: the DualSense's mic light, like on a PS5
+	fprintf(stderr, "[psrelay] microphone ready: %s\n", cfg.mic_start ? "turns on when connected" : "muted (mic button or Control Center to talk)");
+}
+
+// Main thread, before the session stops: nothing more goes to the PS5.
+static void mic_shutdown(void)
+{
+	atomic_store(&mic_sending, false);
+	if(!mic_thread_h)
+		return;
+	atomic_store(&mic_quit, true);
+	SetEvent(mic_wake);
+	if(WaitForSingleObject(mic_thread_h, 3000) == WAIT_TIMEOUT)
+		fprintf(stderr, "[psrelay] shutdown: the microphone thread didn't finish\n");
+	CloseHandle(mic_thread_h);
+	mic_thread_h = NULL;
+}
+
+// Input thread: what the PS5 sent since the last pass, to the controllers.
+static void apply_dualsense(void)
+{
+	Uint32 now = SDL_GetTicks();
+	bool send_trig = false;
+	AcquireSRWLockExclusive(&ds_lock);
+	send_trig = trig_pending;
+	trig_pending = false;
+	ReleaseSRWLockExclusive(&ds_lock);
+	if(send_trig)
+	{
+		DsEffects e;
+		ds_current_triggers(&e);
+		for(int i = 0; i < MAX_PADS; i++)
+			ds_send(i, &e);
+	}
+	int led = atomic_exchange(&led_pending, -1);
+	if(led >= 0)
+		for(int i = 0; i < MAX_PADS; i++)
+			if(pads[i] && SDL_GameControllerHasLED(pads[i]))
+				SDL_GameControllerSetLED(pads[i], (Uint8)(led >> 16), (Uint8)(led >> 8), (Uint8)led);
+	int player = atomic_exchange(&player_pending, -1);
+	if(player >= 0)
+		for(int i = 0; i < MAX_PADS; i++)
+			if(pads[i])
+				SDL_GameControllerSetPlayerIndex(pads[i], player);
+	if(atomic_exchange(&motion_reset_pending, false) && motion_pad >= 0)
+		pad_motion_recentre(motion_pad);
+	int mic_led = atomic_exchange(&mic_led_pending, -1);
+	if(mic_led >= 0)
+	{
+		DsEffects e;
+		ds_mic_report(&e, mic_led == 1);
+		for(int i = 0; i < MAX_PADS; i++)
+			ds_send(i, &e);
+	}
+	if(!ds_on)
+		return;
+	if(!haptics_dev && haptics_tries < 5 && (Sint32)(now - haptics_retry_at) >= 0)
+	{
+		bool any = false;
+		for(int i = 0; i < MAX_PADS; i++)
+			any |= pads[i] && pad_ds[i];
+		if(any)
+		{
+			haptics_tries++;
+			haptics_retry_at = now + 2000;
+			haptics_open();
+		}
+	}
+	// Haptics as rumble, every 30 ms (3 packets, chiaki-ng's rhythm).
+	static Uint32 rumble_at;
+	static bool rumbling;
+	if((Sint32)(now - rumble_at) >= 0)
+	{
+		rumble_at = now + 30;
+		unsigned n = atomic_exchange(&haptics_rumble_n, 0), sum = atomic_exchange(&haptics_rumble_sum, 0);
+		unsigned strength = n ? sum / (n > 3 ? n : 3) : 0;
+		if(strength > 0 || rumbling)
+			for(int i = 0; i < MAX_PADS; i++)
+				if(pads[i])
+					SDL_GameControllerRumble(pads[i], (Uint16)strength, (Uint16)strength, 5000);
+		rumbling = strength > 0;
+	}
+}
+
 // A saved remap for this controller (by vendor/product): add it to SDL
 // under the controller's GUID, as chiaki-ng does, before it's opened.
 static void apply_saved_mapping(int index)
@@ -3306,6 +4456,35 @@ static void open_pad(int index)
 			{
 				memset(touch_ids[i], -1, sizeof(touch_ids[i]));
 				say("PAD %s", SDL_GameControllerName(pads[i]) ? SDL_GameControllerName(pads[i]) : "controller");
+				pad_ds[i] = SDL_GameControllerGetType(pads[i]) == SDL_CONTROLLER_TYPE_PS5
+						|| ds_is_dualsense_id(SDL_GameControllerGetVendor(pads[i]), SDL_GameControllerGetProduct(pads[i]));
+				pad_motion[i] = false;
+				pad_motion_reset(i);
+				if(cfg.motion && SDL_GameControllerHasSensor(pads[i], SDL_SENSOR_GYRO) && SDL_GameControllerHasSensor(pads[i], SDL_SENSOR_ACCEL)
+						&& SDL_GameControllerSetSensorEnabled(pads[i], SDL_SENSOR_GYRO, SDL_TRUE) == 0
+						&& SDL_GameControllerSetSensorEnabled(pads[i], SDL_SENSOR_ACCEL, SDL_TRUE) == 0)
+				{
+					pad_motion[i] = true;
+					if(motion_pad < 0)
+						motion_pad = i;
+					fprintf(stderr, "[psrelay] motion controls on (%s)\n", motion_pad == i ? "sent to the PS5" : "another controller's are sent");
+				}
+				if(pad_ds[i] && mic_enc_ready)
+				{
+					DsEffects e;
+					ds_mic_report(&e, !atomic_load(&mic_live_shown));
+					ds_send(i, &e);
+				}
+				if(pad_ds[i] && ds_on)
+				{
+					// Plugged in during the stream: the triggers the game set, and
+					// another look for the haptics sound device.
+					AcquireSRWLockExclusive(&ds_lock);
+					trig_pending |= trig_set;
+					ReleaseSRWLockExclusive(&ds_lock);
+					haptics_tries = 0;
+					haptics_retry_at = SDL_GetTicks() + 1000;
+				}
 				// For the Control Center's header and button hints.
 				SDL_GameControllerType t = SDL_GameControllerGetType(pads[i]);
 				AcquireSRWLockExclusive(&cc_lock);
@@ -3471,8 +4650,13 @@ static bool handle_sdl_event(SDL_Event *e)
 				for(int f = 0; f < 4; f++)
 					if(touch_ids[i][f] >= 0)
 						chiaki_controller_state_stop_touch(&pad_state, (uint8_t)touch_ids[i][f]);
+				if(pad_ds[i] && haptics_dev)
+					haptics_close(); // its sound device goes with it; looked for again on reconnect
 				SDL_GameControllerClose(pads[i]);
 				pads[i] = NULL;
+				pad_ds[i] = pad_motion[i] = false;
+				if(motion_pad == i)
+					pick_motion_pad();
 			}
 			return true;
 		}
@@ -3491,6 +4675,15 @@ static bool handle_sdl_event(SDL_Event *e)
 			}
 			if(e->type == SDL_CONTROLLERBUTTONDOWN && hwnd)
 				PostMessageW(hwnd, WM_PAD_ACTIVITY, 0, 0);
+			// The DualSense's mic button (SDL's Misc1) mutes and unmutes the
+			// mic, on release like chiaki-ng; it's never sent to the PS5 as a button.
+			if(e->cbutton.button == SDL_CONTROLLER_BUTTON_MISC1)
+			{
+				int i = pad_slot(e->cbutton.which);
+				if(e->type == SDL_CONTROLLERBUTTONUP && i >= 0 && pad_ds[i])
+					mic_request_toggle();
+				return false;
+			}
 			if(nav_mode && e->type == SDL_CONTROLLERBUTTONDOWN)
 			{
 				const char *a = NULL;
@@ -3536,6 +4729,33 @@ static bool handle_sdl_event(SDL_Event *e)
 				}
 			}
 			return true;
+		case SDL_CONTROLLERSENSORUPDATE: {
+			// Gyro (rad/s) and accelerometer (in g) to the PS5, with the
+			// orientation libchiaki works out from both (as chiaki-ng does).
+			int i = pad_slot(e->csensor.which);
+			if(i < 0 || i != motion_pad || nav_mode)
+				return false;
+			ChiakiOrientationTracker *t = &pad_orient[i];
+#if SDL_VERSION_ATLEAST(2, 26, 0)
+			uint32_t us = e->csensor.timestamp_us ? (uint32_t)e->csensor.timestamp_us : e->csensor.timestamp * 1000u;
+#else
+			uint32_t us = e->csensor.timestamp * 1000u;
+#endif
+			const float *d = e->csensor.data;
+			if(e->csensor.sensor == SDL_SENSOR_ACCEL)
+			{
+				float ax = d[0] / SDL_STANDARD_GRAVITY, ay = d[1] / SDL_STANDARD_GRAVITY, az = d[2] / SDL_STANDARD_GRAVITY;
+				chiaki_accel_new_zero_set_active(&pad_real_accel[i], ax, ay, az, true);
+				chiaki_orientation_tracker_update(t, t->gyro_x, t->gyro_y, t->gyro_z, ax, ay, az, &pad_accel_zero[i], false, us);
+			}
+			else if(e->csensor.sensor == SDL_SENSOR_GYRO)
+				chiaki_orientation_tracker_update(t, d[0], d[1], d[2], t->accel_x, t->accel_y, t->accel_z, &pad_accel_zero[i], true, us);
+			else
+				return false;
+			pad_motion_us[i] = us;
+			chiaki_orientation_tracker_apply_to_controller_state(t, &pad_state);
+			return true;
+		}
 		case SDL_CONTROLLERTOUCHPADDOWN:
 		case SDL_CONTROLLERTOUCHPADMOTION:
 		case SDL_CONTROLLERTOUCHPADUP: {
@@ -3608,19 +4828,40 @@ static DWORD WINAPI input_thread(LPVOID arg)
 					chiaki_session_set_controller_state(&session, &idle);
 				}
 				else
+				{
 					chiaki_session_set_controller_state(&session, &pad_state);
+					// Latency test: a button newly down, as it leaves for the PS5
+					// (not Options or PS: they open menus, not move a focus).
+					uint32_t pressed = pad_state.buttons & ~before & ~(uint32_t)(CHIAKI_CONTROLLER_BUTTON_OPTIONS | CHIAKI_CONTROLLER_BUTTON_PS);
+					if(cfg.latency_test && pressed)
+					{
+						double t = now_ms();
+						lat_press_us = (long long)(t * 1000.0);
+						lat_csv_press(t);
+					}
+				}
 			}
+			if(cfg.latency_test)
+				lat_held = !nav_mode && pad_state.buttons != 0;
 		}
 		int l = atomic_exchange(&rumble_left, -1), r = atomic_exchange(&rumble_right, -1);
 		if(l >= 0 || r >= 0)
 			for(int i = 0; i < MAX_PADS; i++)
 				if(pads[i])
 					SDL_GameControllerRumble(pads[i], (Uint16)((l < 0 ? 0 : l) << 8), (Uint16)((r < 0 ? 0 : r) << 8), 5000);
+		apply_dualsense();
 	}
+	haptics_close();
+	DsEffects free_triggers, mic_light_off;
+	ds_trigger_clear(&free_triggers, 0);
+	ds_mic_report(&mic_light_off, false);
 	for(int i = 0; i < MAX_PADS; i++)
 		if(pads[i])
 		{
 			SDL_GameControllerRumble(pads[i], 0, 0, 0);
+			ds_send(i, &free_triggers); // the triggers stay stiff after the stream otherwise
+			if(mic_enc_ready)
+				ds_send(i, &mic_light_off); // the mic light and the controller's own mic back to normal
 			SDL_GameControllerClose(pads[i]);
 		}
 	if(session_done)
@@ -3688,6 +4929,8 @@ static void event_cb(ChiakiEvent *e, void *user)
 			session_live = true;
 			chiaki_session_set_controller_state(&session, &pad_state);
 			say("CONNECTED");
+			if(cfg.mic_start)
+				mic_request_toggle(); // Settings: start with the mic on
 			break;
 		case CHIAKI_EVENT_QUIT:
 			session_live = false;
@@ -3709,13 +4952,364 @@ static void event_cb(ChiakiEvent *e, void *user)
 				hold_broken = true;
 			}
 			break;
-		case CHIAKI_EVENT_RUMBLE:
-			rumble_left = e->rumble.left;
-			rumble_right = e->rumble.right;
+		case CHIAKI_EVENT_RUMBLE: {
+			AcquireSRWLockShared(&ds_lock);
+			float gain = ds_intensity.rumble_gain; // the PS5's vibration intensity
+			ReleaseSRWLockShared(&ds_lock);
+			rumble_left = (int)(e->rumble.left * gain);
+			rumble_right = (int)(e->rumble.right * gain);
+			break;
+		}
+		case CHIAKI_EVENT_TRIGGER_EFFECTS:
+			AcquireSRWLockExclusive(&ds_lock);
+			trig_type_l = e->trigger_effects.type_left;
+			trig_type_r = e->trigger_effects.type_right;
+			memcpy(trig_l, e->trigger_effects.left, sizeof(trig_l));
+			memcpy(trig_r, e->trigger_effects.right, sizeof(trig_r));
+			trig_set = trig_pending = true;
+			ReleaseSRWLockExclusive(&ds_lock);
+			break;
+		case CHIAKI_EVENT_HAPTIC_INTENSITY:
+		case CHIAKI_EVENT_TRIGGER_INTENSITY:
+			AcquireSRWLockExclusive(&ds_lock);
+			if(e->type == CHIAKI_EVENT_HAPTIC_INTENSITY)
+				ds_intensity_set_haptic(&ds_intensity, (int)e->intensity);
+			else
+				ds_intensity_set_trigger(&ds_intensity, (int)e->intensity);
+			trig_pending = true; // the intensity rides on the trigger report
+			fprintf(stderr, "[psrelay] PS5 intensity: vibration %d, triggers %d\n", ds_intensity.rumble_byte, ds_intensity.trigger_byte);
+			ReleaseSRWLockExclusive(&ds_lock);
+			break;
+		case CHIAKI_EVENT_LED_COLOR:
+			led_pending = (e->led_state[0] << 16) | (e->led_state[1] << 8) | e->led_state[2];
+			break;
+		case CHIAKI_EVENT_PLAYER_INDEX:
+			player_pending = e->player_index;
+			break;
+		case CHIAKI_EVENT_MOTION_RESET:
+			motion_reset_pending = true;
 			break;
 		default:
 			break;
 	}
+}
+
+// Test mode (CI): DualSense features without a DualSense. The PS5's
+// messages go through event_cb as libchiaki delivers them; the trigger
+// report, intensity byte, rumble scaling, haptics (as rumble, and resampled
+// for the sound device) and motion (a virtual SDL pad fed gyro and
+// accelerometer events) must come out as the controller and the PS5 expect.
+static int test_dualsense(void)
+{
+	bool ok = true;
+	char why[160] = "";
+#define DS_CHECK(c, m) do { if(ok && !(c)) { ok = false; snprintf(why, sizeof(why), "%s", m); } } while(0)
+	DS_CHECK(sizeof(DsEffects) == 47, "effects report isn't 47 bytes");
+	ds_intensity_init(&ds_intensity);
+	ChiakiEvent ev;
+	memset(&ev, 0, sizeof(ev));
+	// An adaptive trigger effect from the PS5 becomes SDL's effects report.
+	ev.type = CHIAKI_EVENT_TRIGGER_EFFECTS;
+	ev.trigger_effects.type_left = 0x21;
+	ev.trigger_effects.type_right = 0x26;
+	for(int k = 0; k < 10; k++)
+	{
+		ev.trigger_effects.left[k] = (uint8_t)(k + 1);
+		ev.trigger_effects.right[k] = (uint8_t)(0x80 + k);
+	}
+	event_cb(&ev, NULL);
+	DS_CHECK(trig_pending && trig_set, "trigger effect wasn't queued");
+	DsEffects e;
+	const uint8_t *b = (const uint8_t *)&e;
+	ds_current_triggers(&e);
+	DS_CHECK(b[0] == 0x0c && b[1] == 0x40 && b[21] == 0x21 && b[22] == 1 && b[31] == 10
+			&& b[10] == 0x26 && b[11] == 0x80 && b[20] == 0x89 && b[36] == 0x00, "trigger report bytes");
+	// The PS5's intensity settings: triggers Weak, vibration Medium.
+	ev.type = CHIAKI_EVENT_TRIGGER_INTENSITY;
+	ev.intensity = Weak;
+	event_cb(&ev, NULL);
+	ev.type = CHIAKI_EVENT_HAPTIC_INTENSITY;
+	ev.intensity = Medium;
+	event_cb(&ev, NULL);
+	ds_current_triggers(&e);
+	DS_CHECK(b[36] == 0x92 && b[21] == 0x21, "intensity byte (weak triggers, medium vibration)");
+	ev.type = CHIAKI_EVENT_RUMBLE;
+	ev.rumble.left = 200;
+	ev.rumble.right = 100;
+	event_cb(&ev, NULL);
+	DS_CHECK(rumble_left == 100 && rumble_right == 50, "rumble not scaled by the PS5's vibration intensity");
+	// Trigger effects Off on the PS5: free triggers.
+	ev.type = CHIAKI_EVENT_TRIGGER_INTENSITY;
+	ev.intensity = Off;
+	event_cb(&ev, NULL);
+	ds_current_triggers(&e);
+	DS_CHECK(b[21] == DS_TRIGGER_OFF && b[10] == DS_TRIGGER_OFF && b[22] == 0 && b[36] == 0xF2, "trigger effects Off didn't free the triggers");
+	// Haptics: 10 ms of a 200 Hz buzz. No sound device here: rumble.
+	int16_t pkt[60];
+	for(int k = 0; k < 30; k++)
+		pkt[2 * k] = pkt[2 * k + 1] = (int16_t)(8000 * sin(2 * M_PI * 200 * k / DS_HAPTICS_RATE));
+	haptics_frame_cb((uint8_t *)pkt, sizeof(pkt), NULL);
+	DS_CHECK(haptics_rumble_n == 1 && haptics_rumble_sum > 4000, "haptics didn't become rumble");
+	int16_t silent[60] = { 0 };
+	DS_CHECK(ds_haptics_rumble(silent, 30) == 0, "silent haptics rumbled");
+	static int16_t quad[30 * DS_HAPTICS_UPSAMPLE * 4];
+	DsHapticsResampler rs = { 0 };
+	size_t n = ds_haptics_to_quad48k(&rs, pkt, 30, quad);
+	DS_CHECK(n == 480 && quad[0] == 0 && quad[1] == 0 && quad[4 * 15 + 2] == pkt[0] && quad[4 * 479 + 3] == pkt[59]
+			&& quad[4 * 31 + 2] == pkt[2], "haptics resampled to 48 kHz 4 channels");
+	// Vibration Off on the PS5: haptics stop.
+	ev.type = CHIAKI_EVENT_HAPTIC_INTENSITY;
+	ev.intensity = Off;
+	event_cb(&ev, NULL);
+	haptics_frame_cb((uint8_t *)pkt, sizeof(pkt), NULL);
+	DS_CHECK(haptics_rumble_n == 1, "haptics went on with vibration Off");
+	DS_CHECK(ds_is_haptics_device("Speakers (DualSense Wireless Controller)") && ds_is_haptics_device("Speakers (Wireless Controller)")
+			&& !ds_is_haptics_device("Headset (Xbox Wireless Controller)") && !ds_is_haptics_device("Speakers (Realtek(R) Audio)"),
+			"DualSense sound device names");
+
+	// Motion: a virtual pad (SDL2 can't give it sensors, so it's marked as
+	// having them) fed 0.8 s of turning at 1 rad/s around the vertical axis.
+	SDL_SetHint(SDL_HINT_GAMECONTROLLER_USE_BUTTON_LABELS, "0");
+	if(SDL_Init(SDL_INIT_GAMECONTROLLER | SDL_INIT_EVENTS) != 0)
+	{
+		say("DUALSENSE_FAILED sdl %s", SDL_GetError());
+		return 5;
+	}
+	chiaki_controller_state_set_idle(&pad_state);
+	int idx = SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_GAMECONTROLLER, SDL_CONTROLLER_AXIS_MAX, SDL_CONTROLLER_BUTTON_MAX, 0);
+	SDL_Event se;
+	SDL_Delay(50);
+	while(SDL_PollEvent(&se))
+		handle_sdl_event(&se);
+	if(!pads[0])
+		open_pad(idx);
+	if(!pads[0])
+	{
+		say("DUALSENSE_FAILED no virtual pad: %s", SDL_GetError());
+		return 5;
+	}
+	SDL_JoystickID jid = SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(pads[0]));
+	pad_motion[0] = true;
+	motion_pad = 0;
+	pad_motion_reset(0);
+	float start_w = 0, start_x = 0, start_y = 0, start_z = 0;
+	for(int k = 0; k < 200; k++)
+	{
+		for(int which = 0; which < 2; which++)
+		{
+			memset(&se, 0, sizeof(se));
+			se.type = SDL_CONTROLLERSENSORUPDATE;
+			se.csensor.which = jid;
+			se.csensor.sensor = which ? SDL_SENSOR_GYRO : SDL_SENSOR_ACCEL;
+			se.csensor.timestamp = (Uint32)(k * 4);
+#if SDL_VERSION_ATLEAST(2, 26, 0)
+			se.csensor.timestamp_us = (Uint64)k * 4000 + 1;
+#endif
+			se.csensor.data[0] = 0.0f;
+			se.csensor.data[1] = which ? 1.0f : SDL_STANDARD_GRAVITY;
+			se.csensor.data[2] = 0.0f;
+			DS_CHECK(handle_sdl_event(&se), "sensor event not taken");
+		}
+		if(k == 0)
+		{
+			start_w = pad_state.orient_w; start_x = pad_state.orient_x;
+			start_y = pad_state.orient_y; start_z = pad_state.orient_z;
+		}
+	}
+	DS_CHECK(fabsf(pad_state.gyro_y - 1.0f) < 1e-4f && fabsf(pad_state.accel_y - 1.0f) < 0.01f
+			&& fabsf(pad_state.gyro_x) < 1e-4f, "gyro / accelerometer values");
+	float dot = start_w * pad_state.orient_w + start_x * pad_state.orient_x + start_y * pad_state.orient_y + start_z * pad_state.orient_z;
+	DS_CHECK(fabsf(dot) < 0.99f, "orientation didn't follow the turn");
+	float turned_w = pad_state.orient_w;
+	// The PS5's re-centre: back to straight ahead.
+	ev.type = CHIAKI_EVENT_MOTION_RESET;
+	event_cb(&ev, NULL);
+	apply_dualsense();
+	dot = start_w * pad_state.orient_w + start_x * pad_state.orient_x + start_y * pad_state.orient_y + start_z * pad_state.orient_z;
+	DS_CHECK(fabsf(dot) > 0.999f, "re-centre didn't reset the orientation");
+	// Unplugged: a still, level controller again.
+	SDL_JoystickDetachVirtual(idx);
+	SDL_Delay(20);
+	SDL_GameControllerUpdate();
+	while(SDL_PollEvent(&se))
+		handle_sdl_event(&se);
+	DS_CHECK(!pads[0] && motion_pad < 0 && pad_state.gyro_y == 0.0f, "motion left over after the controller went");
+	say("%s %s turned_w=%.3f rumble=%u", ok ? "DUALSENSE_OK" : "DUALSENSE_FAILED", why, turned_w,
+			haptics_rumble_n ? haptics_rumble_sum / haptics_rumble_n : 0);
+#undef DS_CHECK
+	SDL_Quit();
+	return ok ? 0 : 5;
+}
+
+// Test mode (CI): the microphone without a microphone or a PS5. A 1 kHz
+// tone goes through the capture callback in uneven pieces (as a sound card
+// hands it over); every 10 ms frame must come out of Opus at exactly the
+// 40 bytes libchiaki's sender sends (it drops any other size), and decode
+// back to the tone. Also: the mic button (SDL's Misc1) on a DualSense, the
+// mute/unmute steps, the DualSense's mic light and the Control Center button.
+static OpusEncoder *test_mic_opus;
+static OpusDecoder *test_mic_dec;
+static int test_mic_packets, test_mic_bad;
+static double test_mic_in_energy, test_mic_out_energy;
+static int test_mic_crossings, test_mic_out_samples;
+static int16_t test_mic_last;
+
+static void test_mic_encode(int16_t *frame, void *user)
+{
+	(void)user;
+	uint8_t pkt[64];
+	int r = opus_encode(test_mic_opus, frame, MIC_FRAME, pkt, 40);
+	test_mic_packets++;
+	if(r != 40)
+	{
+		test_mic_bad++;
+		return;
+	}
+	int16_t out[MIC_FRAME * MIC_CHANNELS];
+	int n = opus_decode(test_mic_dec, pkt, r, out, MIC_FRAME, 0);
+	if(n != MIC_FRAME || test_mic_packets <= 10) // the decoder settles first
+		return;
+	for(int i = 0; i < n; i++)
+	{
+		int16_t v = out[i * 2];
+		test_mic_out_energy += (double)v * v;
+		if((v >= 0) != (test_mic_last >= 0))
+			test_mic_crossings++;
+		test_mic_last = v;
+		test_mic_out_samples++;
+	}
+}
+
+static int test_mic(void)
+{
+	bool ok = true;
+	char why[160] = "";
+#define MIC_CHECK(c, m) do { if(ok && !(c)) { ok = false; snprintf(why, sizeof(why), "%s", m); } } while(0)
+	// libchiaki's encoder settings (opusencoder.c): restricted low delay,
+	// constant bitrate that fills 40 bytes per 480 samples, music, no phase inversion.
+	int err;
+	test_mic_opus = opus_encoder_create(MIC_RATE, MIC_CHANNELS, OPUS_APPLICATION_RESTRICTED_LOWDELAY, &err);
+	MIC_CHECK(err == OPUS_OK, "opus encoder");
+	test_mic_dec = opus_decoder_create(MIC_RATE, MIC_CHANNELS, &err);
+	MIC_CHECK(err == OPUS_OK, "opus decoder");
+	if(!ok)
+	{
+		say("MIC_FAILED %s", why);
+		return 6;
+	}
+	opus_encoder_ctl(test_mic_opus, OPUS_SET_BITRATE(40 * 8 * MIC_RATE / MIC_FRAME));
+	opus_encoder_ctl(test_mic_opus, OPUS_SET_VBR(0));
+	opus_encoder_ctl(test_mic_opus, OPUS_SET_SIGNAL(OPUS_SIGNAL_MUSIC));
+	opus_encoder_ctl(test_mic_opus, OPUS_SET_PHASE_INVERSION_DISABLED(1));
+	mic_encode = test_mic_encode;
+
+	// One second of a 1 kHz tone, handed over in uneven pieces.
+	static int16_t tone[MIC_RATE * MIC_CHANNELS];
+	for(int i = 0; i < MIC_RATE; i++)
+	{
+		int16_t v = (int16_t)(8000.0 * sin(2.0 * M_PI * 1000.0 * i / MIC_RATE));
+		tone[2 * i] = tone[2 * i + 1] = v;
+		if(i >= 10 * MIC_FRAME)
+			test_mic_in_energy += (double)v * v;
+	}
+	static const int pieces[] = {441 * 2, 1024 * 2, 7 * 2, 960 * 2, 3 * 2, 480 * 2};
+	atomic_store(&mic_sending, false);
+	mic_capture_cb(NULL, (Uint8 *)tone, 960 * 4);
+	MIC_CHECK(test_mic_packets == 0, "sound sent while muted");
+	atomic_store(&mic_sending, true);
+	mic_framer_reset(&mic_framer);
+	size_t at = 0, total = sizeof(tone) / sizeof(tone[0]);
+	for(int k = 0; at < total; k++)
+	{
+		size_t n = (size_t)pieces[k % 6];
+		if(n > total - at)
+			n = total - at;
+		mic_capture_cb(NULL, (Uint8 *)(tone + at), (int)(n * sizeof(int16_t)));
+		at += n;
+	}
+	atomic_store(&mic_sending, false);
+	double secs = test_mic_out_samples / (double)MIC_RATE;
+	double hz = secs > 0 ? test_mic_crossings / 2.0 / secs : 0;
+	double level = test_mic_in_energy > 0 ? sqrt(test_mic_out_energy / test_mic_in_energy) : 0;
+	MIC_CHECK(test_mic_packets == 100, "not 100 frames from one second");
+	MIC_CHECK(test_mic_bad == 0, "an Opus frame wasn't 40 bytes (libchiaki would drop it)");
+	MIC_CHECK(hz > 950 && hz < 1050, "the tone didn't come back as 1 kHz");
+	MIC_CHECK(level > 0.5 && level < 1.5, "the tone came back too quiet or too loud");
+
+	// Mute / unmute steps: "mic connect" only on the first unmute.
+	MicState st = {.enabled = true};
+	MicPlan p = mic_toggle(&st);
+	MIC_CHECK((p.steps & (MIC_DO_OPEN | MIC_DO_CONNECT | MIC_DO_TOGGLE)) == (MIC_DO_OPEN | MIC_DO_CONNECT | MIC_DO_TOGGLE) && p.toggle_arg,
+			"first unmute steps");
+	mic_done(&st, &p);
+	p = mic_toggle(&st);
+	MIC_CHECK(p.steps == (MIC_DO_TOGGLE | MIC_DO_CLOSE | MIC_DO_LED) && !p.toggle_arg, "mute steps");
+	mic_done(&st, &p);
+	p = mic_toggle(&st);
+	MIC_CHECK(!(p.steps & MIC_DO_CONNECT) && st.connected && !st.live, "second unmute connects again");
+
+	// The DualSense's mic light.
+	DsEffects e;
+	const uint8_t *b = (const uint8_t *)&e;
+	ds_mic_report(&e, true);
+	MIC_CHECK(b[1] == 0x03 && b[8] == 0x01 && b[9] == 0x08 && b[0] == 0 && b[10] == 0, "mic light report (muted)");
+	ds_mic_report(&e, false);
+	MIC_CHECK(b[1] == 0x03 && b[8] == 0x00 && b[9] == 0x00, "mic light report (on)");
+
+	// The Control Center's Mic button asks the engine; off in Settings it does nothing.
+	CcState s;
+	memset(&s, 0, sizeof(s));
+	s.focus = CC_MIC;
+	MIC_CHECK(cc_key(&s, "cross").what == CC_DO_SET, "Control Center Mic button");
+	s.mic = 3;
+	MIC_CHECK(cc_key(&s, "cross").what != CC_DO_SET, "Control Center Mic button with the mic off in Settings");
+
+	// The mic button on a DualSense: a press for the mic thread, never a button for the PS5.
+	if(SDL_Init(SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER | SDL_INIT_EVENTS) != 0)
+		MIC_CHECK(false, "SDL init");
+	int idx = SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_GAMECONTROLLER, SDL_CONTROLLER_AXIS_MAX, SDL_CONTROLLER_BUTTON_MAX, 0);
+	SDL_Event se;
+	SDL_Delay(50);
+	while(SDL_PollEvent(&se))
+		handle_sdl_event(&se);
+	if(!pads[0] && idx >= 0)
+		open_pad(idx);
+	MIC_CHECK(pads[0] != NULL, "no virtual pad");
+	if(pads[0])
+	{
+		cfg.mic = true;
+		mic_wake = CreateEventW(NULL, FALSE, FALSE, NULL);
+		pad_ds[0] = true; // as if it were a DualSense
+		memset(&se, 0, sizeof(se));
+		se.type = SDL_CONTROLLERBUTTONDOWN;
+		se.cbutton.which = SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(pads[0]));
+		se.cbutton.button = SDL_CONTROLLER_BUTTON_MISC1;
+		handle_sdl_event(&se);
+		MIC_CHECK(atomic_load(&mic_toggles) == 0, "mic button acted on press, not release");
+		se.type = SDL_CONTROLLERBUTTONUP;
+		handle_sdl_event(&se);
+		MIC_CHECK(atomic_load(&mic_toggles) == 1, "mic button didn't ask to toggle");
+		rebuild_pad_state();
+		MIC_CHECK(pad_state.buttons == 0, "mic button reached the PS5's buttons");
+		pad_ds[0] = false;
+		handle_sdl_event(&se);
+		MIC_CHECK(atomic_load(&mic_toggles) == 1, "another controller's Misc1 (Xbox Share) toggled the mic");
+		CloseHandle(mic_wake);
+		mic_wake = NULL;
+	}
+	// Input devices here (CI has none; on a PC this lists what Auto would pick).
+	int n = SDL_GetNumAudioDevices(1);
+	const char *names[32];
+	for(int i = 0; i < n && i < 32; i++)
+		names[i] = SDL_GetAudioDeviceName(i, 1);
+	int pick = mic_pick(names, n < 32 ? n : 32, cfg.mic_device);
+	fprintf(stderr, "[psrelay] %d input devices; Auto uses %s\n", n, pick >= 0 ? names[pick] : "Windows' default");
+	say("%s %s packets=%d hz=%.0f level=%.2f", ok ? "MIC_OK" : "MIC_FAILED", why, test_mic_packets, hz, level);
+#undef MIC_CHECK
+	opus_encoder_destroy(test_mic_opus);
+	opus_decoder_destroy(test_mic_dec);
+	SDL_Quit();
+	return ok ? 0 : 6;
 }
 
 // ---------------------------------------------------------------------------
@@ -3784,7 +5378,13 @@ static bool video_sample_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost, 
 		}
 		fprintf(stderr, "[psrelay] decoding fell behind: dropped %d waiting frames, asking for a keyframe\n", n);
 	}
-	dq[(dq_head + dq_len) % DECODE_QUEUE] = (QueuedFrame){ copy, buf_size, frames_lost, frame_recovered, now_ms() };
+	// When the frame's first packet came out of libchiaki's reorder queue
+	// (patched videoreceiver.c, same thread, same clock): network assembly time.
+	double done = now_ms(), first = done;
+	uint64_t first_us = psrelay_frame_first_us, now_us = chiaki_time_now_monotonic_us();
+	if(first_us && now_us >= first_us && now_us - first_us < 2000000)
+		first = done - (double)(now_us - first_us) / 1000.0;
+	dq[(dq_head + dq_len) % DECODE_QUEUE] = (QueuedFrame){ copy, buf_size, frames_lost, frame_recovered, done, first };
 	dq_len++;
 	ReleaseSRWLockExclusive(&dq_lock);
 	WakeConditionVariable(&dq_cond);
@@ -3843,6 +5443,11 @@ static DWORD WINAPI decode_thread(LPVOID arg)
 		}
 		if(atomic_exchange(&want_idr, false) && session_running)
 			request_idr_limited();
+		static LatProbe probe; // latency test: button -> bigger frame (latency.h)
+		long long press_us = atomic_exchange(&lat_press_us, 0);
+		if(press_us)
+			lat_probe_press(&probe, (double)press_us / 1000.0);
+		double dec_start = now_ms();
 		decode_damage = false;
 		bool ok = chiaki_ffmpeg_decoder_video_sample_cb(f.data, f.size, f.lost, f.recovered, &decoder);
 		free(f.data);
@@ -3856,18 +5461,27 @@ static DWORD WINAPI decode_thread(LPVOID arg)
 			local_dropped += dropped - (f.lost > 0 ? f.lost : 0);
 		if(fr.frame)
 		{
-			double decoded = now_ms() - f.arrived_ms;
+			double decoded_at = now_ms(), decoded = decoded_at - f.arrived_ms;
 			decode_ms_avg = decode_ms_avg ? decode_ms_avg * 0.95 + decoded * 0.05 : decoded;
+			bool damaged = atomic_exchange(&decode_damage, false) || fr.recovered
+					|| (fr.frame->decode_error_flags != 0) || (fr.frame->flags & AV_FRAME_FLAG_CORRUPT);
+			double answers = cfg.latency_test ? lat_probe_frame(&probe, f.first_ms, (double)f.size, is_keyframe(fr.frame), damaged, decoded_at) : 0;
+			LatTimes lt = { .first = f.first_ms, .complete = f.arrived_ms, .dec_start = dec_start, .decoded = decoded_at,
+					.bytes = (uint32_t)f.size, .press = answers };
 			AcquireSRWLockExclusive(&latest_lock);
 			if(latest.frame)
 			{
 				av_frame_free(&latest.frame);
 				superseded++;
+				if(cfg.latency_test)
+					lat_csv_frame(&latest_lat, false);
+				if(!lt.press && latest_lat.press) // the newer picture shows the reaction too
+					lt.press = latest_lat.press;
 			}
 			latest = fr;
 			latest_arrived_ms = f.arrived_ms;
-			latest_damaged = atomic_exchange(&decode_damage, false) || fr.recovered
-					|| (fr.frame->decode_error_flags != 0) || (fr.frame->flags & AV_FRAME_FLAG_CORRUPT);
+			latest_lat = lt;
+			latest_damaged = damaged;
 			ReleaseSRWLockExclusive(&latest_lock);
 			SetEvent(frame_event);
 		}
@@ -3908,7 +5522,17 @@ static DWORD WINAPI session_thread(LPVOID arg)
 	ci.video_profile.codec = cfg.codec;
 	ci.video_profile_auto_downgrade = true;
 	ci.enable_keyboard = false;
-	ci.enable_dualsense = false;
+	// DualSense features when one is connected now (chiaki-ng always turns
+	// them on; PSRelay only for a DualSense). Other controllers keep plain
+	// rumble: in DualSense mode games send haptics instead, which only a
+	// DualSense plays well.
+	AcquireSRWLockExclusive(&ds_lock);
+	ds_intensity_init(&ds_intensity);
+	ReleaseSRWLockExclusive(&ds_lock);
+	ds_on = cfg.dualsense && dualsense_connected();
+	ci.enable_dualsense = ds_on;
+	fprintf(stderr, "[psrelay] DualSense features %s\n", ds_on ? "on (haptics, adaptive triggers, light bar)"
+			: cfg.dualsense ? "off: no DualSense connected at the start" : "off in Settings");
 	ci.audio_video_disabled = CHIAKI_NONE_DISABLED;
 	// What the console is told about packet loss is capped (libchiaki's
 	// congestion control); the console lowers its bitrate as reported loss
@@ -3949,6 +5573,12 @@ static DWORD WINAPI session_thread(LPVOID arg)
 	chiaki_session_set_audio_sink(&session, &sink);
 	chiaki_session_set_video_sample_cb(&session, video_sample_cb, &decoder);
 	chiaki_session_set_event_cb(&session, event_cb, NULL);
+	if(ds_on)
+	{
+		ChiakiAudioSink haptics_sink = { .user = NULL, .frame_cb = haptics_frame_cb };
+		chiaki_session_set_haptics_sink(&session, &haptics_sink);
+	}
+	mic_setup();
 
 	if(psn)
 	{
@@ -4004,6 +5634,8 @@ static DWORD WINAPI session_thread(LPVOID arg)
 	// Experiment switches in PSRelay's libchiaki patches (scripts/patch_libchiaki.py).
 	psrelay_launch_rtt_ms = cfg.exp_launch_rtt_ms;
 	psrelay_start_bitrate = cfg.exp_start_bitrate ? 1 : 0;
+	if(cfg.exp_bitrate_nudge)
+		fprintf(stderr, "[psrelay] experiment: bitrate nudge on (Takion DEBUG/BITRATE when the PS5 target stays low)\n");
 	if(cfg.exp_launch_rtt_ms || cfg.exp_start_bitrate)
 		fprintf(stderr, "[psrelay] experiment: launch rtt %s%d ms, start bitrate %s\n", cfg.exp_launch_rtt_ms ? "" : "measured, not ", cfg.exp_launch_rtt_ms, cfg.exp_start_bitrate ? "sent" : "zeros");
 	if(chiaki_session_start(&session) != CHIAKI_ERR_SUCCESS)
@@ -4219,6 +5851,10 @@ int main(int argc, char **argv)
 		else if(!strcmp(a, "--test-dump-size") && v) { sscanf(v, "%dx%d", &cfg.test_dump_w, &cfg.test_dump_h); i++; }
 		else if(!strcmp(a, "--test-cc") && v) { cfg.test_cc = v; i++; }
 		else if(!strcmp(a, "--test-blur")) cfg.test_blur = true;
+		else if(!strcmp(a, "--hdr") && v) { cfg.hdr_output = strcmp(v, "off") != 0; i++; }
+		else if(!strcmp(a, "--test-display-hdr") && v) { test_display_hdr_nits = atoi(v); i++; }
+		else if(!strcmp(a, "--test-dump-hdr") && v) { cfg.test_dump_hdr = atoi(v); i++; }
+		else if(!strcmp(a, "--test-asked-hdr")) cfg.codec = CHIAKI_CODEC_H265_HDR;
 		else if(!strcmp(a, "--fit") && v) { cfg.stretch = !strcmp(v, "stretch"); i++; }
 		else if(!strcmp(a, "--stretch-scaler") && v) { cfg.stretch_scaler = !strcmp(v, "lanczos") ? 1 : !strcmp(v, "ewa") ? 2 : !strcmp(v, "spline") ? 3 : 0; i++; }
 		else if(!strcmp(a, "--chroma-scaler") && v) { cfg.chroma_scaler = !strcmp(v, "bilinear") ? 0 : !strcmp(v, "ewa") ? 1 : !strcmp(v, "spline") ? 2 : -1; i++; }
@@ -4228,6 +5864,10 @@ int main(int argc, char **argv)
 		else if(!strcmp(a, "--test-window") && v) { sscanf(v, "%dx%d", &test_w, &test_h); i++; }
 		else if(!strcmp(a, "--decoder") && v) { snprintf(cfg.decoder, sizeof(cfg.decoder), "%s", v); i++; }
 		else if(!strcmp(a, "--test-input")) return test_input();
+		else if(!strcmp(a, "--latency-test")) cfg.latency_test = true;
+		else if(!strcmp(a, "--latency-csv") && v) { snprintf(cfg.latency_csv, sizeof(cfg.latency_csv), "%s", v); i++; }
+		else if(!strcmp(a, "--test-dualsense")) return test_dualsense();
+		else if(!strcmp(a, "--test-mic")) return test_mic();
 		else if(!strcmp(a, "--version")) { say("psrelay-engine 1 (libchiaki, FFmpeg %s, libplacebo %d)", av_version_info(), PL_API_VER); return 0; }
 	}
 	if(!test)
@@ -4248,6 +5888,8 @@ int main(int argc, char **argv)
 		say("QUIT 1 couldn't create the stream window");
 		return 1;
 	}
+	display_hdr_refresh(true);
+	SetTimer(hwnd, HDR_TIMER, 5000, NULL);
 	create_strip();
 	cc_init();
 	strip_mode = cfg.overlay;
@@ -4265,6 +5907,9 @@ int main(int argc, char **argv)
 		return 1;
 	}
 	say("READY decode=%s", hw_decode ? "hw" : "sw");
+	lat_csv_start();
+	if(cfg.latency_test)
+		fprintf(stderr, "[psrelay] latency test on: press marker, button-to-picture timing\n");
 
 	HANDLE rt = CreateThread(NULL, 0, render_thread, NULL, 0, NULL);
 	HANDLE dt = CreateThread(NULL, 0, decode_thread, NULL, 0, NULL);
@@ -4304,6 +5949,7 @@ int main(int argc, char **argv)
 		stuck = true;
 	}
 	bool was_running = atomic_exchange(&session_running, false); // no more keyframe requests from here
+	mic_shutdown(); // no more sound to the PS5, and its input device closed
 	if(was_running && !stuck)
 	{
 		chiaki_session_stop(&session);
@@ -4328,6 +5974,11 @@ int main(int argc, char **argv)
 	}
 	if(session_done)
 		SetEvent(session_done); // sound can close now
+	if(lat_writer)
+	{
+		lat_writer_stop = true; // the picture threads are done: write the last rows
+		WaitForSingleObject(lat_writer, 3000);
+	}
 	if(it)
 		WaitForSingleObject(it, 2000);
 	if(stuck)
@@ -4340,6 +5991,8 @@ int main(int argc, char **argv)
 	{
 		chiaki_session_fini(&session);
 		chiaki_opus_decoder_fini(&opus);
+		if(mic_enc_ready)
+			chiaki_opus_encoder_fini(&mic_enc);
 	}
 	if(latest.frame)
 		av_frame_free(&latest.frame);
@@ -4353,6 +6006,9 @@ int main(int argc, char **argv)
 	pl_tex_destroy(vk->gpu, &strip_tex);
 	pl_tex_destroy(vk->gpu, &cc_tex);
 	pl_tex_destroy(vk->gpu, &hint_tex);
+	pl_tex_destroy(vk->gpu, &lat_text_tex);
+	pl_tex_destroy(vk->gpu, &lat_on_tex);
+	pl_tex_destroy(vk->gpu, &lat_off_tex);
 	pl_mpv_user_shader_destroy(&rcas_hook);
 	pl_mpv_user_shader_destroy(&easu_hook);
 	pl_renderer_destroy(&renderer);

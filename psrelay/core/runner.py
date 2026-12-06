@@ -55,7 +55,7 @@ class _SharedLog:
     BURST = 5
     WINDOW_S = 2.0
     MAX_BYTES = 64 * 1024 * 1024
-    ALWAYS = ("STATS ", "READY", "FIRST_FRAME", "QUIT", "STATUS ", "NOTICE ", "AUTOREFRESH", "[psrelay]", "---")
+    ALWAYS = ("STATS ", "LATENCY ", "LATTEST ", "READY", "FIRST_FRAME", "QUIT", "STATUS ", "NOTICE ", "AUTOREFRESH", "[psrelay]", "---")
 
     def __init__(self, path: Path, clock: Callable[[], float] = time.monotonic):
         self.f = open(path, "a", encoding="utf-8", errors="replace", buffering=1)
@@ -273,8 +273,9 @@ class StreamSession:
         self.report = StreamReport(console.name, settings={"resolution": s.resolution, "fps": s.fps,
                                                            "bitrate_mbps": s.bitrate_mbps, "codec": s.codec,
                                                            "upscale_to": s.upscale_to})
-        if s.exp_launch_rtt_ms or s.exp_start_bitrate:  # an A/B test: record which arm this stream was
-            self.report.settings["experiment"] = {"launch_rtt_ms": s.exp_launch_rtt_ms, "start_bitrate": s.exp_start_bitrate}
+        if s.exp_launch_rtt_ms or s.exp_start_bitrate or s.exp_bitrate_nudge:  # an A/B test: record which arm this stream was
+            self.report.settings["experiment"] = {"launch_rtt_ms": s.exp_launch_rtt_ms, "start_bitrate": s.exp_start_bitrate,
+                                                  "bitrate_nudge": s.exp_bitrate_nudge}
         if console.psn_only or getattr(console, "route", "auto") == "psn":
             self.report.route = "away"  # even if it fails before a route is chosen
         self._away_restore: dict | None = None
@@ -719,7 +720,12 @@ class StreamSession:
         self._start_wifi()  # so the Control Center can show the band from the start
         codec = {"h264": "H.264", "h265": "HEVC", "h265_hdr": "HEVC HDR"}.get(s.codec, s.codec)
         where = "Streaming through PSN" if self.mode == "away" else "Streaming on your home network"
-        return {"pad_map": maps,
+        extra = {}
+        if s.latency_test:  # v1.71: per-frame timings next to the engine log (scripts/latency_report.py reads them)
+            logs = app_dir() / "logs"
+            logs.mkdir(parents=True, exist_ok=True)
+            extra["latency_csv"] = str(logs / f"latency-{datetime.now():%Y%m%d-%H%M%S}.csv")
+        return {**extra, "pad_map": maps,
                 "menu_hold_ms": int(self.cfg.ps_long_press_ms or 600),
                 "overlay": OVERLAY_MODES.index(s.overlay),
                 # The in-stream Control Center's header and switches.

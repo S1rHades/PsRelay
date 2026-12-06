@@ -68,7 +68,7 @@ def setup() -> logging.Logger:
 
 KEEP_DAYS = 14
 MAX_TOTAL_MB = 200
-LOG_GLOBS = ("psrelay*.log*", "engine-*.log", "chiaki-*.log")
+LOG_GLOBS = ("psrelay*.log*", "engine-*.log", "chiaki-*.log", "latency-*.csv")
 
 
 def prune(logs, keep_days: int = KEEP_DAYS, max_total_mb: float = MAX_TOTAL_MB, today: str | None = None) -> list:
