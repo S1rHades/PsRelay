@@ -98,6 +98,7 @@ static double fps = 60.0;
 static double content_kbps = 0;      // what the game needs: frames no bigger than this (0: the target)
 static double reconnect_ms = 30000.0; // a reconnect through PSN: 25-60 s without a picture (6 Dec logs: 54-58 s)
 #define PACKET_BYTES 1400
+#define IDR_MIN_GAP_MS 2500.0 // the engine's request_idr_limited (v1.72)
 
 typedef struct
 {
@@ -418,7 +419,7 @@ int main(int argc, char **argv)
 				if(in_episode) { ep[nep - 1].end = arrival; ep[nep - 1].healed_by = 3; in_episode = false; }
 				continue;
 			}
-			if(pw == PW_ASK && now - last_idr_sent >= 1000.0)
+			if(pw == PW_ASK && now - last_idr_sent >= IDR_MIN_GAP_MS)
 			{
 				last_idr_sent = now;
 				idr_sent++;
@@ -478,11 +479,11 @@ int main(int argc, char **argv)
 		}
 
 		// decode thread: a keyframe asked for by the render thread goes out
-		// (request_idr_limited: at most one a second)
+		// (request_idr_limited: at most one every IDR_MIN_GAP_MS)
 		if(want_idr)
 		{
 			want_idr = false;
-			if(arrival - last_idr_sent >= 1000.0)
+			if(arrival - last_idr_sent >= IDR_MIN_GAP_MS)
 			{
 				last_idr_sent = arrival;
 				idr_sent++;

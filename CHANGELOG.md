@@ -13,6 +13,12 @@ From the v1.71 test on 6 Dec. The keyframe asks, loss reports, the 15 s grace an
 - At 15:15 PSN refused the hole punch's accept with HTTP 403, though the PS5 had answered in 3 s. The engine deleted its PSN session last, in libchiaki's cleanup, and the 4 s shutdown limit often ended it before that: the old session was left behind.
 - The engine now deletes its PSN session first, right after the stream stops (or after a PSN connect that failed), and through PSN the shutdown limit is 9 s, so the deletion can finish. The log says "PSN session deleted in … ms".
 
+**Fewer keyframe requests**
+- Between 15:16 and 15:25, v1.71 asked for 61 keyframes in 9.5 minutes, often several within a few seconds while loss was only 1 to 5%. On a link carrying about 12 Mbps each keyframe is a burst of data, which likely made the picture choppier.
+- Requests are now at least 2.5 s apart (they were 1 s apart). While damage lasts, retries come 2.5 s and then every 3 s after the first ask, instead of 1 s and then every 1.5 s. PXPlay asks about every 3 to 4 s.
+- On-and-off damage asks only when at least half of its frames were damaged (it was a third). Smears that the PS5 heals by itself no longer get a keyframe on top.
+- The cost shows in the replay: when only a keyframe can heal the picture and one gets lost, the damage lasts longer (up to about 5 s in an 8 s burst, from 3 s).
+
 **Not tried on real hardware.**
 
 ## v1.71

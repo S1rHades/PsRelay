@@ -399,11 +399,11 @@ static double live_rtt_ms(AndroidChiakiVideoDecoder *decoder)
 	return (r ? r : s->rtt_us) / 1000.0;
 }
 
-// At most one keyframe request a second, as on Windows (request_idr_limited).
+// At most one keyframe request every 2.5 s, as on Windows (request_idr_limited).
 static void request_idr_limited(AndroidChiakiVideoDecoder *decoder, double *last_sent)
 {
 	double t = now_ms();
-	if(!decoder->session || t - *last_sent < 1000.0)
+	if(!decoder->session || t - *last_sent < 2500.0) // v1.72: 2.5 s, as on Windows (IDR_MIN_GAP_MS)
 		return;
 	*last_sent = t;
 	chiaki_session_request_idr(decoder->session);
