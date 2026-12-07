@@ -16,16 +16,23 @@ rate that streams without dropping, and asks for that instead:
   spiral). A sudden cliff (the link falls to ~1 Mbps within a second, at any
   bitrate: 6 Dec 15:12 and 15:14 with v1.71) keeps the rate: stepping down
   30 -> 25 -> 20 there cost picture quality and prevented nothing;
-* a stream with lasting damage (frames FEC couldn't repair, on average 6 or
-  more every 10 minutes over at least a minute of play) steps it down at the
-  end of the stream;
-* a long clean stream (10 minutes or more, at most one unrepaired frame, no
-  drops) steps it back up, towards the Bitrate setting.
+* a stream without a drop climbs back towards the Bitrate setting, one step
+  (5 Mbps) for every 2 minutes it played, at the end of the stream (v1.84).
+
+v1.84 (7 Dec, the same line as PXPlay): before, frames FEC couldn't repair
+(6 or more per 10 minutes) stepped the rate down at the end of a stream, and
+only 10 minutes with at most one such frame stepped it back up. On a line
+with ~15% loss on its own (at any rate) that only ever went down: PSRelay
+asked for 20 and the PS5 sent 15-16 Mbps, while PXPlay asked for 40 and got
+39-40 on the same line, with a visibly sharper picture. The PS5 already
+lowers its own rate inside the asked one when loss reports say so (the hard
+floor keeps that from collapsing), so unrepaired frames no longer lower the
+asked rate; only a drop that loss built up to does.
 
 Streams shorter than a minute say too little and don't count. Steps are 5 Mbps,
 never below 15 Mbps (below that the picture suffers more than a rare drop costs).
 
-Not done: changing the rate during a session. libchiaki has no message that
+Not done: changing the rate during a session (so no climbing mid-stream). libchiaki has no message that
 asks the PS5 for a new rate mid-stream; the PS5 manages its own target inside
 the asked rate (and v1.64's auto refresh restores it when it stays low).
 """
@@ -37,9 +44,7 @@ import math
 STEP = 5
 FLOOR = 15
 MIN_PLAYED_S = 60.0  # shorter streams say nothing about the connection
-UP_PLAYED_S = 600.0  # clean for this long: try a step higher next time
-DOWN_PER_10MIN = 6.0  # unrepaired frames per 10 minutes that count as lasting damage
-UP_MAX_UNREPAIRED = 1
+CLIMB_EVERY_S = 120.0  # v1.84: each 2 minutes played without a drop: a step higher next time
 HEADROOM = 1.25  # after a drop: the measured rate plus a quarter, rounded up to a step
 MEASURE_SAMPLES = 24  # STATS samples (5 s each) looked at for the measured rate: two minutes
 
@@ -101,23 +106,16 @@ def measured_mbps(stats: list[dict]) -> float:
 
 
 def after_stream(current: int, max_mbps: int, played_s: float, unrepaired: int, drops: int) -> tuple[int, str]:
-    """The rate for the next stream, and why (empty: unchanged, nothing to log)."""
+    """The rate for the next stream, and why (empty: unchanged, nothing to log).
+    `unrepaired` is logged only (v1.84: it no longer steps the rate down)."""
     current = _clamp(current, max_mbps)
-    if played_s < MIN_PLAYED_S:
+    if played_s < MIN_PLAYED_S or drops or current >= max_mbps:
+        return current, ""  # each drop already stepped down when it happened
+    steps = max(1, int(played_s // CLIMB_EVERY_S))
+    new = _clamp(current + steps * STEP, max_mbps)
+    if new == current:
         return current, ""
-    per_10 = unrepaired * 600.0 / played_s
-    if drops:
-        # Each drop already stepped down when it happened.
-        return current, ""
-    if per_10 >= DOWN_PER_10MIN:
-        new = _clamp(current - STEP, max_mbps)
-        if new != current:
-            return new, f"{per_10:.1f} unrepaired frames per 10 min at {current} Mbps: {new} Mbps next time"
-        return current, ""
-    if played_s >= UP_PLAYED_S and unrepaired <= UP_MAX_UNREPAIRED and current < max_mbps:
-        new = _clamp(current + STEP, max_mbps)
-        return new, f"{played_s / 60:.0f} clean minutes at {current} Mbps: trying {new} Mbps next time"
-    return current, ""
+    return new, f"{played_s / 60:.0f} minutes without a drop at {current} Mbps: {new} Mbps next time"
 
 
 def learned_attr(route: str) -> str:

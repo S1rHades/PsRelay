@@ -73,3 +73,41 @@ def test_stretch_can_use_a_separable_filter_and_ci_measures_it():
 
 def test_stretch_uses_lanczos_by_default():
     assert ".stretch_scaler = 1," in ENGINE
+
+
+FIT_MAIN = r"""
+#include <stdio.h>
+#include <stdbool.h>
+#define FIT_ONE_TO_ONE_BELOW 1.25
+@FN@
+int main(void)
+{
+  int ok = 1;
+  ok &=  fit_one_to_one(1920, 1080, 1920, 1200);  /* 16:10 laptop: 1:1 with bars (7 Dec) */
+  ok &=  fit_one_to_one(1920, 1080, 2048, 1152);  /* 1.07x */
+  ok &=  fit_one_to_one(1920, 1080, 2112, 1188);  /* 1.10x */
+  ok &= !fit_one_to_one(1920, 1080, 2256, 1504);  /* 3:2, 1.39x taller: upscaled */
+  ok &= !fit_one_to_one(1920, 1080, 2560, 1440);  /* 2K: 1.33x, upscaled */
+  ok &= !fit_one_to_one(1920, 1080, 3840, 2160);  /* 4K */
+  ok &= !fit_one_to_one(1920, 1080, 1920, 1080);  /* already 1:1 */
+  ok &= !fit_one_to_one(1920, 1080, 1600, 900);   /* smaller window: shrunk */
+  ok &= !fit_one_to_one(0, 0, 1920, 1200);        /* nothing yet */
+  printf("%s\n", ok ? "OK" : "WRONG");
+  return ok ? 0 : 1;
+}
+"""
+
+
+def test_fit_shows_one_to_one_on_a_slightly_larger_screen(tmp_path):
+    if shutil.which("gcc") is None:
+        pytest.skip("no gcc")
+    assert "#define FIT_ONE_TO_ONE_BELOW 1.25" in ENGINE
+    c = tmp_path / "fit.c"
+    c.write_text(FIT_MAIN.replace("@FN@", _fn("fit_one_to_one")), encoding="utf-8")
+    exe = tmp_path / "fit"
+    subprocess.run(["gcc", "-O1", "-w", str(c), "-o", str(exe)], check=True)
+    out = subprocess.run([str(exe)], capture_output=True, text=True)
+    assert out.returncode == 0 and "OK" in out.stdout, out.stdout
+    # Used where Fit letterboxes, and logged once per window size.
+    assert "if(fit_one_to_one(src_w, src_h, win_w, win_h))" in ENGINE
+    assert "shown 1:1 with a black border" in ENGINE

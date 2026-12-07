@@ -20,22 +20,24 @@ int main(void)
   bool ask;
   int hidden = 0, shown = 0, asks = 0;
   double t = 10000, ask_at[2] = {0, 0};
-  /* 3 s of damaged frames at 60 fps over PSN (rtt 150 ms), Smart (cap 250 ms),
-     packets no longer being lost. */
+  /* 3 s of damaged frames at 60 fps over PSN (rtt 150 ms), Smart (cap 100 ms
+     since v1.84), packets no longer being lost. */
   for(int i = 0; i < 180; i++, t += F)
   {
-    bool hide = hold_decide(&h, true, false, t, F, 250.0, 150.0, 0.0, &ask);
+    bool hide = hold_decide(&h, true, false, t, F, HOLD_CAP_SMART, 150.0, 0.0, &ask);
     if(hide) hidden++; else shown++;
     if(ask) { if(asks < 2) ask_at[asks] = t - 10000; asks++; }
   }
-  /* Held for the cap (15 frames: 0..233 ms), then shown: no fresh holds (the
-     old slideshow hid ~14 of every 15 frames for the whole 2 s). */
-  if(hidden < 15 || hidden > 16) return fail("hidden during the first cap only");
+  /* Held for the cap (6 frames: 0..83 ms), then shown: no fresh holds (the
+     old slideshow hid ~14 of every 15 frames for the whole 2 s). v1.84: the
+     cap was 250 ms (15 frames); 7 Dec it froze 765 frames in 27 minutes. */
+  if(hidden < 6 || hidden > 7) return fail("hidden during the first cap only");
   if(shown != 180 - hidden) return fail("past the cap, damaged frames show");
-  /* A keyframe asked for just before the cap ended the hold (never, before
-     v1.55), and again 2.5 s later since damage still lasts (v1.72: 1 s before). */
+  /* A keyframe asked for once damage outlasted the round trip + 150 ms (v1.84;
+     the PS5 heals a short smear itself within about a round trip), and again
+     2.5 s later since damage still lasts (v1.72: 1 s before). */
   if(asks != 2) return fail("two keyframe requests in 3 s");
-  if(ask_at[0] < 230 || ask_at[0] > 250) return fail("asked just before the cap");
+  if(ask_at[0] < 300 || ask_at[0] > 300 + F + 0.01) return fail("asked at the round trip + 150 ms");
   if(ask_at[1] - ask_at[0] < 2500 || ask_at[1] - ask_at[0] > 2500 + F + 0.01) return fail("retried 2.5 s after the first ask");
 
   /* A clean frame ends the episode; new damage starts a new hold. */
@@ -47,23 +49,27 @@ int main(void)
   t += F;
   if(hold_decide(&h, true, true, t, F, 250.0, 150.0, 0.0, &ask) || h.holding) return fail("keyframe shown");
 
-  /* While packets are still being lost: no keyframe request. */
+  /* While packets are still being lost: no keyframe request before 700 ms
+     (v1.84; was 1 s), then one. */
   FrameHold g = {0};
   int asks_loss = 0;
+  double loss_at = -1;
   t = 50000;
   for(int i = 0; i < 60; i++, t += F)
   {
-    hold_decide(&g, true, false, t, F, 250.0, 150.0, t - 100.0, &ask);
+    hold_decide(&g, true, false, t, F, HOLD_CAP_SMART, 150.0, t - 100.0, &ask);
+    if(ask && loss_at < 0) loss_at = t - 50000;
     asks_loss += ask;
   }
-  if(asks_loss) return fail("no request in the first second mid-loss");
+  if(asks_loss != 1 || loss_at < 700 || loss_at > 700 + F + 0.01) return fail("mid-loss: the first request 700 ms in");
 
   /* Sustained loss (a 10-20% burst: a new loss every ~100 ms) for 12 s, damage
      never clearing: the picture shows past the cap and keyframes keep being
-     asked for 1 s in, 2.5 s later, then every 3 s (v1.72; v1.68 never asked). */
+     asked for 700 ms in (v1.84; 1 s before), 2.5 s later, then every 3 s
+     (v1.72; v1.68 never asked). */
   {
     FrameHold b = {0};
-    double gaps[] = {1000, 2500, 3000, 3000, 3000, 3000, 3000, 3000}; /* first: into the damage */
+    double gaps[] = {700, 2500, 3000, 3000, 3000, 3000, 3000, 3000}; /* first: into the damage */
     int n = 0, shown_b = 0;
     double prev = 0;
     double t0 = 200000;
@@ -71,7 +77,7 @@ int main(void)
     for(int i = 0; i < 12 * 60; i++, t += F)
     {
       double loss = t0 + (i / 6) * 100.0; /* last loss: within 100 ms */
-      if(!hold_decide(&b, true, false, t, F, 250.0, 90.0, loss, &ask)) shown_b++;
+      if(!hold_decide(&b, true, false, t, F, HOLD_CAP_SMART, 90.0, loss, &ask)) shown_b++;
       if(ask)
       {
         if(n >= 8) return fail("too many asks in a sustained burst");
@@ -82,10 +88,10 @@ int main(void)
       }
     }
     if(n != 4) return fail("keeps asking through a 12 s burst");
-    if(shown_b < 12 * 60 - 16) return fail("past the cap, a sustained burst shows its frames");
+    if(shown_b < 12 * 60 - 7) return fail("past the cap, a sustained burst shows its frames");
 
     /* The keyframe arrives: shown, backoff reset. Loss starts again at once:
-       first ask 1 s into the new damage, then 2.5 s later again (not 3 s). */
+       first ask 700 ms into the new damage, then 2.5 s later again (not 3 s). */
     if(hold_decide(&b, false, true, t, F, 250.0, 90.0, t, &ask) || ask) return fail("keyframe ends the burst");
     t += F;
     double t1 = t, first = -1, second = -1;
@@ -94,7 +100,7 @@ int main(void)
       hold_decide(&b, true, false, t, F, 250.0, 90.0, t - 50.0, &ask);
       if(ask) { if(first < 0) first = t - t1; else if(second < 0) second = t - t1; }
     }
-    if(first < 1000 || first > 1000 + F + 0.01) return fail("new burst: first ask after 1 s");
+    if(first < 700 || first > 700 + F + 0.01) return fail("new burst: first ask after 700 ms");
     if(second - first < 2500 || second - first > 2500 + F + 0.01) return fail("backoff reset by the keyframe");
   }
 
@@ -152,27 +158,27 @@ int main(void)
     if(first < 1000 || first > 1000 + 5 * F30) return fail("after a clean second, a new stretch waits 1 s");
   }
 
-  /* Strong (cap 500): asks at round trip + 250 = 400 ms, inside the hold. */
+  /* Strong (cap 250 since v1.84): asks at round trip + 150 = 300 ms. */
   FrameHold s = {0};
   double at = -1;
   t = 90000;
   for(int i = 0; i < 40; i++, t += F)
   {
-    hold_decide(&s, true, false, t, F, 500.0, 150.0, 0.0, &ask);
+    hold_decide(&s, true, false, t, F, HOLD_CAP_STRONG, 150.0, 0.0, &ask);
     if(ask && at < 0) at = t - 90000;
   }
-  if(at < 400 || at > 400 + F) return fail("Strong asks at rtt + 250");
+  if(at < 300 || at > 300 + F) return fail("Strong asks at rtt + 150");
 
-  /* A home network (rtt 5 ms) on Smart asks inside the cap as before. */
+  /* A home network (rtt 5 ms) on Smart asks 155 ms in, just past the cap. */
   FrameHold l = {0};
   at = -1;
   t = 120000;
   for(int i = 0; i < 20; i++, t += F)
   {
-    hold_decide(&l, true, false, t, F, 250.0, 5.0, 0.0, &ask);
+    hold_decide(&l, true, false, t, F, HOLD_CAP_SMART, 5.0, 0.0, &ask);
     if(ask && at < 0) at = t - 120000;
   }
-  if(at < 230 || at > 250) return fail("LAN asks before the cap");
+  if(at < 155 || at > 155 + F + 0.01) return fail("LAN asks at rtt + 150");
 
   printf("OK\n");
   return 0;

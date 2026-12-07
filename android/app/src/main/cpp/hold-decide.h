@@ -13,7 +13,7 @@
 // Smart frame recovery, one frame at a time. After a loss the frames that
 // refer to the missing picture decode with smears: keep the last good picture
 // while frames are damaged and show the first clean one at once. The cap
-// (1/4 s, 1/2 s on Strong) stops a long freeze: past it, damaged frames show
+// (HOLD_CAP_SMART, HOLD_CAP_STRONG on Strong) stops a long freeze: past it, damaged frames show
 // until a clean frame or keyframe (v1.55: before, each damaged frame after the
 // cap started a fresh hold, a ~4 fps slideshow while damage lasted).
 // A keyframe is asked for once damage clearly lasts: after the round trip +
@@ -37,9 +37,26 @@
 // v1.71 asked for 61 keyframes in 9.5 minutes, often several within a few
 // seconds at only 1-5% loss: on a ~12 Mbps link each keyframe's burst made
 // the picture choppier. PXPlay asks about every 3-4 s.
+// v1.84: the hold is ~3 frames (HOLD_CAP_SMART 100 ms, Strong 250 ms; were
+// 250 and 500), and the first keyframe ask comes once damage has outlasted
+// the round trip + 150 ms, or 700 ms in while packets are still being lost
+// (was 1 s). 7 Dec 19:28-19:55 (v1.81, PSN, ~15% ping loss): 181 lost
+// packets froze 765 frames (~25 s) on the last good picture and asked for
+// only 3 keyframes, while PXPlay on the same line shows the damaged frames
+// instead. A short smear the PS5 heals by re-referencing is over
+// within about a round trip, so asking after it doesn't spend a keyframe on
+// it. The replay (scripts/loss_replay.py) found the short hold is most of the
+// gain: asking with no wait mid-loss lost the keyframe in the burst and, on a
+// PS5 that ignores corrupt-frame reports, doubled the damaged time; 700 ms
+// cost little there and still asks sooner. Retries stay 2.5 s, then 3 s
+// apart (61 asks in 9.5 min, 6 Dec, made the picture choppier).
+#define HOLD_CAP_SMART 100.0      // ms the last good picture may stay up (Smart)
+#define HOLD_CAP_STRONG 250.0     // ...on Strong
+#define HOLD_IDR_AFTER_RTT 150.0  // first ask: damage has lasted the round trip + this
+#define HOLD_IDR_LOSING 700.0     // ...and at least this long while packets are still being lost
 #define HOLD_IDR_FIRST_GAP 2500.0 // ms between asks: the first retry...
 #define HOLD_IDR_MAX_GAP 3000.0   // ...grows 1.5x per unanswered ask up to this
-#define HOLD_IDR_MID_LOSS 1000.0  // mid-loss, damage must last this long before the first ask
+#define HOLD_IDR_MID_LOSS 1000.0  // on-and-off damage: a stretch this long with half its frames damaged asks
 #define HOLD_TROUBLE_GAP 1000.0   // clean this long (no damage, no loss) ends a stretch of damage
 typedef struct
 {
@@ -92,9 +109,9 @@ static bool hold_decide(FrameHold *h, bool damaged, bool keyframe, double arriva
 	if(!h->holding && !h->cap_spent)
 		return false;
 	double held = arrival - h->since;
-	double ask_after = rtt + 250.0 < cap - frame_ms ? rtt + 250.0 : cap - frame_ms;
-	if(losing && ask_after < HOLD_IDR_MID_LOSS)
-		ask_after = HOLD_IDR_MID_LOSS;
+	double ask_after = rtt + HOLD_IDR_AFTER_RTT;
+	if(losing && ask_after < HOLD_IDR_LOSING)
+		ask_after = HOLD_IDR_LOSING;
 	// a stretch of on-and-off damage that has lasted the mid-loss wait asks
 	// too, when at least half its frames were damaged (short smears the PS5
 	// heals by re-referencing don't need a keyframe's burst of data; v1.71

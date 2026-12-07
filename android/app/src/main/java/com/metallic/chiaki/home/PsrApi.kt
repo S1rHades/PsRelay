@@ -70,6 +70,22 @@ class PsrApi(private val home: HomeActivity)
 			}
 			// What this TV app can ask the PS5 for (Android's decoder path: up to 1080p).
 			val st = out.getJSONObject("stream")
+			// v1.84, as on Windows (config.py, version 5): the old default of
+			// 30 Mbps becomes 40, and learned auto rates start over (v1.69-v1.83
+			// stepped them down for the line's own loss: 20 while PXPlay ran 40).
+			val version = saved.optInt("config_version", 1)
+			if(version < 5)
+			{
+				if(st.optInt("bitrate_mbps", 40) == 30)
+					st.put("bitrate_mbps", 40)
+				if(st.optString("fit") == "stretch")
+					st.put("fit", "fit")
+				val consoles = out.optJSONArray("consoles")
+				if(consoles != null)
+					for(i in 0 until consoles.length())
+						consoles.optJSONObject(i)?.apply { put("auto_home_mbps", 0); put("auto_away_mbps", 0) }
+				out.put("config_version", defaults.optInt("config_version", 5))
+			}
 			if(st.optInt("resolution", 1080) > 1080)
 				st.put("resolution", 1080)
 			return out
@@ -118,7 +134,7 @@ class PsrApi(private val home: HomeActivity)
 			val res = if(stream.optInt("resolution", 1080) <= 720) VideoResolutionPreset.RES_720P else VideoResolutionPreset.RES_1080P
 			val fps = if(stream.optInt("fps", 60) == 30) VideoFPSPreset.FPS_30 else VideoFPSPreset.FPS_60
 			val codec = when(stream.optString("codec")) { "h264" -> Codec.CODEC_H264; "h265_hdr" -> Codec.CODEC_H265_HDR; else -> Codec.CODEC_H265 }
-			return ConnectVideoProfile.preset(res, fps, codec).copy(bitrate = stream.optInt("bitrate_mbps", 30).coerceIn(15, 50) * 1000)
+			return ConnectVideoProfile.preset(res, fps, codec).copy(bitrate = stream.optInt("bitrate_mbps", 40).coerceIn(15, 50) * 1000)
 		}
 	}
 
@@ -454,7 +470,7 @@ class PsrApi(private val home: HomeActivity)
 
 	private fun bitrateFor(stream: JSONObject, console: JSONObject, away: Boolean): Int
 	{
-		val max = stream.optInt("bitrate_mbps", 30).coerceIn(15, 50)
+		val max = stream.optInt("bitrate_mbps", 40).coerceIn(15, 50)
 		if(!stream.optBoolean("bitrate_auto", true))
 			return max
 		val key = AutoBitrate.learnedKey(away)
@@ -480,7 +496,7 @@ class PsrApi(private val home: HomeActivity)
 
 	private fun streamMax(): Pair<Int, Boolean> = synchronized(lock) {
 		val st = cfg.getJSONObject("stream")
-		st.optInt("bitrate_mbps", 30).coerceIn(15, 50) to st.optBoolean("bitrate_auto", true)
+		st.optInt("bitrate_mbps", 40).coerceIn(15, 50) to st.optBoolean("bitrate_auto", true)
 	}
 
 	private fun autoAfterDrop()
