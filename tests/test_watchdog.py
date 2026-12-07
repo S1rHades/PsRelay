@@ -324,3 +324,26 @@ def test_drops_after_streaming_still_age_out():
     run(wd, clock, 620)
     assert wd.status.state == State.STREAMING
     assert len(launched) >= 4
+
+
+def test_psn_connect_restarted_by_psrelay_gets_5_retries():
+    # 7 Dec (v1.74): a bitrate change restarted the connect at 01:55 and
+    # PSRelay gave up after 2 failed retries, with ~40% of PSN connects
+    # getting through. Through PSN a connect that hasn't played gets 5 retries.
+    dead = dict(rate_kbps=lambda t: 0, exit_at=10, exit_code=2)
+    wd, clock, launched, _ = make([dead] * 4 + [dict(rate_kbps=lambda t: 30000)], max_recoveries=3)
+    wd.min_retry_s = 4.0
+    wd.start()
+    run(wd, clock, 300)
+    assert len(launched) == 5
+    assert wd.status.state != State.FAILED
+
+
+def test_psn_connect_still_gives_up_after_5_retries():
+    dead = dict(rate_kbps=lambda t: 0, exit_at=10, exit_code=2)
+    wd, clock, launched, _ = make([dead] * 10, max_recoveries=3)
+    wd.min_retry_s = 4.0
+    wd.start()
+    run(wd, clock, 600)
+    assert wd.status.state == State.FAILED
+    assert len(launched) == 6  # the first try and 5 retries
