@@ -33,6 +33,11 @@ typedef struct android_chiaki_video_decoder_t
 	struct chiaki_session_t *session;
 	int32_t fps;
 	struct psrelay_decoder_private *p;
+	// PSRelay v1.80: the picture froze or nothing came from the PS5 for the
+	// Windows engine's limits (picture_watch's PW_RECONNECT): the app reconnects.
+	// Called once per stream, from the decoder's output thread.
+	void (*reconnect_cb)(const char *reason, void *user);
+	void *reconnect_user;
 } AndroidChiakiVideoDecoder;
 
 ChiakiErrorCode android_chiaki_video_decoder_init(AndroidChiakiVideoDecoder *decoder, ChiakiLog *log, int32_t target_width, int32_t target_height, int32_t fps, ChiakiCodec codec);
