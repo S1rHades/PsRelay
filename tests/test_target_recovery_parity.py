@@ -31,6 +31,30 @@ def _cases():
     yield "no target reported", 40000, [(0, 1.0, 0, 91.0)] * 200
     yield "hard floor (30%) at 20 Mbps asked", 20000, [(19000, 18.0, 0, 20.0)] * 10 + [(6000, 5.5, 0, 22.0)] * 125
     yield "a quiet scene, then play, then quiet", 30000, [(9000, 0.5, 0, 40.0)] * 10 + [(9000, 4.0, 0, 41.0)] * 20 + [(9000, 0.4, 0, 40.0)] * 5
+    yield "7 Dec 14:36: climbing back by itself", 25000, DEC7_1436
+    climb = [(9000 + 200 * i, 6.0, 0, 86.0) for i in range(30)]  # +2.4 Mbps a minute
+    yield "climbs, then stalls low", 30000, [(29000, 20.0, 0, 85.0)] * 4 + climb + [(14800, 6.0, 0, 86.0)] * 20 + [(14800, 0.5, 0, 86.0)] * 4
+
+
+# 7 Dec 14:36 (v1.76, PSN, 25 Mbps asked), the engine's STATS as logged: a
+# minute of loss cut the target 24.3 -> 9.3 Mbps, then it climbed by itself.
+# v1.76 refreshed at the last line; the fresh PSN connect failed three times.
+DEC7_1436 = [
+    (0, 0.1, 0, 175.7), (24271, 7.7, 0, 146.7), (24271, 8.2, 0, 133.2), (24271, 7.6, 0, 125.1), (24271, 8.6, 0, 121.5),
+    (24271, 8.5, 0, 114.2), (24271, 8.3, 0, 116.6), (24271, 6.8, 0, 117.0), (24271, 8.2, 0, 118.0), (24271, 10.1, 0, 111.3),
+    (24271, 8.8, 0, 99.1), (24271, 10.1, 0, 92.7), (24271, 8.1, 0, 89.9), (24271, 9.0, 0, 88.0), (24271, 9.0, 0, 87.4),
+    (24271, 9.0, 0, 86.8), (24271, 8.9, 0, 86.2), (24271, 6.5, 0, 85.8), (24271, 7.6, 0, 86.3), (24271, 11.9, 0, 89.2),
+    (24271, 8.3, 0, 93.2), (24271, 8.7, 0, 91.8), (24271, 9.5, 0, 92.4), (24271, 9.6, 0, 90.5), (24271, 8.2, 0, 88.5),
+    (24271, 7.7, 0, 87.4), (24271, 7.9, 0, 87.6), (24271, 6.6, 0, 86.4), (24271, 9.2, 0, 87.2), (24271, 7.8, 0, 89.5),
+    (24271, 9.6, 0, 97.5), (24271, 9.3, 0, 96.9), (24271, 7.8, 0, 95.3), (15987, 2.8, 16, 127.1), (9265, 2.0, 24, 127.6),
+    (9265, 0.1, 24, 127.4), (9290, 0.2, 24, 128.1), (9440, 3.7, 24, 127.3), (9515, 0.9, 24, 128.4), (9715, 4.5, 24, 125.9),
+    (9715, 2.2, 24, 128.3), (9940, 3.6, 24, 133.2), (10115, 5.0, 24, 111.7), (10165, 5.3, 24, 99.0), (10390, 6.4, 24, 92.1),
+    (10590, 6.1, 24, 89.1), (10415, 6.5, 24, 87.7), (10565, 6.7, 24, 87.7), (10790, 7.2, 24, 87.0), (10715, 7.4, 24, 87.6),
+    (10840, 7.1, 24, 86.7), (11015, 7.4, 24, 86.8), (11240, 8.0, 24, 86.1), (11065, 7.6, 24, 87.1), (11240, 7.9, 24, 86.6),
+    (11440, 8.4, 24, 86.4), (11490, 8.1, 24, 88.8), (11715, 8.0, 24, 88.0), (11940, 7.4, 24, 87.1), (11765, 7.7, 24, 86.8),
+    (11965, 8.1, 24, 86.1), (12165, 8.1, 24, 86.2), (11990, 3.8, 24, 86.1), (12190, 0.7, 24, 87.0), (12390, 0.1, 24, 87.1),
+    (12165, 0.1, 24, 86.2),
+]
 
 
 def render() -> str:
@@ -58,7 +82,8 @@ def test_fixture_covers_both_outcomes():
 def test_kotlin_port_has_the_same_numbers():
     kt = (ROOT / "android/app/src/main/java/com/metallic/chiaki/stream/TargetRecovery.kt").read_text(encoding="utf-8")
     w = TargetRecoveryWatch
-    for name, val in (("LOW", w.LOW), ("CLEAN_S", w.CLEAN_S), ("LATEST_S", w.LATEST_S), ("QUIET_LINES", w.QUIET_LINES), ("RTT_RISE", w.RTT_RISE)):
+    for name, val in (("LOW", w.LOW), ("CLEAN_S", w.CLEAN_S), ("LATEST_S", w.LATEST_S), ("QUIET_LINES", w.QUIET_LINES), ("RTT_RISE", w.RTT_RISE),
+                      ("CLIMB", w.CLIMB), ("CLIMB_LINES", w.CLIMB_LINES)):
         assert f"const val {name} = {val}" in kt, name
     from psrelay.core.runner import StreamSession
     assert f"const val MAX_REFRESHES = {StreamSession.AUTO_REFRESH_MAX}" in kt

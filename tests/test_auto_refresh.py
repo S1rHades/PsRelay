@@ -57,6 +57,37 @@ def test_no_refresh_when_the_target_is_fine_or_unknown():
     assert not any(feed(w, [{"mbps": 1.0}] * 200))   # an older engine without ps_target
 
 
+def test_no_refresh_while_the_target_climbs_back_by_itself():
+    # 7 Dec 14:36 (v1.76, PSN): v1.76 refreshed at the last line, mid-climb,
+    # and the fresh PSN connect failed three times.
+    from tests.test_target_recovery_parity import DEC7_1436
+
+    w = TargetRecoveryWatch(25000)
+    told = [w.feed({"ps_target": t, "mbps": m, "loss_sent": s, "rtt_ms": r}) for t, m, s, r in DEC7_1436]
+    assert not any(told) and w.climbing()
+    # v1.80 at 14:48: about +1 Mbps a minute, all the way back to 19.4 of 20.
+    w = TargetRecoveryWatch(20000)
+    feed(w, [st(19417, 15)] * 4)
+    climb = [st(8459 + 85 * i, 1.0 if i % 20 < 3 else 6.0, 86) for i in range(130)]
+    assert not any(feed(w, climb))
+
+
+def test_a_climb_that_stalls_low_still_refreshes():
+    w = TargetRecoveryWatch(30000)
+    feed(w, [st(29000, 20, 85)] * 4)
+    assert not any(feed(w, [st(9000 + 200 * i, 0.5, 86) for i in range(30)]))  # quiet, but climbing
+    told = feed(w, [st(14800, 0.5, 86)] * 20)
+    assert told.count(True) == 1 and told.index(True) == 8                      # no longer climbing: now
+
+
+def test_wobbles_are_not_a_climb():
+    # 4 Dec: +-5% wobbles around 7.5 of 40 Mbps for 5 minutes: still stuck.
+    w = TargetRecoveryWatch(40000)
+    feed(w, [st(38834, 30)] * 4)
+    told = feed(w, [st(7449 + (350 if i % 3 else -350), 0.8, 91) for i in range(40)])
+    assert told.count(True) == 1
+
+
 def test_a_new_engine_run_starts_over():
     w = TargetRecoveryWatch(40000)
     feed(w, [st(38834, 30)] + [st(9000, 0.5)] * 30)

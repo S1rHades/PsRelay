@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.81
+
+From the 7 Dec logs (v1.75, v1.76 and the first v1.80 stream, all through PSN). Windows and Android TV both.
+
+**The auto refresh no longer interrupts a bitrate that's coming back**
+- After a minute of heavy loss the PS5 cuts its bitrate, here from 19.4 to 8.4 Mbps (20 asked) at 14:59. It then climbed back by itself, about 1 Mbps a minute, and was at full rate 10 minutes later. The 55-minute v1.80 stream had no reconnects.
+- At 14:42 (v1.76) the same climb was under way, 10.1 to 12.2 of 25 Mbps in under 2 minutes, when the auto refresh reconnected to restore the bitrate. Through PSN that fresh connect failed three times in a row (the PS5 didn't answer, then a freeze, then a session request error), and about 4 minutes of play were lost.
+- The auto refresh now waits while the PS5's target is rising by 2.5% of the asked bitrate or more per minute. A target that is really stuck (4 Dec: 7.5 of 40 Mbps, only small wobbles for 5 minutes) is still refreshed, and so is a climb that stalls while the bitrate is still low.
+- The 14:36 stream's own STATS are now a test case on both Windows and Android TV.
+
+**Not tried on real hardware.** The rule was checked against the logged STATS of the 14:36 and 14:48 streams.
+
 ## v1.80
 
 From a read-through of the Android TV app against the Windows app, looking for places where the TV quietly behaved differently. Android TV only.

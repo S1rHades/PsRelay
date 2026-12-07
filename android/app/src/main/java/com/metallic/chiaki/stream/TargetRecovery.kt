@@ -15,6 +15,11 @@ package com.metallic.chiaki.stream
  * (little video moving, e.g. a menu) so the few seconds of reconnecting land
  * where they matter least; after 10 minutes it doesn't wait for one. Fed every
  * 5 s; says once per session (a fresh one starts at full rate).
+ *
+ * v1.81: not while the target is climbing back by itself (up 2.5% of the asked
+ * bitrate or more over the last 60 s). 7 Dec: the PS5 climbed 8.4 -> 19.4 of
+ * 20 Mbps in 10 minutes on its own; a refresh fired mid-climb through PSN cost
+ * about 4 minutes of failed reconnects.
  */
 class TargetRecovery(val askedKbps: Int)
 {
@@ -25,6 +30,8 @@ class TargetRecovery(val askedKbps: Int)
 		const val LATEST_S = 600.0
 		const val QUIET_LINES = 2
 		const val RTT_RISE = 1.3
+		const val CLIMB = 0.025
+		const val CLIMB_LINES = 12
 		const val STEP_S = 5.0
 
 		/** At most 3 refreshes per stream, 10 minutes apart (as on Windows). */
@@ -47,12 +54,20 @@ class TargetRecovery(val askedKbps: Int)
 	private var rttMin = 0.0
 	private var lastSent = -1L
 	private var told = false
+	private val targets = ArrayDeque<Int>()
+
+	/** The PS5 is raising its target by itself (it will get there without a refresh). */
+	fun climbing(): Boolean =
+		targets.size > CLIMB_LINES && targets.last() - targets.first() >= askedKbps * CLIMB
 
 	/** True exactly when a fresh session would restore the bitrate.
 	 *  targetKbps: the PS5's target (0 until it reports one); mbps: video
 	 *  arriving now; lossSent: loss reports told to the PS5 so far. */
 	fun feed(targetKbps: Int, mbps: Double, lossSent: Long, rttMs: Double): Boolean
 	{
+		targets.addLast(targetKbps)
+		while(targets.size > CLIMB_LINES + 1)
+			targets.removeFirst()
 		if(rttMs > 0 && (rttMin == 0.0 || rttMs < rttMin))
 			rttMin = rttMs
 		val lossy = lastSent >= 0 && lossSent > lastSent
@@ -67,6 +82,8 @@ class TargetRecovery(val askedKbps: Int)
 		}
 		lowS += STEP_S
 		quietLines = if(mbps < minOf(3.0, targetKbps / 2000.0)) quietLines + 1 else 0
+		if(climbing())
+			return false // on its way back up: a reconnect would only interrupt it
 		if(lowS >= LATEST_S || (lowS >= CLEAN_S && quietLines >= QUIET_LINES))
 		{
 			told = true
