@@ -41,12 +41,13 @@ android {
                         "-DCHIAKI_ENABLE_GUI=OFF",
                         "-DCHIAKI_ENABLE_SETSU=OFF",
                         "-DCHIAKI_ENABLE_ANDROID=ON",
-                        // PSRelay v1.66/v1.67: libcurl has no CA certificates on Android. CaBundle
-                        // writes Android's trusted CAs plus Mozilla's list to the app's files dir;
-                        // curl reads that file for every connection (CURLINFO_CAINFO, which
-                        // chiaki-ng's certificate-chain repair also needs). The TV runs the app
-                        // as the primary user, whose files dir /data/data/<app> is.
-                        "-DCURL_CA_BUNDLE=/data/data/io.psrelay.tv/files/cacert.pem",
+                        // PSRelay v1.66/v1.67/v1.78: libcurl has no CA certificates on Android.
+                        // CaBundle writes Android's trusted CAs plus Mozilla's list to the app's
+                        // files dir and every libchiaki curl handle is pointed at that file at run
+                        // time (PSRELAY_CA_FILE, patch_android_ca). No path is built in: v1.67's
+                        // /data/data/<app> isn't the files dir of a second TV profile, and every
+                        // PSN connect failed there with curl 77 (v1.77).
+                        "-DCURL_CA_BUNDLE=none",
                         "-DCURL_CA_PATH=none",
                         "-DCURL_CA_FALLBACK=ON",
                         "-DCHIAKI_ENABLE_FFMPEG_DECODER=OFF",

@@ -837,8 +837,8 @@ def patch_psn_wait(src: Path) -> None:
 #  - Candidate sockets are watched with poll(), as on Switch, not select():
 #    select() can't take a descriptor number of 1024 or more (FD_SETSIZE), and
 #    an Android app with a WebView has many open descriptors; port guessing
-#    opens dozens more. (The CA bundle and chain-repair half of that PR is in
-#    build.gradle's CURL_CA_BUNDLE, v1.67.)
+#    opens dozens more. (The CA bundle and chain-repair half of that PR is
+#    CaBundle.kt plus patch_android_ca, v1.67/v1.78.)
 ANDROID_INC_OLD = "#include <ifaddrs.h>\n#include <net/if.h>\n"
 ANDROID_INC_NEW = ANDROID_INC_OLD + "#ifdef __ANDROID__\n#include <poll.h> /* PSRelay: PR #854 */\n#endif\n"
 ANDROID_POLL_DEF_OLD = "#include <miniupnpc/miniupnpc.h>\n"
@@ -923,6 +923,48 @@ def patch_android_psn(src: Path) -> None:
     body = body.replace(ttl_old, ttl_new)
     p.write_text(text[:a] + body + text[b:], encoding="utf-8")
     print("libchiaki: Android PSN uses the default route's address and poll()")
+
+
+# Android: libcurl's CA bundle is set at run time (v1.78). v1.67 built curl
+# with a fixed bundle path, /data/data/io.psrelay.tv/files/cacert.pem. That is
+# only the app's files dir for Android's primary user: on a TV with more than
+# one profile (Google TV), or wherever the files dir lives elsewhere, curl
+# couldn't open it and every PSN connect failed at once with "Problem with the
+# SSL CA cert (path? access rights?)" (curl 77; 7 Dec, v1.77 on the TV). Now
+# every curl handle libchiaki makes (holepunch.c, aia.c, and PSRelay's own TLS
+# check, which all include aia.h) reads the file CaBundle really wrote, from
+# PSRELAY_CA_FILE, and curl has no built-in path (CURL_CA_BUNDLE=none).
+CA_H_OLD = "#include <curl/curl.h>\n"
+CA_H_NEW = CA_H_OLD + """
+#ifdef __ANDROID__
+/* PSRelay v1.78: the CA bundle CaBundle.kt wrote (its real path, set at run
+   time), for every curl handle. A fixed build-time path broke on a TV whose
+   app files aren't under /data/data (a second profile). */
+#include <stdlib.h>
+static inline CURL *psrelay_curl_easy_init(void)
+{
+	CURL *curl = curl_easy_init();
+	const char *ca = getenv("PSRELAY_CA_FILE");
+	if(curl && ca && ca[0])
+		curl_easy_setopt(curl, CURLOPT_CAINFO, ca);
+	return curl;
+}
+#define curl_easy_init psrelay_curl_easy_init
+#endif
+"""
+
+
+def patch_android_ca(src: Path) -> None:
+    h = src / "lib" / "src" / "aia.h"
+    if "psrelay_curl_easy_init" in h.read_text(encoding="utf-8"):
+        print("Android CA bundle already patched")
+        return
+    _replace_once(h, CA_H_OLD, CA_H_NEW, "curl include")
+    for f in ("remote/holepunch.c", "aia.c"):
+        text = (src / "lib" / "src" / f).read_text(encoding="utf-8")
+        if "aia.h\"" not in text:
+            sys.exit(f"patch_libchiaki: {f} no longer includes aia.h, so its curl handles wouldn't get the CA bundle")
+    print("libchiaki: Android curl handles read the CA bundle from PSRELAY_CA_FILE")
 
 
 # Loss reports to the PS5 (4 Dec, v1.61). Every 200 ms libchiaki tells the
@@ -1793,6 +1835,7 @@ if __name__ == "__main__":
     patch_rtt(Path(sys.argv[1]))
     patch_psn_wait(Path(sys.argv[1]))
     patch_android_psn(Path(sys.argv[1]))
+    patch_android_ca(Path(sys.argv[1]))
     patch_congestion(Path(sys.argv[1]))
     patch_frames_seen(Path(sys.argv[1]))
     patch_silence(Path(sys.argv[1]))
