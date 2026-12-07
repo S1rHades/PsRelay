@@ -111,6 +111,20 @@ def test_psn_only_console_uses_its_own_duid_even_at_home(monkeypatch):
     assert s.engine == "psrelay" and parse(launched["stdin"]())["duid"] == "bb22"
 
 
+def test_the_ps5_gets_20_s_to_join_and_the_full_wait_after_a_no_answer(monkeypatch):
+    # v1.82: an answering PS5 joins within about 18 s (laptop logs, 29 Nov-7 Dec);
+    # the try after one it didn't answer gets libchiaki's full wait (0), in
+    # case it's waking from rest mode, then it's 20 s again.
+    s, launched, _ = away(monkeypatch, Console("Holiday", "", "Holiday PS5", duid="bb22"))
+    first = parse(launched["stdin"]())
+    assert first["psn_join_wait_s"] == "20"
+    s._engine_line("QUIT 2 Your PS5 didn't answer through PSN this time. Asking again with a fresh request\n")
+    assert parse(launched["stdin"]())["psn_join_wait_s"] == "0"
+    assert parse(launched["stdin"]())["psn_join_wait_s"] == "20"
+    s._engine_line("QUIT 2 PSN found your PS5 but couldn't open a connection to it\n")  # it did answer
+    assert parse(launched["stdin"]())["psn_join_wait_s"] == "20"
+
+
 def test_old_sign_in_asks_to_sign_in_again(monkeypatch):
     old = psn.Account("p", "KgAAAAAAAAA=", "42", "RT", auth_token="AT", expires_at=time.time() + 3600)
     s, launched, events = away(monkeypatch, Console("Holiday", "", "Holiday PS5", duid="bb22"), acc=old)

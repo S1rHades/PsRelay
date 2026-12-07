@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ORDER = ("patch_audio", "patch_quality", "patch_packetstats", "patch", "patch_session", "patch_takion",
          "patch_upnp", "patch_lost", "patch_decoder", "patch_video", "patch_net", "patch_rtt", "patch_psn_wait",
          "patch_android_psn", "patch_congestion", "patch_frames_seen", "patch_silence", "patch_rudp",
-         "patch_psn_connect", "patch_psn_punch", "patch_link_watch")
+         "patch_psn_connect", "patch_psn_punch", "patch_link_watch", "patch_senkusha", "patch_psn_answer")
 
 
 def test_build_applies_the_psn_patches_after_patch_session():
@@ -33,6 +33,7 @@ def test_build_applies_the_psn_patches_after_patch_session():
     calls = re.findall(r"^\s+(patch\w*)\(", main, re.M)
     assert calls.index("patch_psn_connect") > calls.index("patch_session")
     assert "patch_rudp" in calls
+    assert "patch_psn_answer" in calls and "patch_senkusha" in calls  # v1.82
 
 
 @pytest.fixture(scope="module")
@@ -55,6 +56,7 @@ def test_patches_apply_and_a_second_run_changes_nothing(patched, capsys):
     m.patch_rudp(root)
     m.patch_psn_connect(root)
     m.patch_psn_punch(root)
+    m.patch_psn_answer(root)
     assert {f: (root / "lib" / f).read_text(encoding="utf-8") for f in files} == before
 
 
@@ -200,3 +202,42 @@ def test_a_ps5_close_after_our_side_went_dead_is_a_drop(patched):
     # a PS5 put to rest on a healthy link is still a shutdown
     assert "CHIAKI_QUIT_REASON_STREAM_CONNECTION_REMOTE_SHUTDOWN" in block
     assert "#define PSRELAY_LINK_DEAD_RESENDS 3" in se and "#define PSRELAY_LINK_DEAD_MS 2000" in se
+
+
+def test_ps5_join_wait_and_hole_punch_waits(patched):
+    # v1.82: the engine sets how long the PS5 has to join (0: the full 50 s);
+    # after it joins, its connection data gets the full wait. The hole punch
+    # waits are 30 s, and wait_for_session_message uses the time it's given.
+    root, _, _ = patched
+    hp = (root / "lib" / "src" / "remote" / "holepunch.c").read_text(encoding="utf-8")
+    h = (root / "lib" / "include" / "chiaki" / "remote" / "holepunch.h").read_text(encoding="utf-8")
+    assert "int psrelay_psn_join_wait_ms = 0;" in hp and "extern int psrelay_psn_join_wait_ms;" in h
+    start = hp[hp.index("CHIAKI_EXPORT ChiakiErrorCode chiaki_holepunch_session_start("):]
+    start = start[:start.index("\nCHIAKI_EXPORT ")]
+    assert "!(session->state & (SESSION_STATE_CONSOLE_JOINED | SESSION_STATE_CUSTOMDATA1_RECEIVED))" in start
+    assert "wait_for_notification(session, &notif, notif_query, psrelay_wait_ms)" in start
+    assert start.count("return CHIAKI_ERR_HOST_DOWN;") == 1  # same error, so the same retry
+    punch = hp[hp.index("CHIAKI_EXPORT ChiakiErrorCode chiaki_holepunch_session_punch_hole("):]
+    punch = punch[:punch.index("\nCHIAKI_EXPORT ")]
+    assert "SESSION_START_TIMEOUT_SEC" not in punch and punch.count("PSRELAY_PUNCH_TIMEOUT_SEC * 1000") == 3
+    assert "#define PSRELAY_PUNCH_TIMEOUT_SEC 30" in hp
+    wsm = hp[hp.index("static ChiakiErrorCode wait_for_session_message(\n    Session *session, SessionMessage** out,\n    uint16_t types, uint64_t timeout_ms)\n{"):]
+    wsm = wsm[:wsm.index("\n}\n")]
+    assert "notif_query, timeout_ms)" in wsm and "SESSION_START_TIMEOUT_SEC * 1000" not in wsm
+    sk = (root / "lib" / "src" / "senkusha.c").read_text(encoding="utf-8")
+    assert "#define SENKUSHA_PING_COUNT_DEFAULT 6" in sk and "#define EXPECT_PONG_TIMEOUT_MS 600" in sk
+
+
+def test_engine_and_android_set_the_join_wait():
+    eng = (ROOT / "engine" / "psrelay_engine.c").read_text(encoding="utf-8")
+    assert "psrelay_psn_join_wait_ms = cfg.psn_join_wait_s * 1000;" in eng
+    assert eng.index("psrelay_psn_join_wait_ms = cfg.psn_join_wait_s") < eng.index("err = chiaki_holepunch_session_start(holepunch")
+    jni = (ROOT / "android" / "app" / "src" / "main" / "cpp" / "chiaki-jni.c").read_text(encoding="utf-8")
+    assert "#define PSRELAY_PSN_JOIN_WAIT_MS 20000" in jni
+    assert jni.index("psrelay_psn_join_wait_ms = psrelay_psn_full_wait_next ? 0 : PSRELAY_PSN_JOIN_WAIT_MS;") < jni.index("err = chiaki_holepunch_session_start(hp")
+    assert "psrelay_psn_full_wait_next = true;" in jni
+    # Windows and the TV say the same thing, and it still reads as a PS5 that didn't answer
+    msg = "Your PS5 didn't answer through PSN this time. Asking again with a fresh request, with more time in case it's waking from rest mode"
+    assert msg in eng and msg in jni
+    from psrelay.core import runner
+    assert runner.StreamSession.PSN_JOIN_WAIT_S * 1000 == 20000

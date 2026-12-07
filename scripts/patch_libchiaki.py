@@ -1885,13 +1885,127 @@ def patch_link_watch(src: Path) -> None:
     print("libchiaki: a remote close after our side of the link went dead reconnects")
 
 
+# v1.82: shorter PSN waits once it's clear the PS5 isn't coming.
+# Logs from 29 Nov to 7 Dec (about 130 PSN connects on the user's laptop): a
+# PS5 that answered joined the session within 18 s, apart from two at 32 and
+# 40 s (one of them with PSRelay's own Sony requests timing out). When it
+# didn't join, the full 50 s ran out (4 times on 6-7 Dec) and the next try,
+# a fresh session, worked every time. So the app can ask for a shorter wait
+# for the PS5 to *join* (psrelay_psn_join_wait_ms, set by the engine; 0 keeps
+# the 50 s): the app asks for 20 s, and for the full wait on the try after one
+# the PS5 never answered, so a PS5 waking from rest (3 Dec: joined after
+# about 30 s) still gets its time. Once the PS5 has joined, its connection
+# data gets the full 50 s, as before.
+# The hole punch's own waits (the PS5's OFFER, the ack of ours, its ACCEPT)
+# go back to libchiaki's 30 s: by then the PS5 is awake and answering, and 30 s
+# still covers the remote link's one-way blackouts (10-20 s). 7 Dec: the
+# PS5's ACCEPT never came and the try sat 52 s before giving up (02:30). (libchiaki's
+# wait_for_session_message also ignored the time it was given.)
+HP_JOIN_GLOBAL = """
+/* PSRelay: how long chiaki_holepunch_session_start waits for the PS5 to join
+ * (0: SESSION_START_TIMEOUT_SEC); set by the engine (patch_psn_answer). */
+int psrelay_psn_join_wait_ms = 0;
+volatile int psrelay_psn_join_timed_out = 0;
+#define PSRELAY_PUNCH_TIMEOUT_SEC 30
+"""
+HP_JOIN_WAIT_OLD = """    while (!finished)
+    {
+        err = wait_for_notification(session, &notif, notif_query, SESSION_START_TIMEOUT_SEC * 1000);
+        if (err == CHIAKI_ERR_TIMEOUT)
+        {
+            CHIAKI_LOGE(session->log, "chiaki_holepunch_session_start: Timed out waiting for holepunch session start notifications.");
+            return CHIAKI_ERR_HOST_DOWN;
+        }
+"""
+HP_JOIN_WAIT_NEW = """    psrelay_psn_join_timed_out = 0;
+    uint64_t psrelay_wait_start_ms = chiaki_time_now_monotonic_ms();
+    while (!finished)
+    {
+        /* PSRelay: until the PS5 joins (or sends its data), wait only as long
+         * as the engine asked for, counted from the start of this step. */
+        uint64_t psrelay_wait_ms = SESSION_START_TIMEOUT_SEC * 1000;
+        chiaki_mutex_lock(&session->state_mutex);
+        bool psrelay_join_wait = psrelay_psn_join_wait_ms > 0
+            && !(session->state & (SESSION_STATE_CONSOLE_JOINED | SESSION_STATE_CUSTOMDATA1_RECEIVED));
+        chiaki_mutex_unlock(&session->state_mutex);
+        if(psrelay_join_wait)
+        {
+            uint64_t psrelay_waited = chiaki_time_now_monotonic_ms() - psrelay_wait_start_ms;
+            psrelay_wait_ms = psrelay_waited < (uint64_t)psrelay_psn_join_wait_ms ? (uint64_t)psrelay_psn_join_wait_ms - psrelay_waited : 1;
+        }
+        err = wait_for_notification(session, &notif, notif_query, psrelay_wait_ms);
+        if (err == CHIAKI_ERR_TIMEOUT)
+        {
+            if(psrelay_join_wait)
+            {
+                psrelay_psn_join_timed_out = 1;
+                CHIAKI_LOGW(session->log, "PSRelay: the PS5 didn't join this PSN session within %d s (an answering PS5 joins within about 18 s): giving up on it", psrelay_psn_join_wait_ms / 1000);
+            }
+            else
+                CHIAKI_LOGE(session->log, "chiaki_holepunch_session_start: Timed out waiting for holepunch session start notifications.");
+            return CHIAKI_ERR_HOST_DOWN;
+        }
+"""
+HP_MSG_WAIT_OLD = """    uint32_t notif_query = NOTIFICATION_TYPE_SESSION_MESSAGE_CREATED;
+    while (!finished)
+    {
+        err = wait_for_notification(session, &notif, notif_query, SESSION_START_TIMEOUT_SEC * 1000);
+"""
+HP_MSG_WAIT_NEW = """    uint32_t notif_query = NOTIFICATION_TYPE_SESSION_MESSAGE_CREATED;
+    while (!finished)
+    {
+        err = wait_for_notification(session, &notif, notif_query, timeout_ms); /* PSRelay: was SESSION_START_TIMEOUT_SEC */
+"""
+HP_ACK_WAIT_OLD = "        err = wait_for_session_message(session, &msg, msg_query, SESSION_START_TIMEOUT_SEC * 1000);\n"
+HP_ACK_WAIT_NEW = "        err = wait_for_session_message(session, &msg, msg_query, timeout_ms); /* PSRelay: was SESSION_START_TIMEOUT_SEC */\n"
+HP_PUNCH_WAITS = (
+    ("wait_for_session_message(session, &console_offer_msg, SESSION_MESSAGE_ACTION_OFFER, SESSION_START_TIMEOUT_SEC * 1000);",
+     "wait_for_session_message(session, &console_offer_msg, SESSION_MESSAGE_ACTION_OFFER, PSRELAY_PUNCH_TIMEOUT_SEC * 1000);"),
+    ("        session, our_offer_req_id, SESSION_START_TIMEOUT_SEC * 1000);",
+     "        session, our_offer_req_id, PSRELAY_PUNCH_TIMEOUT_SEC * 1000);"),
+    ("wait_for_session_message(session, &msg, SESSION_MESSAGE_ACTION_ACCEPT, SESSION_START_TIMEOUT_SEC * 1000);",
+     "wait_for_session_message(session, &msg, SESSION_MESSAGE_ACTION_ACCEPT, PSRELAY_PUNCH_TIMEOUT_SEC * 1000);"),
+)
+HP_JOIN_H_OLD = "CHIAKI_EXPORT void chiaki_holepunch_session_set_ws_fqdn_override("
+HP_JOIN_H_NEW = ("/** PSRelay: how long chiaki_holepunch_session_start waits for the console to\n"
+                 " * join (ms, 0: the full wait), and whether the last start gave up for that. */\n"
+                 "extern int psrelay_psn_join_wait_ms;\n"
+                 "extern volatile int psrelay_psn_join_timed_out;\n\n" + HP_JOIN_H_OLD)
+
+
+def patch_psn_answer(src: Path) -> None:
+    hp = src / "lib" / "src" / "remote" / "holepunch.c"
+    text = hp.read_text(encoding="utf-8")
+    if "psrelay_psn_join_wait_ms" in text:
+        print("PSN answer waits already patched")
+        return
+    pairs = [(HP_JOIN_WAIT_OLD, HP_JOIN_WAIT_NEW, "session start wait"),
+             (HP_MSG_WAIT_OLD, HP_MSG_WAIT_NEW, "session message wait"),
+             (HP_ACK_WAIT_OLD, HP_ACK_WAIT_NEW, "session message ack wait")]
+    pairs += [(old, new, "hole punch wait") for old, new in HP_PUNCH_WAITS]
+    for old, _, what in pairs:  # check every target before writing any
+        if text.count(old) != 1:
+            sys.exit(f"patch_libchiaki: {what} not found in holepunch.c")
+    for old, new, _ in pairs:
+        text = text.replace(old, new)
+    if "SESSION_START_TIMEOUT_SEC * 1000" in text.split("CHIAKI_EXPORT ChiakiErrorCode chiaki_holepunch_session_punch_hole(")[1].split("\nCHIAKI_EXPORT ")[0]:
+        sys.exit("patch_libchiaki: a hole punch wait still uses SESSION_START_TIMEOUT_SEC")
+    hp.write_text(text, encoding="utf-8")
+    _after_includes(hp, HP_JOIN_GLOBAL, "PSN join wait")
+    _replace_once(src / "lib" / "include" / "chiaki" / "remote" / "holepunch.h", HP_JOIN_H_OLD, HP_JOIN_H_NEW, "holepunch header")
+    print("libchiaki: PSN start gives up when the PS5 hasn't joined in the asked time; hole punch waits 30 s")
+
+
 if __name__ == "__main__":
     patch_audio(Path(sys.argv[1]))
     patch_quality(Path(sys.argv[1]))
     patch_bitrate_debug(Path(sys.argv[1]))
     patch_packetstats(Path(sys.argv[1]))
-    # patch_senkusha: off since v1.49. Back to libchiaki's own 10 pings x 1 s,
-    # as in v1.46, while the v1.48 PSN stalls are looked into.
+    # patch_senkusha: off from v1.49 while the v1.48 PSN stalls were looked
+    # into (they were Sony's requests hanging: patch()). Back on in v1.82: on
+    # 6-7 Dec the 10 pings took 1.1-2.4 s of each 2-4 s connection test, with
+    # every pong back in 115-205 ms; 6 pings measure it in about half that.
+    patch_senkusha(Path(sys.argv[1]))
     patch(Path(sys.argv[1]))
     patch_session(Path(sys.argv[1]))
     patch_takion(Path(sys.argv[1]))
@@ -1913,3 +2027,4 @@ if __name__ == "__main__":
     patch_psn_punch(Path(sys.argv[1]))
     patch_link_watch(Path(sys.argv[1]))  # after patch_psn_connect (session start)
     patch_latency(Path(sys.argv[1]))  # after patch_video (same file)
+    patch_psn_answer(Path(sys.argv[1]))

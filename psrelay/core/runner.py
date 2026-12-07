@@ -255,6 +255,7 @@ class StreamSession:
     # Through PSN, connecting can take a while: several round trips to Sony's
     # servers (each allowed 30 s in PSRelay's engine) before the console answers.
     AWAY_HANDSHAKE_S = 150.0
+    PSN_JOIN_WAIT_S = 20  # v1.82: the PS5's time to join a PSN session (the try after a no-answer: 50 s)
 
     def __init__(self, cfg: AppConfig, console: Console, on_event: Callable[[dict], None], psn_account=None):
         self.cfg = cfg
@@ -266,6 +267,7 @@ class StreamSession:
         self.mode = "home"  # "home": direct on the LAN; "away": through PSN
         self.engine = "psrelay"  # PSRelay's engine streams; chiaki-ng only pairs consoles
         self._exe = None
+        self._psn_no_answer = False  # the last PSN try: the PS5 never answered (v1.82)
         from .report import StreamReport
 
         cfg.refresh_experiments()  # an exp_* edit made while PSRelay was open counts
@@ -621,8 +623,17 @@ class StreamSession:
         wd = self.cfg.watchdog.normalised()
         wd.handshake_timeout_s = max(wd.handshake_timeout_s, self.AWAY_HANDSHAKE_S)
 
+        self._psn_no_answer = False
+
         def details():  # fresh PSN token for every (re)start
-            return engine.psn_config(psn.ensure_fresh(self.psn_account), duid, self._stream(), self._engine_extra())
+            extra = self._engine_extra()
+            # v1.82: the PS5 gets 20 s to join the PSN session (an answering
+            # PS5 joins within about 18 s, and a fresh session worked where
+            # waiting longer didn't), and the full wait on the try after one it
+            # didn't answer, in case it's waking from rest mode.
+            extra["psn_join_wait_s"] = 0 if self._psn_no_answer else self.PSN_JOIN_WAIT_S
+            self._psn_no_answer = False
+            return engine.psn_config(psn.ensure_fresh(self.psn_account), duid, self._stream(), extra)
 
         self._launch(engine.build_command(self._exe), wd, stdin_text=details)
 
@@ -795,6 +806,8 @@ class StreamSession:
             h.send(f"OVERLAY {OVERLAY_MODES.index(mode)}")
 
     def _engine_line(self, line: str) -> None:
+        if line.startswith("QUIT ") and "didn't answer through PSN" in line:
+            self._psn_no_answer = True  # v1.82: the next try gives the PS5 the full wait
         if line.startswith("QUIT 0 ") and "closed the stream" in line:
             # The user closed the stream window (Alt+F4): that's the end, not a
             # drop. Stop the watchdog now, so its stall check doesn't reconnect

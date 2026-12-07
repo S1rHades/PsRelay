@@ -712,6 +712,13 @@ static void *psrelay_upnp_thread_func(void *user)
 	return NULL;
 }
 
+// PSRelay v1.82: the PS5 gets 20 s to join the PSN session (an answering PS5
+// joins within about 18 s, and a fresh session worked where waiting longer
+// didn't), and the full 50 s on the try after one it didn't answer, in case
+// it's waking from rest mode (Windows: core/runner.py, PSN_JOIN_WAIT_S).
+#define PSRELAY_PSN_JOIN_WAIT_MS 20000
+static bool psrelay_psn_full_wait_next = false;
+
 // PSRelay: the Windows engine's PSN connect (engine/psrelay_engine.c), step by step.
 static void *psrelay_psn_thread_func(void *user)
 {
@@ -740,7 +747,9 @@ static void *psrelay_psn_thread_func(void *user)
 	if(err == CHIAKI_ERR_SUCCESS && !session->stopping)
 	{
 		step = "waiting for your PS5 to answer";
-		CHIAKI_LOGI(session->log, "PSRelay: PSN: waiting for the PS5 to answer");
+		psrelay_psn_join_wait_ms = psrelay_psn_full_wait_next ? 0 : PSRELAY_PSN_JOIN_WAIT_MS;
+		psrelay_psn_full_wait_next = false;
+		CHIAKI_LOGI(session->log, "PSRelay: PSN: waiting for the PS5 to answer (%d s to join)", psrelay_psn_join_wait_ms ? psrelay_psn_join_wait_ms / 1000 : 50);
 		err = chiaki_holepunch_session_start(hp, session->psn_duid, session->ps5 ? CHIAKI_HOLEPUNCH_CONSOLE_TYPE_PS5 : CHIAKI_HOLEPUNCH_CONSOLE_TYPE_PS4);
 	}
 	if(err == CHIAKI_ERR_SUCCESS && !session->stopping)
@@ -765,8 +774,13 @@ static void *psrelay_psn_thread_func(void *user)
 				snprintf(detail + dl, sizeof(detail) - dl, "; %s", status);
 		}
 		CHIAKI_LOGE(session->log, "PSRelay: PSN connection failed while %s: %s", step, chiaki_error_string(err));
+		bool join_timed_out = err == CHIAKI_ERR_HOST_DOWN && psrelay_psn_join_timed_out;
+		if(err == CHIAKI_ERR_HOST_DOWN)
+			psrelay_psn_full_wait_next = true; // v1.82: the next try gives the PS5 the full wait
 		char msg[1200];
-		snprintf(msg, sizeof(msg), "%s (%s, while %s%s%s)", err == CHIAKI_ERR_TIMEOUT
+		snprintf(msg, sizeof(msg), "%s (%s, while %s%s%s)", join_timed_out
+				? "Your PS5 didn't answer through PSN this time. Asking again with a fresh request, with more time in case it's waking from rest mode."
+				: err == CHIAKI_ERR_TIMEOUT
 				? "Your PS5 didn't answer through PSN in time. Check it's on or in rest mode with Remote Play enabled, then try again."
 				: err == CHIAKI_ERR_HOST_DOWN ? "Your PS5 didn't answer through PSN. Check it's connected to the internet, and on or in rest mode with Stay Connected to the Internet turned on."
 				: err == CHIAKI_ERR_HOST_UNREACH ? "PSN found your PS5 but couldn't open a connection to it. A router or firewall on one side is blocking it."

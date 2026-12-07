@@ -125,6 +125,7 @@ typedef struct {
 	// Experiments (hidden settings, off by default): what the PS5 is told at
 	// the start, which may set how high it lets the bitrate go.
 	int exp_launch_rtt_ms;   // RTT in the launch spec instead of the measured one (0: measured)
+	int psn_join_wait_s;     // v1.82: how long the PS5 has to join the PSN session (0: libchiaki's 50 s)
 	bool exp_start_bitrate;  // send the real bitrate in RP-StartBitrate instead of zeros
 	bool exp_bitrate_nudge;  // v1.71: try Takion's DEBUG/BITRATE message when the PS5's target stays low (see nudge_decide)
 	// Control Center: what PSRelay knows that the engine doesn't (UTF-8), and
@@ -216,6 +217,7 @@ static void read_stdin_config(void)
 		else if(!strcmp(k, "height")) cfg.height = atoi(v);
 		else if(!strcmp(k, "fps")) cfg.fps = atoi(v);
 		else if(!strcmp(k, "bitrate_kbps")) cfg.bitrate_kbps = atoi(v);
+		else if(!strcmp(k, "psn_join_wait_s")) { cfg.psn_join_wait_s = atoi(v); if(cfg.psn_join_wait_s < 0 || cfg.psn_join_wait_s > 50) cfg.psn_join_wait_s = 0; }
 		else if(!strcmp(k, "exp_launch_rtt_ms")) { cfg.exp_launch_rtt_ms = atoi(v); if(cfg.exp_launch_rtt_ms < 0 || cfg.exp_launch_rtt_ms > 500) cfg.exp_launch_rtt_ms = 0; }
 		else if(!strcmp(k, "exp_start_bitrate")) cfg.exp_start_bitrate = atoi(v) != 0;
 		else if(!strcmp(k, "exp_bitrate_nudge")) cfg.exp_bitrate_nudge = atoi(v) != 0;
@@ -5636,6 +5638,12 @@ static DWORD WINAPI session_thread(LPVOID arg)
 		if(err == CHIAKI_ERR_SUCCESS)
 		{
 			say("STATUS Waiting for your PS5 to answer (from rest mode this can take a minute or two)");
+			// v1.82: an answering PS5 joins within about 18 s; when it doesn't,
+			// a fresh session works where waiting longer didn't. The app asks
+			// for 20 s, and for the full wait on the try after a no-answer.
+			psrelay_psn_join_wait_ms = cfg.psn_join_wait_s * 1000;
+			if(cfg.psn_join_wait_s)
+				fprintf(stderr, "[psrelay] the PS5 has %d s to join the PSN session\n", cfg.psn_join_wait_s);
 			err = chiaki_holepunch_session_start(holepunch, duid, cfg.ps5 ? CHIAKI_HOLEPUNCH_CONSOLE_TYPE_PS5 : CHIAKI_HOLEPUNCH_CONSOLE_TYPE_PS4);
 			PHASE("PS5 answer");
 		}
@@ -5652,7 +5660,9 @@ static DWORD WINAPI session_thread(LPVOID arg)
 		if(err != CHIAKI_ERR_SUCCESS)
 		{
 			if(running)
-				engine_quit(2, psn_error_text(err));
+				engine_quit(2, err == CHIAKI_ERR_HOST_DOWN && psrelay_psn_join_timed_out
+					? "Your PS5 didn't answer through PSN this time. Asking again with a fresh request, with more time in case it's waking from rest mode"
+					: psn_error_text(err));
 			return 0;
 		}
 		say("STATUS Connected through PSN, starting the stream");
