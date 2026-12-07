@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.78
+
+From a photo of v1.77 on the Android TV: every connect through PSN failed within a second with "Problem with the SSL CA cert (path? access rights?)". Android TV only.
+
+**PSN's HTTPS finds its certificates on every TV**
+- Since v1.67 curl looked for its CA certificates at one fixed path, /data/data/io.psrelay.tv/files. That's only where the app's files live for the TV's main profile. On a TV with more than one profile (Google TV), or anywhere the app's files live elsewhere, curl couldn't open the file, so asking PSN for the PS5 failed at once.
+- PSRelay now tells curl where the file really is when the app starts, for every connection libchiaki makes. No path is built in any more.
+- If the TV's own certificate store can't be read, the file still gets Mozilla's list, so Sony's servers are still trusted.
+- If a certificate error still happens, the message on screen now names the certificate file and whether it could be read.
+- CI's emulator check now fails unless curl is reading the file PSRelay wrote.
+
+**Not tried on real hardware.**
+
 ## v1.77
 
 From the 7 Dec 02:06–02:15 logs: the drops were one-way. For 10–20 s nothing this PC sent reached the PS5, while the PS5's packets kept arriving. Windows and Android TV both.

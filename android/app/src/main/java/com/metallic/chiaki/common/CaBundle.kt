@@ -25,12 +25,20 @@ import java.security.cert.X509Certificate
  * build.gradle): v1.66 only pointed OpenSSL at it through SSL_CERT_FILE,
  * which curl itself didn't know about, so chiaki-ng's certificate-chain
  * repair had no trust store to work from.
+ *
+ * v1.78: curl is told this file's real path at run time (PSRELAY_CA_FILE,
+ * read by every curl handle libchiaki makes: patch_android_ca in
+ * scripts/patch_libchiaki.py). v1.67 built a fixed path into curl,
+ * /data/data/io.psrelay.tv/files, which is only the files dir of Android's
+ * primary user: on a TV with another profile curl couldn't open it and every
+ * PSN connect failed with "Problem with the SSL CA cert" (7 Dec, v1.77). And
+ * a device whose own store can't be read still gets Mozilla's list.
  */
 object CaBundle
 {
 	private const val FILE = "cacert.pem"
-	/** Where curl reads it (CURL_CA_BUNDLE in build.gradle). */
-	const val CURL_PATH = "/data/data/io.psrelay.tv/files/cacert.pem"
+	/** The variable every libchiaki curl handle reads its CA file from (v1.78). */
+	const val ENV = "PSRELAY_CA_FILE"
 	@Volatile private var done = false
 
 	fun install(context: Context)
@@ -43,32 +51,45 @@ object CaBundle
 			val file = File(context.filesDir, FILE)
 			try
 			{
-				val ks = KeyStore.getInstance("AndroidCAStore").apply { load(null) }
 				val sb = StringBuilder()
 				var n = 0
-				for(alias in ks.aliases())
+				try
 				{
-					val cert = ks.getCertificate(alias) as? X509Certificate ?: continue
-					sb.append("-----BEGIN CERTIFICATE-----\n")
-					sb.append(Base64.encodeToString(cert.encoded, Base64.DEFAULT))
-					sb.append("-----END CERTIFICATE-----\n")
-					n++
+					val ks = KeyStore.getInstance("AndroidCAStore").apply { load(null) }
+					for(alias in ks.aliases())
+					{
+						val cert = ks.getCertificate(alias) as? X509Certificate ?: continue
+						sb.append("-----BEGIN CERTIFICATE-----\n")
+						sb.append(Base64.encodeToString(cert.encoded, Base64.DEFAULT))
+						sb.append("-----END CERTIFICATE-----\n")
+						n++
+					}
+				}
+				catch(e: Exception)
+				{
+					// Mozilla's list below still lets curl reach Sony.
+					Log.w("PSRelay", "Couldn't read Android's CA certificates, using Mozilla's only", e)
 				}
 				val mozilla = context.resources.openRawResource(com.metallic.chiaki.R.raw.psrelay_cacert).bufferedReader().use { it.readText() }
 				n += Regex("-----BEGIN CERTIFICATE-----").findAll(mozilla).count()
 				sb.append(mozilla)
 				val tmp = File(file.path + ".tmp")
 				tmp.writeText(sb.toString())
-				tmp.renameTo(file)
-				Os.setenv("SSL_CERT_FILE", file.absolutePath, true)
-				Log.i("PSRelay", "CA certificates for PSN: $n")
-				if(file.canonicalPath != File(CURL_PATH).canonicalPath)
-					Log.w("PSRelay", "CA certificates are at ${file.canonicalPath}, but curl reads $CURL_PATH")
+				if(!tmp.renameTo(file))
+				{
+					file.delete()
+					if(!tmp.renameTo(file))
+						throw java.io.IOException("couldn't move ${tmp.path} to ${file.path}")
+				}
+				val path = file.absolutePath
+				Os.setenv(ENV, path, true) // curl (libchiaki), v1.78
+				Os.setenv("SSL_CERT_FILE", path, true) // OpenSSL's own default
+				Log.i("PSRelay", "CA certificates for PSN: $n in $path (${file.length()} bytes, readable ${file.canRead()})")
 				done = true
 			}
 			catch(e: Exception)
 			{
-				Log.e("PSRelay", "Couldn't prepare the CA certificates for PSN", e)
+				Log.e("PSRelay", "Couldn't prepare the CA certificates for PSN at ${file.absolutePath}", e)
 			}
 		}
 	}

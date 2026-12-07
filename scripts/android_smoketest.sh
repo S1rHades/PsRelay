@@ -46,6 +46,11 @@ if ! grep -q "PSRelay TLS check: ok" logcat.txt; then
 	echo "libcurl couldn't reach Sony over HTTPS:"; grep -E "PSRelay TLS check|CA certificates" logcat.txt || true; exit 1
 fi
 grep "PSRelay TLS check" logcat.txt | tail -1
+# v1.78: curl reads the CA file CaBundle wrote, at its real path (the TLS
+# check above is only "ok" if curl's CA file is that file); no fixed path.
+if ! grep -q "CA certificates for PSN: .* in /data/" logcat.txt; then
+	echo "CaBundle didn't write the CA certificates:"; grep -E "CA certificates" logcat.txt || true; exit 1
+fi
 # The controller moves focus (D-pad right, then back), then a screenshot for the release check.
 adb shell input keyevent KEYCODE_DPAD_RIGHT
 sleep 1

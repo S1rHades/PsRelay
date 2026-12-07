@@ -7,6 +7,8 @@
 #include <chiaki/common.h>
 #include <chiaki/log.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <errno.h>
 #include <string.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
@@ -469,6 +471,30 @@ static const char *const psrelay_psn_hosts[] = {
 	"asm.np.community.playstation.net",
 };
 
+// PSRelay v1.78: the CA file curl is given (CaBundle.kt's real path, through
+// PSRELAY_CA_FILE and aia.h's curl_easy_init), and whether curl can read it.
+// Named in the TLS check and in a PSN failure that is about certificates.
+static bool psrelay_ca_status(char *out, size_t out_size)
+{
+	const char *ca = getenv("PSRELAY_CA_FILE");
+	if(!ca || !ca[0])
+	{
+		snprintf(out, out_size, "no CA file set (CaBundle didn't run or failed)");
+		return false;
+	}
+	FILE *f = fopen(ca, "rb");
+	if(!f)
+	{
+		snprintf(out, out_size, "CA file %s can't be opened: %s", ca, strerror(errno));
+		return false;
+	}
+	fseek(f, 0, SEEK_END);
+	long size = ftell(f);
+	fclose(f);
+	snprintf(out, out_size, "CA file %s, %ld bytes", ca, size);
+	return size > 0;
+}
+
 static CURLcode psrelay_tls_try(const char *host, CURL **curl_out, long *code, char *detail, size_t detail_size)
 {
 	char url[256];
@@ -550,6 +576,7 @@ JNIEXPORT jstring JNICALL JNI_FCN(psrelayTlsCheck)(JNIEnv *env, jobject obj)
 	size_t len = 0;
 	bool all_ok = true;
 	out[0] = '\0';
+	char ca_note[400] = "";
 	for(size_t i = 0; i < sizeof(psrelay_psn_hosts) / sizeof(psrelay_psn_hosts[0]); i++)
 	{
 		const char *host = psrelay_psn_hosts[i];
@@ -557,6 +584,24 @@ JNIEXPORT jstring JNICALL JNI_FCN(psrelayTlsCheck)(JNIEnv *env, jobject obj)
 		long code = 0;
 		char detail[512] = "";
 		CURLcode res = psrelay_tls_try(host, &curl, &code, detail, sizeof(detail));
+		if(i == 0)
+		{
+			// v1.78: curl must read the file CaBundle wrote, not a built-in
+			// path (CI's start-up test fails if it doesn't).
+			const char *ca = getenv("PSRELAY_CA_FILE");
+			const char *curl_ca = NULL;
+			if(curl)
+				curl_easy_getinfo(curl, CURLINFO_CAINFO, &curl_ca);
+			char status[300];
+			bool ca_ok = psrelay_ca_status(status, sizeof(status));
+			if(!ca_ok || !curl_ca || strcmp(curl_ca, ca) != 0)
+			{
+				all_ok = false;
+				snprintf(ca_note, sizeof(ca_note), "curl's CA file is %s, expected %s; ", curl_ca ? curl_ca : "(none)", status);
+			}
+			else
+				snprintf(ca_note, sizeof(ca_note), "%s; ", status);
+		}
 		bool repaired = false;
 		if(psrelay_cert_failure(res) && curl)
 		{
@@ -580,8 +625,8 @@ JNIEXPORT jstring JNICALL JNI_FCN(psrelayTlsCheck)(JNIEnv *env, jobject obj)
 		if(len >= sizeof(out))
 			len = sizeof(out) - 1;
 	}
-	char result[1100];
-	snprintf(result, sizeof(result), "%s: %s", all_ok ? "ok" : "fail", out);
+	char result[1500];
+	snprintf(result, sizeof(result), "%s: %s%s", all_ok ? "ok" : "fail", ca_note, out);
 	return E->NewStringUTF(env, result);
 }
 
@@ -643,10 +688,19 @@ static void *psrelay_psn_thread_func(void *user)
 		return NULL;
 	if(err != CHIAKI_ERR_SUCCESS)
 	{
-		char detail[300];
+		char detail[600];
 		psrelay_last_error(detail, sizeof(detail));
+		if(strstr(detail, "SSL") || strstr(detail, "certificate"))
+		{
+			// v1.78: a certificate failure names the CA file curl was given.
+			size_t dl = strlen(detail);
+			char status[200];
+			psrelay_ca_status(status, sizeof(status));
+			if(dl < sizeof(detail) - 4)
+				snprintf(detail + dl, sizeof(detail) - dl, "; %s", status);
+		}
 		CHIAKI_LOGE(session->log, "PSRelay: PSN connection failed while %s: %s", step, chiaki_error_string(err));
-		char msg[800];
+		char msg[1200];
 		snprintf(msg, sizeof(msg), "%s (%s, while %s%s%s)", err == CHIAKI_ERR_TIMEOUT
 				? "Your PS5 didn't answer through PSN in time. Check it's on or in rest mode with Remote Play enabled, then try again."
 				: err == CHIAKI_ERR_HOST_DOWN ? "Your PS5 didn't answer through PSN. Check it's connected to the internet, and on or in rest mode with Stay Connected to the Internet turned on."

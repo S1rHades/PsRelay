@@ -194,6 +194,7 @@ def test_psn_https_has_ca_certificates():
     assert '"-DCURL_CA_FALLBACK=ON"' in read(APP / "build.gradle")
     ca = read(KT / "common" / "CaBundle.kt")
     assert 'KeyStore.getInstance("AndroidCAStore")' in ca and 'Os.setenv("SSL_CERT_FILE"' in ca
+    assert "Os.setenv(ENV, path, true)" in ca
     for act in (KT / "home" / "HomeActivity.kt", KT / "stream" / "StreamActivity.kt"):
         assert "CaBundle.install(this)" in read(act), act
     # CI's emulator makes a real HTTPS request to Sony through libcurl.
@@ -306,9 +307,8 @@ def test_curl_reads_one_ca_bundle_with_mozilla_roots_and_chain_repair():
     # curl now reads the bundle for every connection, the bundle has
     # Mozilla's roots too, and a missing intermediate is repaired.
     gradle = read(APP / "build.gradle")
-    assert '"-DCURL_CA_BUNDLE=/data/data/io.psrelay.tv/files/cacert.pem"' in gradle
+    assert '"-DCURL_CA_BUNDLE=none"' in gradle
     ca = read(KT / "common" / "CaBundle.kt")
-    assert 'const val CURL_PATH = "/data/data/io.psrelay.tv/files/cacert.pem"' in ca
     assert "R.raw.psrelay_cacert" in ca
     pem = read(SRC / "res" / "raw" / "psrelay_cacert.pem")
     assert pem.count("BEGIN CERTIFICATE") > 100 and "# Label:" in pem
@@ -380,3 +380,35 @@ def test_android_logs_are_capped():
 def test_tv_keeps_standard_scaling_by_default_until_fsr_is_seen_on_a_shield():
     api = (KT / "home/PsrApi.kt").read_text(encoding="utf-8")
     assert 'it.optJSONObject("stream")?.put("upscale", "sharp")' in api
+
+
+# ---- v1.78: curl's CA file is set at run time -------------------------------
+def test_curl_ca_file_is_the_one_cabundle_wrote_not_a_built_in_path():
+    # 7 Dec, v1.77 on the TV: every PSN connect failed at once with curl 77,
+    # "Problem with the SSL CA cert (path? access rights?)". curl had a fixed
+    # path, /data/data/io.psrelay.tv/files/cacert.pem, which is only the files
+    # dir of Android's primary user.
+    gradle = read(APP / "build.gradle")
+    assert "/data/data/" not in gradle.split("CURL_CA_BUNDLE")[1].split("\n")[0]
+    ca = read(KT / "common" / "CaBundle.kt")
+    assert "/data/data/" not in ca.split("object CaBundle")[1]
+    assert 'const val ENV = "PSRELAY_CA_FILE"' in ca and "File(context.filesDir, FILE)" in ca
+    # Mozilla's list is written even if Android's own store can't be read.
+    assert ca.index("Couldn't read Android's CA certificates") < ca.index("R.raw.psrelay_cacert")
+    # Every curl handle libchiaki makes reads that file (aia.h, which
+    # holepunch.c, aia.c and chiaki-jni.c include).
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("patch_libchiaki", ROOT / "scripts" / "patch_libchiaki.py")
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    assert 'getenv("PSRELAY_CA_FILE")' in m.CA_H_NEW and "CURLOPT_CAINFO, ca" in m.CA_H_NEW
+    assert "#define curl_easy_init psrelay_curl_easy_init" in m.CA_H_NEW and "#ifdef __ANDROID__" in m.CA_H_NEW
+    assert "patch_android_ca(Path(sys.argv[1]))" in read(ROOT / "scripts" / "patch_libchiaki.py")
+    jni = read(SRC / "cpp" / "chiaki-jni.c")
+    assert jni.index("#include <curl/curl.h>") < jni.index('lib/src/aia.h"')
+    # CI's emulator: the TLS check fails unless curl's CA file is that file,
+    # and a certificate failure on screen names the file.
+    i = jni.index("JNI_FCN(psrelayTlsCheck)")
+    assert "CURLINFO_CAINFO, &curl_ca" in jni[i:i + 3000] and "strcmp(curl_ca, ca)" in jni[i:i + 3000]
+    assert "psrelay_ca_status(status, sizeof(status));" in jni[jni.index("psrelay_last_error(detail"):]
+    assert "CA certificates for PSN: .* in /data/" in read(ROOT / "scripts" / "android_smoketest.sh")
