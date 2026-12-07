@@ -415,3 +415,26 @@ def test_curl_ca_file_is_the_one_cabundle_wrote_not_a_built_in_path():
     assert "curl_easy_getinfo(failed, CURLINFO_CAINFO" not in jni and "&curl_ca" not in jni
     assert "psrelay_ca_status(status, sizeof(status));" in jni[jni.index("psrelay_last_error(detail"):]
     assert "CA certificates for PSN: .* in /data/" in read(ROOT / "scripts" / "android_smoketest.sh")
+
+
+# ---- v1.79: the websocket's chain repair has a trust store ------------------
+def test_chain_repair_reads_the_ca_file_curl_really_uses():
+    # 7 Dec, v1.78 on the TV: "Push notification websocket failed to open".
+    # Sony's websocket leaves out its intermediate; chiaki-ng's repair builds
+    # its trust store from CURLINFO_CAINFO, which is none since v1.78.
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("patch_libchiaki", ROOT / "scripts" / "patch_libchiaki.py")
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    assert 'getenv("PSRELAY_CA_FILE")' in m.CAINFO_H_NEW and "#ifdef __ANDROID__" in m.CAINFO_H_NEW
+    files = {f for f, _, _ in m.CAINFO_USES}
+    assert files == {"aia_openssl.c", "remote/holepunch.c"}
+    src = read(ROOT / "scripts" / "patch_libchiaki.py")
+    assert "patch_cainfo(Path(sys.argv[1]))" in src
+    assert src.index("patch_android_ca(Path(sys.argv[1]))") < src.index("patch_cainfo(Path(sys.argv[1]))")
+    # The on-screen error says why the websocket didn't open.
+    assert "failed to open: %s" in m.WS_ERR_MSG_NEW and "psrelay_ws_error" in m.WS_ERR_CURL_NEW
+    # CI's emulator: the TLS check needs the repair's trust store.
+    jni = read(SRC / "cpp" / "chiaki-jni.c")
+    i = jni.index("JNI_FCN(psrelayTlsCheck)")
+    assert "chiaki_aia_trust_store(curl)" in jni[i:i + 6000] and "chain repair has no trust store" in jni[i:i + 6000]

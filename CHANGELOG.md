@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.79
+
+From a photo of v1.78 on the Android TV: the certificate error was gone, and the connect got one step further, to "Push notification websocket failed to open". Android TV only.
+
+**PSN's push notification connection opens on Android**
+- Sony's push notification server leaves out one of its certificates. Windows fetches the missing one itself. On Android, the engine rebuilds the chain itself, starting from the certificate file curl uses.
+- It asked curl where that file was. curl only reports its built-in path, and since v1.78 there isn't one (before that, the path couldn't be opened on the TV). So the chain couldn't be rebuilt, and the connection failed every time.
+- The rebuild now uses the file curl really reads, the one PSRelay writes when the app starts.
+- If this connection still fails, the message on screen now says why (curl's error, or the HTTP code).
+- CI's emulator check now fails if the chain rebuild has no certificates to work from.
+
+**Not tried on real hardware.**
+
 ## v1.78
 
 From a photo of v1.77 on the Android TV: every connect through PSN failed within a second with "Problem with the SSL CA cert (path? access rights?)". Android TV only.

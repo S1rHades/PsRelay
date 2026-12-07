@@ -619,7 +619,22 @@ JNIEXPORT jstring JNICALL JNI_FCN(psrelayTlsCheck)(JNIEnv *env, jobject obj)
 					curl_easy_cleanup(p);
 				}
 			}
-			if(!ca_ok || probe != CURLE_SSL_CACERT_BADFILE)
+			// v1.79: chiaki-ng's chain repair (Sony's websocket leaves out its
+			// intermediate) builds its trust store from the CA file it's told
+			// curl reads. In v1.78 that was none, and the websocket never opened.
+			const char *repair_ca = NULL;
+			void *repair_store = NULL;
+			if(curl && psrelay_curl_cainfo(curl, &repair_ca) == CURLE_OK && repair_ca)
+				repair_store = chiaki_aia_trust_store(curl);
+			bool repair_ok = repair_store != NULL;
+			if(repair_store)
+				chiaki_aia_trust_store_free(repair_store);
+			if(ca_ok && !repair_ok)
+			{
+				all_ok = false;
+				snprintf(ca_note, sizeof(ca_note), "chain repair has no trust store (CA file %s); ", repair_ca ? repair_ca : "(none)");
+			}
+			else if(!ca_ok || probe != CURLE_SSL_CACERT_BADFILE)
 			{
 				all_ok = false;
 				snprintf(ca_note, sizeof(ca_note), "curl doesn't read the CA file it's given (%s, probe curl %d); ", status, (int)probe);
