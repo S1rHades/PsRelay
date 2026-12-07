@@ -203,7 +203,9 @@ def test_report_writes_markdown_and_json(tmp_path):
     md, js = tmp_path / "r.md", tmp_path / "r.json"
     assert lr.main(["--markdown", str(md), "--json", str(js), "--seeds", "1"]) == 0
     assert "| wifi_bursts |" in md.read_text()
-    assert set(json.loads(js.read_text())) == {l for l, _ in lr.RUNS} | {"climb: " + c[0] for c in lr.CLIMB_RUNS}
+    assert set(json.loads(js.read_text())) == ({l for l, _ in lr.RUNS} | {"climb: " + c[0] for c in lr.CLIMB_RUNS}
+                                               | {"matrix: " + m[0] for m in lr.MATRIX})
+    assert "## Network-impairment matrix" in md.read_text() and "Over limit" not in md.read_text()
     assert "## Climb-back after a loss episode" in md.read_text()
 
 
@@ -237,3 +239,82 @@ def test_timeline_samples_every_5_s(sim):
     tl = r["timeline"]
     assert [s[0] for s in tl[:3]] == [5, 10, 15] and len(tl) == 191
     assert all(b[3] >= a[3] for a, b in zip(tl, tl[1:]))  # loss reports only add up
+
+
+# ---- v1.83: network-impairment matrix (random loss, jitter, RTT spikes, caps)
+
+@pytest.mark.parametrize("label,args,limits", lr.MATRIX, ids=[m[0] for m in lr.MATRIX])
+def test_impairment_matrix_stays_within_its_limits(sim, label, args, limits):
+    res = runs(sim, *args)
+    assert lr.matrix_failures(label, limits, res) == []
+    for r in res:  # the engine's own rules hold here too
+        assert r["hold_max_ms"] <= r["hold_cap_ms"], r
+        assert r["idr_sent"] <= r["duration_s"], r
+
+
+def test_matrix_limits_catch_a_regression():
+    r = {"seed": 1, "asked_mbps": 40.0, "reconnects": 2, "min_mbps": 10.0}
+    bad = lr.matrix_failures("x", {"max": {"reconnects": 1}, "min": {"min_mbps": lr.FLOOR}}, [r])
+    assert bad == ["x seed 1: reconnects 2 > 1", "x seed 1: min_mbps 10 < 12"]
+
+
+def test_impairments_are_off_unless_asked(sim):
+    # The new link models draw nothing from the random stream unless used, so
+    # the scenarios above replay exactly as before.
+    a = lr.run(sim, ["scenario=wifi_bursts"], 3)
+    b = lr.run(sim, ["scenario=wifi_bursts", "loss=-1", "cap=0", "jitter=0", "spikes=0", "autobitrate=0"], 3)
+    assert a == b and a["queue_lost"] == 0 and a["rtt_spikes"] == 0
+
+
+def test_a_cap_below_the_floor_lets_the_bitrate_follow_it(sim):
+    # A 10 Mbps bottleneck under a 38.8 Mbps stream: the 30% floor (11.6) is
+    # above what the line carries, so before v1.83 the PS5 was held at ~12.6
+    # Mbps and every frame failed until a reconnect (7,600-10,800 frames lost,
+    # two reconnects). Loss of 10-67% in every report for 5 s now gets through.
+    for r in runs(sim, "scenario=clean", "duration=300", "cap=10", "capat=60", "autobitrate=1"):
+        assert r["end_mbps"] < 0.3 * r["asked_mbps"], r
+        assert r["late_frames_lost"] <= 30 and r["reconnects"] <= 1, r
+
+
+def test_autobitrate_model_matches_the_app():
+    import re
+    import sys
+    sys.path.insert(0, str(ROOT))
+    from psrelay.core import autobitrate as ab
+    src = (ROOT / "tests" / "loss_replay" / "sim.c").read_text()
+    val = lambda n: float(re.search(rf"#define {n} ([0-9.]+)", src).group(1))
+    assert val("AB_STEP_KBPS") == ab.STEP * 1000 and val("AB_FLOOR_KBPS") == ab.FLOOR * 1000
+    assert val("AB_HEADROOM") == ab.HEADROOM and val("AB_MEASURE_SAMPLES") == ab.MEASURE_SAMPLES
+
+
+FLOOR_MAIN = r"""
+#include <stdlib.h>
+int main(int argc, char **argv)
+{
+  /* the PS5 held at the hard floor (12.6 of 38.8 Mbps); argv[1] reports of
+     argv[2] percent loss each; prints the first one told (-1: none) */
+  psrelay_cc_asked_kbps = 38800; psrelay_cc_target_kbps = 12600;
+  int n = atoi(argv[1]), pct = atoi(argv[2]), first = -1;
+  for(int i = 0; i < n; i++)
+  {
+    uint64_t lost = (uint64_t)(600 * pct / 100);
+    if(psrelay_report_loss(600 - lost, lost) && first < 0) first = i;
+  }
+  printf("%d\n", first);
+  return 0;
+}
+"""
+
+
+def test_the_floor_gives_way_only_to_a_bottleneck(tmp_path):
+    pl = lr._patch_module()
+    report = pl.CC_FN_NEW[: -len(pl.CC_FN_OLD)]
+    c = tmp_path / "floor.c"
+    c.write_text("#include <stdio.h>\n#include <stdint.h>\n" + report + FLOOR_MAIN)
+    exe = tmp_path / "floor"
+    subprocess.run([lr.compiler(), "-O2", "-Wall", "-Werror", "-Wno-unused-function", "-o", str(exe), str(c)], check=True)
+    first = lambda n, pct: int(subprocess.run([str(exe), str(n), str(pct)], capture_output=True, text=True, check=True).stdout)
+    assert first(24, 25) == -1  # under 5 s: the floor holds
+    assert first(40, 25) == 24  # 25% in every report for 5 s: told
+    assert first(40, 5) == -1  # FEC-sized loss: the floor holds
+    assert first(40, 80) == -1  # a cliff or blackout: the floor holds

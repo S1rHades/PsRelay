@@ -11,6 +11,11 @@ fixed seeds and prints a table (Markdown with --markdown).
   python scripts/loss_replay.py --log stream.log # replay a real stream log's
                                                  # loss and RTT (STATS lines)
 
+v1.83 adds a network-impairment matrix (MATRIX): random loss, jitter, round
+trip spikes and a bandwidth cap that starts mid-stream, each with limits that
+CI fails on (tests/test_loss_replay.py), so a change to the recovery or the
+loss reports that makes any of them worse is caught before a release.
+
 v1.71 adds a climb-back table: a minute of congestion, then 15 clean
 minutes, with the PS5 that never climbs back after a cut (as logged 4 Dec)
 and the auto refresh's real watch (psrelay/core/report.py
@@ -54,6 +59,72 @@ RUNS = [
     ("blackouts_1547", ["scenario=blackouts_1547"]),
 ]
 SEEDS = [1, 2, 3, 4, 5]
+
+# The network-impairment matrix (v1.83). Each row: label, sim arguments, and
+# limits over every seed: {"max": {measure: highest allowed}, "min": {...}}.
+# "floor" in a min is 30% of the asked bitrate (the hard floor). Limits sit
+# 25-50% above what v1.83 measures, so they catch a real regression, not
+# noise. The cap rows start the cap a minute in (a download on the same line)
+# and model the app's Auto bitrate on the reconnect (autobitrate=1).
+FLOOR = "floor"
+MATRIX = [
+    ("random 1%", ["scenario=clean", "duration=180", "loss=0.01", "run=1"],
+     {"max": {"reconnects": 0, "episodes_open": 0, "frames_lost": 5}, "min": {"min_mbps": FLOOR}}),
+    ("random 3%", ["scenario=clean", "duration=180", "loss=0.03", "run=1"],
+     {"max": {"reconnects": 0, "episodes_open": 0, "frames_lost": 20}, "min": {"min_mbps": FLOOR}}),
+    ("random 5%, in pairs", ["scenario=clean", "duration=180", "loss=0.05", "run=2"],
+     {"max": {"reconnects": 0, "recovery_max_ms": 500, "frames_lost": 300, "idr_sent": 3}, "min": {"min_mbps": FLOOR}}),
+    ("jitter 30 ms", ["scenario=clean", "duration=180", "jitter=30"],
+     {"max": {"reconnects": 0, "cuts": 0, "recovery_max_ms": 500, "frames_lost": 10}}),
+    ("round trip spikes to 250-450 ms", ["scenario=clean", "duration=300", "spikes=1"],
+     {"max": {"reconnects": 0, "cuts": 0, "recovery_max_ms": 600, "frames_lost": 10}, "min": {"rtt_spikes": 8}}),
+    ("Wi-Fi bursts + spikes + jitter", ["scenario=wifi_bursts", "spikes=1", "jitter=20"],
+     {"max": {"reconnects": 0, "episodes_open": 0, "recovery_max_ms": 2500, "smear_s": 10}, "min": {"min_mbps": FLOOR}}),
+    ("cap 20 Mbps from 1 min", ["scenario=clean", "duration=300", "cap=20", "capat=60", "autobitrate=1"],
+     {"max": {"reconnects": 1, "late_frames_lost": 30, "recovery_max_ms": 45000, "end_mbps": 20}}),
+    ("cap 10 Mbps from 1 min", ["scenario=clean", "duration=300", "cap=10", "capat=60", "autobitrate=1"],
+     {"max": {"reconnects": 1, "late_frames_lost": 30, "recovery_max_ms": 80000, "end_mbps": 10, "frames_lost": 6000}}),
+    ("cap 8 Mbps from 1 min", ["scenario=clean", "duration=300", "cap=8", "capat=60", "autobitrate=1"],
+     {"max": {"reconnects": 1, "late_frames_lost": 30, "recovery_max_ms": 95000, "end_mbps": 8, "frames_lost": 7000}}),
+    ("cap 20 Mbps, 250 ms router buffer", ["scenario=clean", "duration=300", "cap=20", "capat=60", "buffer=250", "autobitrate=1"],
+     {"max": {"reconnects": 3, "late_frames_lost": 30, "recovery_max_ms": 25000, "end_mbps": 20}}),
+    ("cap 15 Mbps, 20 asked", ["scenario=clean", "duration=300", "cap=15", "capat=60", "bitrate=20000", "autobitrate=1"],
+     {"max": {"reconnects": 0, "late_frames_lost": 30, "recovery_max_ms": 25000, "end_mbps": 15}}),
+]
+
+MATRIX_COLUMNS = [
+    ("packet_loss", "pkt loss", "{:.1%}"),
+    ("frames_lost", "frames lost", "{:.0f}"),
+    ("late_frames_lost", "lost in last third", "{:.0f}"),
+    ("recovery_max_ms", "recover max ms", "{:.0f}"),
+    ("idr_sent", "IDR sent", "{:.0f}"),
+    ("smear_s", "smear s", "{:.1f}"),
+    ("min_mbps", "min Mbps", "{:.1f}"),
+    ("end_mbps", "end Mbps", "{:.1f}"),
+    ("cuts", "cuts", "{:.0f}"),
+    ("reconnects", "reconnects", "{:.0f}"),
+    ("queue_max_ms", "queue max ms", "{:.0f}"),
+]
+
+
+def matrix_failures(label: str, limits: dict, results: list[dict]) -> list[str]:
+    """Every limit a run broke, as readable lines (empty: all within)."""
+    bad = []
+    for r in results:
+        for key, hi in limits.get("max", {}).items():
+            if r[key] > hi + 1e-9:
+                bad.append(f"{label} seed {r['seed']}: {key} {r[key]:g} > {hi:g}")
+        for key, lo in limits.get("min", {}).items():
+            lo = 0.3 * r["asked_mbps"] if lo == FLOOR else lo
+            if r[key] < lo - 1e-6:
+                bad.append(f"{label} seed {r['seed']}: {key} {r[key]:g} < {lo:g}")
+    return bad
+
+
+def matrix_worst(results: list[dict]) -> dict:
+    """The worst seed per column (min for min_mbps and end_mbps, max otherwise)."""
+    low = {"min_mbps", "end_mbps"}
+    return {k: (min if k in low else max)(r[k] for r in results) for k, _, _ in MATRIX_COLUMNS}
 
 COLUMNS = [
     ("packet_loss", "pkt loss", "{:.2%}"),
@@ -228,6 +299,15 @@ reports, so only a keyframe heals the picture.
 """
 
 
+MATRIX_NOTES = """\
+Worst seed of {seeds} per column. Random loss is spread evenly ("in pairs":
+two packets at a time); jitter delays each frame by up to that much; spikes
+lift the round trip to 250-450 ms for 1-4 s every 15-30 s; a cap is a router
+queue (60 ms unless stated) that drops what doesn't fit, starting a minute
+in. CI fails when a row breaks its limits (scripts/loss_replay.py MATRIX).
+"""
+
+
 CLIMB_NOTES = """\
 A minute of 10-20% bursts, then 15 clean minutes (scenario cut_then_clean).
 "No climb" is the PS5 as logged on 4 Dec (five clean minutes at 7.5 of 40
@@ -261,18 +341,32 @@ def main(argv=None) -> int:
             res = [run(exe, args, s) for s in seeds]
             everything[label] = res
             rows.append((label, summarise(res)))
-        climb_rows = []
+        climb_rows, matrix_rows, failures = [], [], []
         if not a.log:
+            for label, args, limits in MATRIX:
+                res = [run(exe, args, s) for s in seeds]
+                everything["matrix: " + label] = res
+                matrix_rows.append((label, matrix_worst(res)))
+                failures += matrix_failures(label, limits, res)
             for label, args, refresh, quiet_at in CLIMB_RUNS:
                 res = [climb_back(exe, args, s, refresh, quiet_at) for s in seeds]
                 everything["climb: " + label] = res
                 climb_rows.append((label, {k: statistics.fmean(r[k] for r in res) for k, _, _ in CLIMB_COLUMNS}))
     print(table(rows, markdown=False))
+    if matrix_rows:
+        print()
+        print(table(matrix_rows, markdown=False, columns=MATRIX_COLUMNS))
     if climb_rows:
         print()
         print(table(climb_rows, markdown=False, columns=CLIMB_COLUMNS))
+    for f in failures:
+        print("OVER LIMIT: " + f, file=sys.stderr)
     if a.markdown:
         md = "## Burst-loss replay\n\n" + table(rows, markdown=True) + "\n\n" + NOTES.format(seeds=seeds)
+        if matrix_rows:
+            md += "\n## Network-impairment matrix\n\n" + table(matrix_rows, markdown=True, columns=MATRIX_COLUMNS) + "\n\n" + MATRIX_NOTES.format(seeds=seeds)
+            if failures:
+                md += "\n**Over limit:**\n\n" + "\n".join("- " + f for f in failures) + "\n"
         if climb_rows:
             md += "\n## Climb-back after a loss episode\n\n" + table(climb_rows, markdown=True, columns=CLIMB_COLUMNS) + "\n\n" + CLIMB_NOTES
         a.markdown.write_text(md, encoding="utf-8")
