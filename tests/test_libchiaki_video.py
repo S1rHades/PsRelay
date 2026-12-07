@@ -391,67 +391,67 @@ int main(void)
 {
   int ok = 1;
   /* A blip: one window with loss, even 20% in menus (35 packets), is told as none. */
-  ok &= psrelay_report_loss(28, 7) == 0 && psrelay_loss_held == 1;
-  ok &= psrelay_report_loss(35, 0) == 0;
+  ok &= psrelay_report_loss(28, 7, 7) == 0 && psrelay_loss_held == 1;
+  ok &= psrelay_report_loss(35, 0, 0) == 0;
   /* Loss under a second, with a clean report or two in it, is held. */
-  for(int i = 0; i < 3; i++) ok &= psrelay_report_loss(700, 14) == 0;
-  ok &= psrelay_report_loss(700, 0) == 0;
-  ok &= psrelay_report_loss(700, 0) == 0;
-  ok &= psrelay_report_loss(700, 14) == 0;
+  for(int i = 0; i < 3; i++) ok &= psrelay_report_loss(700, 14, 14) == 0;
+  ok &= psrelay_report_loss(700, 0, 0) == 0;
+  ok &= psrelay_report_loss(700, 0, 0) == 0;
+  ok &= psrelay_report_loss(700, 14, 14) == 0;
   /* v1.71: on-and-off loss is told once 5 of the last 6 reports had it
      (6 Dec 14:17: a clean report every second kept it from the PS5). */
-  ok &= psrelay_report_loss(700, 14) == 0;
-  ok &= psrelay_report_loss(700, 14) == 0;
-  ok &= psrelay_report_loss(700, 0) == 0;
-  ok &= psrelay_report_loss(700, 14) == 0;
-  ok &= psrelay_report_loss(700, 14) == 14;
-  for(int i = 0; i < 6; i++) ok &= psrelay_report_loss(700, 0) == 0;
+  ok &= psrelay_report_loss(700, 14, 14) == 0;
+  ok &= psrelay_report_loss(700, 14, 14) == 0;
+  ok &= psrelay_report_loss(700, 0, 0) == 0;
+  ok &= psrelay_report_loss(700, 14, 14) == 0;
+  ok &= psrelay_report_loss(700, 14, 14) == 14;
+  for(int i = 0; i < 6; i++) ok &= psrelay_report_loss(700, 0, 0) == 0;
   /* Below 1% never counts toward congestion. */
-  for(int i = 0; i < 10; i++) ok &= psrelay_report_loss(700, 5) == 0;
+  for(int i = 0; i < 10; i++) ok &= psrelay_report_loss(700, 5, 5) == 0;
   /* Loss that lasts a second (5 reports over 1%) is told in full, and keeps being told. */
-  for(int i = 0; i < 4; i++) ok &= psrelay_report_loss(700, 30) == 0;
-  ok &= psrelay_report_loss(700, 30) == 30;
-  ok &= psrelay_report_loss(700, 50) == 50;
+  for(int i = 0; i < 4; i++) ok &= psrelay_report_loss(700, 30, 30) == 0;
+  ok &= psrelay_report_loss(700, 30, 30) == 30;
+  ok &= psrelay_report_loss(700, 50, 50) == 50;
   /* It ends: clean reports again (one clean report in a lossy second is
      allowed since v1.71, two end it). */
-  ok &= psrelay_report_loss(700, 0) == 0;
-  ok &= psrelay_report_loss(700, 0) == 0;
-  ok &= psrelay_report_loss(700, 30) == 0;
-  ok &= psrelay_report_loss(700, 0) == 0;
+  ok &= psrelay_report_loss(700, 0, 0) == 0;
+  ok &= psrelay_report_loss(700, 0, 0) == 0;
+  ok &= psrelay_report_loss(700, 30, 30) == 0;
+  ok &= psrelay_report_loss(700, 0, 0) == 0;
   /* v1.64, the soft floor (4 Dec 14:59): asked 40000; the cuts went 38834,
      26614, 20586, 15251, ... At 18000 (below half) lasting 9% loss from
      other Wi-Fi traffic is held back... */
   psrelay_cc_asked_kbps = 40000; psrelay_cc_target_kbps = 18000;
   long reported = psrelay_loss_reported;
-  for(int i = 0; i < 20; i++) ok &= psrelay_report_loss(700, 63) == 0;
+  for(int i = 0; i < 20; i++) ok &= psrelay_report_loss(700, 63, 63) == 0;
   ok &= psrelay_loss_reported == reported;
   /* ...but a link really failing (15%+) is still reported. */
-  ok &= psrelay_report_loss(600, 120) == 120 && psrelay_loss_reported == reported + 1;
+  ok &= psrelay_report_loss(600, 120, 120) == 120 && psrelay_loss_reported == reported + 1;
   /* v1.69, the hard floor: at 15251 another cut (x0.77, 11743) would land
      below 30% of 40000, so not even severe loss is reported any more. */
   psrelay_cc_target_kbps = 15251;
   reported = psrelay_loss_reported;
-  for(int i = 0; i < 20; i++) ok &= psrelay_report_loss(500, 220) == 0;
+  for(int i = 0; i < 20; i++) ok &= psrelay_report_loss(500, 220, 220) == 0;
   ok &= psrelay_loss_reported == reported;
   /* At 15600 a cut lands at 12012, just above 30%: severe loss still counts. */
   psrelay_cc_target_kbps = 15600;
-  ok &= psrelay_report_loss(500, 220) == 220;
+  ok &= psrelay_report_loss(500, 220, 220) == 220;
   /* Above half the asked bitrate (20586), lasting loss is reported as before. */
   psrelay_cc_target_kbps = 20586;
-  ok &= psrelay_report_loss(700, 63) == 63;
+  ok &= psrelay_report_loss(700, 63, 63) == 63;
   /* v1.69: below 90% of the asked bitrate a burst must last 2 s, not 1 s:
      9 lossy reports in a row are held, the 10th is told (v1.71: 10 of the last 12). */
-  for(int i = 0; i < 12; i++) ok &= psrelay_report_loss(700, 0) == 0;
-  for(int i = 0; i < 9; i++) ok &= psrelay_report_loss(700, 63) == 0;
-  ok &= psrelay_report_loss(700, 63) == 63;
+  for(int i = 0; i < 12; i++) ok &= psrelay_report_loss(700, 0, 0) == 0;
+  for(int i = 0; i < 9; i++) ok &= psrelay_report_loss(700, 63, 63) == 0;
+  ok &= psrelay_report_loss(700, 63, 63) == 63;
   /* At the asked bitrate (38834 of 40000 is above 90%) 1 s is still enough. */
   psrelay_cc_target_kbps = 38834;
-  for(int i = 0; i < 6; i++) ok &= psrelay_report_loss(700, 0) == 0;
-  for(int i = 0; i < 4; i++) ok &= psrelay_report_loss(700, 63) == 0;
-  ok &= psrelay_report_loss(700, 63) == 63;
+  for(int i = 0; i < 6; i++) ok &= psrelay_report_loss(700, 0, 0) == 0;
+  for(int i = 0; i < 4; i++) ok &= psrelay_report_loss(700, 63, 63) == 0;
+  ok &= psrelay_report_loss(700, 63, 63) == 63;
   /* Before the PS5's first target (0), nothing is held for the floors. */
   psrelay_cc_target_kbps = 0;
-  ok &= psrelay_report_loss(700, 63) == 63;
+  ok &= psrelay_report_loss(700, 63, 63) == 63;
   printf("%s held=%ld\n", ok ? "OK" : "WRONG", psrelay_loss_held);
   return ok ? 0 : 1;
 }
@@ -464,10 +464,14 @@ def test_only_lasting_loss_is_reported_to_the_ps5(patched, tmp_path):
     m.patch_congestion(root)
     assert (root / "lib" / "src" / "congestioncontrol.c").read_text(encoding="utf-8") == c  # idempotent
     # The engine's loss figure is the measured one, set before the report is decided.
-    assert c.index("control->packet_loss = total > 0") < c.index("lost = psrelay_report_loss(received, lost);")
-    assert c.index("lost = psrelay_report_loss(received, lost);") < c.index("packet.lost = (uint16_t)lost;")
+    assert c.index("control->packet_loss = total > 0") < c.index("lost = psrelay_report_loss(received, lost, psrelay_measured);")
+    assert c.index("lost = psrelay_report_loss(received, lost, psrelay_measured);") < c.index("packet.lost = (uint16_t)lost;")
     assert "psrelay_lossy_windows = 0; /* PSRelay */" in c and "psrelay_loss_held = 0;" in c
     assert "psrelay_loss_reported = 0;" in c
+    # v1.84: the bottleneck rule reads the loss measured before libchiaki's
+    # packet_loss_max clamp (which runs first and caps what's told at 5%).
+    assert c.index("lost = total * control->packet_loss_max;") < c.index("uint64_t psrelay_measured = (uint64_t)(control->packet_loss")
+    assert "psrelay_lossy_run = 0;" in c
     # The floor's inputs: the PS5's target and the asked bitrate, set where libchiaki learns them.
     sc = (root / "lib" / "src" / "streamconnection.c").read_text(encoding="utf-8")
     assert "psrelay_cc_target_kbps = q.target_bitrate > 1000000u" in sc
