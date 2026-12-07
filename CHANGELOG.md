@@ -1,5 +1,22 @@
 # Changelog
 
+## v1.82
+
+A new CI check plays the stream through a matrix of bad networks, and it found one real gap: a bandwidth cap below the bitrate floor. Windows and Android TV both (the change is in the shared libchiaki patch).
+
+**The bitrate can follow a line that carries less than the floor**
+- Since v1.70 PSRelay stops telling the PS5 about loss once another cut would take it below 30% of the asked bitrate (12 Mbps at 40), so Wi-Fi bursts can't walk it down to 2 Mbps.
+- If the line itself carries less than that (another device starts a download, a slow hotel or 4G link), the floor kept the PS5 above it. Every frame failed until the freeze check reconnected. In the replay, with a 10 Mbps cap under a 38.8 Mbps stream, that was two reconnects and 7,600 to 10,800 lost frames in 4 minutes.
+- Now loss of 10% to 67% in every report for 5 s is told to the PS5 even at the floor. In the same replay: one reconnect, about 4,600 lost frames, and the stream settles at 6.5 Mbps with almost no loss after.
+- Wi-Fi bursts (clean reports in between), loss that FEC repairs (under 10%) and cliffs or blackouts (over two thirds lost) still stop at the floor. Every earlier replay scenario gives the same numbers as v1.81.
+
+**New check: network-impairment matrix**
+- The burst-loss replay now also models random loss (1 to 5%), jitter, round trip spikes to 250-450 ms, and a router queue that caps the line from a minute in, with the app's Auto bitrate on the reconnect.
+- Each of its 11 rows has limits (reconnects, recovery time, frames lost, bitrate floor). CI fails a pull request or a release that makes any of them worse. The table is on each CI run's summary page.
+- What it shows but doesn't fix yet: under a cap, keyframes (about 5 normal frames) overflow a small router queue and get lost, so the picture can take 30 to 75 s to come back. Watching the round trip grow as the queue fills (the roadmap's "delay-based early warning") is the next step for that.
+
+**Not tried on real hardware.** The link, the PS5's bitrate control and its keyframe size are models.
+
 ## v1.81
 
 From the 7 Dec logs (v1.75, v1.76 and the first v1.80 stream, all through PSN). Windows and Android TV both.

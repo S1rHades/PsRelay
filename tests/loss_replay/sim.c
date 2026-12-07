@@ -17,6 +17,18 @@
 //
 //   sim scenario=<name> [seed=N] [recovery=0|1|2] [reref=0|1] [bitrate=kbps]
 //       [fec=0.25] [fps=60] [trace=file] [duration=s]
+//       impairments on top (the CI matrix, scripts/loss_replay.py MATRIX):
+//       [loss=0.02 run=1] random loss everywhere (run: mean packets per loss run)
+//       [jitter=ms] extra random delay per frame (frames stay in order)
+//       [spikes=1] the round trip jumps to 250-450 ms for 1-4 s every 15-30 s
+//       [cap=Mbps buffer=ms] a bottleneck: packets queue behind it and are
+//       dropped once the queue holds more than `buffer` ms of data;
+//       [capat=s] the cap starts then (a download starts mid-stream)
+//       [autobitrate=1] a reconnect asks for what the app's Auto bitrate would
+//       (psrelay/core/autobitrate.py after_drop): the busiest 5 s of the last
+//       two minutes plus 25%, rounded up to 5 Mbps, at most one step below the
+//       rate asked, never below 15 Mbps. Without it a reconnect asks again for
+//       the same rate.
 // prints one JSON object (the measurements) on stdout.
 
 #include <math.h>
@@ -86,6 +98,8 @@ static bool packet_lost(double t)
 	return gilbert_bad;
 }
 
+#define PACKET_BYTES 1400
+
 // ---------------------------------------------------------------- the PS5
 // Bitrate control as logged: a loss report can cut the target by ~23% (x0.77
 // in every logged cut); cuts come at most every `cut_gap` ms; it climbs ~20%
@@ -95,10 +109,26 @@ static double keyframe_mult = 5.0; // a keyframe is this many average frames
 static double fec_share = 0.25;    // FEC packets per source packet (assumption)
 static double link_mbps = 150.0;   // Wi-Fi airtime: a big keyframe takes time
 static double fps = 60.0;
+// A bottleneck (cap=): a drop-tail queue drained at cap_mbps. 0: none.
+static double cap_mbps = 0, cap_from = 0, buffer_ms = 60.0, q_bits = 0, q_t = 0;
+static bool queue_drops(double t)
+{
+	q_bits = fmax(0.0, q_bits - cap_mbps * 1000.0 * (t - q_t));
+	q_t = t;
+	double bits = PACKET_BYTES * 8.0;
+	if((q_bits + bits) / (cap_mbps * 1000.0) > buffer_ms) return true;
+	q_bits += bits;
+	return false;
+}
+static double queue_delay_ms(void) { return cap_mbps > 0 ? q_bits / (cap_mbps * 1000.0) : 0.0; }
 static double content_kbps = 0;      // what the game needs: frames no bigger than this (0: the target)
 static double reconnect_ms = 30000.0; // a reconnect through PSN: 25-60 s without a picture (6 Dec logs: 54-58 s)
-#define PACKET_BYTES 1400
 #define IDR_MIN_GAP_MS 2500.0 // the engine's request_idr_limited (v1.72)
+// psrelay/core/autobitrate.py (tests/test_loss_replay.py checks they match)
+#define AB_STEP_KBPS 5000.0
+#define AB_FLOOR_KBPS 15000.0
+#define AB_HEADROOM 1.25
+#define AB_MEASURE_SAMPLES 24
 
 typedef struct
 {
@@ -246,6 +276,12 @@ int main(int argc, char **argv)
 	uint64_t seed = 1;
 	int recovery = 1, reref = 1, timeline = 0;
 	double asked = 38800, dur_override = 0, fps_arg = 0;
+	double loss_arg = -1, run_arg = 0, jitter_ms = 0;
+	int spikes = 0, nspikes = 0, autobitrate = 0;
+	// Auto bitrate's measure: video Mbps that reached the decoder, per 5 s (a ring of 24)
+	double ab_win[AB_MEASURE_SAMPLES] = {0};
+	int ab_n = 0;
+	double ab_bytes = 0, ab_next = 5000.0;
 	double silence_ms = SILENCE_RIDE_OUT_MS; // silence=<s>: the ride-out (6 = v1.71, which reconnected at 6 s)
 	for(int i = 1; i < argc; i++)
 	{
@@ -267,6 +303,14 @@ int main(int argc, char **argv)
 		// timeline=1: also a sample every 5 s, as the engine's STATS line
 		// (scripts/loss_replay.py feeds them to the auto refresh's watch)
 		else if(!strcmp(argv[i], "timeline")) timeline = atoi(v);
+		else if(!strcmp(argv[i], "loss")) loss_arg = atof(v);
+		else if(!strcmp(argv[i], "run")) run_arg = atof(v);
+		else if(!strcmp(argv[i], "jitter")) jitter_ms = atof(v);
+		else if(!strcmp(argv[i], "spikes")) spikes = atoi(v);
+		else if(!strcmp(argv[i], "cap")) cap_mbps = atof(v);
+		else if(!strcmp(argv[i], "buffer")) buffer_ms = atof(v);
+		else if(!strcmp(argv[i], "autobitrate")) autobitrate = atoi(v);
+		else if(!strcmp(argv[i], "capat")) cap_from = atof(v) * 1000.0; // the cap starts then (s)
 	}
 	rng_state = seed * 0x9E3779B97F4A7C15ULL + 0x1234567ULL;
 	if(trace ? !load_trace(trace) : !scenario(name))
@@ -277,6 +321,18 @@ int main(int argc, char **argv)
 	if(dur_override > 0) duration_ms = dur_override;
 	if(fps_arg > 0) fps = fps_arg;
 	if(fec_arg) fec_share = atof(fec_arg);
+	if(loss_arg >= 0) base_loss = loss_arg;
+	if(run_arg > 0) run_len = run_arg;
+	if(spikes)
+	{
+		double t = uni(15000, 30000);
+		while(t < duration_ms - 5000)
+		{
+			double d = uni(1000, 4000);
+			if(!burst_at(t) && !burst_at(t + d)) add_burst(t, t + d, base_loss, uni(250, 450)), nspikes++;
+			t += d + uni(15000, 30000);
+		}
+	}
 
 	const double F = 1000.0 / fps;
 	const int nframes = (int)(duration_ms / F);
@@ -290,6 +346,7 @@ int main(int argc, char **argv)
 	psrelay_cc_asked_kbps = (uint32_t)asked;
 	psrelay_cc_target_kbps = (uint32_t)asked;
 	psrelay_lossy_windows = 0;
+	psrelay_lossy_run = 0;
 
 	// Client state, named as in the engine.
 	FrameHold fhold = {0};
@@ -311,6 +368,9 @@ int main(int argc, char **argv)
 	double next_report = 200.0, kbps_sum = 0, kbps_min = asked;
 	double loss_time_ms = 0, idr_during_loss = 0, below_half_ms = 0;
 	int reconnects = 0, idr_sent_starved = 0;
+	long queue_lost = 0;
+	double queue_max = 0;
+	int late_lost = 0; // frames lost in the last third: did the stream settle?
 	double blackout_ms = 0, starve_max = 0, starve_start = -1;
 	// Silences (nothing at all for 3 s or more): frames back .. first intact frame.
 	double silence_back = -1, after_silence_max = 0;
@@ -339,6 +399,21 @@ int main(int argc, char **argv)
 				continue;
 			}
 			reconnect_until = -1;
+			if(autobitrate)
+			{
+				double measured = 0;
+				for(int k = 0; k < ab_n && k < AB_MEASURE_SAMPLES; k++)
+					if(ab_win[k] > measured) measured = ab_win[k];
+				double next = ps.asked_kbps - AB_STEP_KBPS;
+				if(measured > 0)
+					next = fmin(next, ceil(measured * AB_HEADROOM / AB_STEP_KBPS - 1e-9) * AB_STEP_KBPS);
+				next = fmax(fmin(AB_FLOOR_KBPS, asked), fmin(asked, next));
+				ps.asked_kbps = next;
+				psrelay_cc_asked_kbps = (uint32_t)next;
+				ab_n = 0;
+				ab_bytes = 0;
+				ab_next = sent + 5000.0;
+			}
 			ps.idr_due = sent; // a new session starts with a keyframe...
 			ps.target_kbps = ps.asked_kbps; // ...at the rate asked for
 			fhold = (FrameHold){0};
@@ -385,14 +460,22 @@ int main(int argc, char **argv)
 		int fec = (int)ceil(src * fec_share);
 		int lost = 0;
 		for(int p = 0; p < src + fec; p++)
-			lost += packet_lost(sent + F * p / (src + fec));
+		{
+			double tp = sent + F * p / (src + fec);
+			bool gone = packet_lost(tp);
+			if(cap_mbps > 0 && tp >= cap_from && !gone && queue_drops(tp)) gone = true, queue_lost++;
+			lost += gone;
+		}
 		packets += src + fec;
 		packets_lost += lost;
 		win_recv += src + fec - lost;
 		win_lost += lost;
 		bool whole = lost <= fec; // FEC repairs up to `fec` missing packets
-		double rtt = rtt_at(sent);
-		double arrival = sent + rtt / 2.0 + bytes * 8.0 / (link_mbps * 1000.0) + uni(0, 2.0);
+		double qd = queue_delay_ms();
+		if(qd > queue_max) queue_max = qd;
+		double rtt = rtt_at(sent) + qd; // the queue delays the round trip as well (bufferbloat)
+		double arrival = sent + rtt / 2.0 + qd / 2.0 + bytes * 8.0 / (link_mbps * 1000.0) + uni(0, 2.0);
+		if(jitter_ms > 0) arrival += uni(0, jitter_ms);
 		if(arrival < last_arrival) arrival = last_arrival;
 		last_arrival = arrival;
 		if(key)
@@ -490,6 +573,7 @@ int main(int argc, char **argv)
 			last_trouble = arrival;
 			// video_sample_cb: a frame lost beyond repair
 			frames_lost++;
+			if(sent >= duration_ms * 2.0 / 3.0) late_lost++;
 			intact[i] = false;
 			if(arrival - last_loss_ms > 1000.0) fec_failures++;
 			last_loss_ms = arrival;
@@ -514,6 +598,16 @@ int main(int argc, char **argv)
 		intact[i] = key || (ref[i] >= 0 && intact[ref[i]]);
 		bool damaged = !intact[i];
 		last_in = last_shown = arrival; // video_sample_cb, then the render thread takes it
+		if(autobitrate)
+		{
+			while(sent >= ab_next) // a STATS sample every 5 s; only those with pictures count
+			{
+				if(ab_bytes > 0) ab_win[ab_n++ % AB_MEASURE_SAMPLES] = ab_bytes * 8.0 / 5000.0;
+				ab_bytes = 0;
+				ab_next += 5000.0;
+			}
+			ab_bytes += bytes;
+		}
 		starve_start = -1;
 		if(damaged)
 		{
@@ -638,7 +732,8 @@ int main(int argc, char **argv)
 			"\"smear_s\":%.2f,\"smear_max_ms\":%.1f,"
 			"\"asked_mbps\":%.1f,\"end_mbps\":%.2f,\"min_mbps\":%.2f,\"mean_mbps\":%.2f,\"below_half_s\":%.1f,\"cuts\":%d,\"climbs\":%d,"
 			"\"reports\":%ld,\"reports_lossy\":%ld,\"reports_held\":%ld,\"hold_cap_ms\":%.0f,"
-			"\"report_wait_max_ms\":%.0f,\"reconnects\":%d,\"blackout_s\":%.1f,\"starve_max_ms\":%.0f,\"idr_sent_starved\":%d,\"silences\":%d,\"after_silence_max_ms\":%.0f,\"fps\":%.0f",
+			"\"report_wait_max_ms\":%.0f,\"reconnects\":%d,\"blackout_s\":%.1f,\"starve_max_ms\":%.0f,\"idr_sent_starved\":%d,\"silences\":%d,\"after_silence_max_ms\":%.0f,\"fps\":%.0f,"
+			"\"queue_lost\":%ld,\"queue_max_ms\":%.0f,\"late_frames_lost\":%d,\"rtt_spikes\":%d",
 			trace ? "trace" : name, (unsigned long long)seed, recovery, reref, duration_ms / 1000.0, nframes,
 			nbursts, loss_time_ms / 1000.0, packets ? (double)packets_lost / packets : 0.0, frames_lost, fec_failures,
 			nep, open, by_key, by_reref, rec_p50, rec_p95, rec_max, asked_eps, ask_p50,
@@ -646,7 +741,8 @@ int main(int argc, char **argv)
 			shown_clean, shown_damaged, hidden, freeze_ms / 1000.0, freeze_max, hold_max, smear_ms / 1000.0, smear_max,
 			asked / 1000.0, ps.target_kbps / 1000.0, kbps_min / 1000.0, nframes ? kbps_sum / nframes / 1000.0 : 0.0, below_half_ms / 1000.0, ps.cuts, ps.climbs,
 			reports, reports_lossy, reports_held, recovery > 0 ? hold_cap : 0.0,
-			report_wait_max, reconnects, blackout_ms / 1000.0, starve_max, idr_sent_starved, silences, after_silence_max, fps);
+			report_wait_max, reconnects, blackout_ms / 1000.0, starve_max, idr_sent_starved, silences, after_silence_max, fps,
+			queue_lost, queue_max, late_lost, nspikes);
 	if(timeline)
 	{
 		printf(",\"timeline\":[");
