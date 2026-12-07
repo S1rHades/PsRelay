@@ -163,7 +163,7 @@ int main(int argc, char **argv)
   for(int i = 0; pat[i]; i++)
   {
     uint64_t lost = pat[i] == 'L' ? 30 : 0;
-    if(psrelay_report_loss(600 - lost, lost) && first < 0) first = i;
+    if(psrelay_report_loss(600 - lost, lost, lost) && first < 0) first = i;
   }
   printf("%d\n", first);
   return 0;
@@ -226,7 +226,9 @@ def test_cut_then_clean_holds_the_target_back_when_the_ps5_never_climbs(sim):
 
 def test_auto_refresh_restores_within_ten_minutes_in_steady_play(sim):
     for r in climb(sim, "no climb + auto refresh, steady play"):
-        assert r["restored_share"] == 1 and r["held_low_s"] <= 600 + lr.REFRESH_COST_S + 5
+        # (+15: the watch's 10 minutes start at its first sample with the target
+        # held, which can come a few 5 s samples after the last loss report)
+        assert r["restored_share"] == 1 and r["held_low_s"] <= 600 + lr.REFRESH_COST_S + 15
 
 
 def test_auto_refresh_takes_a_quiet_moment_after_two_clean_minutes(sim):
@@ -270,7 +272,9 @@ def test_a_cap_below_the_floor_lets_the_bitrate_follow_it(sim):
     # A 10 Mbps bottleneck under a 38.8 Mbps stream: the 30% floor (11.6) is
     # above what the line carries, so before v1.83 the PS5 was held at ~12.6
     # Mbps and every frame failed until a reconnect (7,600-10,800 frames lost,
-    # two reconnects). Loss of 10-67% in every report for 5 s now gets through.
+    # two reconnects). Loss of 10-85% in every report for 5 s now gets through
+    # (v1.84: measured before libchiaki's 5% cap; v1.83 read it after, so on a
+    # real PS5 the rule never fired).
     for r in runs(sim, "scenario=clean", "duration=300", "cap=10", "capat=60", "autobitrate=1"):
         assert r["end_mbps"] < 0.3 * r["asked_mbps"], r
         assert r["late_frames_lost"] <= 30 and r["reconnects"] <= 1, r
@@ -297,8 +301,8 @@ int main(int argc, char **argv)
   int n = atoi(argv[1]), pct = atoi(argv[2]), first = -1;
   for(int i = 0; i < n; i++)
   {
-    uint64_t lost = (uint64_t)(600 * pct / 100);
-    if(psrelay_report_loss(600 - lost, lost) && first < 0) first = i;
+    uint64_t lost = (uint64_t)(600 * pct / 100), told = lost > 30 ? 30 : lost; /* libchiaki's 5% cap */
+    if(psrelay_report_loss(600 - told, told, lost) && first < 0) first = i;
   }
   printf("%d\n", first);
   return 0;
@@ -317,4 +321,5 @@ def test_the_floor_gives_way_only_to_a_bottleneck(tmp_path):
     assert first(24, 25) == -1  # under 5 s: the floor holds
     assert first(40, 25) == 24  # 25% in every report for 5 s: told
     assert first(40, 5) == -1  # FEC-sized loss: the floor holds
-    assert first(40, 80) == -1  # a cliff or blackout: the floor holds
+    assert first(40, 80) == 24  # libchiaki caps what it tells at 5%: the rule reads the measured loss
+    assert first(40, 90) == -1  # nearly nothing gets through (a blackout): the floor holds

@@ -1097,6 +1097,16 @@ def patch_android_ca(src: Path) -> None:
 # stays under 10%, and a cliff or blackout loses more than two thirds, so
 # none of those builds the run, and the floor still holds for them (the
 # replay's other scenarios are unchanged).
+#
+# v1.84: measured loss. libchiaki caps the loss it tells the PS5 at
+# packet_loss_max (5%, 12% on Strong) BEFORE psrelay_report_loss sees it, so
+# v1.83's 10% rule could never fire on a real PS5 (the replay fed it the raw
+# loss). The filter now also gets the loss libchiaki measured (its
+# control->packet_loss, before the cap) for the bottleneck run, and the upper
+# bound is 85% (a 8 Mbps cap under a 13 Mbps stream loses ~50-70%). Everything
+# else still reads the capped value, as before, so the soft floor's "15% or
+# more" path stays out of reach on a real PS5, as it has been since v1.64; the
+# replay now caps the same way.
 CC_FN_OLD = "static void *congestion_control_thread_func(void *user)\n{\n"
 CC_FN_NEW = (
     "/* PSRelay: the last 16 reports, newest in bit 0: 1 when it measured more\n"
@@ -1121,14 +1131,16 @@ CC_FN_NEW = (
     "volatile long psrelay_loss_reported;\n"
     "\n"
     "/* PSRelay: the loss to tell the PS5 for this window: all of it once loss has\n"
-    "   lasted a second (congestion), none for a blip. */\n"
-    "static uint64_t psrelay_report_loss(uint64_t received, uint64_t lost)\n"
+    "   lasted a second (congestion), none for a blip. `lost` is what libchiaki\n"
+    "   would tell, already capped at packet_loss_max (5%, 12% on Strong);\n"
+    "   `measured` is the loss really measured (v1.84: the bottleneck rule). */\n"
+    "static uint64_t psrelay_report_loss(uint64_t received, uint64_t lost, uint64_t measured)\n"
     "{\n"
     "\tuint64_t total = received + lost;\n"
     "\tpsrelay_lossy_windows = ((psrelay_lossy_windows << 1) | (total > 0 && lost * 100 > total ? 1u : 0u)) & 0xffffu;\n"
-    "\t/* a bottleneck's loss: 10% or more in every report, while more than a\n"
-    "\t   third still gets through (not FEC-sized random loss, not a blackout) */\n"
-    "\tpsrelay_lossy_run = total > 0 && lost * 10 >= total && lost * 3 < total * 2 ? psrelay_lossy_run + 1 : 0;\n"
+    "\t/* a bottleneck's loss: 10% or more measured in every report, while more\n"
+    "\t   than 15% still gets through (not FEC-sized random loss, not a blackout) */\n"
+    "\tpsrelay_lossy_run = total > 0 && measured * 10 >= total && measured * 20 < total * 17 ? psrelay_lossy_run + 1 : 0;\n"
 
     "\tuint64_t target = psrelay_cc_target_kbps, asked = psrelay_cc_asked_kbps;\n"
     "\tint known = target > 0 && asked > 0;\n"
@@ -1141,7 +1153,7 @@ CC_FN_NEW = (
     "\t{\n"
     "\t\t/* the hard floor: never a cut (x0.77) that lands below 30% of the asked bitrate */\n"
     "\t\tint hard_floor = known && target * 77 < asked * 30;\n"
-    "\t\t/* ...unless the link can't carry it: 10-67% loss in every report for 5 s */\n"
+    "\t\t/* ...unless the link can't carry it: 10-85% loss in every report for 5 s */\n"
     "\t\tint bottleneck = psrelay_lossy_run >= 25;\n"
     "\t\tif(bottleneck)\n"
     "\t\t\thard_floor = 0;\n"
@@ -1162,7 +1174,11 @@ CC_GET_NEW = (
     "\t\t{\n"
     "\t\t\t/* PSRelay: a blip isn't congestion: only lasting loss is reported */\n"
     "\t\t\tuint64_t psrelay_sent = received + lost;\n"
-    "\t\t\tlost = psrelay_report_loss(received, lost);\n"
+    "\t\t\t/* the loss measured before the clamp above (v1.84) */\n"
+    "\t\t\tuint64_t psrelay_measured = (uint64_t)(control->packet_loss * (double)psrelay_sent + 0.5);\n"
+    "\t\t\tif(psrelay_measured < lost)\n"
+    "\t\t\t\tpsrelay_measured = lost;\n"
+    "\t\t\tlost = psrelay_report_loss(received, lost, psrelay_measured);\n"
     "\t\t\treceived = psrelay_sent - lost;\n"
     "\t\t}\n" + CC_GET_OLD)
 CC_START_OLD = "\tcontrol->packet_loss = 0;\n"
