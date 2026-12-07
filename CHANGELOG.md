@@ -1,5 +1,35 @@
 # Changelog
 
+## v1.80
+
+From a read-through of the Android TV app against the Windows app, looking for places where the TV quietly behaved differently. Android TV only.
+
+**The TV tells the PS5 about packet loss**
+- The TV left libchiaki's loss cap at 0, and libchiaki never reports more loss than that cap. So the TV never told the PS5 about any loss, and the PS5 never lowered its bitrate when the network was congested. Windows reports up to 5% (12% with Recovery on Strong).
+- The TV now uses the same caps and the same loss filter as Windows (v1.70's hard floor and v1.71's lasting-loss rule).
+- The auto refresh's check for a clean network now sees real loss reports. Before, it always saw a clean network.
+
+**A failed first connect is tried again**
+- On Windows, a connect that fails before the picture appears is tried again: through PSN 5 more times, 4, 8 and then 12 s apart. The TV gave up after the first failure, and on 7 Dec about 60% of PSN connects failed.
+- The TV now retries the same way, on the reconnecting screen with Retry Now and End Stream. When the retries run out, the connecting screen says why.
+- The count of failed reconnects no longer carries over into the next stream.
+
+**A frozen picture reconnects**
+- The TV only asked for keyframes when the picture froze. If they didn't bring it back, it stayed frozen until you ended the stream.
+- It now uses the Windows limits. With nothing arriving, it reconnects after 6 s without a new picture. It allows 15 s when frames still arrive but keyframes don't help, 20 s when nothing arrives at all (the blackout ride-out), and 35 s in all.
+
+**A busy decoder no longer drops frames silently**
+- When the TV's decoder had no free input slot within 10 ms, the frame was thrown away without a trace. The frames after it then smeared, and no keyframe was asked for.
+- The TV now waits up to 250 ms for a slot (the decode queue's lateness limit). If no slot frees up, the frame counts as damage: recovery holds the picture and asks for a keyframe.
+
+**Updates get past blocked GitHub servers**
+- Windows has had this since v1.75. When api.github.com or github.com doesn't answer within 6 s, the TV now tries GitHub's other servers. The certificate is still checked for the real host name.
+
+**Small fixes**
+- Closing the stream screen now also shuts the session down from its view model. Before, that code pointed at a field that was never set.
+
+**Not tried on real hardware.**
+
 ## v1.79
 
 From a photo of v1.78 on the Android TV: the certificate error was gone, and the connect got one step further, to "Push notification websocket failed to open". Android TV only.

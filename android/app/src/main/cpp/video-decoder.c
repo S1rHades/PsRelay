@@ -72,6 +72,8 @@ struct psrelay_decoder_private
 	long seen_count;
 	double seen_at;
 	double last_in_ms;    // a frame last reached the decoder (network thread writes)
+	double shown_at;      // the decoder last handed out a picture (v1.80, the freeze clock)
+	bool reconnect_asked; // picture_watch said reconnect, and the app was told (v1.80)
 	double stats_since;
 
 	volatile int recovery; // 0 off, 1 smart, 2 strong
@@ -110,6 +112,8 @@ ChiakiErrorCode android_chiaki_video_decoder_init(AndroidChiakiVideoDecoder *dec
 	decoder->target_codec = codec;
 	decoder->shutdown_output = false;
 	decoder->session = NULL;
+	decoder->reconnect_cb = NULL;
+	decoder->reconnect_user = NULL;
 	decoder->fps = fps > 0 ? fps : 60;
 	decoder->p = calloc(1, sizeof(struct psrelay_decoder_private));
 	if(!decoder->p)
@@ -507,6 +511,8 @@ static void *psrelay_input_thread_func(void *user)
 {
 	AndroidChiakiVideoDecoder *decoder = user;
 	struct psrelay_decoder_private *p = decoder->p;
+	bool input_drop_idr = false;
+	double last_input_idr = -1e9;
 	while(true)
 	{
 		chiaki_mutex_lock(&p->mutex);
@@ -531,12 +537,31 @@ static void *psrelay_input_thread_func(void *user)
 			chiaki_mutex_unlock(&p->mutex);
 			uint8_t *buf = f.data;
 			size_t buf_size = f.size;
+			double wait_from = now_ms();
 			while(buf_size > 0)
 			{
 				ssize_t codec_buf_index = AMediaCodec_dequeueInputBuffer(decoder->codec, INPUT_BUFFER_TIMEOUT_MS * 1000);
 				if(codec_buf_index < 0)
 				{
-					CHIAKI_LOGE(decoder->log, "Failed to get input buffer");
+					// v1.80: a busy decoder has no free input buffer for a moment.
+					// Before, the frame was dropped after 10 ms with nothing marked,
+					// so the next frames referred to a picture the decoder never
+					// had and smeared with no keyframe asked for. Wait for one up to
+					// the decode queue's lateness limit; only then drop it, as damage.
+					if(!decoder->shutdown_output && now_ms() - wait_from < DECODE_LATE_MS)
+						continue;
+					CHIAKI_LOGE(decoder->log, "PSRelay: the decoder took no input for %.0f ms: frame dropped, asking for a keyframe", now_ms() - wait_from);
+					chiaki_mutex_lock(&p->mutex);
+					p->local_dropped++;
+					p->need_key = true;
+					p->last_loss_ms = now_ms();
+					if(!p->hold_broken)
+					{
+						p->hold_since = p->last_loss_ms;
+						p->hold_broken = true;
+					}
+					chiaki_mutex_unlock(&p->mutex);
+					input_drop_idr = true;
 					break;
 				}
 				size_t codec_buf_size;
@@ -552,6 +577,11 @@ static void *psrelay_input_thread_func(void *user)
 		}
 		chiaki_mutex_unlock(&decoder->codec_mutex);
 		free(f.data);
+		if(input_drop_idr)
+		{
+			input_drop_idr = false;
+			request_idr_limited(decoder, &last_input_idr);
+		}
 	}
 	return NULL;
 }
@@ -592,8 +622,13 @@ extern volatile long psrelay_frames_seen; // libchiaki videoreceiver.c (patched)
 // Frames that all fail (FEC can't rebuild them, or their reference is
 // missing) never reach the decoder, so psrelay_hide never runs and nothing
 // asked for a keyframe (Windows, 6 Dec 14:19). The Windows engine's
-// picture_watch decides when to ask; Android has no freeze reconnect, so only
-// its keyframe asks are used. Output thread, about every 100 ms.
+// picture_watch decides when to ask, and (v1.80) when to reconnect, with the
+// Windows engine's limits: no new picture for 6 s with nothing arriving, 15 s
+// while frames arrive that keyframes don't bring back, 20 s of silence, 35 s
+// in all. Before v1.80 the TV only asked for keyframes and a frozen picture
+// stayed frozen until you ended the stream. Output thread, about every 100 ms.
+#define PSRELAY_FREEZE_LIMIT_MS 6000.0           // the engine's FREEZE_LIMIT_MS
+#define PSRELAY_FREEZE_ARRIVING_LIMIT_MS 15000.0 // the engine's FREEZE_ARRIVING_LIMIT_MS
 static void psrelay_watch(AndroidChiakiVideoDecoder *decoder)
 {
 	struct psrelay_decoder_private *p = decoder->p;
@@ -609,10 +644,35 @@ static void psrelay_watch(AndroidChiakiVideoDecoder *decoder)
 	double last_in = p->last_in_ms;
 	if(last_in <= 0.0)
 		return; // nothing decoded yet: the start asks for its own keyframe
-	if(picture_watch(&p->watch, t, last_in, p->seen_at, p->seen_at, 0.0, 1e12, 1e12, 1e12) == PW_ASK)
+	double was_silent = p->watch.silent_from;
+	int pw = picture_watch(&p->watch, t, last_in, p->seen_at, p->seen_at, p->shown_at,
+			PSRELAY_FREEZE_LIMIT_MS, PSRELAY_FREEZE_ARRIVING_LIMIT_MS, SILENCE_RIDE_OUT_MS);
+	if(p->watch.silent_from > 0.0 && was_silent <= 0.0)
+		CHIAKI_LOGI(decoder->log, "PSRelay: nothing from the PS5 for %.1f s: keeping the session through up to %.0f s of silence",
+				(t - p->watch.silent_from) / 1000.0, SILENCE_RIDE_OUT_MS / 1000.0);
+	else if(p->watch.silent_from <= 0.0 && was_silent > 0.0)
+		CHIAKI_LOGI(decoder->log, "PSRelay: frames from the PS5 again after %.1f s of silence", p->watch.last_silence_ms / 1000.0);
+	if(pw == PW_ASK)
 	{
 		CHIAKI_LOGI(decoder->log, "PSRelay: frames arrive but none can be decoded for %.1f s: asking for a keyframe", (t - last_in) / 1000.0);
 		request_idr_limited(decoder, &p->last_idr_ms);
+	}
+	else if(pw == PW_RECONNECT && !p->reconnect_asked)
+	{
+		p->reconnect_asked = true;
+		const char *reason;
+		if(p->watch.silent_from > 0.0)
+		{
+			CHIAKI_LOGW(decoder->log, "PSRelay: nothing from the PS5 for %.0f s: reconnecting", (t - p->watch.silent_from) / 1000.0);
+			reason = "Nothing arrived from the PS5 for 20 s";
+		}
+		else
+		{
+			CHIAKI_LOGW(decoder->log, "PSRelay: no new picture for %.0f s: reconnecting", p->shown_at > 0.0 ? (t - p->shown_at) / 1000.0 : 0.0);
+			reason = "The picture froze: no new frames from the PS5 for a few seconds";
+		}
+		if(decoder->reconnect_cb)
+			decoder->reconnect_cb(reason, decoder->reconnect_user);
 	}
 }
 
@@ -656,6 +716,8 @@ static void *android_chiaki_video_decoder_output_thread_func(void *user)
 		if(status >= 0)
 		{
 			bool render = info.size != 0;
+			if(render && decoder->p)
+				decoder->p->shown_at = now_ms(); // a decoded picture (shown or held back by recovery)
 			if(render && decoder->p && psrelay_hide(decoder, (uint64_t)info.presentationTimeUs))
 			{
 				render = false;

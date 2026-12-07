@@ -512,7 +512,9 @@ class PsrApi(private val home: HomeActivity)
 	}
 
 	// ---- reconnecting (v1.69: as on Windows, the reconnecting screen, not a black stream)
-	@Volatile private var sessActive = false // a stream played and hasn't ended for good
+	@Volatile private var sessActive = false // a stream played (or its first connect is being retried) and hasn't ended for good
+	/** v1.80: a picture has shown in this session (Windows' watchdog _ever_streamed). */
+	@Volatile private var sessEverPlayed = false
 	@Volatile private var retryNow = false
 	private var sessPlayedS = 0.0
 	private var sessUnrepaired = 0L
@@ -537,7 +539,7 @@ class PsrApi(private val home: HomeActivity)
 		val now = android.os.SystemClock.elapsedRealtime()
 		lastDrop = drop
 		var delayMs = 0L
-		if(drop && !played && max > 0 && faultTimes.isNotEmpty())
+		if(drop && !played && max > 0 && sessEverPlayed && faultTimes.isNotEmpty())
 		{
 			// v1.71, as on Windows (core/watchdog.py, CONNECT_RETRIES): a
 			// reconnect attempt after a drop that failed before the picture
@@ -559,7 +561,10 @@ class PsrApi(private val home: HomeActivity)
 			connectFails = 0
 		if(drop)
 		{
-			faultTimes.removeAll { now - it >= windowMs }
+			// Only once the stream has played do old faults age out (as on
+			// Windows): while still connecting every failed attempt counts.
+			if(sessEverPlayed)
+				faultTimes.removeAll { now - it >= windowMs }
 			val cap = if(sessAway && !played && max > 0) maxOf(max, PSN_CONNECT_ATTEMPTS) else max // v1.76, as on Windows
 			if(faultTimes.size >= cap)
 				return endSession(reason = "$reason. Gave up after ${faultTimes.size} reconnects.")
@@ -605,15 +610,25 @@ class PsrApi(private val home: HomeActivity)
 	private fun endSession(reason: String?)
 	{
 		connecting = false
-		if(sessActive)
+		val everPlayed = sessEverPlayed
+		if(everPlayed)
 			autoAfterStream()
 		sessActive = false
+		sessEverPlayed = false
 		sessPlayedS = 0.0
 		sessUnrepaired = 0
 		sessDrops = 0
 		attempt = 0
+		connectFails = 0 // v1.80: it carried over into the next stream's reconnects
 		faultTimes.clear()
 		refreshTimes.clear()
+		if(!everPlayed)
+		{
+			// v1.80: the first connect's retries ran out (or you cancelled them):
+			// the connecting screen says why, as on Windows, not a stream summary.
+			if(reason != null) watchdog("failed", reason) else watchdog("stopped", "Stream ended")
+			return
+		}
 		if(reason != null)
 			home.emit(JSONObject().put("type", "notice").put("text", reason).put("level", "warn").put("long", true))
 		progress(lastSteps.size - 1, lastSteps)
@@ -651,6 +666,10 @@ class PsrApi(private val home: HomeActivity)
 		cancelled = false
 		sessIndex = index
 		sessActive = false
+		sessEverPlayed = false
+		connectFails = 0
+		attempt = 0
+		faultTimes.clear()
 		autoMbps.clear()
 		Thread({ runConnectGuarded(index, console) }, "psrelay-connect").start()
 		return ok()
@@ -746,6 +765,7 @@ class PsrApi(private val home: HomeActivity)
 		if(end.played)
 		{
 			sessActive = true
+			sessEverPlayed = true
 			sessPlayedS += end.playedS
 			sessUnrepaired += end.unrepaired
 			sessMeasuredMbps = end.measuredMbps
@@ -761,6 +781,16 @@ class PsrApi(private val home: HomeActivity)
 			return reconnectOrEnd(end.reason ?: "The stream dropped", drop = end.drop || !end.played, played = end.played)
 		if(sessActive)
 			return endSession(null)
+		if(end.reason != null && !cancelled)
+		{
+			// v1.80: a first connect that failed (the PS5 didn't answer through
+			// PSN, the hole punch, the registration) is tried again, as Windows'
+			// watchdog does: through PSN 5 more times, 4, 8, then 12 s apart; at
+			// home Settings' max reconnects. Before, the TV gave up at once,
+			// while about 60% of PSN connects failed on 7 Dec.
+			sessActive = true
+			return reconnectOrEnd(end.reason, drop = true, played = false)
+		}
 		if(end.reason != null)
 			failed(end.reason)
 		else

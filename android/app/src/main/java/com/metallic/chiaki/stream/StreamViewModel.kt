@@ -16,7 +16,6 @@ class StreamViewModel(val application: Application, val connectInfo: ConnectInfo
 	val preferences = Preferences(application)
 	val logManager = LogManager(application)
 
-	private var _session: StreamSession? = null
 	val input = StreamInput(application, preferences)
 	val session = StreamSession(connectInfo, logManager, preferences.logVerbose, input).also { it.recovery = picture.recovery }
 
@@ -29,7 +28,7 @@ class StreamViewModel(val application: Application, val connectInfo: ConnectInfo
 	override fun onCleared()
 	{
 		super.onCleared()
-		_session?.shutdown()
+		session.shutdown() // v1.80: this was a field that was never set, so it did nothing
 	}
 
 	fun setOnScreenControlsEnabled(enabled: Boolean)

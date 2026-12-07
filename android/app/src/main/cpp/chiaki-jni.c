@@ -244,6 +244,8 @@ static void android_chiaki_event_cb(ChiakiEvent *event, void *user)
 	(*global_vm)->DetachCurrentThread(global_vm);
 }
 
+static void psrelay_picture_reconnect(const char *reason, void *user);
+
 JNIEXPORT void JNICALL JNI_FCN(sessionCreate)(JNIEnv *env, jobject obj, jobject result, jobject connect_info_obj, jstring log_file_str, jboolean log_verbose, jobject java_session)
 {
 	AndroidChiakiSession *session = NULL;
@@ -313,6 +315,14 @@ JNIEXPORT void JNICALL JNI_FCN(sessionCreate)(JNIEnv *env, jobject obj, jobject 
 	connect_info.video_profile.codec = (ChiakiCodec)target_value;
 
 	connect_info.video_profile_auto_downgrade = true;
+	// PSRelay v1.80: as the Windows engine sets them (engine/psrelay_engine.c).
+	// Before, packet_loss_max was left at 0, and libchiaki's congestion control
+	// clamps the loss it reports to the PS5 to that: the TV never told the PS5
+	// about any loss, so the PS5 never backed off under congestion, and the
+	// loss-report filter and the auto refresh's "network clean" check saw none.
+	// Settings → Recovery: Strong reports more (sessionSetRecovery).
+	connect_info.packet_loss_max = 0.05;
+	connect_info.enable_idr_on_fec_failure = false;
 
 	session = CHIAKI_NEW(AndroidChiakiSession);
 	if(!session)
@@ -420,6 +430,8 @@ JNIEXPORT void JNICALL JNI_FCN(sessionCreate)(JNIEnv *env, jobject obj, jobject 
 	chiaki_session_set_event_cb(&session->session, android_chiaki_event_cb, session);
 	chiaki_session_set_video_sample_cb(&session->session, android_chiaki_video_decoder_video_sample, &session->video_decoder);
 	session->video_decoder.session = &session->session; // PSRelay: keyframe requests, live round trip
+	session->video_decoder.reconnect_cb = psrelay_picture_reconnect; // v1.80: freeze/silence reconnect
+	session->video_decoder.reconnect_user = session;
 
 	ChiakiAudioSink audio_sink;
 	android_chiaki_audio_decoder_get_sink(&session->audio_decoder, &audio_sink);
@@ -445,6 +457,7 @@ JNIEXPORT void JNICALL JNI_FCN(sessionFree)(JNIEnv *env, jobject obj, jlong ptr)
 	CHIAKI_LOGI(session->log, "Shutting down JNI Session");
 	// PSRelay: the decoder's output thread asks the session for keyframes; stop
 	// it before the session goes away.
+	session->stopping = true; // v1.80: no freeze reconnect from the decoder while it stops
 	android_chiaki_video_decoder_set_surface(&session->video_decoder, env, NULL);
 	session->video_decoder.session = NULL;
 	chiaki_session_fini(&session->session);
@@ -680,6 +693,18 @@ static void psrelay_quit(AndroidChiakiSession *session, const char *reason)
 	android_chiaki_event_cb(&event, session);
 }
 
+// PSRelay v1.80: the decoder's picture watch says the picture froze, or nothing
+// came from the PS5 for 20 s (the Windows engine's limits): the stream ends as a
+// drop, and StreamActivity reconnects (as the Windows engine's exit code 2 does).
+static void psrelay_picture_reconnect(const char *reason, void *user)
+{
+	AndroidChiakiSession *session = user;
+	if(session->stopping)
+		return;
+	CHIAKI_LOGW(session->log, "PSRelay: %s: ending this session to reconnect", reason);
+	psrelay_quit(session, reason);
+}
+
 // PSRelay (v1.73): router discovery (UPnP), alongside the PSN session create.
 static void *psrelay_upnp_thread_func(void *user)
 {
@@ -816,6 +841,10 @@ JNIEXPORT void JNICALL JNI_FCN(sessionSetRecovery)(JNIEnv *env, jobject obj, jlo
 {
 	AndroidChiakiSession *session = (AndroidChiakiSession *)ptr;
 	android_chiaki_video_decoder_set_recovery(&session->video_decoder, level);
+	// v1.80: the loss the PS5 is told about is capped here, as on Windows
+	// (Strong backs off sooner). Read when the stream connection starts, so
+	// StreamSession sets it before start().
+	session->session.stream_connection.packet_loss_max = level >= 2 ? 0.12 : 0.05;
 }
 
 // PSRelay v1.69: {unrepaired episodes, frames lost, frames shown} for auto bitrate.

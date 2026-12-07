@@ -438,3 +438,132 @@ def test_chain_repair_reads_the_ca_file_curl_really_uses():
     jni = read(SRC / "cpp" / "chiaki-jni.c")
     i = jni.index("JNI_FCN(psrelayTlsCheck)")
     assert "chiaki_aia_trust_store(curl)" in jni[i:i + 6000] and "chain repair has no trust store" in jni[i:i + 6000]
+
+# ---- v1.80: the Android audit (7 Dec) ----------------------------------------
+def test_the_tv_tells_the_ps5_about_loss_as_windows_does():
+    # packet_loss_max was left at 0, and libchiaki clamps the loss it reports
+    # to it: the TV never reported any loss, so the PS5 never backed off.
+    jni = read(SRC / "cpp" / "chiaki-jni.c")
+    engine = read(ENGINE)
+    assert "connect_info.packet_loss_max = 0.05;" in jni
+    assert "connect_info.enable_idr_on_fec_failure = false;" in jni
+    assert "ci.packet_loss_max = cfg.recovery >= 2 ? 0.12 : 0.05;" in engine
+    i = jni.index("JNI_FCN(sessionSetRecovery)")
+    assert "stream_connection.packet_loss_max = level >= 2 ? 0.12 : 0.05;" in jni[i:i + 900]
+    # Recovery (and with it the cap) is set before the stream connection starts.
+    ss = read(KT / "session" / "StreamSession.kt")
+    assert ss.index("session.setRecovery(recovery)") < ss.index("session.start()")
+
+
+def test_a_frozen_picture_reconnects_on_the_tv_with_windows_limits():
+    dec = read(SRC / "cpp" / "video-decoder.c")
+    engine = read(ENGINE)
+    for name in ("FREEZE_LIMIT_MS", "FREEZE_ARRIVING_LIMIT_MS"):
+        win = re.search(r"#define " + name + r" (\d+)", engine).group(1)
+        tv = re.search(r"#define PSRELAY_" + name + r" ([\d.]+)", dec).group(1)
+        assert float(win) == float(tv), name
+    assert re.search(r"p->shown_at,\s+PSRELAY_FREEZE_LIMIT_MS, PSRELAY_FREEZE_ARRIVING_LIMIT_MS, SILENCE_RIDE_OUT_MS", dec)
+    assert "1e12" not in dec  # the limits that switched the reconnect off
+    assert "pw == PW_RECONNECT && !p->reconnect_asked" in dec and "decoder->reconnect_cb(reason" in dec
+    jni = read(SRC / "cpp" / "chiaki-jni.c")
+    assert "session->video_decoder.reconnect_cb = psrelay_picture_reconnect;" in jni
+    i = jni.index("static void psrelay_picture_reconnect(const char *reason, void *user)\n{")
+    assert "session->stopping" in jni[i:i + 400] and "psrelay_quit(session, reason);" in jni[i:i + 400]
+    # Stopping the session never looks like a freeze.
+    f = jni.index("JNI_FCN(sessionFree)")
+    assert jni.index("session->stopping = true;", f) < jni.index("android_chiaki_video_decoder_set_surface(", f)
+    # An error quit after the picture played reconnects (StreamActivity).
+    act = read(KT / "stream" / "StreamActivity.kt")
+    assert "reconnect(true, state.reasonString" in act
+
+
+def test_a_busy_decoder_does_not_drop_frames_silently():
+    dec = read(SRC / "cpp" / "video-decoder.c")
+    i = dec.index("static void *psrelay_input_thread_func(void *user)\n{")
+    body = dec[i:i + 4000]
+    assert "now_ms() - wait_from < DECODE_LATE_MS" in body
+    assert "p->need_key = true;" in body and "p->local_dropped++;" in body
+    assert "request_idr_limited(decoder, &last_input_idr);" in body
+
+
+def test_a_first_connect_that_fails_is_retried_as_on_windows():
+    api = read(KT / "home" / "PsrApi.kt")
+    i = api.index("fun streamEnded(")
+    end = api[i:]
+    assert "sessActive = true\n\t\t\treturn reconnectOrEnd(end.reason, drop = true, played = false)" in end
+    # The after-a-drop allowance only once a picture has shown (Windows' _ever_streamed).
+    assert "if(drop && !played && max > 0 && sessEverPlayed && faultTimes.isNotEmpty())" in api
+    assert "if(sessEverPlayed)\n\t\t\t\tfaultTimes.removeAll" in api
+    # Windows: through PSN at least 5, 4/8/12 s apart.
+    assert "PSN_CONNECT_ATTEMPTS = 5" in api and "PSN_SETTLE_MS = 4000L" in api
+    wd = read(ROOT / "psrelay" / "core" / "watchdog.py")
+    assert "PSN_CONNECT_ATTEMPTS = 5" in wd and "cap = max(cap, self.PSN_CONNECT_ATTEMPTS)" in wd
+    # Giving up before any picture shows the failure, not a stream summary.
+    e = api.index("private fun endSession(")
+    assert 'watchdog("failed", reason)' in api[e:e + 1500]
+    assert "connectFails = 0" in api[e:e + 1500]
+
+
+def test_the_tv_updater_gets_past_blocked_github_servers():
+    import ast
+    route = read(KT / "update" / "GithubRoute.kt")
+    up = read(ROOT / "psrelay" / "core" / "updater.py")
+    win = ast.literal_eval(re.search(r"FALLBACK_IPS = (\{.*?\n\})", up, re.S).group(1))
+    for host, ips in win.items():
+        tv = re.search(r'"' + re.escape(host) + r'" to listOf\(([^)]*)\)', route).group(1)
+        assert [s.strip().strip('"') for s in tv.split(",")] == list(ips), host
+    # The real host name for SNI and the certificate check.
+    assert "SNIHostName(host)" in route and 'endpointIdentificationAlgorithm = "HTTPS"' in route
+    assert "getDefaultHostnameVerifier().verify(host, ssl.session)" in route
+    uc = read(KT / "update" / "UpdateCheck.kt")
+    assert "GithubRoute.get(URL(API), headers)" in uc
+    assert uc.count("openDownload(update.url)") == 2
+
+
+def test_small_android_fixes():
+    vm = read(KT / "stream" / "StreamViewModel.kt")
+    assert "_session" not in vm and "session.shutdown()" in vm
+    ss = read(KT / "session" / "StreamSession.kt")
+    assert "?: LongArray(6)" in ss
+
+
+def test_picture_watch_with_the_tv_limits(tmp_path):
+    import shutil
+    import subprocess
+    import pytest
+    cc = shutil.which("gcc") or shutil.which("cc")
+    if not cc:
+        pytest.skip("no C compiler")
+    main = r"""
+#include <stdio.h>
+#include <stdbool.h>
+#include "hold-decide.h"
+#define LIM 6000.0, 15000.0, SILENCE_RIDE_OUT_MS
+static int fail(const char *w) { printf("WRONG: %s\n", w); return 1; }
+int main(void)
+{
+  /* Frames keep arriving but nothing decodes or shows for 16 s: reconnect. */
+  PictureWatch w = {0};
+  int r = PW_NONE;
+  double t;
+  for(t = 10000; t < 26100 && r != PW_RECONNECT; t += 100)
+    r = picture_watch(&w, t, 10000, t, t, 10000, LIM);
+  if(r != PW_RECONNECT || t < 25000) return fail("frozen 15 s while frames arrive");
+  /* 15 s of silence: kept; 21 s: reconnect. */
+  PictureWatch s = {0};
+  for(t = 10100; t < 25000; t += 100)
+    if(picture_watch(&s, t, 10000, 10000, 10000, 10000, LIM) == PW_RECONNECT) return fail("15 s silence kept");
+  if(picture_watch(&s, 31000, 10000, 10000, 10000, 10000, LIM) != PW_RECONNECT) return fail("21 s silence reconnects");
+  /* Pictures showing: nothing. */
+  PictureWatch k = {0};
+  for(t = 10000; t < 60000; t += 100)
+    if(picture_watch(&k, t, t, t, t, t, LIM) != PW_NONE) return fail("a playing stream is left alone");
+  printf("ok\n");
+  return 0;
+}
+"""
+    (tmp_path / "t.c").write_text(main)
+    exe = tmp_path / "t"
+    subprocess.run([cc, "-std=c11", "-I", str(SRC / "cpp"), str(tmp_path / "t.c"), "-o", str(exe)], check=True)
+    out = subprocess.run([str(exe)], capture_output=True, text=True)
+    assert out.stdout.strip() == "ok", out.stdout

@@ -19,6 +19,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -67,30 +68,79 @@ object UpdateCheck
 		return Update(tag!!.trimStart('v'), name, url, notes)
 	}
 
-	fun latest(): Update?
+	private val userAgent get() = "PSRelay-Updater/${BuildConfig.VERSION_NAME}"
+
+	/** releases/latest's answer: status and body. v1.80: through GitHub's other servers when the usual one doesn't answer (GithubRoute). */
+	private fun fetchLatest(): Pair<Int, String>
 	{
+		val headers = mapOf("Accept" to "application/vnd.github+json", "User-Agent" to userAgent)
 		val conn = URL(API).openConnection() as HttpURLConnection
 		try
 		{
-			conn.connectTimeout = 10000
+			conn.connectTimeout = GithubRoute.FIRST_TRY_MS
 			conn.readTimeout = 10000
-			conn.setRequestProperty("Accept", "application/vnd.github+json")
-			conn.setRequestProperty("User-Agent", "PSRelay-Updater/${BuildConfig.VERSION_NAME}")
-			if(conn.responseCode != 200)
-				return null
-			val data = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
-			val arr = data.optJSONArray("assets")
-			val assets = (0 until (arr?.length() ?: 0)).map {
-				val a = arr!!.getJSONObject(it)
-				a.optString("name") to a.optString("browser_download_url")
+			headers.forEach { (k, v) -> conn.setRequestProperty(k, v) }
+			try { conn.connect() }
+			catch(e: IOException)
+			{
+				Log.w("PSRelay", "api.github.com didn't answer ($e): trying GitHub's other servers")
+				val r = GithubRoute.get(URL(API), headers)
+				return r.code to String(r.body, Charsets.UTF_8)
 			}
-			return pick(data.optString("tag_name"), data.optBoolean("draft") || data.optBoolean("prerelease"),
-					assets, data.optString("body"), BuildConfig.VERSION_NAME, BuildConfig.DEBUG)
+			if(conn.responseCode != 200)
+				return conn.responseCode to ""
+			return 200 to conn.inputStream.bufferedReader().use { it.readText() }
 		}
 		finally
 		{
 			conn.disconnect()
 		}
+	}
+
+	/** A download's connection. v1.80: github.com's redirect through GitHub's other servers when the usual one doesn't answer. */
+	private fun openDownload(url: String): HttpURLConnection
+	{
+		val conn = URL(url).openConnection() as HttpURLConnection
+		conn.instanceFollowRedirects = true
+		conn.connectTimeout = GithubRoute.FIRST_TRY_MS
+		conn.readTimeout = 30000
+		conn.setRequestProperty("User-Agent", userAgent)
+		try
+		{
+			conn.connect()
+			return conn
+		}
+		catch(e: IOException)
+		{
+			conn.disconnect()
+			val u = URL(url)
+			if(!GithubRoute.covers(u))
+				throw e
+			Log.w("PSRelay", "${u.host} didn't answer ($e): asking GitHub's other servers for the download")
+			val r = GithubRoute.get(u, mapOf("User-Agent" to userAgent), headOnly = true)
+			val location = r.header("location") ?: throw IOException("GitHub didn't send the download's address (HTTP ${r.code})")
+			val next = URL(u, location).openConnection() as HttpURLConnection
+			next.instanceFollowRedirects = true
+			next.connectTimeout = 15000
+			next.readTimeout = 30000
+			next.setRequestProperty("User-Agent", userAgent)
+			return next
+		}
+	}
+
+	fun latest(): Update?
+	{
+		val (code, text) = fetchLatest()
+		if(code != 200)
+			return null
+		val data = JSONObject(text)
+		val arr = data.optJSONArray("assets")
+		val assets = (0 until (arr?.length() ?: 0)).map {
+			val a = arr!!.getJSONObject(it)
+			a.optString("name") to a.optString("browser_download_url")
+		}
+		return pick(data.optString("tag_name"), data.optBoolean("draft") || data.optBoolean("prerelease"),
+				assets, data.optString("body"), BuildConfig.VERSION_NAME, BuildConfig.DEBUG)
 	}
 
 	/** Once per app start, quietly: offline or rate-limited just means no prompt. */
@@ -120,9 +170,7 @@ object UpdateCheck
 				withContext(Dispatchers.IO) {
 					val dir = File(activity.cacheDir, "updates").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
 					val out = File(dir, update.assetName)
-					val conn = URL(update.url).openConnection() as HttpURLConnection
-					conn.instanceFollowRedirects = true
-					conn.setRequestProperty("User-Agent", "PSRelay-Updater/${BuildConfig.VERSION_NAME}")
+					val conn = openDownload(update.url)
 					try { conn.inputStream.use { input -> out.outputStream().use { input.copyTo(it) } } }
 					finally { conn.disconnect() }
 					out
@@ -158,9 +206,7 @@ object UpdateCheck
 	{
 		val dir = File(context.cacheDir, "updates").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
 		val out = File(dir, update.assetName)
-		val conn = URL(update.url).openConnection() as HttpURLConnection
-		conn.instanceFollowRedirects = true
-		conn.setRequestProperty("User-Agent", "PSRelay-Updater/${BuildConfig.VERSION_NAME}")
+		val conn = openDownload(update.url)
 		try
 		{
 			val total = conn.contentLengthLong
