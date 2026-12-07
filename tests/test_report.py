@@ -204,6 +204,15 @@ def test_ps5_shutting_down_is_the_console_not_an_error():
     assert r.ending().kind == "console" and "PS5" in r.ending().title
 
 
+def test_ps5_closing_after_our_side_went_dead_is_a_network_drop():
+    from psrelay.core import report
+
+    r = report.StreamReport("PS5")
+    r.feed_line("QUIT 2 The connection to your PS5 broke: nothing PSRelay sent got through for 14 s, "
+                "then the PS5 closed the stream (Server shutting down)")
+    assert r.ending().kind == "network" and "dropped" in r.ending().title
+
+
 def test_latency_ignores_samples_before_the_first_picture():
     from psrelay.core.report import StreamReport
     r = StreamReport("PS5")

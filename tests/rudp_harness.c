@@ -9,6 +9,12 @@
 #include <unistd.h>
 #include <arpa/inet.h>
 #include <sys/socket.h>
+#include <stdint.h>
+
+/* The patched rudp.c counts resends and acks here; libchiaki keeps these in
+ * takionsendbuffer.c, which the harness doesn't build. */
+volatile long psrelay_link_resends_since_ack = 0;
+volatile uint64_t psrelay_link_last_ack_ms = 0;
 
 static int ps5;               /* the fake PS5's socket */
 static int mode;              /* 1: Ack then reply; 2: silent 4 s then reply; 3: never answer */

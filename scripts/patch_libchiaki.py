@@ -1553,9 +1553,15 @@ def patch_latency(src: Path) -> None:
 # your PS5 but couldn't open a connection"). In the good ones the PS5
 # answered within 0.3 s.
 #  - A route the PS5's checks came in on, and that PSRelay answered, is used
-#    when PSRelay's own checks get no answer: after 2 of them over 1.5 s, or
-#    when the wait for answers ends. The PS5 sees its checks answered on it,
-#    the same proof libchiaki asks of its own.
+#    when the wait for answers to PSRelay's own checks ends without one. The
+#    PS5 sees its checks answered on it, the same proof libchiaki asks of its
+#    own.
+#  - v1.77: the wait is about 20 s, not 6 s (40 rounds of checks 0.5 s apart).
+#    The 7 Dec 02:06-02:15 logs (PSRelay and PXPlay) show the outages are
+#    one-way, this PC to the PS5, for 10-20 s, while the PS5's packets still
+#    arrive: the PS5 keeps checking because our answers don't reach it, so
+#    taking its route early (v1.76 did after 1.5 s) only moves the failure
+#    on. Waiting the outage out lets one of our checks through.
 #  - The PS5's "0.0.0.0" candidate is skipped: sending to it fails (Windows
 #    error 10049) on every try.
 # ---------------------------------------------------------------------------
@@ -1587,7 +1593,6 @@ def _ps5_select(indent: str) -> str:
     return "".join(indent + l + "\n" for l in lines)
 
 
-HP_PS5_READY = "!received_response && psrelay_ps5_idx >= 0 && psrelay_ps5_checks >= 2 && chiaki_time_now_monotonic_ms() - psrelay_ps5_first >= 1500"
 HP_PS5_ANSWER_OLD = ("            err = send_responseto_ps(session, response_buf, &candidate_sock, candidate, (struct sockaddr *)&addrs[i], lens[i]);\n"
                      "            if(err != CHIAKI_ERR_SUCCESS && candidate->type != CANDIDATE_TYPE_DERIVED)\n"
                      "                goto cleanup_sockets;\n")
@@ -1603,14 +1608,8 @@ HP_PS5_ANSWER_NEW = HP_PS5_ANSWER_OLD + (
     "                }\n"
     "                psrelay_ps5_checks++;\n"
     "            }\n")
-HP_PS5_AFTER_OLD = "            continue;\n        }\n        if (msg_type != MSG_TYPE_RESP)"
-HP_PS5_AFTER_NEW = ("            if(" + HP_PS5_READY + ")\n" + _ps5_select("            ")
-                    + HP_PS5_AFTER_OLD)
-HP_PS5_TIMEOUT_OLD = ("            if (CHIAKI_SOCKET_IS_INVALID(selected_sock))\n            {\n"
-                      "                if(retry_counter < SELECT_CANDIDATE_TRIES && !received_response)")
-HP_PS5_TIMEOUT_NEW = ("            if (CHIAKI_SOCKET_IS_INVALID(selected_sock))\n            {\n"
-                      "                if(" + HP_PS5_READY + ")\n" + _ps5_select("                ")
-                      + "                if(retry_counter < SELECT_CANDIDATE_TRIES && !received_response)")
+HP_TRIES_OLD = "#define SELECT_CANDIDATE_TRIES 20\n"
+HP_TRIES_NEW = "#define SELECT_CANDIDATE_TRIES 40 /* PSRelay: was 20 (6 s); ride out a 20 s one-way outage */\n"
 HP_PS5_GIVEUP_OLD = '                CHIAKI_LOGE(session->log, "check_candidates: Waiting for candidate responses timed out");\n'
 HP_PS5_GIVEUP_NEW = ("                if(!received_response && psrelay_ps5_idx >= 0) /* PSRelay: the PS5's checks got through */\n"
                      + _ps5_select("                ") + HP_PS5_GIVEUP_OLD)
@@ -1650,8 +1649,7 @@ def patch_psn_punch(src: Path) -> None:
     text = hp.read_text(encoding="utf-8")
     pairs = ((HP_PS5_VARS_OLD, HP_PS5_VARS_NEW, "check_candidates variables"),
              (HP_PS5_ANSWER_OLD, HP_PS5_ANSWER_NEW, "answer to the PS5's check"),
-             (HP_PS5_AFTER_OLD, HP_PS5_AFTER_NEW, "end of the PS5 check branch"),
-             (HP_PS5_TIMEOUT_OLD, HP_PS5_TIMEOUT_NEW, "candidate wait timeout"),
+             (HP_TRIES_OLD, HP_TRIES_NEW, "candidate tries"),
              (HP_PS5_GIVEUP_OLD, HP_PS5_GIVEUP_NEW, "candidate wait give-up"),
              (HP_ZERO_OLD, HP_ZERO_NEW, "candidate addresses"),
              (HP_ZERO_RETRY_OLD, HP_ZERO_RETRY_NEW, "candidate resend"))
@@ -1663,6 +1661,118 @@ def patch_psn_punch(src: Path) -> None:
     hp.write_text(text, encoding="utf-8")
     _replace_once(src / "lib" / "src" / "session.c", SESSION_DATA_FAIL_OLD, SESSION_DATA_FAIL_NEW, "data hole punch failure")
     print("libchiaki: hole punch uses a route the PS5's checks proved, skips 0.0.0.0; data punch failure has a reason")
+
+
+# v1.77: a stream that ends with "Server shutting down" right after a stretch
+# where nothing PSRelay sent was acknowledged (7 Dec 02:06-02:15: unacked Ctrl
+# and Takion resends for 10-20 s while the PS5's packets kept arriving) is a
+# one-way network outage, not the PS5 being put to rest. libchiaki calls it a
+# remote shutdown, which isn't an error, so nothing reconnected and the user
+# read "Your PS5 ended the stream". Every resend is counted and every real ack
+# resets the count; a remote disconnect after 3+ unacked resends and 2+ s
+# without an ack is reported as a dropped connection (an error), with how long
+# nothing got through, so the app and the Android TV app reconnect.
+LINK_GLOBALS = """
+/* PSRelay: link watch. Resends since the PS5 last acknowledged anything we
+ * sent (Takion or Ctrl RUDP), and when that ack came. */
+volatile long psrelay_link_resends_since_ack = 0;
+volatile uint64_t psrelay_link_last_ack_ms = 0;
+"""
+LINK_EXTERN = """
+extern volatile long psrelay_link_resends_since_ack; /* PSRelay: takionsendbuffer.c */
+extern volatile uint64_t psrelay_link_last_ack_ms;
+"""
+LINK_SB_INC_OLD = "\t\t\tchiaki_takion_send_raw(send_buffer->takion, packet->buf, packet->buf_size);\n\t\t\tpacket->tries++;\n"
+LINK_SB_INC_NEW = LINK_SB_INC_OLD + "\t\t\tpsrelay_link_resends_since_ack++; /* PSRelay */\n"
+LINK_RSB_INC_OLD = "\t\t\tchiaki_rudp_send_raw(send_buffer->rudp, packet->buf, packet->buf_size);\n\t\t\tpacket->tries++;\n"
+LINK_RSB_INC_NEW = LINK_RSB_INC_OLD + "\t\t\tpsrelay_link_resends_since_ack++; /* PSRelay */\n"
+LINK_TAKION_ACK_OLD = "\tchiaki_takion_send_buffer_ack(&takion->send_buffer, cumulative_seq_num, acked_seq_nums, &acked_seq_nums_count);\n"
+LINK_TAKION_ACK_NEW = ("\tpsrelay_link_resends_since_ack = 0; /* PSRelay: the PS5 heard us */\n"
+                       "\tpsrelay_link_last_ack_ms = chiaki_time_now_monotonic_ms();\n") + LINK_TAKION_ACK_OLD
+LINK_RUDP_ACK_OLD = "\tChiakiErrorCode err = chiaki_rudp_send_buffer_ack(&rudp->send_buffer, counter_to_ack, acked_seq_nums, &acked_seq_nums_count);\n"
+LINK_RUDP_ACK_NEW = ("\tpsrelay_link_resends_since_ack = 0; /* PSRelay: the PS5 heard us */\n"
+                     "\tpsrelay_link_last_ack_ms = chiaki_time_now_monotonic_ms();\n") + LINK_RUDP_ACK_OLD
+LINK_START_OLD = "\tpsrelay_ctrl_login_ok = false; /* PSRelay */\n"
+LINK_START_NEW = LINK_START_OLD + ("\tpsrelay_link_resends_since_ack = 0; /* PSRelay: link watch starts fresh */\n"
+                                   "\tpsrelay_link_last_ack_ms = chiaki_time_now_monotonic_ms();\n")
+LINK_QUIT_OLD = """		CHIAKI_LOGE(session->log, "Remote disconnected from StreamConnection");
+		if(!strcmp(session->stream_connection.remote_disconnect_reason, "Server shutting down"))
+			session->quit_reason = CHIAKI_QUIT_REASON_STREAM_CONNECTION_REMOTE_SHUTDOWN;
+		else
+			session->quit_reason = CHIAKI_QUIT_REASON_STREAM_CONNECTION_REMOTE_DISCONNECTED;
+		session->quit_reason_str = strdup(session->stream_connection.remote_disconnect_reason);
+"""
+LINK_QUIT_NEW = """		CHIAKI_LOGE(session->log, "Remote disconnected from StreamConnection");
+		long psrelay_unacked = psrelay_link_resends_since_ack;
+		uint64_t psrelay_quiet_ms = chiaki_time_now_monotonic_ms() - psrelay_link_last_ack_ms;
+		if(psrelay_unacked >= PSRELAY_LINK_DEAD_RESENDS && psrelay_quiet_ms >= PSRELAY_LINK_DEAD_MS)
+		{
+			/* PSRelay: our side of the link was dead first. The PS5 closed a
+			 * stream it stopped hearing from: reconnect, as after any drop. */
+			CHIAKI_LOGW(session->log, "PSRelay: the PS5 closed the stream (\\"%s\\") after %ld resends with no ack for %llu ms: treating it as a dropped connection",
+				session->stream_connection.remote_disconnect_reason, psrelay_unacked, (unsigned long long)psrelay_quiet_ms);
+			session->quit_reason = CHIAKI_QUIT_REASON_STREAM_CONNECTION_REMOTE_DISCONNECTED;
+			char psrelay_text[256];
+			snprintf(psrelay_text, sizeof(psrelay_text),
+				"The connection to your PS5 broke: nothing PSRelay sent got through for %llu s, then the PS5 closed the stream (%s)",
+				(unsigned long long)((psrelay_quiet_ms + 500) / 1000), session->stream_connection.remote_disconnect_reason);
+			session->quit_reason_str = strdup(psrelay_text);
+		}
+		else
+		{
+		if(!strcmp(session->stream_connection.remote_disconnect_reason, "Server shutting down"))
+			session->quit_reason = CHIAKI_QUIT_REASON_STREAM_CONNECTION_REMOTE_SHUTDOWN;
+		else
+			session->quit_reason = CHIAKI_QUIT_REASON_STREAM_CONNECTION_REMOTE_DISCONNECTED;
+		session->quit_reason_str = strdup(session->stream_connection.remote_disconnect_reason);
+		}
+"""
+LINK_DEFINES = """
+#define PSRELAY_LINK_DEAD_RESENDS 3 /* PSRelay: link watch, see patch_link_watch */
+#define PSRELAY_LINK_DEAD_MS 2000
+""" + LINK_EXTERN
+
+
+def _after_includes(p: Path, block: str, what: str) -> None:
+    text = p.read_text(encoding="utf-8")
+    lines = text.split("\n")
+    last = max(i for i, l in enumerate(lines) if l.startswith("#include"))
+    # Past any #endif closing an include block (e.g. #ifdef _WIN32 ... #endif).
+    j = last + 1
+    while j < len(lines) and lines[j].strip() == "#endif":
+        j += 1
+    lines.insert(j, block)
+    p.write_text("\n".join(lines), encoding="utf-8")
+
+
+def patch_link_watch(src: Path) -> None:
+    lib = src / "lib" / "src"
+    sb = lib / "takionsendbuffer.c"
+    if "psrelay_link_resends_since_ack" in sb.read_text(encoding="utf-8"):
+        print("link watch already patched")
+        return
+    rsb = lib / "remote" / "rudpsendbuffer.c"
+    tk = lib / "takion.c"
+    ru = lib / "remote" / "rudp.c"
+    se = lib / "session.c"
+    # Check every target before writing any.
+    for p, old in ((sb, LINK_SB_INC_OLD), (rsb, LINK_RSB_INC_OLD), (tk, LINK_TAKION_ACK_OLD),
+                   (ru, LINK_RUDP_ACK_OLD), (se, LINK_START_OLD), (se, LINK_QUIT_OLD)):
+        n = p.read_text(encoding="utf-8").count(old)
+        if n != 1:
+            raise SystemExit(f"link watch: expected 1 match in {p.name}, found {n}")
+    _replace_once(sb, LINK_SB_INC_OLD, LINK_SB_INC_NEW, "takion resend count")
+    _after_includes(sb, LINK_GLOBALS, "link watch globals")
+    _replace_once(rsb, LINK_RSB_INC_OLD, LINK_RSB_INC_NEW, "rudp resend count")
+    _after_includes(rsb, "#include <stdint.h>\n" + LINK_EXTERN, "link watch extern")
+    _replace_once(tk, LINK_TAKION_ACK_OLD, LINK_TAKION_ACK_NEW, "takion ack")
+    _after_includes(tk, "#include <stdint.h>\n#include <chiaki/time.h>\n" + LINK_EXTERN, "link watch extern")
+    _replace_once(ru, LINK_RUDP_ACK_OLD, LINK_RUDP_ACK_NEW, "rudp ack")
+    _after_includes(ru, "#include <stdint.h>\n#include <chiaki/time.h>\n" + LINK_EXTERN, "link watch extern")
+    _replace_once(se, LINK_START_OLD, LINK_START_NEW, "link watch start")
+    _replace_once(se, LINK_QUIT_OLD, LINK_QUIT_NEW, "remote disconnect after a dead link")
+    _after_includes(se, "#include <stdint.h>\n#include <chiaki/time.h>\n" + LINK_DEFINES, "link watch defines")
+    print("libchiaki: a remote close after our side of the link went dead reconnects")
 
 
 if __name__ == "__main__":
@@ -1689,4 +1799,5 @@ if __name__ == "__main__":
     patch_rudp(Path(sys.argv[1]))
     patch_psn_connect(Path(sys.argv[1]))  # after patch_session
     patch_psn_punch(Path(sys.argv[1]))
+    patch_link_watch(Path(sys.argv[1]))  # after patch_psn_connect (session start)
     patch_latency(Path(sys.argv[1]))  # after patch_video (same file)
