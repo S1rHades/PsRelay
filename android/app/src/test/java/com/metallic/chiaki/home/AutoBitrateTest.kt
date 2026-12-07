@@ -35,11 +35,13 @@ class AutoBitrateTest
 
 	@Test fun endOfStreamRules()
 	{
-		assertEquals(35, AutoBitrate.afterStream(40, 40, 600.0, 6, 0).first)
-		assertEquals(40, AutoBitrate.afterStream(40, 40, 30.0, 50, 0).first)
-		assertEquals(40, AutoBitrate.afterStream(40, 40, 600.0, 50, 1).first)
-		assertEquals(35, AutoBitrate.afterStream(30, 40, 660.0, 1, 0).first)
-		assertEquals(30, AutoBitrate.afterStream(30, 40, 300.0, 0, 0).first)
-		assertEquals("", AutoBitrate.afterStream(40, 40, 900.0, 0, 0).second)
+		// v1.84: damage no longer steps down; a step per 2 minutes without a drop
+		assertEquals(40 to "", AutoBitrate.afterStream(40, 40, 600.0, 60, 0))
+		assertEquals(40, AutoBitrate.afterStream(20, 40, 600.0, 60, 0).first)
+		assertEquals(20 to "", AutoBitrate.afterStream(20, 40, 30.0, 0, 0))
+		assertEquals(20 to "", AutoBitrate.afterStream(20, 40, 600.0, 50, 1))
+		assertEquals(25, AutoBitrate.afterStream(20, 40, 90.0, 0, 0).first)
+		assertEquals(30, AutoBitrate.afterStream(20, 40, 300.0, 0, 0).first)
+		assertEquals(25, AutoBitrate.afterStream(20, 25, 900.0, 0, 0).first)
 	}
 }

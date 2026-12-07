@@ -28,7 +28,8 @@ ENGINES = ("chiaki", "psrelay")
 ACCENTS = ("blue", "purple", "teal", "green", "orange", "red", "pink", "silver")
 BACKGROUNDS = ("animated", "midnight", "aurora", "nebula", "dusk", "ocean", "carbon", "black")
 DECODERS = ("auto", "vulkan", "d3d11va", "cuda", "none")
-CONFIG_VERSION = 4  # 4: Upscaling "Sharp" became "FSR 1.0" (v1.69 default, sharper at 1:1)
+CONFIG_VERSION = 5  # 5: v1.84 bitrate 30 -> 40, learned rates relearned, Stretch -> Fit (1:1 on 16:10)
+# 4: Upscaling "Sharp" became "FSR 1.0" (v1.69 default, sharper at 1:1)
 # 3: 1440p/4K became "Upscale to" (the PS5 is asked for 1080p)
 
 
@@ -51,7 +52,7 @@ FSR_SHARPNESS = (0.0, 0.2, 0.5, 1.0, 1.5, 2.0)  # stops, strongest first
 
 @dataclass
 class StreamSettings:
-    bitrate_mbps: int = 30  # with bitrate_auto: the most PSRelay asks for
+    bitrate_mbps: int = 40  # with bitrate_auto: the most PSRelay asks for (v1.84: 40, was 30; PXPlay asks 40)
     bitrate_auto: bool = True  # v1.69: learn the highest rate that holds (core/autobitrate.py)
     resolution: int = 1080
     fps: int = 60
@@ -93,7 +94,7 @@ class StreamSettings:
 
     def normalised(self) -> "StreamSettings":
         s = StreamSettings()
-        s.bitrate_mbps = clamp(self.bitrate_mbps, BITRATE_MIN, BITRATE_MAX, 30)
+        s.bitrate_mbps = clamp(self.bitrate_mbps, BITRATE_MIN, BITRATE_MAX, 40)
         s.bitrate_auto = self.bitrate_auto is not False
         s.resolution = self.resolution if self.resolution in RESOLUTIONS else 1080
         s.fps = self.fps if self.fps in FPS_OPTIONS else 60
@@ -321,10 +322,27 @@ class AppConfig:
             # crispness people see in PXPlay. Switched once; "Sharp" can still
             # be picked again in Settings.
             cfg.stream.upscale = "fsr"
+        migrate_v5 = version < 5
+        if migrate_v5:
+            # v1.84 (7 Dec stream next to PXPlay on the same line): the old
+            # default of 30 Mbps, and an auto rate learned down to 20 under
+            # v1.69-v1.83's rules (lasting damage stepped it down, though the
+            # damage was the line's loss at any rate), kept the PS5 at 15-16
+            # Mbps while PXPlay ran 39-40. 30 was the default, not a choice.
+            if cfg.stream.bitrate_mbps == 30:
+                cfg.stream.bitrate_mbps = 40
+            # Stretch enlarged 1080p 1.11x on a 16:10 laptop: softer, and
+            # 8 -> 18 ms to present. Fit shows it 1:1 with thin bars. Switched
+            # once; Stretch can still be picked again in Settings.
+            if cfg.stream.fit == "stretch":
+                cfg.stream.fit = "fit"
         cfg.watchdog = _load_dc(WatchdogSettings, raw.get("watchdog")).normalised()
         cfg.controls = _load_dc(ControlsSettings, raw.get("controls")).normalised()
         consoles = raw.get("consoles")
         cfg.consoles = [c for c in (Console.from_dict(d) for d in (consoles if isinstance(consoles, list) else []) if isinstance(d, dict)) if c]
+        if migrate_v5:
+            for c in cfg.consoles:
+                c.auto_home_mbps = c.auto_away_mbps = 0  # relearned from the setting (v1.84 rules)
         cfg.last_console = clamp(raw.get("last_console", 0), 0, max(0, len(cfg.consoles) - 1), 0)
         cfg.cc_hints_shown = clamp(raw.get("cc_hints_shown", 0), 0, 99, 0)
         cfg.lan_search = raw.get("lan_search") if raw.get("lan_search") in ("ask", "yes", "no") else "ask"

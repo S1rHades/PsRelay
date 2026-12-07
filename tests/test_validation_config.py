@@ -54,7 +54,7 @@ def test_config_roundtrip_and_tolerant_load(tmp_path):
 def test_corrupt_config_falls_back(tmp_path):
     p = tmp_path / "config.json"
     p.write_text("{not json")
-    assert AppConfig.load(p).stream.bitrate_mbps == 30
+    assert AppConfig.load(p).stream.bitrate_mbps == 40  # v1.84 default
 
 
 def test_chiaki_ng_decoder_choices_mean_hardware_for_psrelays_engine(tmp_path):

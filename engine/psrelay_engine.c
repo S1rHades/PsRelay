@@ -102,7 +102,7 @@ typedef struct {
 	bool hide_broken; // keep the last good picture after an unrecoverable frame
 	int menu_hold_ms; // hold Options this long: PSRelay's Control Center (0 = off)
 	// Smart frame recovery: 0 off (show every frame), 1 smart (hold the last
-	// good picture up to 250 ms), 2 strong (up to 500 ms, and the console is
+	// good picture up to 100 ms), 2 strong (up to 250 ms, and the console is
 	// told more of the real packet loss so it lowers its bitrate sooner).
 	int recovery;
 	bool present_immediate; // latency: present at once (may tear) instead of mailbox
@@ -317,7 +317,7 @@ static double hold_since;
 // Smart frame recovery, one frame at a time. After a loss the frames that
 // refer to the missing picture decode with smears: keep the last good picture
 // while frames are damaged and show the first clean one at once. The cap
-// (1/4 s, 1/2 s on Strong) stops a long freeze: past it, damaged frames show
+// (HOLD_CAP_SMART, HOLD_CAP_STRONG on Strong) stops a long freeze: past it, damaged frames show
 // until a clean frame or keyframe (v1.55: before, each damaged frame after the
 // cap started a fresh hold, a ~4 fps slideshow while damage lasted).
 // A keyframe is asked for once damage clearly lasts: after the round trip +
@@ -341,9 +341,26 @@ static double hold_since;
 // v1.71 asked for 61 keyframes in 9.5 minutes, often several within a few
 // seconds at only 1-5% loss: on a ~12 Mbps link each keyframe's burst made
 // the picture choppier. PXPlay asks about every 3-4 s.
+// v1.84: the hold is ~3 frames (HOLD_CAP_SMART 100 ms, Strong 250 ms; were
+// 250 and 500), and the first keyframe ask comes once damage has outlasted
+// the round trip + 150 ms, or 700 ms in while packets are still being lost
+// (was 1 s). 7 Dec 19:28-19:55 (v1.81, PSN, ~15% ping loss): 181 lost
+// packets froze 765 frames (~25 s) on the last good picture and asked for
+// only 3 keyframes, while PXPlay on the same line shows the damaged frames
+// instead. A short smear the PS5 heals by re-referencing is over
+// within about a round trip, so asking after it doesn't spend a keyframe on
+// it. The replay (scripts/loss_replay.py) found the short hold is most of the
+// gain: asking with no wait mid-loss lost the keyframe in the burst and, on a
+// PS5 that ignores corrupt-frame reports, doubled the damaged time; 700 ms
+// cost little there and still asks sooner. Retries stay 2.5 s, then 3 s
+// apart (61 asks in 9.5 min, 6 Dec, made the picture choppier).
+#define HOLD_CAP_SMART 100.0      // ms the last good picture may stay up (Smart)
+#define HOLD_CAP_STRONG 250.0     // ...on Strong
+#define HOLD_IDR_AFTER_RTT 150.0  // first ask: damage has lasted the round trip + this
+#define HOLD_IDR_LOSING 700.0     // ...and at least this long while packets are still being lost
 #define HOLD_IDR_FIRST_GAP 2500.0 // ms between asks: the first retry...
 #define HOLD_IDR_MAX_GAP 3000.0   // ...grows 1.5x per unanswered ask up to this
-#define HOLD_IDR_MID_LOSS 1000.0  // mid-loss, damage must last this long before the first ask
+#define HOLD_IDR_MID_LOSS 1000.0  // on-and-off damage: a stretch this long with half its frames damaged asks
 #define HOLD_TROUBLE_GAP 1000.0   // clean this long (no damage, no loss) ends a stretch of damage
 typedef struct
 {
@@ -396,9 +413,9 @@ static bool hold_decide(FrameHold *h, bool damaged, bool keyframe, double arriva
 	if(!h->holding && !h->cap_spent)
 		return false;
 	double held = arrival - h->since;
-	double ask_after = rtt + 250.0 < cap - frame_ms ? rtt + 250.0 : cap - frame_ms;
-	if(losing && ask_after < HOLD_IDR_MID_LOSS)
-		ask_after = HOLD_IDR_MID_LOSS;
+	double ask_after = rtt + HOLD_IDR_AFTER_RTT;
+	if(losing && ask_after < HOLD_IDR_LOSING)
+		ask_after = HOLD_IDR_LOSING;
 	// a stretch of on-and-off damage that has lasted the mid-loss wait asks
 	// too, when at least half its frames were damaged (short smears the PS5
 	// heals by re-referencing don't need a keyframe's burst of data; v1.71
@@ -2025,6 +2042,23 @@ static bool fsr_enlarges(int src_w, int src_h, int dst_w, int dst_h)
 	return src_w > 0 && src_h > 0 && (dst_w > src_w || dst_h > src_h);
 }
 
+// v1.84: Picture fit draws the picture 1:1, centred with black around it,
+// when the window is only a little larger than the picture (less than
+// FIT_ONE_TO_ONE_BELOW times in both directions). Enlarging 1080p by 7-25%
+// has to resample every pixel, which softens the picture more than the few
+// extra pixels add, and costs GPU time: 7 Dec, 1080p enlarged 1.11x on a
+// 1920x1200 Radeon 820M laptop took present time from 8 to 18 ms and looked
+// softer than PXPlay. A 2K or 4K screen (1.33x, 2x) is still upscaled.
+#define FIT_ONE_TO_ONE_BELOW 1.25
+static bool fit_one_to_one(int src_w, int src_h, int dst_w, int dst_h)
+{
+	if(src_w <= 0 || src_h <= 0 || dst_w < src_w || dst_h < src_h)
+		return false; // nothing yet, or the window is smaller: fitted (shrunk)
+	if(dst_w == src_w && dst_h == src_h)
+		return false; // already 1:1
+	return (double)dst_w / src_w < FIT_ONE_TO_ONE_BELOW && (double)dst_h / src_h < FIT_ONE_TO_ONE_BELOW;
+}
+
 static bool render_picture(const struct pl_frame *img, struct pl_frame *target)
 {
 	if(up_cap < 0)
@@ -2815,7 +2849,25 @@ static bool present(AVFrame *f)
 	// window when Picture fit is Stretch (like PXPlay: 16:9 on a 16:10 screen
 	// is stretched about 11% taller).
 	if(!cfg.stretch)
-		pl_rect2df_aspect_copy(&target.crop, &img.crop, 0.0f);
+	{
+		int src_w = (int)lroundf(fabsf(pl_rect_w(img.crop))), src_h = (int)lroundf(fabsf(pl_rect_h(img.crop)));
+		int win_w = (int)lroundf(fabsf(pl_rect_w(target.crop))), win_h = (int)lroundf(fabsf(pl_rect_h(target.crop)));
+		if(fit_one_to_one(src_w, src_h, win_w, win_h))
+		{
+			// 1:1, centred on whole pixels (v1.84, see fit_one_to_one)
+			float x0 = target.crop.x0 + (float)((win_w - src_w) / 2), y0 = target.crop.y0 + (float)((win_h - src_h) / 2);
+			target.crop = (pl_rect2df){ x0, y0, x0 + src_w, y0 + src_h };
+			static int logged_w, logged_h;
+			if(logged_w != win_w || logged_h != win_h)
+			{
+				fprintf(stderr, "[psrelay] picture %dx%d in a %dx%d window: shown 1:1 with a black border (less than %.2fx larger)\n",
+						src_w, src_h, win_w, win_h, FIT_ONE_TO_ONE_BELOW);
+				logged_w = win_w; logged_h = win_h;
+			}
+		}
+		else
+			pl_rect2df_aspect_copy(&target.crop, &img.crop, 0.0f);
+	}
 	// The performance strip (top-left corner) and the Control Center hint
 	// (bottom centre), blended into the picture; not while the menu is up.
 	struct pl_overlay_part ov_parts[4];
@@ -3265,7 +3317,7 @@ static DWORD WINAPI render_thread(LPVOID arg)
 		// Smart frame recovery (v1.41: judged frame by frame; see hold_decide).
 		static FrameHold fhold; // (also judges a newer frame taken while pacing, below)
 		double hold_rtt = live_rtt_ms();
-		double hold_cap = cfg.recovery >= 2 ? 500.0 : 250.0;
+		double hold_cap = cfg.recovery >= 2 ? HOLD_CAP_STRONG : HOLD_CAP_SMART;
 		if(cfg.hide_broken)
 		{
 			if(hold_broken) // a loss seen on another thread (network, decode queue)
