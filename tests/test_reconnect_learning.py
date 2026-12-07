@@ -90,8 +90,8 @@ def test_psn_reconnect_attempts_after_a_drop_back_off_and_get_their_own_allowanc
         wd.tick()
     assert wd.status.state == State.STREAMING, wd.status.history
     gaps = [b - a for a, b in zip(launched, launched[1:])]
-    # each failed attempt (20 s) waits 15, then 30, then 45 s; the fourth try plays
-    assert gaps[2] == 20 + 15 and gaps[3] == 20 + 30 and gaps[4] == 20 + 45, gaps
+    # each failed attempt (20 s) waits 10, then 20, then 20 s (v1.76); the fourth try plays
+    assert gaps[2] == 20 + 10 and gaps[3] == 20 + 20 and gaps[4] == 20 + 20, gaps
 
 
 def test_summary_names_the_freezes_before_the_last_failure():

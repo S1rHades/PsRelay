@@ -601,14 +601,28 @@ static atomic_bool internal_close;
 // before the old PSN session was deleted, and at 15:15 PSN refused the next
 // session's hole-punch accept with HTTP 403.
 static atomic_bool psn_session_used;
+// v1.76: once the PSN session is deleted, nothing left matters to the next
+// connect, so the reaper is told to exit 1 s later. 7 Dec: every engine sat
+// out the full 9 s after its QUIT, adding 10 s to each reconnect attempt.
+static atomic_llong reaper_deadline_ms; // GetTickCount64() at which to exit; 0 = not armed
+static void reaper_hurry(int ms)
+{
+	long long when = (long long)GetTickCount64() + ms;
+	long long cur = atomic_load(&reaper_deadline_ms);
+	while(cur == 0 || when < cur)
+		if(atomic_compare_exchange_weak(&reaper_deadline_ms, &cur, when))
+			break;
+}
 static DWORD WINAPI reaper_thread(LPVOID arg)
 {
 	(void)arg;
 	// By now the PS5 has been told (Disconnect is sent first); what's left
 	// is library cleanup, which can hang on the PSN connection.
 	int wait_ms = psn_session_used ? 9000 : 4000;
-	Sleep(wait_ms);
-	fprintf(stderr, "[psrelay] shutdown took more than %d s: exiting anyway\n", wait_ms / 1000);
+	reaper_hurry(wait_ms);
+	while((long long)GetTickCount64() < atomic_load(&reaper_deadline_ms))
+		Sleep(50);
+	fprintf(stderr, "[psrelay] shutdown: exiting without the rest of the cleanup (limit %d s, 1 s after the PSN session was deleted)\n", wait_ms / 1000);
 	fflush(stdout);
 	fflush(stderr);
 	ExitProcess((UINT)exit_code);
@@ -5979,6 +5993,7 @@ int main(int argc, char **argv)
 		session.holepunch_session = NULL;
 		holepunch = NULL;
 		fprintf(stderr, "[psrelay] PSN session deleted in %.0f ms\n", now_ms() - t0);
+		reaper_hurry(1000); // v1.76: the rest is only freeing memory
 	}
 	WakeAllConditionVariable(&dq_cond);
 	if(WaitForSingleObject(dt, 3000) == WAIT_TIMEOUT || WaitForSingleObject(rt, 3000) == WAIT_TIMEOUT)

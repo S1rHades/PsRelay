@@ -78,7 +78,15 @@ class Watchdog:
     # stream ended. Back-to-back PSN sessions seem to leave the PS5 unable to
     # answer for a while.
     CONNECT_RETRIES = 3  # failed reconnect attempts in a row after a drop, at least
-    PSN_CONNECT_RETRY_S = 15.0  # through PSN: wait 15, 30, 45 s after each one
+    # v1.76: through PSN, 10 then 20 s (it was 15, 30, 45 s), and at least 5
+    # failed attempts before giving up, also for a connect PSRelay restarted
+    # itself (a settings change). 7 Dec: about 40% of PSN connects got
+    # through, and a bitrate change at 01:55 ended a 77-minute stream after 2
+    # failed retries. The long waits were for stale PSN sessions, which the
+    # engine deletes since v1.72. (5 retries: 6 tries in all.)
+    PSN_CONNECT_RETRY_S = 10.0
+    PSN_CONNECT_RETRY_MAX_S = 20.0
+    PSN_CONNECT_ATTEMPTS = 5
     # v1.72: through PSN the engine keeps the session through up to 20 s of
     # silence (6 Dec: the route to the PS5 blacked out for 7-16 s about every
     # minute; a reconnect costs 15-65 s), so low traffic there only counts as
@@ -299,13 +307,15 @@ class Watchdog:
             fails = getattr(self, "_connect_fails", 0) + 1
             self._connect_fails = fails
             allowed = max(self.CONNECT_RETRIES, self.cfg.max_recoveries)
+            if self.min_retry_s > 0:
+                allowed = max(allowed, self.PSN_CONNECT_ATTEMPTS)
             if fails > allowed:
                 self._set(State.FAILED, f"{reason}. Gave up after {fails} tries to reconnect.")
                 return
             self.status.recoveries += 1
             delay = min(8.0, 2.0 ** (fails - 1))
             if self.min_retry_s > 0:
-                delay = max(delay, self.PSN_CONNECT_RETRY_S * fails)
+                delay = max(delay, min(self.PSN_CONNECT_RETRY_MAX_S, self.PSN_CONNECT_RETRY_S * fails))
             self._relaunch_at = now + delay
             self._set(State.RECOVERING, f"{reason}. Reconnecting in {delay:g}s")
             return
@@ -317,14 +327,17 @@ class Watchdog:
         # never had 3 inside the window and retried forever (2 Dec, v1.48).
         if getattr(self, "_ever_streamed", False):
             self._fault_times = [t for t in self._fault_times if now - t < self.cfg.recovery_window_s]
-        if len(self._fault_times) >= self.cfg.max_recoveries:
+        cap = self.cfg.max_recoveries
+        if self.min_retry_s > 0 and not from_stream and cap > 0:
+            cap = max(cap, self.PSN_CONNECT_ATTEMPTS)  # a PSN connect that hasn't played yet
+        if len(self._fault_times) >= cap:
             self._set(State.FAILED, f"{reason}. Gave up after {len(self._fault_times)} reconnects.")
             return
         self._fault_times.append(now)
         self.status.recoveries += 1
         # Through PSN each further try waits longer (4, 8, 12 s): tries 32 s
         # apart failed at registration and at the PS5's answer (5 Dec).
-        delay = max(self.min_retry_s * len(self._fault_times), min(8.0, 2 ** (len(self._fault_times) - 1)))
+        delay = max(min(12.0, self.min_retry_s * len(self._fault_times)), min(8.0, 2 ** (len(self._fault_times) - 1)))
         self._relaunch_at = now + delay
         self._set(State.RECOVERING, f"{reason}. Reconnecting in {delay:g}s")
 

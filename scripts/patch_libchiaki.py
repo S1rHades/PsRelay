@@ -1544,6 +1544,127 @@ def patch_latency(src: Path) -> None:
     print("libchiaki: each video frame's first packet is timed (latency breakdown)")
 
 
+# ---------------------------------------------------------------------------
+# PSN hole punch (v1.76), from the 7 Dec v1.74 stream: only 2 of 6 connects
+# got through. In every failed hole punch the PS5's own checks reached this
+# PC from its public address every 0.5 s and PSRelay answered them, but the
+# PS5 never answered PSRelay's checks, and libchiaki only accepts a route
+# when one of its own checks is answered: it gave up after 6 s ("PSN found
+# your PS5 but couldn't open a connection"). In the good ones the PS5
+# answered within 0.3 s.
+#  - A route the PS5's checks came in on, and that PSRelay answered, is used
+#    when PSRelay's own checks get no answer: after 2 of them over 1.5 s, or
+#    when the wait for answers ends. The PS5 sees its checks answered on it,
+#    the same proof libchiaki asks of its own.
+#  - The PS5's "0.0.0.0" candidate is skipped: sending to it fails (Windows
+#    error 10049) on every try.
+# ---------------------------------------------------------------------------
+HP_PS5_VARS_OLD = "    int retry_counter = 0;\n"
+HP_PS5_VARS_NEW = HP_PS5_VARS_OLD + (
+    "    /* PSRelay: the PS5's own checks that reached us and were answered */\n"
+    "    int psrelay_ps5_idx = -1;\n"
+    "    chiaki_socket_t psrelay_ps5_sock = CHIAKI_INVALID_SOCKET;\n"
+    "    unsigned psrelay_ps5_checks = 0;\n"
+    "    uint64_t psrelay_ps5_first = 0;\n")
+
+
+def _ps5_select(indent: str) -> str:
+    lines = [
+        "{",
+        "    selected_sock = psrelay_ps5_sock;",
+        "    selected_candidate = &candidates[psrelay_ps5_idx];",
+        "    CHIAKI_LOGW(session->log, \"PSRelay: no answer to our checks, but %u of the PS5's own checks came in from %s:%d and were answered: using that route\", psrelay_ps5_checks, selected_candidate->addr, selected_candidate->port);",
+        "    if (connect(selected_sock, (struct sockaddr *)&addrs[psrelay_ps5_idx], lens[psrelay_ps5_idx]) < 0)",
+        "    {",
+        "        CHIAKI_LOGE(session->log, \"check_candidates: Connecting socket failed for %s:%d with error \" CHIAKI_SOCKET_ERROR_FMT, selected_candidate->addr, selected_candidate->port, CHIAKI_SOCKET_ERROR_VALUE);",
+        "        err = CHIAKI_ERR_NETWORK;",
+        "        goto cleanup_sockets;",
+        "    }",
+        "    err = CHIAKI_ERR_SUCCESS;",
+        "    break;",
+        "}",
+    ]
+    return "".join(indent + l + "\n" for l in lines)
+
+
+HP_PS5_READY = "!received_response && psrelay_ps5_idx >= 0 && psrelay_ps5_checks >= 2 && chiaki_time_now_monotonic_ms() - psrelay_ps5_first >= 1500"
+HP_PS5_ANSWER_OLD = ("            err = send_responseto_ps(session, response_buf, &candidate_sock, candidate, (struct sockaddr *)&addrs[i], lens[i]);\n"
+                     "            if(err != CHIAKI_ERR_SUCCESS && candidate->type != CANDIDATE_TYPE_DERIVED)\n"
+                     "                goto cleanup_sockets;\n")
+HP_PS5_ANSWER_NEW = HP_PS5_ANSWER_OLD + (
+    "            if(err == CHIAKI_ERR_SUCCESS) /* PSRelay: a route the PS5's check proved */\n"
+    "            {\n"
+    "                if(psrelay_ps5_idx != i || psrelay_ps5_sock != candidate_sock)\n"
+    "                {\n"
+    "                    psrelay_ps5_idx = i;\n"
+    "                    psrelay_ps5_sock = candidate_sock;\n"
+    "                    psrelay_ps5_checks = 0;\n"
+    "                    psrelay_ps5_first = chiaki_time_now_monotonic_ms();\n"
+    "                }\n"
+    "                psrelay_ps5_checks++;\n"
+    "            }\n")
+HP_PS5_AFTER_OLD = "            continue;\n        }\n        if (msg_type != MSG_TYPE_RESP)"
+HP_PS5_AFTER_NEW = ("            if(" + HP_PS5_READY + ")\n" + _ps5_select("            ")
+                    + HP_PS5_AFTER_OLD)
+HP_PS5_TIMEOUT_OLD = ("            if (CHIAKI_SOCKET_IS_INVALID(selected_sock))\n            {\n"
+                      "                if(retry_counter < SELECT_CANDIDATE_TRIES && !received_response)")
+HP_PS5_TIMEOUT_NEW = ("            if (CHIAKI_SOCKET_IS_INVALID(selected_sock))\n            {\n"
+                      "                if(" + HP_PS5_READY + ")\n" + _ps5_select("                ")
+                      + "                if(retry_counter < SELECT_CANDIDATE_TRIES && !received_response)")
+HP_PS5_GIVEUP_OLD = '                CHIAKI_LOGE(session->log, "check_candidates: Waiting for candidate responses timed out");\n'
+HP_PS5_GIVEUP_NEW = ("                if(!received_response && psrelay_ps5_idx >= 0) /* PSRelay: the PS5's checks got through */\n"
+                     + _ps5_select("                ") + HP_PS5_GIVEUP_OLD)
+HP_ZERO_OLD = '        responses_received[i] = 0;\n\n        sprintf(service_remote, "%d", candidate->port);\n'
+HP_ZERO_NEW = ('        responses_received[i] = 0;\n'
+               '        if(strcmp(candidate->addr, "0.0.0.0") == 0 || strcmp(candidate->addr, "::") == 0 || candidate->port == 0)\n'
+               '        {\n'
+               '            /* PSRelay: not an address anything can be sent to (Windows: error 10049 on every try) */\n'
+               '            CHIAKI_LOGI(session->log, "check_candidates: skipping the unusable candidate %s:%d", candidate->addr, candidate->port);\n'
+               '            memset(&addrs[i], 0, sizeof(addrs[i]));\n'
+               '            lens[i] = 0;\n'
+               '            continue;\n'
+               '        }\n'
+               '        sprintf(service_remote, "%d", candidate->port);\n')
+HP_ZERO_RETRY_OLD = ("                        if(((struct sockaddr *)&addrs[i])->sa_family == AF_INET)\n"
+                     "                            sock = session->ipv4_sock;\n")
+HP_ZERO_RETRY_NEW = ("                        if(((struct sockaddr *)&addrs[i])->sa_family == AF_UNSPEC)\n"
+                     "                            continue; /* PSRelay: a skipped candidate */\n" + HP_ZERO_RETRY_OLD)
+
+# The data connection's hole punch failing ended the stream as "Unknown"
+# (libchiaki left no quit reason): it's told like the control connection's.
+SESSION_DATA_FAIL_OLD = ('\t\t\tCHIAKI_LOGE(session->log, "!! Failed to punch hole for data connection.");\n'
+                         '\t\t\tQUIT(quit_ctrl);')
+SESSION_DATA_FAIL_NEW = ('\t\t\tCHIAKI_LOGE(session->log, "!! Failed to punch hole for data connection.");\n'
+                         '\t\t\t/* PSRelay: a real reason, not "Unknown" (psrelay/core/report.py reads it) */\n'
+                         '\t\t\tsession->quit_reason = CHIAKI_QUIT_REASON_STREAM_CONNECTION_UNKNOWN;\n'
+                         '\t\t\tfree(session->quit_reason_str);\n'
+                         '\t\t\tsession->quit_reason_str = strdup("PSN found your PS5 but couldn\'t open a connection to it for the video. A router or firewall on one side is blocking it");\n'
+                         '\t\t\tQUIT(quit_ctrl);')
+
+
+def patch_psn_punch(src: Path) -> None:
+    hp = src / "lib" / "src" / "remote" / "holepunch.c"
+    if "psrelay_ps5_idx" in hp.read_text(encoding="utf-8"):
+        print("PSN hole punch already patched")
+        return
+    text = hp.read_text(encoding="utf-8")
+    pairs = ((HP_PS5_VARS_OLD, HP_PS5_VARS_NEW, "check_candidates variables"),
+             (HP_PS5_ANSWER_OLD, HP_PS5_ANSWER_NEW, "answer to the PS5's check"),
+             (HP_PS5_AFTER_OLD, HP_PS5_AFTER_NEW, "end of the PS5 check branch"),
+             (HP_PS5_TIMEOUT_OLD, HP_PS5_TIMEOUT_NEW, "candidate wait timeout"),
+             (HP_PS5_GIVEUP_OLD, HP_PS5_GIVEUP_NEW, "candidate wait give-up"),
+             (HP_ZERO_OLD, HP_ZERO_NEW, "candidate addresses"),
+             (HP_ZERO_RETRY_OLD, HP_ZERO_RETRY_NEW, "candidate resend"))
+    for old, _, what in pairs:
+        if text.count(old) != 1:
+            sys.exit(f"patch_libchiaki: {what} not found in holepunch.c")
+    for old, new, _ in pairs:
+        text = text.replace(old, new)
+    hp.write_text(text, encoding="utf-8")
+    _replace_once(src / "lib" / "src" / "session.c", SESSION_DATA_FAIL_OLD, SESSION_DATA_FAIL_NEW, "data hole punch failure")
+    print("libchiaki: hole punch uses a route the PS5's checks proved, skips 0.0.0.0; data punch failure has a reason")
+
+
 if __name__ == "__main__":
     patch_audio(Path(sys.argv[1]))
     patch_quality(Path(sys.argv[1]))
@@ -1567,4 +1688,5 @@ if __name__ == "__main__":
     patch_silence(Path(sys.argv[1]))
     patch_rudp(Path(sys.argv[1]))
     patch_psn_connect(Path(sys.argv[1]))  # after patch_session
+    patch_psn_punch(Path(sys.argv[1]))
     patch_latency(Path(sys.argv[1]))  # after patch_video (same file)

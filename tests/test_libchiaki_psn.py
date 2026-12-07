@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ORDER = ("patch_audio", "patch_quality", "patch_packetstats", "patch", "patch_session", "patch_takion",
          "patch_upnp", "patch_lost", "patch_decoder", "patch_video", "patch_net", "patch_rtt", "patch_psn_wait",
          "patch_android_psn", "patch_congestion", "patch_frames_seen", "patch_silence", "patch_rudp",
-         "patch_psn_connect")
+         "patch_psn_connect", "patch_psn_punch")
 
 
 def test_build_applies_the_psn_patches_after_patch_session():
@@ -54,6 +54,7 @@ def test_patches_apply_and_a_second_run_changes_nothing(patched, capsys):
     before = {f: (root / "lib" / f).read_text(encoding="utf-8") for f in files}
     m.patch_rudp(root)
     m.patch_psn_connect(root)
+    m.patch_psn_punch(root)
     assert {f: (root / "lib" / f).read_text(encoding="utf-8") for f in files} == before
 
 
@@ -129,3 +130,35 @@ def test_rudp_closing_ack_still_gives_up_after_3_s(patched, tmp_path):
     root, _, _ = patched
     err, _, ms = _rudp(root, tmp_path, 3)
     assert err != 0 and 2900 <= ms < 3600
+
+
+def test_hole_punch_uses_the_route_the_ps5_checks_proved(patched):
+    # 7 Dec (v1.74): in every failed punch the PS5's checks came in and were
+    # answered while ours got no answer; libchiaki gave up after 6 s.
+    root, _, _ = patched
+    hp = (root / "lib" / "src" / "remote" / "holepunch.c").read_text(encoding="utf-8")
+    cc = hp[hp.rindex("static ChiakiErrorCode check_candidates("):]
+    cc = cc[:cc.index("\n}\n")]
+    # recorded when the PS5's check is answered...
+    a = cc.index("psrelay_ps5_checks++;")
+    assert cc.index("send_responseto_ps(session, response_buf") < a
+    # ...and used after 2 checks over 1.5 s, at a timeout, and before giving up
+    assert cc.count("selected_candidate = &candidates[psrelay_ps5_idx];") == 3
+    assert "psrelay_ps5_checks >= 2 && chiaki_time_now_monotonic_ms() - psrelay_ps5_first >= 1500" in cc
+    give_up = cc.index('"check_candidates: Waiting for candidate responses timed out"')
+    assert cc.rindex("if(!received_response && psrelay_ps5_idx >= 0)", 0, give_up) > 0
+    # only while none of our own checks was answered: a real answer still wins
+    assert cc.count("!received_response && psrelay_ps5_idx >= 0") == 3
+    # 0.0.0.0 is never sent to
+    assert 'strcmp(candidate->addr, "0.0.0.0") == 0' in cc
+    assert "sa_family == AF_UNSPEC)\n                            continue;" in cc
+
+
+def test_a_failed_data_hole_punch_says_why(patched):
+    root, _, _ = patched
+    session = (root / "lib" / "src" / "session.c").read_text(encoding="utf-8")
+    a = session.index('"!! Failed to punch hole for data connection."')
+    block = session[a:session.index("QUIT(quit_ctrl);", a)]
+    assert "couldn't open a connection to it for the video" in block
+    # the report's "PSN couldn't connect you to your PS5" ending matches it
+    assert re.search(r"couldn't open a connection to it|blocking it", block)

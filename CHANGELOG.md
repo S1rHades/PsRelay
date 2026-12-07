@@ -1,5 +1,24 @@
 # Changelog
 
+## v1.76
+
+From the 7 Dec v1.74 stream: the stream itself held up for 77 minutes, but only 2 of 6 connects through PSN got through, and a bitrate change at 01:55 ended the stream when PSN couldn't reconnect. Windows and Android TV both.
+
+**The hole punch uses the route the PS5's own checks prove**
+- In every failed attempt the PS5's connection checks reached this PC from its public address, every 0.5 s, and PSRelay answered them. The PS5 never answered PSRelay's own checks, though, and libchiaki only accepts a route when one of its own checks is answered, so it gave up after 6 s ("PSN found your PS5 but couldn't open a connection"). In the attempts that worked, the PS5 answered within 0.3 s.
+- Now, when PSRelay's checks get no answer, the route the PS5's checks came in on (and that PSRelay answered) is used: after 2 of them over 1.5 s, or when the wait would otherwise end. The log says "using that route".
+- The PS5's "0.0.0.0" address is skipped. Sending to it failed (Windows error 10049) on every try.
+
+**More retries, sooner**
+- Through PSN, a connect that hasn't shown a picture yet now gets 5 retries before PSRelay gives up. That includes a connect PSRelay restarts itself after a settings change. It got 2 before.
+- After a failed reconnect through PSN, PSRelay waits 10 s and then 20 s (it was 15, 30 and 45 s).
+- The engine now exits 1 s after it has deleted its PSN session. Every attempt used to sit out the full 9 s limit after it ended, which added about 10 s to each retry.
+
+**A real reason when the video connection can't open**
+- When the data connection's hole punch failed, the stream ended as "Unknown". It now says PSN couldn't open the video connection, and the summary shows "PSN couldn't connect you to your PS5".
+
+**Not tried on real hardware.**
+
 ## v1.75
 
 Updates get through when the internet provider blocks some of GitHub's servers. Windows.
