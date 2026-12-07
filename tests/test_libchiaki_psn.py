@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ORDER = ("patch_audio", "patch_quality", "patch_packetstats", "patch", "patch_session", "patch_takion",
          "patch_upnp", "patch_lost", "patch_decoder", "patch_video", "patch_net", "patch_rtt", "patch_psn_wait",
          "patch_android_psn", "patch_congestion", "patch_frames_seen", "patch_silence", "patch_rudp",
-         "patch_psn_connect", "patch_psn_punch")
+         "patch_psn_connect", "patch_psn_punch", "patch_link_watch")
 
 
 def test_build_applies_the_psn_patches_after_patch_session():
@@ -81,7 +81,8 @@ def _compiles(root, rel, extra=()):
     return subprocess.run(["gcc", "-fsyntax-only", "-w", *inc, str(root / "lib" / rel)], capture_output=True, text=True)
 
 
-@pytest.mark.parametrize("rel", ["src/remote/rudp.c", "src/session.c", "src/ctrl.c", "src/remote/holepunch.c"])
+@pytest.mark.parametrize("rel", ["src/remote/rudp.c", "src/session.c", "src/ctrl.c", "src/remote/holepunch.c",
+                                 "src/takion.c", "src/takionsendbuffer.c", "src/remote/rudpsendbuffer.c"])
 def test_patched_files_compile(patched, rel):
     root, _, src = patched
     if rel.endswith("holepunch.c"):
@@ -142,13 +143,12 @@ def test_hole_punch_uses_the_route_the_ps5_checks_proved(patched):
     # recorded when the PS5's check is answered...
     a = cc.index("psrelay_ps5_checks++;")
     assert cc.index("send_responseto_ps(session, response_buf") < a
-    # ...and used after 2 checks over 1.5 s, at a timeout, and before giving up
-    assert cc.count("selected_candidate = &candidates[psrelay_ps5_idx];") == 3
-    assert "psrelay_ps5_checks >= 2 && chiaki_time_now_monotonic_ms() - psrelay_ps5_first >= 1500" in cc
+    # ...and used only when the wait for answers to ours ends with none (v1.77:
+    # taking it early didn't help a one-way outage, see patch_psn_punch)
+    assert cc.count("selected_candidate = &candidates[psrelay_ps5_idx];") == 1
     give_up = cc.index('"check_candidates: Waiting for candidate responses timed out"')
     assert cc.rindex("if(!received_response && psrelay_ps5_idx >= 0)", 0, give_up) > 0
-    # only while none of our own checks was answered: a real answer still wins
-    assert cc.count("!received_response && psrelay_ps5_idx >= 0") == 3
+    assert cc.count("!received_response && psrelay_ps5_idx >= 0") == 1
     # 0.0.0.0 is never sent to
     assert 'strcmp(candidate->addr, "0.0.0.0") == 0' in cc
     assert "sa_family == AF_UNSPEC)\n                            continue;" in cc
@@ -162,3 +162,41 @@ def test_a_failed_data_hole_punch_says_why(patched):
     assert "couldn't open a connection to it for the video" in block
     # the report's "PSN couldn't connect you to your PS5" ending matches it
     assert re.search(r"couldn't open a connection to it|blocking it", block)
+
+
+def test_hole_punch_waits_out_a_20_s_one_way_outage(patched):
+    # 7 Dec 02:06-02:15: this PC's packets didn't reach the PS5 for 10-20 s.
+    root, _, _ = patched
+    hp = (root / "lib" / "src" / "remote" / "holepunch.c").read_text(encoding="utf-8")
+    tries = int(re.search(r"#define SELECT_CANDIDATE_TRIES (\d+)", hp).group(1))
+    every = float(re.search(r"#define SELECT_CANDIDATE_TIMEOUT_SEC ([\d.]+)F", hp).group(1))
+    assert tries * every >= 20
+
+
+def test_a_ps5_close_after_our_side_went_dead_is_a_drop(patched):
+    root, _, _ = patched
+    lib = root / "lib" / "src"
+    sb = (lib / "takionsendbuffer.c").read_text(encoding="utf-8")
+    rsb = (lib / "remote" / "rudpsendbuffer.c").read_text(encoding="utf-8")
+    tk = (lib / "takion.c").read_text(encoding="utf-8")
+    ru = (lib / "remote" / "rudp.c").read_text(encoding="utf-8")
+    se = (lib / "session.c").read_text(encoding="utf-8")
+    assert "volatile long psrelay_link_resends_since_ack = 0;" in sb
+    # every resend counts, on the Takion and the Ctrl side
+    for text in (sb, rsb):
+        assert text.index("psrelay_link_resends_since_ack++;") > text.index("packet->tries++;")
+    # only a real ack from the PS5 resets it (not the send buffer's own drop path)
+    assert tk.index("psrelay_link_resends_since_ack = 0;") < tk.index("chiaki_takion_send_buffer_ack(&takion->send_buffer, cumulative_seq_num")
+    a = ru.index("CHIAKI_EXPORT ChiakiErrorCode chiaki_rudp_ack_packet(")
+    assert ru.index("psrelay_link_resends_since_ack = 0;", a) < ru.index("chiaki_rudp_send_buffer_ack(", a)
+    # fresh at each session start
+    assert se.index("psrelay_link_resends_since_ack = 0;") > se.index("psrelay_ctrl_login_ok = false; /* PSRelay */")
+    # the close: a drop (an error, so the app reconnects) only after a dead stretch
+    a = se.index('"Remote disconnected from StreamConnection"')
+    block = se[a:se.index("else if(err != CHIAKI_ERR_SUCCESS", a)]
+    dead = block.index("psrelay_unacked >= PSRELAY_LINK_DEAD_RESENDS && psrelay_quiet_ms >= PSRELAY_LINK_DEAD_MS")
+    assert block.index("CHIAKI_QUIT_REASON_STREAM_CONNECTION_REMOTE_DISCONNECTED", dead) < block.index("else", dead)
+    assert "The connection to your PS5 broke" in block
+    # a PS5 put to rest on a healthy link is still a shutdown
+    assert "CHIAKI_QUIT_REASON_STREAM_CONNECTION_REMOTE_SHUTDOWN" in block
+    assert "#define PSRELAY_LINK_DEAD_RESENDS 3" in se and "#define PSRELAY_LINK_DEAD_MS 2000" in se

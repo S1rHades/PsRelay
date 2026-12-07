@@ -1,5 +1,22 @@
 # Changelog
 
+## v1.77
+
+From the 7 Dec 02:06–02:15 logs: the drops were one-way. For 10–20 s nothing this PC sent reached the PS5, while the PS5's packets kept arriving. Windows and Android TV both.
+
+**A one-way drop mid-stream reconnects**
+- After such a stretch, the PS5 closed the stream with "Server shutting down". libchiaki treats that as the PS5 being put to rest, so PSRelay didn't reconnect and showed "Your PS5 ended the stream".
+- PSRelay now counts every resend and every ack from the PS5, on both the video and the control connection. If the PS5 closes the stream after 3 or more resends and at least 2 s with no ack, that counts as a dropped connection. PSRelay reconnects, and the summary says "The connection to your PS5 dropped" and how long nothing got through.
+- A PS5 that's put to rest while the connection is healthy still ends the stream as before.
+
+**The hole punch waits out a 20 s outage**
+- PSRelay now keeps checking a route for about 20 s before giving up. It was 6 s.
+- In a one-way outage the PS5 keeps checking because our answers don't reach it. Taking the PS5's route after 1.5 s, as v1.76 did, only moved the failure on to the next step, so v1.77 doesn't do that any more. That route is still used if the full 20 s pass with no answer to PSRelay's own checks.
+- The 0.0.0.0 skip from v1.76 stays.
+- Through PSN, the retries from v1.76 (5 tries, 10 s and then 20 s apart) come on top of this.
+
+**Not tried on real hardware.**
+
 ## v1.76
 
 From the 7 Dec v1.74 stream: the stream itself held up for 77 minutes, but only 2 of 6 connects through PSN got through, and a bitrate change at 01:55 ended the stream when PSN couldn't reconnect. Windows and Android TV both.
