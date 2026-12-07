@@ -1,5 +1,21 @@
 # Changelog
 
+## v1.85
+
+A correction to v1.83, found while checking what libchiaki really hands PSRelay's loss filter. Windows and Android TV both (shared libchiaki patch).
+
+**v1.83's capped-line rule now works on a real PS5**
+- libchiaki caps the loss it tells the PS5 at 5% (12% with Recovery on Strong), and it does that before PSRelay's filter sees the numbers. v1.83's rule needed 10% or more in every report, so on a real PS5 it could never fire. The replay fed the filter the uncapped loss, which is why CI passed.
+- The filter now also gets the loss libchiaki measured before its cap, and the bottleneck rule reads that. The upper bound is now 85% (it was 67%), because an 8 Mbps line under a 13 Mbps stream loses 50-70%.
+- Everything else still reads the capped loss, exactly as before, so nothing else changes on a real PS5.
+- The replay now caps the loss the same way libchiaki does, so it matches the real client. Two scenarios moved because of that: the bitrate held in long congestion is higher (17.7 vs 13.6 Mbps at the lowest), because the "15% or more" rule at half the bitrate was never reachable on a real PS5 either.
+
+**Tried and dropped: an early warning from the round trip**
+- The idea was to tell the PS5 about loss straight away once the round trip has grown by half (a router queue filling up), instead of waiting a second for it to last.
+- In the impairment matrix it made things worse. Route changes that lift the round trip for a few seconds (no congestion) cut the bitrate 2 to 4 times, and the 8 Mbps cap lost more frames and reconnected twice. So it isn't shipped. Under a cap, the slow recovery comes from keyframes too big for the router's queue, not from when loss is told.
+
+**Not tried on real hardware.**
+
 ## v1.84
 
 From the 7 Dec stream (19:28 to 19:55, through PSN, next to PXPlay on the same line). Picture quality first. Windows and Android TV both.

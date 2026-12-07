@@ -353,6 +353,7 @@ int main(int argc, char **argv)
 	bool hold_broken = false, want_idr = false;
 	double hold_since = 0, last_loss_ms = -1e9, last_idr_sent = -1e9;
 	double hold_cap = recovery >= 2 ? HOLD_CAP_STRONG : HOLD_CAP_SMART;
+	double loss_max = recovery >= 2 ? 0.12 : 0.05; // the engine's ci.packet_loss_max
 	int last_good = -1;
 	double last_arrival = 0;
 	PictureWatch pwatch = {0};
@@ -487,7 +488,11 @@ int main(int argc, char **argv)
 		// --- libchiaki's congestion reports, every 200 ms (real code)
 		while(next_report <= arrival)
 		{
-			uint64_t told = psrelay_report_loss((uint64_t)win_recv, (uint64_t)win_lost);
+			// libchiaki caps the loss it tells at packet_loss_max before PSRelay's
+			// filter sees it (5%, 12% on Strong: the engine's ci.packet_loss_max)
+			long win_total = win_recv + win_lost, capped = win_lost;
+			if(win_total > 0 && (double)win_lost / win_total > loss_max) capped = (long)(win_total * loss_max);
+			uint64_t told = psrelay_report_loss((uint64_t)(win_total - capped), (uint64_t)capped, (uint64_t)win_lost);
 			reports++;
 			if(win_lost * 100 > win_recv + win_lost)
 			{
