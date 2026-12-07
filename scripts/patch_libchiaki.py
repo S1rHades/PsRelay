@@ -954,6 +954,74 @@ static inline CURL *psrelay_curl_easy_init(void)
 """
 
 
+# Where curl's CA file is, for chiaki-ng's certificate-chain repair (v1.79).
+# Sony's push notification websocket leaves out its intermediate certificate:
+# on Windows, Schannel fetches it itself; on Android, chiaki-ng repairs the
+# chain (aia.c) from the CA file curl reports with CURLINFO_CAINFO. That is
+# only curl's built-in path: none since v1.78 (unreadable on the TV before),
+# so the repair had no trust store and the websocket failed every time
+# ("Push notification websocket failed to open", 7 Dec, v1.78 on the TV).
+# On Android it is now the file every handle really reads (PSRELAY_CA_FILE).
+CAINFO_H_NEW = """
+/* PSRelay v1.79: the CA file a curl handle reads. On Android that is
+   PSRELAY_CA_FILE (see below); CURLINFO_CAINFO is only curl's built-in default,
+   which there is none of. */
+#include <stdlib.h>
+static inline CURLcode psrelay_curl_cainfo(CURL *curl, const char **out)
+{
+#ifdef __ANDROID__
+	const char *ca = getenv("PSRELAY_CA_FILE");
+	if(ca && ca[0])
+	{
+		*out = ca;
+		return CURLE_OK;
+	}
+#endif
+	return curl_easy_getinfo(curl, CURLINFO_CAINFO, out);
+}
+"""
+CAINFO_USES = [
+    ("aia_openssl.c", "curl_easy_getinfo(connection, CURLINFO_CAINFO, &file)", "psrelay_curl_cainfo(connection, &file)"),
+    ("remote/holepunch.c", "curl_easy_getinfo(curl, CURLINFO_CAINFO, &ca_path)", "psrelay_curl_cainfo(curl, &ca_path)"),
+]
+# And the websocket's own reason goes on screen: the line the app shows is
+# the last error, "failed to open", which said nothing about why.
+WS_ERR_DECL_OLD = '#include "../aia.h"\n'
+WS_ERR_DECL_NEW = WS_ERR_DECL_OLD + "static char psrelay_ws_error[200]; /* PSRelay v1.79: why the websocket didn't open */\n"
+WS_ERR_CLEAR_OLD = "    char ws_url[128] = {0};\n"
+WS_ERR_CLEAR_NEW = "    psrelay_ws_error[0] = '\\0';\n" + WS_ERR_CLEAR_OLD
+WS_ERR_HTTP_OLD = """            CHIAKI_LOGE(session->log, "websocket_thread_func: Connecting to push notification WebSocket %s failed with HTTP code %ld", ws_url, http_code);"""
+WS_ERR_HTTP_NEW = WS_ERR_HTTP_OLD + """
+            snprintf(psrelay_ws_error, sizeof(psrelay_ws_error), "HTTP %ld", http_code);"""
+WS_ERR_CURL_OLD = """            CHIAKI_LOGE(session->log, "websocket_thread_func: Connecting to push notification WebSocket %s failed with CURL error %s", ws_url, curl_easy_strerror(res));"""
+WS_ERR_CURL_NEW = WS_ERR_CURL_OLD + """
+            long psrelay_verify = 0;
+            curl_easy_getinfo(curl, CURLINFO_SSL_VERIFYRESULT, &psrelay_verify);
+            snprintf(psrelay_ws_error, sizeof(psrelay_ws_error), "%s (curl %d, verify %ld)", curl_easy_strerror(res), (int)res, psrelay_verify);"""
+WS_ERR_MSG_OLD = """        CHIAKI_LOGE(session->log, "chiaki_holepunch_session_create: Push notification websocket failed to open");"""
+WS_ERR_MSG_NEW = """        CHIAKI_LOGE(session->log, "chiaki_holepunch_session_create: Push notification websocket failed to open: %s", psrelay_ws_error[0] ? psrelay_ws_error : "no reason logged");"""
+
+
+def patch_cainfo(src: Path) -> None:
+    h = src / "lib" / "src" / "aia.h"
+    if "psrelay_curl_cainfo" in h.read_text(encoding="utf-8"):
+        print("CA file lookup already patched")
+        return
+    _replace_once(h, CA_H_OLD, CA_H_OLD + CAINFO_H_NEW, "curl include")
+    for f, old, new in CAINFO_USES:
+        _replace_once(src / "lib" / "src" / f, old, new, "CURLINFO_CAINFO lookup")
+    hp = src / "lib" / "src" / "remote" / "holepunch.c"
+    _replace_once(hp, WS_ERR_DECL_OLD, WS_ERR_DECL_NEW, "aia include")
+    _replace_once(hp, WS_ERR_CLEAR_OLD, WS_ERR_CLEAR_NEW, "websocket url")
+    _replace_once(hp, WS_ERR_HTTP_OLD, WS_ERR_HTTP_NEW, "websocket HTTP error")
+    _replace_once(hp, WS_ERR_CURL_OLD, WS_ERR_CURL_NEW, "websocket curl error")
+    _replace_once(hp, WS_ERR_MSG_OLD, WS_ERR_MSG_NEW, "websocket failed to open")
+    for f in ("remote/holepunch.c", "aia.c", "aia_openssl.c"):
+        if "CURLINFO_CAINFO" in (src / "lib" / "src" / f).read_text(encoding="utf-8"):
+            sys.exit(f"patch_libchiaki: {f} still asks curl for CURLINFO_CAINFO")
+    print("libchiaki: chain repair reads the CA file curl really uses; the websocket's failure says why")
+
+
 def patch_android_ca(src: Path) -> None:
     h = src / "lib" / "src" / "aia.h"
     if "psrelay_curl_easy_init" in h.read_text(encoding="utf-8"):
@@ -1836,6 +1904,7 @@ if __name__ == "__main__":
     patch_psn_wait(Path(sys.argv[1]))
     patch_android_psn(Path(sys.argv[1]))
     patch_android_ca(Path(sys.argv[1]))
+    patch_cainfo(Path(sys.argv[1]))  # after patch_android_ca (same spot in aia.h)
     patch_congestion(Path(sys.argv[1]))
     patch_frames_seen(Path(sys.argv[1]))
     patch_silence(Path(sys.argv[1]))
