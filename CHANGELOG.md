@@ -1,6 +1,6 @@
 # Changelog
 
-## v1.82
+## v1.83
 
 A new CI check plays the stream through a matrix of bad networks, and it found one real gap: a bandwidth cap below the bitrate floor. Windows and Android TV both (the change is in the shared libchiaki patch).
 
@@ -16,6 +16,23 @@ A new CI check plays the stream through a matrix of bad networks, and it found o
 - What it shows but doesn't fix yet: under a cap, keyframes (about 5 normal frames) overflow a small router queue and get lost, so the picture can take 30 to 75 s to come back. Watching the round trip grow as the queue fills (the roadmap's "delay-based early warning") is the next step for that.
 
 **Not tried on real hardware.** The link, the PS5's bitrate control and its keyframe size are models.
+
+## v1.82
+
+From the laptop's engine logs, 29 Nov to 7 Dec (about 130 PSN connects). Windows and Android TV both.
+
+**A PS5 that isn't answering is asked again sooner**
+- When the PS5 answered a PSN connect, it joined the session within 18 s (two exceptions, at 32 and 40 s). When it didn't join, PSRelay sat out the full 50 s, four times on 6 and 7 Dec, and the next try, with a fresh session, worked every time.
+- Now the PS5 gets 20 s to join. If it doesn't, PSRelay says so and asks again with a fresh session, which gets the full 50 s in case the PS5 is waking from rest mode. Once the PS5 has joined, its connection data still gets the full wait, as before.
+- So a PS5 that isn't answering is asked again after about 20 s of waiting instead of 50 s.
+
+**Hole punch waits are 30 s**
+- Once the PS5 has answered, the hole punch's waits for its messages are back to 30 s (libchiaki's own value) from 50 s. On 7 Dec at 02:30 the PS5's last message never came and the try waited 52 s before giving up. 30 s still rides out the remote link's one-way blackouts (10 to 20 s).
+
+**The connection test before the stream is shorter**
+- It sends 6 pings instead of 10, each waiting up to 600 ms instead of 1 s. On 6 and 7 Dec the pings took 1.1 to 2.4 s of each 2 to 4 s test, with every answer back within about 205 ms. This saves about a second on every connect and reconnect.
+
+**Not tried on real hardware.** The new waits were checked against the logged connects, and the patched libchiaki compiles and passes its tests.
 
 ## v1.81
 

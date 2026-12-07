@@ -241,7 +241,7 @@ def test_timeline_samples_every_5_s(sim):
     assert all(b[3] >= a[3] for a, b in zip(tl, tl[1:]))  # loss reports only add up
 
 
-# ---- v1.82: network-impairment matrix (random loss, jitter, RTT spikes, caps)
+# ---- v1.83: network-impairment matrix (random loss, jitter, RTT spikes, caps)
 
 @pytest.mark.parametrize("label,args,limits", lr.MATRIX, ids=[m[0] for m in lr.MATRIX])
 def test_impairment_matrix_stays_within_its_limits(sim, label, args, limits):
@@ -268,7 +268,7 @@ def test_impairments_are_off_unless_asked(sim):
 
 def test_a_cap_below_the_floor_lets_the_bitrate_follow_it(sim):
     # A 10 Mbps bottleneck under a 38.8 Mbps stream: the 30% floor (11.6) is
-    # above what the line carries, so before v1.82 the PS5 was held at ~12.6
+    # above what the line carries, so before v1.83 the PS5 was held at ~12.6
     # Mbps and every frame failed until a reconnect (7,600-10,800 frames lost,
     # two reconnects). Loss of 10-67% in every report for 5 s now gets through.
     for r in runs(sim, "scenario=clean", "duration=300", "cap=10", "capat=60", "autobitrate=1"):

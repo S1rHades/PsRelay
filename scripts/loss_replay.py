@@ -11,7 +11,7 @@ fixed seeds and prints a table (Markdown with --markdown).
   python scripts/loss_replay.py --log stream.log # replay a real stream log's
                                                  # loss and RTT (STATS lines)
 
-v1.82 adds a network-impairment matrix (MATRIX): random loss, jitter, round
+v1.83 adds a network-impairment matrix (MATRIX): random loss, jitter, round
 trip spikes and a bandwidth cap that starts mid-stream, each with limits that
 CI fails on (tests/test_loss_replay.py), so a change to the recovery or the
 loss reports that makes any of them worse is caught before a release.
@@ -60,10 +60,10 @@ RUNS = [
 ]
 SEEDS = [1, 2, 3, 4, 5]
 
-# The network-impairment matrix (v1.82). Each row: label, sim arguments, and
+# The network-impairment matrix (v1.83). Each row: label, sim arguments, and
 # limits over every seed: {"max": {measure: highest allowed}, "min": {...}}.
 # "floor" in a min is 30% of the asked bitrate (the hard floor). Limits sit
-# 25-50% above what v1.82 measures, so they catch a real regression, not
+# 25-50% above what v1.83 measures, so they catch a real regression, not
 # noise. The cap rows start the cap a minute in (a download on the same line)
 # and model the app's Auto bitrate on the reconnect (autobitrate=1).
 FLOOR = "floor"
