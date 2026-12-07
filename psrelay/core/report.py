@@ -74,6 +74,12 @@ REASONS: list[tuple[str, str, str, str, str]] = [
      "PSRelay's engine can't enter the PIN yet.", "Turn off the PIN on the PS5, or use chiaki-ng (Settings → Streaming → Streaming engine)."),
     (r"vulkan isn't available", "error", "Your graphics driver doesn't support Vulkan",
      "", "Update the graphics driver, or switch Settings → Streaming → Streaming engine to chiaki-ng."),
+    # v1.86: libchiaki quit with no reason ("Unknown") when the PS5 never
+    # confirmed the switch to the stream (7 Dec, the internet losing 6-11%).
+    (r"didn't confirm the start of the stream|couldn't send the start of the stream|failed while the stream was starting|^unknown$",
+     "network", "The connection failed while the stream was starting",
+     "Messages between this PC and your PS5 got lost while the stream was being set up.",
+     "PSRelay retries by itself. If it keeps happening, your internet connection may be losing packets: restart the router, or try a cable or another network."),
     (r"stream stalled", "network", "The connection stopped delivering video",
      "No video arrived for a few seconds. That's usually Wi-Fi interference or a busy network.", "Use 5 GHz Wi-Fi or a cable, or lower the bitrate (Settings → Streaming)."),
     (r"no video arrived", "network", "The console didn't start sending video",

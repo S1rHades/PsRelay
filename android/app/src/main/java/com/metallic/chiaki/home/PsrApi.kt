@@ -608,10 +608,42 @@ class PsrApi(private val home: HomeActivity)
 		connecting = true
 		retryNow = false
 		val index = sessIndex
+		// v1.86, as on Windows (watchdog.py, core/linecheck.py): is this TV's own
+		// internet losing packets? Checked during the wait; from the 2nd
+		// reconnect on the try waits for the answer, and while the line is
+		// lossy the user is told and the waits grow (15, 30, 60 s).
+		fun startCheck() = java.util.concurrent.FutureTask { LineCheck.measure() }.also { Thread(it, "psrelay-linecheck").start() }
+		val firstCheck = if(sessActive && lastDrop) startCheck() else null
+		val tries = attempt
 		Thread({
 			val end = android.os.SystemClock.elapsedRealtime() + delayMs
 			while(android.os.SystemClock.elapsedRealtime() < end && !cancelled && !retryNow)
 				Thread.sleep(100)
+			var pending = firstCheck
+			var lineWaits = 0
+			while(pending != null && !cancelled && !retryNow)
+			{
+				val pct = try
+				{
+					if(tries >= 2 || lineWaits > 0) pending.get(10, java.util.concurrent.TimeUnit.SECONDS)
+					else if(pending.isDone) pending.get() else null
+				}
+				catch(e: Exception) { null }
+				if(!LineCheck.lossy(pct))
+					break
+				val wait = LineCheck.WAITS_MS[minOf(lineWaits, LineCheck.WAITS_MS.size - 1)]
+				lineWaits++
+				Log.i(TAG, "Internet check: $pct% of queries to public DNS unanswered: waiting ${wait / 1000} s before reconnecting")
+				watchdog("recovering", LineCheck.message(pct!!, wait), tries, wait / 1000.0, manual = false)
+				val until = android.os.SystemClock.elapsedRealtime() + wait
+				pending = null
+				while(android.os.SystemClock.elapsedRealtime() < until && !cancelled && !retryNow)
+				{
+					if(pending == null && android.os.SystemClock.elapsedRealtime() >= until - 7000)
+						pending = startCheck() // checked again just before the next try
+					Thread.sleep(100)
+				}
+			}
 			val console = synchronized(lock) { if(index in 0 until consoles.length()) JSONObject(consoles.getJSONObject(index).toString()) else null }
 			if(cancelled || console == null)
 			{

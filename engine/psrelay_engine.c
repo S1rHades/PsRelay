@@ -5006,7 +5006,10 @@ static void event_cb(ChiakiEvent *e, void *user)
 				engine_quit(0, "You closed the stream");
 			else
 				engine_quit(chiaki_quit_reason_is_error(e->quit.reason) ? 2 : 0,
-						e->quit.reason_str ? e->quit.reason_str : chiaki_quit_reason_string(e->quit.reason));
+						e->quit.reason_str ? e->quit.reason_str
+						// v1.86: libchiaki's quits with no reason said "Unknown"
+						: e->quit.reason == CHIAKI_QUIT_REASON_NONE ? "The connection to the PS5 failed while the stream was starting"
+						: chiaki_quit_reason_string(e->quit.reason));
 			break;
 		case CHIAKI_EVENT_LOGIN_PIN_REQUEST:
 			engine_quit(2, "This console asks for a login PIN, which PSRelay's engine doesn't support yet");

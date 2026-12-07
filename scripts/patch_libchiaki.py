@@ -2032,6 +2032,36 @@ def patch_psn_answer(src: Path) -> None:
     print("libchiaki: PSN start gives up when the PS5 hasn't joined in the asked time; hole punch waits 30 s")
 
 
+# v1.86: a reconnect whose switch-to-stream message the PS5 never acknowledged
+# quit with no reason at all, so PSRelay said "Unknown" (7 Dec 20:00-20:15,
+# the user's internet losing 6-11% of its packets). It now says what failed,
+# and both apps show that (Windows maps it in core/report.py; Android TV shows
+# libchiaki's text as it is). Also the other silent quits before the stream
+# connection: its own reason instead of "Unknown".
+SWITCH_ACK_OLD = """			CHIAKI_LOGE(session->log, "Failed to receive switch to stream connection ack!");
+			QUIT(quit_ctrl);"""
+SWITCH_ACK_NEW = """			CHIAKI_LOGE(session->log, "Failed to receive switch to stream connection ack!");
+			if(!session->quit_reason_str) /* PSRelay: say what failed (was "Unknown") */
+				session->quit_reason_str = strdup("The PS5 didn't confirm the start of the stream: packets were lost on the way");
+			QUIT(quit_ctrl);"""
+SWITCH_SEND_OLD = """			CHIAKI_LOGE(session->log, "Failed to send switch to stream connection message");
+			QUIT(quit_ctrl);"""
+SWITCH_SEND_NEW = """			CHIAKI_LOGE(session->log, "Failed to send switch to stream connection message");
+			if(!session->quit_reason_str) /* PSRelay */
+				session->quit_reason_str = strdup("Couldn't send the start of the stream to the PS5: the connection failed");
+			QUIT(quit_ctrl);"""
+
+
+def patch_quit_reasons(src: Path) -> None:
+    p = src / "lib" / "src" / "session.c"
+    if "didn't confirm the start of the stream" in p.read_text(encoding="utf-8"):
+        print("quit reasons already patched")
+        return
+    _replace_once(p, SWITCH_ACK_OLD, SWITCH_ACK_NEW, "switch-to-stream ack wait")
+    _replace_once(p, SWITCH_SEND_OLD, SWITCH_SEND_NEW, "switch-to-stream send")
+    print("libchiaki: a missing switch-to-stream ack says so instead of \"Unknown\"")
+
+
 if __name__ == "__main__":
     patch_audio(Path(sys.argv[1]))
     patch_quality(Path(sys.argv[1]))
@@ -2064,3 +2094,4 @@ if __name__ == "__main__":
     patch_link_watch(Path(sys.argv[1]))  # after patch_psn_connect (session start)
     patch_latency(Path(sys.argv[1]))  # after patch_video (same file)
     patch_psn_answer(Path(sys.argv[1]))
+    patch_quit_reasons(Path(sys.argv[1]))

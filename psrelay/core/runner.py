@@ -19,7 +19,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
-from . import chiaki
+from . import chiaki, linecheck
 from .config import OVERLAY_MODES, AppConfig, Console, app_dir
 from .probes import AdapterTraffic, ProcessProbe, psutil
 from .watchdog import State, Status, Watchdog
@@ -682,6 +682,7 @@ class StreamSession:
             kill=kill_tree,
             on_change=self._on_watchdog,
             video_signal_only=self.mode == "away" or not self.console.host,
+            line_check=linecheck.measure,  # v1.86: is this PC's internet losing packets?
         )
         if self.mode == "away":
             # The PS5 needs a few seconds to close a PSN session; a new one asked
