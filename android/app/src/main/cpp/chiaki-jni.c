@@ -18,6 +18,9 @@
 // chiaki-ng's certificate-chain repair (lib/src, not a public header; the APK
 // is built inside the chiaki-ng checkout, see scripts/build_android.sh)
 #include "../../../../../lib/src/aia.h"
+#ifndef curl_easy_init
+#error "aia.h must set the CA file for every curl handle (patch_android_ca, v1.78)"
+#endif
 #include <chiaki/session.h>
 #include <chiaki/discoveryservice.h>
 #include <chiaki/regist.h>
@@ -533,8 +536,10 @@ static bool psrelay_cert_failure(CURLcode res)
 // a root in curl's bundle, appended to that bundle. True if anything was added.
 static bool psrelay_repair_chain(const char *host, CURL *failed)
 {
-	const char *bundle = NULL;
-	if(curl_easy_getinfo(failed, CURLINFO_CAINFO, &bundle) != CURLE_OK || !bundle)
+	// v1.78: the file every curl handle reads (aia.h). CURLINFO_CAINFO is only
+	// curl's built-in default, and there is none any more.
+	const char *bundle = getenv("PSRELAY_CA_FILE");
+	if(!bundle || !bundle[0])
 	{
 		CHIAKI_LOGE(&global_log, "PSRelay TLS: curl has no CA bundle path, can't repair %s", host);
 		return false;
@@ -586,21 +591,41 @@ JNIEXPORT jstring JNICALL JNI_FCN(psrelayTlsCheck)(JNIEnv *env, jobject obj)
 		CURLcode res = psrelay_tls_try(host, &curl, &code, detail, sizeof(detail));
 		if(i == 0)
 		{
-			// v1.78: curl must read the file CaBundle wrote, not a built-in
-			// path (CI's start-up test fails if it doesn't).
-			const char *ca = getenv("PSRELAY_CA_FILE");
-			const char *curl_ca = NULL;
-			if(curl)
-				curl_easy_getinfo(curl, CURLINFO_CAINFO, &curl_ca);
+			// v1.78: curl must read the file CaBundle wrote, through aia.h's
+			// curl_easy_init, not a built-in path (CI's start-up test fails if
+			// it doesn't). curl can't say which file a handle reads, so one
+			// handle is made while PSRELAY_CA_FILE names a file that doesn't
+			// exist: only a handle that really reads it fails with curl 77.
 			char status[300];
 			bool ca_ok = psrelay_ca_status(status, sizeof(status));
-			if(!ca_ok || !curl_ca || strcmp(curl_ca, ca) != 0)
+			CURLcode probe = CURLE_OK;
+			if(ca_ok)
+			{
+				const char *ca = getenv("PSRELAY_CA_FILE");
+				char real[512], missing[560];
+				snprintf(real, sizeof(real), "%s", ca);
+				snprintf(missing, sizeof(missing), "%s.missing", real);
+				setenv("PSRELAY_CA_FILE", missing, 1);
+				CURL *p = curl_easy_init();
+				setenv("PSRELAY_CA_FILE", real, 1);
+				if(p)
+				{
+					char purl[256];
+					snprintf(purl, sizeof(purl), "https://%s/", host);
+					curl_easy_setopt(p, CURLOPT_URL, purl);
+					curl_easy_setopt(p, CURLOPT_NOBODY, 1L);
+					curl_easy_setopt(p, CURLOPT_TIMEOUT, 15L);
+					probe = curl_easy_perform(p);
+					curl_easy_cleanup(p);
+				}
+			}
+			if(!ca_ok || probe != CURLE_SSL_CACERT_BADFILE)
 			{
 				all_ok = false;
-				snprintf(ca_note, sizeof(ca_note), "curl's CA file is %s, expected %s; ", curl_ca ? curl_ca : "(none)", status);
+				snprintf(ca_note, sizeof(ca_note), "curl doesn't read the CA file it's given (%s, probe curl %d); ", status, (int)probe);
 			}
 			else
-				snprintf(ca_note, sizeof(ca_note), "%s; ", status);
+				snprintf(ca_note, sizeof(ca_note), "%s, read by curl; ", status);
 		}
 		bool repaired = false;
 		if(psrelay_cert_failure(res) && curl)

@@ -409,6 +409,9 @@ def test_curl_ca_file_is_the_one_cabundle_wrote_not_a_built_in_path():
     # CI's emulator: the TLS check fails unless curl's CA file is that file,
     # and a certificate failure on screen names the file.
     i = jni.index("JNI_FCN(psrelayTlsCheck)")
-    assert "CURLINFO_CAINFO, &curl_ca" in jni[i:i + 3000] and "strcmp(curl_ca, ca)" in jni[i:i + 3000]
+    assert "probe != CURLE_SSL_CACERT_BADFILE" in jni[i:i + 4000]
+    assert "#ifndef curl_easy_init\n#error" in jni
+    # CURLINFO_CAINFO is curl's built-in default (none now), not a handle's file.
+    assert "curl_easy_getinfo(failed, CURLINFO_CAINFO" not in jni and "&curl_ca" not in jni
     assert "psrelay_ca_status(status, sizeof(status));" in jni[jni.index("psrelay_last_error(detail"):]
     assert "CA certificates for PSN: .* in /data/" in read(ROOT / "scripts" / "android_smoketest.sh")
