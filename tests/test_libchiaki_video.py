@@ -468,7 +468,7 @@ def test_only_lasting_loss_is_reported_to_the_ps5(patched, tmp_path):
     assert c.index("lost = psrelay_report_loss(received, lost, psrelay_measured);") < c.index("packet.lost = (uint16_t)lost;")
     assert "psrelay_lossy_windows = 0; /* PSRelay */" in c and "psrelay_loss_held = 0;" in c
     assert "psrelay_loss_reported = 0;" in c
-    # v1.84: the bottleneck rule reads the loss measured before libchiaki's
+    # v1.85: the bottleneck rule reads the loss measured before libchiaki's
     # packet_loss_max clamp (which runs first and caps what's told at 5%).
     assert c.index("lost = total * control->packet_loss_max;") < c.index("uint64_t psrelay_measured = (uint64_t)(control->packet_loss")
     assert "psrelay_lossy_run = 0;" in c

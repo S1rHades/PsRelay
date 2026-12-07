@@ -1,6 +1,6 @@
 # Changelog
 
-## v1.84
+## v1.85
 
 A correction to v1.83, found while checking what libchiaki really hands PSRelay's loss filter. Windows and Android TV both (shared libchiaki patch).
 
@@ -15,6 +15,29 @@ A correction to v1.83, found while checking what libchiaki really hands PSRelay'
 - In the impairment matrix it made things worse. Route changes that lift the round trip for a few seconds (no congestion) cut the bitrate 2 to 4 times, and the 8 Mbps cap lost more frames and reconnected twice. So it isn't shipped. Under a cap, the slow recovery comes from keyframes too big for the router's queue, not from when loss is told.
 
 **Not tried on real hardware.**
+
+## v1.84
+
+From the 7 Dec stream (19:28 to 19:55, through PSN, next to PXPlay on the same line). Picture quality first. Windows and Android TV both.
+
+**A sharper picture: more bitrate**
+- PSRelay asked the PS5 for 20 Mbps and got 15-16. PXPlay asked for 40 and got 39-40 on the same line. That is most of the softer, blockier look.
+- Auto bitrate had learned 20: since v1.69, frames FEC couldn't repair stepped the rate down after each stream, and only 10 minutes with almost none stepped it back up. On a line that loses packets on its own, at any rate, it only ever went down.
+- Now those frames no longer lower the rate (the PS5 already lowers its own rate inside the asked one when PSRelay reports loss, and the floor keeps that from collapsing). A stream without a drop climbs one step (5 Mbps) for every 2 minutes played, so one 10-minute stream gets back to the top. A drop after loss built up still steps down at once, as before.
+- The Bitrate setting's default is 40 Mbps (was 30), like PXPlay. Once, on update: 30 becomes 40 (30 was the old default), and the learned rates start over from the setting. A rate you picked yourself is kept.
+
+**A sharper picture: 1:1 on a slightly larger screen**
+- On a 1920x1200 laptop, Picture fit: Stretch drew 1080p 11% taller. That resamples every pixel, so the picture was softer and drawing went from 8 to 18 ms on the Radeon 820M.
+- Fit now shows the picture pixel for pixel, centred with a thin black border, whenever the screen is less than 1.25x larger than the picture (16:10 laptops, 2048x1152). FSR sharpening still applies; its upscaling doesn't run. 2K and 4K screens are still upscaled.
+- Once, on update: Stretch becomes Fit. Stretch can still be picked again in Settings.
+
+**Fewer freezes after a lost packet**
+- 181 lost packets froze 765 frames (about 25 s) on the last good picture, and only 3 keyframes were asked for. PXPlay shows the damaged frames instead.
+- Recovery (On) now keeps the last good picture for about 3 frames (100 ms, was 250), then shows the frames as they come until a clean one. Strong keeps it 250 ms (was 500).
+- A keyframe is asked for once damage outlasts the round trip + 150 ms, or 700 ms while packets are still being lost (was 1 s). Retries stay 2.5 s, then 3 s apart.
+- In the replay, frozen time halves (Wi-Fi bursts: 9.0 to 4.3 s in 3 minutes; the 14:17 spiral: 7.1 to 3.2 s) and time to a clean picture drops (Wi-Fi bursts p95 970 to 790 ms). Short smears now show instead of freezing, as in PXPlay. With a PS5 that ignores corrupt-frame reports, damaged time grows (33 to 42 s); asking with no wait doubled it there, so the mid-loss wait is 700 ms, not 0.
+
+**Not tried on real hardware.** Bitrate, recovery and the 1:1 picture are checked in CI (replay, impairment matrix, a compiled test of the 1:1 rule), not yet on a PS5 stream.
 
 ## v1.83
 

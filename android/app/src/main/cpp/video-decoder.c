@@ -610,7 +610,7 @@ static bool psrelay_hide(AndroidChiakiVideoDecoder *decoder, uint64_t pts)
 		p->hold.since = since;
 	}
 	bool ask_idr;
-	double cap = level >= 2 ? 500.0 : 250.0;
+	double cap = level >= 2 ? HOLD_CAP_STRONG : HOLD_CAP_SMART;
 	bool hide = hold_decide(&p->hold, m.damaged, m.keyframe, arrival, frame_ms, cap, live_rtt_ms(decoder), last_loss, &ask_idr);
 	if(ask_idr)
 		request_idr_limited(decoder, &p->last_idr_ms);

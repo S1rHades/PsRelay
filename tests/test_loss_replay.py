@@ -47,14 +47,14 @@ def test_clean_link_keeps_the_asked_bitrate_and_never_asks_for_keyframes(sim):
 @pytest.mark.parametrize("args", [a for _, a in lr.RUNS], ids=[l for l, _ in lr.RUNS])
 def test_engine_rules_hold_under_every_scenario(sim, args):
     for r in runs(sim, *args):
-        # Smart recovery never hides a frame past its cap (250 ms Smart,
-        # 500 ms Strong). (freeze_max_ms can be longer: frames lost outright
+        # Smart recovery never hides a frame past its cap (100 ms Smart,
+        # 250 ms Strong, since v1.84). (freeze_max_ms can be longer: frames lost outright
         # leave nothing to show either.)
         assert r["hold_max_ms"] <= r["hold_cap_ms"], r
         # request_idr_limited: at most one keyframe request a second.
         assert r["idr_sent"] <= r["duration_s"], r
-        # hold_decide doesn't ask for a keyframe in the first second of damage
-        # while packets are still being lost (its burst would likely be lost
+        # hold_decide doesn't ask for a keyframe in the first 700 ms of damage
+        # (1 s before v1.84) while packets are still being lost (its burst would likely be lost
         # too, and a short burst heals by itself). Asking later in a long burst
         # is allowed: without it the picture stays damaged until loss stops.
         # (The request goes out with the next decoded frame, so a loss in
@@ -99,12 +99,13 @@ def test_on_and_off_loss_gets_keyframes(sim):
     # (0 here with v1.70's hold_decide).
     # When only a keyframe heals (reref=0) it keeps asking. When the PS5's
     # re-referencing heals the smears, at most half the frames are damaged and
-    # v1.72 doesn't add keyframe bursts on top (v1.71 asked ~7 times here).
+    # v1.72 doesn't add keyframe bursts on top (v1.71 asked ~7 times here;
+    # v1.84, asking 700 ms into mid-loss damage, up to 3).
     for r in runs(sim, "scenario=spiral_1417", "reref=0"):
         assert r["idr_sent"] >= 3, r
         assert r["reconnects"] == 0, r
     for r in runs(sim, "scenario=spiral_1417"):
-        assert r["idr_sent"] <= 2, r
+        assert r["idr_sent"] <= 3, r
         assert r["episodes_open"] == 0 and r["reconnects"] == 0, r
 
 
@@ -273,7 +274,7 @@ def test_a_cap_below_the_floor_lets_the_bitrate_follow_it(sim):
     # above what the line carries, so before v1.83 the PS5 was held at ~12.6
     # Mbps and every frame failed until a reconnect (7,600-10,800 frames lost,
     # two reconnects). Loss of 10-85% in every report for 5 s now gets through
-    # (v1.84: measured before libchiaki's 5% cap; v1.83 read it after, so on a
+    # (v1.85: measured before libchiaki's 5% cap; v1.83 read it after, so on a
     # real PS5 the rule never fired).
     for r in runs(sim, "scenario=clean", "duration=300", "cap=10", "capat=60", "autobitrate=1"):
         assert r["end_mbps"] < 0.3 * r["asked_mbps"], r

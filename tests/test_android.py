@@ -237,8 +237,9 @@ def test_smart_recovery_is_the_windows_decision_unchanged():
     assert "picture_watch(&p->watch," in read(SRC / "cpp" / "video-decoder.c") and "psrelay_frames_seen" in read(SRC / "cpp" / "video-decoder.c")
     dec = read(SRC / "cpp" / "video-decoder.c")
     assert '#include "hold-decide.h"' in dec and "hold_decide(&p->hold," in dec
-    # Same caps as Windows: 1/4 s, 1/2 s on Strong.
-    assert "level >= 2 ? 500.0 : 250.0" in dec and "cfg.recovery >= 2 ? 500.0 : 250.0" in read(ENGINE)
+    # Same caps as Windows (v1.84: 100 ms, 250 ms on Strong; defined in the shared block).
+    assert "level >= 2 ? HOLD_CAP_STRONG : HOLD_CAP_SMART" in dec and "cfg.recovery >= 2 ? HOLD_CAP_STRONG : HOLD_CAP_SMART" in read(ENGINE)
+    assert "#define HOLD_CAP_SMART 100.0" in read(ENGINE)
     # Hidden pictures are dropped, never drawn.
     assert "render = false;" in dec
     # Settings → Recovery reaches the decoder.
@@ -567,3 +568,11 @@ int main(void)
     subprocess.run([cc, "-std=c11", "-I", str(SRC / "cpp"), str(tmp_path / "t.c"), "-o", str(exe)], check=True)
     out = subprocess.run([str(exe)], capture_output=True, text=True)
     assert out.stdout.strip() == "ok", out.stdout
+
+
+def test_v184_config_migration_matches_windows():
+    # config.py version 5: bitrate 30 -> 40, learned auto rates start over.
+    api = read(SRC / "java/com/metallic/chiaki/home/PsrApi.kt")
+    assert 'saved.optInt("config_version", 1)' in api and "if(version < 5)" in api
+    assert 'st.put("bitrate_mbps", 40)' in api and 'put("auto_away_mbps", 0)' in api
+    assert '"bitrate_mbps", 30)' not in api

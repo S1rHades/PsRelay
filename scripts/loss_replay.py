@@ -41,6 +41,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
+# v1.84: Smart holds the last good picture ~100 ms (was 250) and then shows
+# the damaged frames, as PXPlay does: frozen time (freeze_s) halves and smear
+# time grows, so the bursts row limits both.
 # (label, sim arguments). Recovery 1 is Smart (the default), 2 is Strong;
 # reref=0 is the pessimistic PS5 that ignores corrupt-frame reports, so only a
 # keyframe heals a damaged picture.
@@ -79,7 +82,7 @@ MATRIX = [
     ("round trip spikes to 250-450 ms", ["scenario=clean", "duration=300", "spikes=1"],
      {"max": {"reconnects": 0, "cuts": 0, "recovery_max_ms": 600, "frames_lost": 10}, "min": {"rtt_spikes": 8}}),
     ("Wi-Fi bursts + spikes + jitter", ["scenario=wifi_bursts", "spikes=1", "jitter=20"],
-     {"max": {"reconnects": 0, "episodes_open": 0, "recovery_max_ms": 2500, "smear_s": 10}, "min": {"min_mbps": FLOOR}}),
+     {"max": {"reconnects": 0, "episodes_open": 0, "recovery_max_ms": 2500, "smear_s": 13, "freeze_s": 6}, "min": {"min_mbps": FLOOR}}),
     ("cap 20 Mbps from 1 min", ["scenario=clean", "duration=300", "cap=20", "capat=60", "autobitrate=1"],
      {"max": {"reconnects": 1, "late_frames_lost": 30, "recovery_max_ms": 45000, "end_mbps": 20}}),
     ("cap 10 Mbps from 1 min", ["scenario=clean", "duration=300", "cap=10", "capat=60", "autobitrate=1"],

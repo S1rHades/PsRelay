@@ -1,4 +1,4 @@
 """PSRelay: a low-latency, controller-first desktop shell around chiaki-ng."""
 
-__version__ = "1.84"
+__version__ = "1.85"
 APP_NAME = "PSRelay"

@@ -21,18 +21,23 @@ def test_a_drop_steps_down_to_the_floor():
 
 
 def test_end_of_stream_rules():
-    assert ab.after_stream(40, 40, 600, 6, 0)[0] == 35  # lasting damage
-    assert ab.after_stream(40, 40, 30, 50, 0) == (40, "")  # too short to say
-    assert ab.after_stream(40, 40, 600, 50, 1) == (40, "")  # the drop already stepped down
-    assert ab.after_stream(30, 40, 660, 1, 0)[0] == 35  # long and clean: up
-    assert ab.after_stream(30, 40, 300, 0, 0) == (30, "")  # clean but short
+    # v1.84: unrepaired frames no longer step down (7 Dec: the line's own loss
+    # held the rate at 20 while PXPlay ran 40 on it); a stream without a drop
+    # climbs a step per 2 minutes played.
+    assert ab.after_stream(40, 40, 600, 60, 0) == (40, "")  # damage, already at the setting
+    assert ab.after_stream(20, 40, 600, 60, 0)[0] == 40  # 10 min, damage or not: 5 steps, capped
+    assert ab.after_stream(20, 40, 30, 0, 0) == (20, "")  # too short to say
+    assert ab.after_stream(20, 40, 600, 50, 1) == (20, "")  # the drop already stepped down
+    assert ab.after_stream(20, 40, 90, 0, 0)[0] == 25  # a minute and a half: one step
+    assert ab.after_stream(20, 40, 300, 0, 0)[0] == 30  # 5 minutes: two steps
     assert ab.after_stream(40, 40, 900, 0, 0) == (40, "")  # already at the setting
+    assert ab.after_stream(20, 25, 900, 0, 0)[0] == 25  # never above the setting
 
 
 def test_android_uses_the_same_constants():
     kt = (ROOT / "android/app/src/main/java/com/metallic/chiaki/home/AutoBitrate.kt").read_text(encoding="utf-8")
     for name, value in (("STEP", ab.STEP), ("FLOOR", ab.FLOOR), ("MIN_PLAYED_S", ab.MIN_PLAYED_S),
-                        ("UP_PLAYED_S", ab.UP_PLAYED_S), ("DOWN_PER_10MIN", ab.DOWN_PER_10MIN),
+                        ("CLIMB_EVERY_S", ab.CLIMB_EVERY_S),
                         ("HEADROOM", ab.HEADROOM), ("GRADUAL_LOSSY", ab.GRADUAL_LOSSY)):
         m = re.search(rf"const val {name} = ([\d.]+)", kt)
         assert m and float(m.group(1)) == float(value), name
@@ -148,3 +153,29 @@ def test_sharp_becomes_fsr_once(tmp_path):
     assert AppConfig.load(p).stream.upscale == "fsr"
     p.write_text(json.dumps({"config_version": 4, "stream": {"upscale": "sharp"}}))
     assert AppConfig.load(p).stream.upscale == "sharp"  # picked again since: kept
+
+
+def test_v184_moves_to_40_mbps_relearns_and_fits_once(tmp_path):
+    # 7 Dec: bitrate 30 (the old default), learned 20 away, Stretch on a
+    # 1920x1200 laptop. PXPlay ran 39-40 Mbps on the same line.
+    import json
+
+    from psrelay.core.config import AppConfig
+
+    p = tmp_path / "c.json"
+    old = {"config_version": 4, "stream": {"bitrate_mbps": 30, "fit": "stretch", "fps": 30},
+           "consoles": [{"name": "PS5", "nickname": "PS5-1", "host": "192.168.1.20", "auto_away_mbps": 20, "auto_home_mbps": 35}]}
+    p.write_text(json.dumps(old))
+    cfg = AppConfig.load(p)
+    assert cfg.stream.bitrate_mbps == 40 and cfg.stream.fit == "fit"
+    assert cfg.consoles[0].auto_away_mbps == 0 and cfg.consoles[0].auto_home_mbps == 0
+    assert cfg.stream.fps == 30  # the user's own choice: kept
+    # A setting picked since (saved as version 5) is kept.
+    cfg.stream.bitrate_mbps, cfg.stream.fit = 30, "stretch"
+    cfg.consoles[0].auto_away_mbps = 25
+    cfg.save(p)
+    back = AppConfig.load(p)
+    assert back.stream.bitrate_mbps == 30 and back.stream.fit == "stretch" and back.consoles[0].auto_away_mbps == 25
+    # A bitrate the user had chosen (not the old default) is kept too.
+    p.write_text(json.dumps({**old, "stream": {"bitrate_mbps": 25}}))
+    assert AppConfig.load(p).stream.bitrate_mbps == 25

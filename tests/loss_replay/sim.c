@@ -352,7 +352,7 @@ int main(int argc, char **argv)
 	FrameHold fhold = {0};
 	bool hold_broken = false, want_idr = false;
 	double hold_since = 0, last_loss_ms = -1e9, last_idr_sent = -1e9;
-	double hold_cap = recovery >= 2 ? 500.0 : 250.0;
+	double hold_cap = recovery >= 2 ? HOLD_CAP_STRONG : HOLD_CAP_SMART;
 	double loss_max = recovery >= 2 ? 0.12 : 0.05; // the engine's ci.packet_loss_max
 	int last_good = -1;
 	double last_arrival = 0;
@@ -670,9 +670,10 @@ int main(int argc, char **argv)
 			if(ask)
 			{
 				idr_asks++;
-				// mid-loss, and less than 1 s into the trouble (losses or
-				// damage less than 1 s apart, clean frames or not)
-				if(arrival - last_loss_ms <= 400.0 && arrival - trouble_start < 1000.0) asks_mid_loss++;
+				// mid-loss, and less than HOLD_IDR_LOSING (700 ms since v1.84;
+				// was 1 s) into the trouble (losses or damage less than 1 s
+				// apart, clean frames or not)
+				if(arrival - last_loss_ms <= 400.0 && arrival - trouble_start < HOLD_IDR_LOSING) asks_mid_loss++;
 				want_idr = true;
 			}
 		}

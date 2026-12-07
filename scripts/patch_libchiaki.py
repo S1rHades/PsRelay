@@ -1098,7 +1098,7 @@ def patch_android_ca(src: Path) -> None:
 # none of those builds the run, and the floor still holds for them (the
 # replay's other scenarios are unchanged).
 #
-# v1.84: measured loss. libchiaki caps the loss it tells the PS5 at
+# v1.85: measured loss. libchiaki caps the loss it tells the PS5 at
 # packet_loss_max (5%, 12% on Strong) BEFORE psrelay_report_loss sees it, so
 # v1.83's 10% rule could never fire on a real PS5 (the replay fed it the raw
 # loss). The filter now also gets the loss libchiaki measured (its
@@ -1133,7 +1133,7 @@ CC_FN_NEW = (
     "/* PSRelay: the loss to tell the PS5 for this window: all of it once loss has\n"
     "   lasted a second (congestion), none for a blip. `lost` is what libchiaki\n"
     "   would tell, already capped at packet_loss_max (5%, 12% on Strong);\n"
-    "   `measured` is the loss really measured (v1.84: the bottleneck rule). */\n"
+    "   `measured` is the loss really measured (v1.85: the bottleneck rule). */\n"
     "static uint64_t psrelay_report_loss(uint64_t received, uint64_t lost, uint64_t measured)\n"
     "{\n"
     "\tuint64_t total = received + lost;\n"
@@ -1174,7 +1174,7 @@ CC_GET_NEW = (
     "\t\t{\n"
     "\t\t\t/* PSRelay: a blip isn't congestion: only lasting loss is reported */\n"
     "\t\t\tuint64_t psrelay_sent = received + lost;\n"
-    "\t\t\t/* the loss measured before the clamp above (v1.84) */\n"
+    "\t\t\t/* the loss measured before the clamp above (v1.85) */\n"
     "\t\t\tuint64_t psrelay_measured = (uint64_t)(control->packet_loss * (double)psrelay_sent + 0.5);\n"
     "\t\t\tif(psrelay_measured < lost)\n"
     "\t\t\t\tpsrelay_measured = lost;\n"
