@@ -1,5 +1,21 @@
 # Changelog
 
+## v1.86
+
+From the failed connects on 7 Dec, 20:00 to 20:15: the internet line on the PC's side was losing 6-11% of its packets, to anywhere. Windows and Android TV both.
+
+**PSRelay tells you when your own internet is losing packets**
+- Before a reconnect, PSRelay sends 50 tiny DNS queries over 5 s to two public servers (1.1.1.1 and 8.8.8.8) and counts the answers. Plain UDP, like the stream: no admin rights needed.
+- If 5% or more go unanswered, it says "Your internet connection is losing packets (N% lost on the way to the internet, not just to your PS5)" and waits before trying again: 15 s, then 30 s, then 60 s, checking again just before each try. When the line is clean again, it reconnects.
+- Before, it reconnected 5 times in about 4 minutes into the bad line. Every try failed, and nothing said the PS5 wasn't the problem.
+- The first reconnect after a drop still goes at once; the check's answer is waited for from the second one on. Retry now skips the check. A server that answers nothing at all (blocked on that network) is left out, and when neither answers, reconnecting goes ahead as before.
+- These waits don't use up the reconnect allowance.
+
+**"Unknown" has a reason now**
+- When the PS5 never confirmed the start of the stream (its reply got lost), libchiaki quit without a reason and PSRelay showed "Unknown". Now it says "The connection failed while the stream was starting", with a tip about a lossy internet connection. Android TV shows the same text.
+
+**Not tried on real hardware.** The check runs against a local test server in CI.
+
 ## v1.85
 
 A correction to v1.83, found while checking what libchiaki really hands PSRelay's loss filter. Windows and Android TV both (shared libchiaki patch).
