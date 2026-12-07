@@ -162,13 +162,25 @@ class TargetRecoveryWatch:
     this says it's time, at a quiet moment (little video moving, e.g. a menu)
     so the few seconds of reconnecting land where they matter least; after
     10 minutes it doesn't wait for one. Fed the engine's STATS (every 5 s);
-    says once per engine run (a fresh run starts at full rate)."""
+    says once per engine run (a fresh run starts at full rate).
+
+    v1.81: not while the target is climbing back by itself. Since the loss
+    reports stopped telling the PS5 about blips (v1.70/v1.71), it does climb:
+    7 Dec 14:48 (v1.80, PSN) 8.4 -> 19.4 of 20 Mbps in 10 minutes, about +1 Mbps
+    a minute, with no refresh. At 14:36 (v1.76) it was climbing the same way
+    (10.1 -> 12.2 of 25 Mbps in 105 s) when the refresh fired; the fresh PSN
+    connect then failed three times (the PS5 didn't answer, then a freeze, then
+    a session request error) and the user lost about 4 minutes of play. A
+    refresh through PSN costs 15-30 s of no picture at best, so it's kept for a
+    target that is really stuck (4 Dec: +-5% wobbles for 5 minutes)."""
 
     LOW = 0.6          # target below 60% of the asked bitrate: held back
     CLEAN_S = 120.0    # low with a clean network this long before refreshing
     LATEST_S = 600.0   # ...and no longer than this waiting for a quiet moment
     QUIET_LINES = 2    # quiet: 2 STATS lines in a row (10 s) with little video
     RTT_RISE = 1.3     # round trip within 30% (+5 ms) of the run's lowest
+    CLIMB = 0.025      # climbing: up 2.5% of the asked bitrate or more...
+    CLIMB_LINES = 12   # ...over the last 12 STATS lines (60 s)
 
     def __init__(self, asked_kbps: int):
         self.asked_kbps = asked_kbps
@@ -181,6 +193,12 @@ class TargetRecoveryWatch:
         self.last_sent = None  # loss reports sent to the PS5 (v1.64 engines)
         self.last_lost = None  # else: network loss
         self.told = False
+        self.targets = []      # the PS5's target over the last CLIMB_LINES lines
+
+    def climbing(self) -> bool:
+        """The PS5 is raising its target by itself (it will get there without a refresh)."""
+        t = self.targets
+        return len(t) > self.CLIMB_LINES and t[-1] - t[0] >= self.asked_kbps * self.CLIMB
 
     def feed(self, st: dict) -> bool:
         """True exactly when a fresh session would restore the bitrate."""
@@ -188,6 +206,7 @@ class TargetRecoveryWatch:
         if mbps is None:
             return False
         rtt = st.get("rtt_ms", 0.0)
+        self.targets = (self.targets + [target])[-(self.CLIMB_LINES + 1):]
         if rtt > 0 and (self.rtt_min == 0 or rtt < self.rtt_min):
             self.rtt_min = rtt
         # Loss the PS5 was told about (v1.64 engines), else any network loss.
@@ -207,6 +226,8 @@ class TargetRecoveryWatch:
         self.low_s += 5.0
         # Quiet: well under what the PS5 allows now (menus, idle, a still scene).
         self.quiet_lines = self.quiet_lines + 1 if mbps < min(3.0, target / 2000.0) else 0
+        if self.climbing():
+            return False  # on its way back up: a reconnect would only interrupt it
         if self.low_s >= self.LATEST_S or (self.low_s >= self.CLEAN_S and self.quiet_lines >= self.QUIET_LINES):
             self.told = True
             return True
