@@ -699,6 +699,16 @@ class PsrApi(private val home: HomeActivity)
 		}
 	}
 
+	/** v1.86: the TV can show HDR10 (a TV switches to HDR for HDR content by
+	 *  itself; one that can't shows a tone-mapped, duller picture). */
+	private fun screenHdr(): Boolean = try
+	{
+		@Suppress("DEPRECATION")
+		val d = (ctx.getSystemService(Context.DISPLAY_SERVICE) as android.hardware.display.DisplayManager).getDisplay(android.view.Display.DEFAULT_DISPLAY)
+		d.hdrCapabilities?.supportedHdrTypes?.contains(android.view.Display.HdrCapabilities.HDR_TYPE_HDR10) == true
+	}
+	catch(e: Exception) { true } // can't tell: keep what was asked
+
 	private fun connect(index: Int): JSONObject
 	{
 		if(connecting || streaming)
@@ -730,7 +740,11 @@ class PsrApi(private val home: HomeActivity)
 		val nickname = console.optString("nickname")
 		val reg = registered().firstOrNull { it.serverNickname == nickname }
 		val stream = synchronized(lock) { JSONObject(cfg.getJSONObject("stream").toString()) }
-		val base = videoProfile(stream)
+		val base = videoProfile(stream).let { p ->
+			// v1.86, as on Windows: HDR asked for, but this screen isn't showing
+			// HDR: ask the PS5 for SDR (a tone-mapped HDR10 stream looked duller).
+			if(p.codec == Codec.CODEC_H265_HDR && !screenHdr()) { Log.i(TAG, "HDR asked for, but this screen isn't in HDR: asking the PS5 for SDR (HEVC)"); p.copy(codec = Codec.CODEC_H265) } else p
+		}
 		val profileFor = { away: Boolean -> base.copy(bitrate = bitrateFor(stream, console, away) * 1000) }
 		val picture = com.metallic.chiaki.stream.PictureSettings.fromStream(stream)
 		progress(0, STEPS)

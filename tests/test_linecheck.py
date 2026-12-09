@@ -178,3 +178,25 @@ def test_a_missing_stream_ack_gets_a_clear_reason():
     assert "patch_quit_reasons(Path(sys.argv[1]))" in patch
     engine = (ROOT / "engine/psrelay_engine.c").read_text(encoding="utf-8")
     assert "e->quit.reason == CHIAKI_QUIT_REASON_NONE ?" in engine
+
+
+def test_hdr_is_asked_for_only_when_the_screen_shows_it():
+    # v1.86: 7 Dec, HEVC HDR asked on a laptop with Windows HDR off: tone
+    # mapped, duller than PXPlay. The engine asks for SDR then; Android too.
+    engine = (ROOT / "engine/psrelay_engine.c").read_text(encoding="utf-8")
+    i = engine.index("display_hdr_refresh(true);\n\tSetTimer(hwnd, HDR_TIMER")
+    block = engine[i:i + 900]
+    assert "cfg.codec == CHIAKI_CODEC_H265_HDR && !disp_hdr" in block and "cfg.codec = CHIAKI_CODEC_H265;" in block
+    assert engine.index("display_hdr_refresh(true);\n\tSetTimer(hwnd, HDR_TIMER") < engine.index("if(!init_decoder(codec))")
+    api = (ROOT / "android/app/src/main/java/com/metallic/chiaki/home/PsrApi.kt").read_text(encoding="utf-8")
+    assert "p.codec == Codec.CODEC_H265_HDR && !screenHdr()" in api and "HDR_TYPE_HDR10" in api
+
+
+def test_strong_recovery_holds_as_briefly_as_smart():
+    engine = (ROOT / "engine/psrelay_engine.c").read_text(encoding="utf-8")
+    assert "#define HOLD_CAP_STRONG 100.0" in engine and "#define HOLD_CAP_SMART 100.0" in engine
+
+
+def test_android_refresh_checks_the_line_first():
+    act = (ROOT / "android/app/src/main/java/com/metallic/chiaki/stream/StreamActivity.kt").read_text(encoding="utf-8")
+    assert "LineCheck.lossy(pct)" in act and "r.retryLater()" in act

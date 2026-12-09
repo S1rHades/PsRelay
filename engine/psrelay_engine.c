@@ -102,7 +102,7 @@ typedef struct {
 	bool hide_broken; // keep the last good picture after an unrecoverable frame
 	int menu_hold_ms; // hold Options this long: PSRelay's Control Center (0 = off)
 	// Smart frame recovery: 0 off (show every frame), 1 smart (hold the last
-	// good picture up to 100 ms), 2 strong (up to 250 ms, and the console is
+	// good picture up to 100 ms), 2 strong (the same hold since v1.86, and the console is
 	// told more of the real packet loss so it lowers its bitrate sooner).
 	int recovery;
 	bool present_immediate; // latency: present at once (may tear) instead of mailbox
@@ -355,7 +355,7 @@ static double hold_since;
 // cost little there and still asks sooner. Retries stay 2.5 s, then 3 s
 // apart (61 asks in 9.5 min, 6 Dec, made the picture choppier).
 #define HOLD_CAP_SMART 100.0      // ms the last good picture may stay up (Smart)
-#define HOLD_CAP_STRONG 250.0     // ...on Strong
+#define HOLD_CAP_STRONG 100.0     // ...on Strong too (v1.86; was 250: 7 Dec on Strong, 38 lost packets froze 255 frames)
 #define HOLD_IDR_AFTER_RTT 150.0  // first ask: damage has lasted the round trip + this
 #define HOLD_IDR_LOSING 700.0     // ...and at least this long while packets are still being lost
 #define HOLD_IDR_FIRST_GAP 2500.0 // ms between asks: the first retry...
@@ -5983,6 +5983,15 @@ int main(int argc, char **argv)
 	}
 	display_hdr_refresh(true);
 	SetTimer(hwnd, HDR_TIMER, 5000, NULL);
+	// v1.86: HDR asked for, but Windows HDR is off on this screen: ask the PS5
+	// for SDR instead. An HDR10 stream tone mapped to an SDR screen looked
+	// duller than PXPlay's SDR picture (7 Dec, a 270-nit laptop with HDR off).
+	// HDR is asked for again the next time the screen has it on.
+	if(!test && cfg.codec == CHIAKI_CODEC_H265_HDR && !disp_hdr && test_display_hdr_nits < 0)
+	{
+		cfg.codec = CHIAKI_CODEC_H265;
+		fprintf(stderr, "[psrelay] HDR asked for, but Windows HDR is off on this screen: asking the PS5 for SDR (HEVC)\n");
+	}
 	create_strip();
 	cc_init();
 	strip_mode = cfg.overlay;

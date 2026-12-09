@@ -14,7 +14,16 @@ From the failed connects on 7 Dec, 20:00 to 20:15: the internet line on the PC's
 **"Unknown" has a reason now**
 - When the PS5 never confirmed the start of the stream (its reply got lost), libchiaki quit without a reason and PSRelay showed "Unknown". Now it says "The connection failed while the stream was starting", with a tip about a lossy internet connection. Android TV shows the same text.
 
-**Not tried on real hardware.** The check runs against a local test server in CI.
+**Recovery: Strong holds the picture as briefly as On**
+- On Strong, the last good picture was still kept up to 250 ms after a loss (v1.84 only shortened On). 7 Dec on Strong: 38 lost packets froze 255 frames, about 8 s in 2.5 minutes. Strong now holds about 3 frames (100 ms) too, and still tells the PS5 more of the loss.
+
+**No auto refresh on a lossy internet line**
+- The auto refresh reconnects to win back a bitrate the PS5 kept low. On 7 Dec at 21:24 it did that on a line losing packets, and the picture was gone for 36 s. It now runs the same internet check first; while the line is losing packets it doesn't refresh, and it watches a full window again before the next try.
+
+**SDR when the screen isn't showing HDR**
+- With HDR asked for (HEVC HDR) and Windows HDR off on the stream's screen, the PS5 sent HDR10 and PSRelay tone mapped it, which looked duller than PXPlay. The engine now asks the PS5 for SDR in that case, and HDR again whenever the screen has HDR on. On Android TV, HDR is asked for only when the TV supports HDR10.
+
+**Not tried on real hardware.** The internet check runs against a local test server in CI; the rest is checked by the replay and unit tests.
 
 ## v1.85
 

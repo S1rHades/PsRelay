@@ -201,6 +201,13 @@ class TargetRecoveryWatch:
         self.told = False
         self.targets = []      # the PS5's target over the last CLIMB_LINES lines
 
+    def retry_later(self):
+        """v1.86: the refresh was called off (this PC's internet was losing
+        packets): watch a full window again before the next one."""
+        self.told = False
+        self.low_s = 0.0
+        self.quiet_lines = 0
+
     def climbing(self) -> bool:
         """The PS5 is raising its target by itself (it will get there without a refresh)."""
         t = self.targets

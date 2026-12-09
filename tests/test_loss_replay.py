@@ -71,10 +71,14 @@ def test_short_wifi_bursts_recover_within_a_couple_of_round_trips(sim):
         assert r["recovery_max_ms"] < 2500, r
 
 
-def test_strong_recovery_hides_more_smear_than_smart(sim):
+def test_strong_recovery_holds_no_longer_than_smart(sim):
+    # v1.86: Strong's hold is Smart's 100 ms (it was 500, then 250: 7 Dec on
+    # Strong, 38 lost packets froze 255 frames). Strong still tells the PS5
+    # more of the loss; the frozen time is the same.
     smart = runs(sim, "scenario=wifi_bursts")
     strong = runs(sim, "scenario=wifi_bursts", "recovery=2")
-    assert sum(r["smear_s"] for r in strong) < sum(r["smear_s"] for r in smart)
+    assert sum(r["freeze_s"] for r in strong) <= sum(r["freeze_s"] for r in smart) + 1e-6
+    assert all(r["hold_max_ms"] <= 100.0 for r in strong)
 
 
 def test_a_sustained_burst_gets_a_keyframe_while_it_lasts(sim):
