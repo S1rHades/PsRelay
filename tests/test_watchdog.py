@@ -347,3 +347,30 @@ def test_psn_connect_still_gives_up_after_5_retries():
     run(wd, clock, 600)
     assert wd.status.state == State.FAILED
     assert len(launched) == 6  # the first try and 5 retries
+
+
+def test_own_engine_at_home_streams_only_from_the_first_frame():
+    # v1.90 (9 Dec): the handshake's traffic said "Streaming", then the PS5 quit
+    # with "AvCap failed" before any video. PSRelay's engine says FIRST_FRAME.
+    from psrelay.core.watchdog import State
+
+    t = [0.0]
+    h = _Signal()
+    h.exact_video_signal = True
+    wd = _wd(h, lambda: t[0])  # at home: traffic would normally count
+    wd.start()
+    for _ in range(10):
+        t[0] += 0.5
+        wd.tick()
+    assert wd.status.state == State.STARTING
+    h.video_started = True
+    t[0] += 0.5
+    wd.tick()
+    assert wd.status.state == State.STREAMING
+
+
+def test_own_engine_marker_is_first_frame_only(tmp_path):
+    from psrelay.core import runner
+    import inspect
+    src = inspect.getsource(runner.StreamSession._launch_locked)
+    assert 'markers=("FIRST_FRAME",) if self.engine == "psrelay"' in src
