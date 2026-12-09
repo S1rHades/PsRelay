@@ -117,3 +117,14 @@ def test_tv_stream_menu_matches_windows():
     assert "R.layout.item_stream_menu" in menu and "R.drawable.psr_menu_power" in menu
     assert '<string name="psrelay_stream_menu_back_to_game">Resume</string>' in strings
     assert (kt / "res" / "layout" / "item_stream_menu.xml").exists()
+
+
+def test_menu_sounds_are_optional_and_off_by_default():
+    from psrelay.core.config import AppConfig
+    assert AppConfig().menu_sounds is False
+    app = (WEB / "app.js").read_text(encoding="utf-8")
+    nav = (WEB / "nav.js").read_text(encoding="utf-8")
+    assert 'key: "menu_sounds"' in app and '[[false, "Off"], [true, "On"]]' in app
+    assert 'classList.contains("streaming")' in nav.split("function click")[1].split("function centre")[0]
+    kt = (ROOT / "android/app/src/main/java/com/metallic/chiaki/home/PsrApi.kt").read_text(encoding="utf-8")
+    assert '"menu_sounds"' in kt

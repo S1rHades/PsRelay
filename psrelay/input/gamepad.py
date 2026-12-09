@@ -5,7 +5,7 @@ chiaki-ng has focus, which is how the long-press PS gesture can open the
 Control Center over a live stream.
 
 Actions emitted (strings): up, down, left, right, cross, circle, square,
-triangle, l1, r1, options, ps (short press), ps_long (held >= threshold).
+triangle, l1, r1, l2, r2, options, ps (short press), ps_long (held >= threshold).
 
 Mapping follows SDL's GameController layout, which matches the PS face:
 A = Cross (bottom), B = Circle (right), X = Square (left), Y = Triangle (top).
@@ -157,6 +157,7 @@ class Gamepad:
         held: set[int] = set()
         axis_rest: dict[tuple, float] = {}
         rep = StickRepeater()
+        triggers: set[str] = set()
         last_battery = 0.0
 
         while not self._stop.is_set():
@@ -223,6 +224,22 @@ class Gamepad:
                 except Exception:
                     pass
             self._emit(rep.update(direction, now))
+
+            # v1.88: L2 / R2 jump to the top / bottom of a settings list
+            # (UX laws: Fitts's law, in D-pad presses). Triggers are axes, so
+            # a press is a pull past 60%, released below 30%.
+            if pads and not self.streaming:
+                c = next(iter(pads.values()))
+                for axis, name in ((pygame.CONTROLLER_AXIS_TRIGGERLEFT, "l2"), (pygame.CONTROLLER_AXIS_TRIGGERRIGHT, "r2")):
+                    try:
+                        v = c.get_axis(axis) / 32767
+                    except Exception:
+                        continue
+                    if v > 0.6 and name not in triggers:
+                        triggers.add(name)
+                        self._emit(name)
+                    elif v < 0.3:
+                        triggers.discard(name)
 
             if now - last_battery > 5:
                 last_battery = now

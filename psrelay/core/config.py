@@ -233,6 +233,7 @@ class AppConfig:
     fullscreen: bool = False  # PSRelay's own window (the stream is always full screen)
     accent: str = "blue"  # Appearance colour (ui/web/themes.js)
     background: str = "animated"  # Appearance background: animated, or one of the stills
+    menu_sounds: bool = False  # soft clicks on menu moves (never while streaming)
     config_version: int = CONFIG_VERSION
     stream: StreamSettings = field(default_factory=StreamSettings)
     watchdog: WatchdogSettings = field(default_factory=WatchdogSettings)
@@ -302,6 +303,7 @@ class AppConfig:
         cfg.fullscreen = bool(raw.get("fullscreen", False))
         cfg.accent = raw.get("accent") if raw.get("accent") in ACCENTS else "blue"
         cfg.background = raw.get("background") if raw.get("background") in BACKGROUNDS else "animated"
+        cfg.menu_sounds = raw.get("menu_sounds") is True
         st = raw.get("stream") if isinstance(raw.get("stream"), dict) else {}
         if "recovery" not in st and st.get("hide_broken") is False:
             st = {**st, "recovery": "off"}  # "Hide broken frames: Off" from before v1.22

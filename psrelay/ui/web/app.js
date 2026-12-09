@@ -277,6 +277,7 @@
     { pc: true, group: "root", key: "chiaki_path", label: "Pairing helper (chiaki-ng)", help: "", kind: "text", when: () => !S.chiakiBundled },
     { group: "root", key: "accent", label: "Colour", help: "Highlights, buttons and the animated background's light.", kind: "swatch", options: Object.keys(THEME.ACCENTS).map((k) => [k, THEME.ACCENTS[k].name]) },
     { group: "root", key: "background", label: "Background", help: "", kind: "link" },
+    { group: "root", key: "menu_sounds", label: "Menu sounds", help: "A soft click when you move or choose in menus. Never during a stream.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
     { pc: true, group: "root", key: "fullscreen", label: "Full screen", help: "Fill the whole screen with PSRelay, like a console. F11 switches it on a keyboard. Streams are always full screen.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
     { pc: true, group: "action", key: "diagnostics", label: "Diagnostics report", help: "Everything needed to look into a problem, in one text file: versions, your PC and network, settings, recent streams and the logs. Keys, tokens and account IDs are removed. Saved to your Desktop and copied, ready to share.", kind: "link" },
     { group: "update", key: "software_update", label: "Software update", help: "", kind: "update" },
@@ -299,7 +300,7 @@
     if (row.key === "accent" || row.key === "background") { S.cfg[row.key] = v; THEME.apply(S.cfg); return save({ [row.key]: v }); }
     if (row.group === "controls") { S.cfg.controls = { ...(S.cfg.controls || {}), [row.key]: v }; return save({ controls: S.cfg.controls }); }
     if (row.group === "watchdog") S.cfg.watchdog[row.key] = v;
-    else if (row.group === "root") S.cfg[row.key] = v;
+    else if (row.group === "root") { S.cfg[row.key] = v; if (row.key === "menu_sounds" && v) NAV.click("confirm"); }
     else S.cfg.stream[row.key] = v;
     save(row.group === "root" ? { [row.key]: v } : null);
   }
@@ -413,7 +414,8 @@
   ];
   const pick = (keys) => keys.map((k) => ADV_ROWS.find((r) => r.key === k));
   const NET_ROWS = pick(["wifi_mode", "hw_decoder", "netadv", "mtu", "stall_timeout_s", "handshake_timeout_s", "max_recoveries"]);
-  const LOOK_ROWS = pick(["accent", "background"]);
+  NAV.soundsOn = () => !!(S.cfg && S.cfg.menu_sounds);
+  const LOOK_ROWS = pick(["accent", "background", "menu_sounds"]);
   const SYS_ROWS = pick(["diagnostics", "software_update", "update_access", "reset"]);
   const ENG_ROWS = pick(["lan_search", "chiaki_path"]);
   const LISTS = { ctrl: ["#ctrl-list", CTRL_ROWS], st: ["#stream-list", STREAM_ROWS], net: ["#net-list", NET_ROWS], sys: ["#sys-list", SYS_ROWS], look: ["#look-list", LOOK_ROWS], eng: ["#eng-list", ENG_ROWS] };
@@ -442,6 +444,9 @@
       const res = await api.save_settings({ stream: S.cfg.stream, watchdog: S.cfg.watchdog, ...(extra || {}) });
       if (!res.ok) return toast(res.error, "warn");
       S.cfg = res.config;
+      // v1.88 (UX laws: feedback loops): a short "Saved" tick on the row changed.
+      const fr = NAV.top() && NAV.top().focused;
+      if (fr && fr.classList.contains("row")) { fr.classList.remove("saved"); void fr.offsetWidth; fr.classList.add("saved"); clearTimeout(fr._savedT); fr._savedT = setTimeout(() => fr.classList.remove("saved"), 1600); }
       // Once per visit to Settings, not on every D-pad step.
       if (!S.savedNoted) { S.savedNoted = true; toast(extra && ("accent" in extra || "background" in extra) ? "Saved" : "Changes are saved and apply to your next stream."); }
       updateHero($(`#card-${S.focusIndex}`) || $("#card-add"));
@@ -523,7 +528,7 @@
       initial: lastRow && $(`.set-panel[data-panel="${curCat}"] #${lastRow}`) ? `#${lastRow}` : `.set-cat[data-cat="${curCat}"]`,
       prompts: (el) => el && el.classList.contains("set-cat")
         ? [["cross", "Open"], ["circle", "Back"]]
-        : [["dpad", "Change"], ["cross", "Select"], ["circle", "Back"]],
+        : [["dpad", "Change"], ["cross", "Select"], ["l2r2", "Top / Bottom"], ["circle", "Back"]],
       onFocus: (el) => {
         if (el.classList.contains("set-cat")) { if (el.dataset.cat !== curCat) showCat(el.dataset.cat); }
         else if (el.id) lastRow = el.id;
@@ -536,6 +541,13 @@
       onAction: (a, el) => {
         if (!el) return false;
         const inNav = el.classList.contains("set-cat");
+        // L2 / R2 (v1.88, UX laws: Fitts's law): the first / last row of the page.
+        if (a === "l2" || a === "r2") {
+          const rows = [...document.querySelectorAll(`.set-panel[data-panel="${curCat}"] [data-focus]`)];
+          const to = a === "l2" ? rows[0] : rows[rows.length - 1];
+          if (to) NAV.setFocus(to);
+          return true;
+        }
         // L1 / R1: the previous / next category, from anywhere on the page.
         if (a === "l1" || a === "r1") {
           const cats = [...document.querySelectorAll(".set-cat")];
@@ -1085,10 +1097,15 @@
     if (NAV.top() && NAV.top().root === m) NAV.pop();
     m.innerHTML = `<h2>Recommended settings for this PC</h2>
       <p>Looking at your graphics card, your connection to ${esc((S.cfg.consoles[S.cfg.last_console] || {}).name || "your console")} and how steady it is. This takes a few seconds.</p>
-      <div class="progress"><i style="transform:scaleX(.6);transition:transform 3s linear"></i></div>`;
+      <ol class="steps"><li class="now"><span class="n">1</span>Graphics chip and processor</li><li class="now"><span class="n">2</span>Network adapter, band and signal</li><li class="now"><span class="n">3</span>10 pings to your console</li></ol>
+      <p class="ck-time" style="color:var(--text-3);font-size:14px">Checking… <span id="ck-secs">0 s</span></p>`;
+    // v1.88 (UX laws: Doherty threshold): what's being checked and a live
+    // clock, in place of a bar that only pretended to know the progress.
+    const t0 = Date.now(), tick = setInterval(() => { const e = $("#ck-secs", m); if (!e || !m.classList.contains("show")) return clearInterval(tick); e.textContent = `${Math.floor((Date.now() - t0) / 1000)} s`; }, 500);
     openModal(m, { prompts: [["circle", "Cancel"]], onBack: () => closeModal(m) });
     let r;
     try { r = await api.run_hw_check(); } catch (e) { r = null; }
+    clearInterval(tick);
     if (!m.classList.contains("show")) return;  // cancelled while running
     if (!r) { m.innerHTML = `<h2>Recommended settings for this PC</h2><p class="ferror">The check couldn't run.</p><div class="actions"><span class="btn" data-focus id="ck-close">Close</span></div>`; $("#ck-close", m).addEventListener("confirm", () => closeModal(m)); NAV.setFocus($("#ck-close", m)); return; }
     const rep = r.report, L = rep.link, lat = rep.latency;

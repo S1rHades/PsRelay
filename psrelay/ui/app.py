@@ -288,6 +288,8 @@ class Api:
             cfg.background = data["background"]
         if data.get("lan_search") in ("yes", "no"):
             cfg.lan_search = data["lan_search"]
+        if isinstance(data.get("menu_sounds"), bool):
+            cfg.menu_sounds = data["menu_sounds"]
         if "dualsense_haptics" in data:
             cfg.dualsense_haptics = bool(data["dualsense_haptics"])
         if "chiaki_path" in data:

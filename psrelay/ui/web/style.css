@@ -543,3 +543,7 @@ body.bg-still #ambient { display: none; }
 .consent .cgrid ul { margin: 0; padding-left: 20px; }
 .consent .must { color: var(--text); font-size: 17px; margin-top: 18px; }
 .consent.refused .must { color: var(--bad); }
+/* v1.88: the "Saved" tick on a changed row (feedback loops). */
+.row { position: relative; }
+.row::after { content: "\2713  Saved"; position: absolute; top: 8px; right: 18px; font-size: 12px; font-weight: 600; color: var(--good); opacity: 0; transition: opacity var(--t); pointer-events: none; }
+.row.saved::after { opacity: 1; }

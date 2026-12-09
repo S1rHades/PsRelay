@@ -18,6 +18,9 @@ From a review of every screen against the laws in `docs/ux-laws.md` (Hick's, Mil
 - **Stream summary** leads with a grade ring and the verdict in words ("1 h 17 min of smooth play"), then four numbers. Bitrate, packet loss, reconnects and PC latency open with Square. Buttons: Play Again, Done, Save Report, with focus on Done so a stray Cross never starts a stream.
 - **Control Center** (Windows): after changing Bitrate or Picture, the Reconnect button turns blue and reads "Apply now".
 - **Android TV stream menu**: Resume, Reconnect and End stream with round icons and a line each, in the Control Center's dark look. Same list underneath, so the remote and controller work as before. Not yet tried on the TV.
+- **Settings**: L2 and R2 jump to the top or bottom of the page you're on (shown in the prompts, with the right names for Xbox and Switch pads). A changed setting shows "✓ Saved" for a moment.
+- **Check this PC** lists what it's testing and counts the seconds, in place of a bar that only looked like progress.
+- **Menu sounds** (Settings → Appearance, Off by default): a soft click when you move, choose or go back in menus. Never during a stream.
 
 ## v1.87
 
