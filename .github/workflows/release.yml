@@ -73,6 +73,14 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force vendor | Out-Null
           Copy-Item -Recurse -Force dist/engine vendor/engine
+      # v1.87: the token that lets the app upload stream logs to the private
+      # S1rHades/PsRelay-logs repository (scoped to that repository only).
+      - name: Logs upload token
+        if: steps.ver.outputs.exists == 'false'
+        shell: pwsh
+        env:
+          LOGS_UPLOAD_TOKEN: ${{ secrets.LOGS_UPLOAD_TOKEN }}
+        run: python scripts/write_logs_key.py windows
       - name: Build (runs the tests first)
         if: steps.ver.outputs.exists == 'false'
         shell: pwsh

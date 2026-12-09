@@ -22,3 +22,7 @@ diagnostics.txt
 .idea/
 Thumbs.db
 .DS_Store
+
+# Logs upload token, written by scripts/write_logs_key.py in release builds only
+psrelay/core/_logs_key.py
+android/app/src/main/assets/logs.key

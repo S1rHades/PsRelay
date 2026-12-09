@@ -170,6 +170,14 @@ class PsrApi(private val home: HomeActivity)
 	}
 
 	private val consoles get() = cfg.getJSONArray("consoles")
+
+	/** v1.87: the user agreed to share stream logs (the first-launch page). */
+	val logsConsent get() = synchronized(lock) { cfg.optBoolean("logs_consent", false) }
+
+	/** Console names, removed from uploaded logs. */
+	val consoleNames: List<String> get() = synchronized(lock) {
+		(0 until consoles.length()).flatMap { i -> consoles.getJSONObject(i).let { listOf(it.optString("name"), it.optString("nickname")) } }.filter { it.isNotBlank() }
+	}
 	private fun ok(vararg kv: Pair<String, Any?>) = JSONObject().put("ok", true).apply { kv.forEach { put(it.first, it.second ?: JSONObject.NULL) } }
 	private fun err(message: String, vararg kv: Pair<String, Any?>) = JSONObject().put("ok", false).put("error", message).apply { kv.forEach { put(it.first, it.second) } }
 
@@ -206,6 +214,9 @@ class PsrApi(private val home: HomeActivity)
 			}
 			configForUi()
 		}
+		// v1.87: the first-launch page about stream logs. Only a yes is saved.
+		"set_logs_consent" -> synchronized(lock) { if(args.opt(0) == true) { cfg.put("logs_consent", true); save() }; configForUi() }
+		"quit" -> { home.runOnUiThread { home.finishAffinity() }; true }
 		"set_lan_search" -> synchronized(lock) { cfg.put("lan_search", if(args.optBoolean(0)) "yes" else "no"); save(); configForUi() }
 		"discover" -> if(cfg.optString("lan_search") != "yes") JSONArray() else JSONArray(discover(null, 2500).map { hostJson(it) })
 		"refresh_registered" -> JSONObject().put("registered", JSONArray(registered().mapNotNull { it.serverNickname })).put("chiaki_found", "built-in")
@@ -713,6 +724,8 @@ class PsrApi(private val home: HomeActivity)
 	{
 		if(connecting || streaming)
 			return err("A stream is already running.")
+		if(!logsConsent)
+			return err("Agree to sharing stream logs first (PSRelay's first page).")
 		val console = synchronized(lock) {
 			if(index !in 0 until consoles.length())
 				return err("Pick a console first.")

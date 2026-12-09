@@ -494,3 +494,14 @@ body.bg-still #ambient { display: none; }
   .pair-body { padding-top: 4px; padding-bottom: 70px; }
   .psteps { padding-bottom: 10px; }
 }
+
+/* v1.87: the first-launch page about stream logs (full window, above everything). */
+.modal.launch.consent { z-index: 40; overflow-y: auto; justify-content: flex-start; padding: 7vh 0; }
+.consent .launch-body { width: min(1100px, 84vw); }
+.consent h2 { margin-bottom: 18px; }
+.consent .cgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px 40px; margin: 8px 0 6px; }
+.consent .cgrid h3 { margin: 0 0 6px; font-size: 18px; font-weight: 600; color: var(--text); }
+.consent .cgrid p, .consent .cgrid li { font-size: 16px; color: var(--text-2); line-height: 1.5; margin: 0; }
+.consent .cgrid ul { margin: 0; padding-left: 20px; }
+.consent .must { color: var(--text); font-size: 17px; margin-top: 18px; }
+.consent.refused .must { color: var(--bad); }
