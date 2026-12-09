@@ -109,10 +109,11 @@ def test_old_1440_setting_becomes_upscale_to_2k(tmp_path):
     p.write_text(json.dumps({"config_version": 2, "stream": {"resolution": 1440, "upscale": "fsr"}}))
     cfg = AppConfig.load(p)
     assert cfg.stream.resolution == 1080 and cfg.stream.upscale_to == "1440"
-    # saved now: a 1440p request chosen later (More streaming options) is kept
-    cfg.stream.resolution = 1440
-    cfg.save(p)
-    assert AppConfig.load(p).stream.resolution == 1440
+    # v1.91: a 1440p request saved by v1.47-v1.90 (More streaming options) is
+    # 1080p upscaled to 2K too: the PS5 refuses more than 1080p
+    p.write_text(json.dumps({"config_version": 5, "stream": {"resolution": 1440, "upscale_to": "screen"}}))
+    got = AppConfig.load(p).stream
+    assert (got.resolution, got.upscale_to) == (1080, "1440")
 
 
 def test_an_experiment_edited_in_the_file_survives_a_save_by_the_open_app(tmp_path):

@@ -17,7 +17,12 @@ from .controls import ControlsSettings
 from .validation import clamp, parse_host, parse_mtu
 
 BITRATE_MIN, BITRATE_MAX = 15, 50
-RESOLUTIONS = (720, 1080, 1440, 2160)  # 1440p/4K: PS5 only; the PS5 may offer less (the engine logs what it got)
+RESOLUTIONS = (720, 1080)  # what the PS5 is asked for: a PS5 streams at most 1080p (Sony's limit)
+# v1.91: a 1440p/4K request (older "Ask the PS5 for") becomes 1080p + Upscale to
+# 2K/4K, which is what PXPlay's 2K/4K is. The PS5 refuses more than 1080p at
+# home and through PSN ("Nagare did not init! AvCap failed to initialize video:
+# [InitResult:-6]", 9 Dec), so asking only cost a failed connect.
+ASK_TO_UPSCALE = {1440: "1440", 2160: "2160"}
 FPS_OPTIONS = (30, 60)
 CODECS = ("h264", "h265", "h265_hdr")
 # chiaki-ng's Windows decoders (gui/src/qmlsettings.cpp). "auto" lets it pick
@@ -116,6 +121,8 @@ class StreamSettings:
         s.fsr_denoise = bool(self.fsr_denoise)
         s.fit = self.fit if self.fit in ("fit", "stretch") else "fit"
         s.upscale_to = str(self.upscale_to) if str(self.upscale_to) in UPSCALE_TO else "screen"
+        if self.resolution in ASK_TO_UPSCALE and s.upscale_to == "screen":
+            s.upscale_to = ASK_TO_UPSCALE[self.resolution]  # 1440p/4K asked: 1080p upscaled, like PXPlay
         s.color = self.color if self.color in ("accurate", "vivid") else "accurate"
         s.hdr = self.hdr if self.hdr in ("auto", "off") else "auto"
         s.hide_broken = bool(self.hide_broken)
@@ -175,11 +182,10 @@ class Console:
     host: str
     nickname: str  # the console's name as registered in chiaki-ng ("chiaki list")
     duid: str = ""  # PSN device ID: set for consoles added from the PSN account
-    # The PS5 refused this resolution (or higher) through PSN: start there at
-    # 1080p instead of trying again every time (each try cost ~1.5 min).
+    # v1.46-v1.90 remembered here a resolution the PS5 refused (through PSN /
+    # at home). Unused since v1.91: the PS5 is never asked for more than 1080p
+    # (StreamSettings.normalised). Kept so older configs load and save as before.
     refused_res_psn: int = 0
-    # v1.90: the same on the home network (9 Dec: 1440p refused, the fall
-    # back to 1080p cost 38 s; it was tried again at every stream).
     refused_res_home: int = 0
     # How to reach it: "auto" (home network if it answers there, else PSN),
     # "home" (home network only) or "psn" (always through PSN: the home

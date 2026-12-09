@@ -497,7 +497,7 @@ class Api:
 
 def _config_for_ui(cfg: AppConfig) -> dict:
     d = asdict(cfg)
-    d["limits"] = {"bitrate": [15, 50], "resolutions": [720, 1080, 1440, 2160], "fps": [30, 60]}
+    d["limits"] = {"bitrate": [15, 50], "resolutions": [720, 1080], "fps": [30, 60]}
     return d
 
 
@@ -1038,13 +1038,11 @@ class Shell:
             elif key == "picture" and len(vals) >= 2:
                 h, st.fps = int(vals[0]), int(vals[1])
                 # 2K/4K in the Control Center: 1080p from the PS5, upscaled on
-                # this PC (the PS5 refuses 1440p/4K through PSN).
+                # this PC (a PS5 streams at most 1080p).
                 if h > 1080:
                     st.resolution, st.upscale_to = 1080, str(h)
                 else:
                     st.resolution, st.upscale_to = h, "screen"
-                if s:
-                    s.resolution_chosen()  # the next Reconnect may try a refused resolution again
             elif key == "overlay" and vals[0] in OVERLAY_MODES:
                 st.overlay = vals[0]
             elif key == "recovery" and vals[0] in RECOVERY_MODES:

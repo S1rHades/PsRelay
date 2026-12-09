@@ -153,7 +153,7 @@ def test_settings_save_keeps_every_stream_setting(tmp_path, monkeypatch):
     api = Api.__new__(Api)
     api._shell = sh
     want = dict(fit="stretch", color="vivid", fsr_sharpness=1.0, fsr_denoise=False, volume=40,
-                resolution=1440, upscale="fsr", present="immediate")
+                resolution=720, upscale="fsr", present="immediate")
     r = api.save_settings({"stream": want})
     assert r.get("ok", True) is not False
     got = asdict(sh.cfg.stream)

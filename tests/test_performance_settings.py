@@ -68,12 +68,16 @@ def test_fsr_upscaling_and_sharpness_reach_the_engine():
     assert d["upscale"] == "fsr" and d["fsr_sharpness"] == "0.5"
 
 
-def test_1440p_and_4k_reach_the_engine():
+def test_1440p_and_4k_ask_the_ps5_for_1080p_and_upscale():
+    # v1.91: a PS5 streams at most 1080p (it refused 1440p: "AvCap failed");
+    # 2K/4K are built on this PC, like PXPlay. A chosen Upscale to is kept.
     from psrelay.core.config import StreamSettings
     from psrelay.core import engine
-    for res, wh in ((1440, (2560, 1440)), (2160, (3840, 2160))):
+    for res in (1440, 2160):
         d = engine._stream_lines(StreamSettings(resolution=res).normalised())
-        assert (d["width"], d["height"]) == wh
+        assert (d["width"], d["height"], d["upscale_to"]) == (1920, 1080, res)
+    d = engine._stream_lines(StreamSettings(resolution=1440, upscale_to="2160").normalised())
+    assert (d["height"], d["upscale_to"]) == (1080, 2160)
 
 
 def test_picture_fit_colour_and_fsr_noise_filter_reach_the_engine():
