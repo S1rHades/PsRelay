@@ -7,7 +7,7 @@
   function mock() {
     const cfg = {
       chiaki_path: "", lan_search: "ask", chiaki_extra_args: ["--fullscreen"], exit_on_stream_end: true, ps_long_press_ms: 600,
-      stream: { bitrate_mbps: 30, resolution: 1080, fps: 60, codec: "h265", hw_decoder: "auto", mtu: null, renderer: "vulkan", window: "app", engine: "chiaki", pacing: "adaptive", upscale: "sharp", fsr_sharpness: 0.2, fsr_denoise: true, fit: "fit", upscale_to: "screen", color: "accurate", hide_broken: true, overlay: "off", recovery: "smart", present: "smooth", boost: true, wifi_mode: true, volume: 100 },
+      stream: { bitrate_mbps: 30, resolution: 1080, fps: 60, codec: "h265", hw_decoder: "auto", mtu: null, renderer: "vulkan", window: "app", engine: "chiaki", pacing: "adaptive", upscale: "sharp", fsr_sharpness: 0.2, fsr_denoise: true, fit: "fit", upscale_to: "screen", color: "accurate", hide_broken: true, overlay: "off", recovery: "smart", present: "smooth", boost: true, wifi_mode: true, volume: 100, mic: false, mic_start: false, dualsense: true, motion: false },
       watchdog: { handshake_timeout_s: 25, stall_timeout_s: 4, stall_min_kbps: 300, hang_timeout_s: 5, max_recoveries: 3, recovery_window_s: 120 },
       consoles: [{ name: "Living Room PS5", host: "192.168.1.20", nickname: "PS5-123" }, { name: "Bedroom PS5", host: "192.168.1.31", nickname: "PS5-456" }],
       controls: { touchpad_enabled: true, touchpad_combo: "l1_r1_up", touchpad_speed: 30, chiaki_menu_enabled: false, chiaki_menu_combo: "l1_r1_l3_r3", control_center: "ps_hold" },
@@ -22,13 +22,13 @@
     const mapInfo = { connected: true, name: "DualSense Wireless Controller", vidpid: "0x054c:0x0ce6", customised: false, rows: ["Cross", "Circle", "Square", "Triangle", "L1", "R1", "L2", "R2", "L3", "R3", "Options", "Create", "Touchpad"].map((l) => ({ key: l.toLowerCase(), label: l, now: l, custom: false })) };
     let upd = { current: "1.0", from_source: false, has_token: false, status: "idle", release: null, error: "" };
     return {
-      get_state: async () => ({ version: "dev", config: cfg, chiaki_found: location.search.includes("nochiaki") ? "" : "C:\\Program Files\\chiaki-ng\\chiaki.exe", registered: location.search.includes("nochiaki") ? [] : ["PS5-123", "PS5-456"], streaming: false, platform: /[?&]tv\b/.test(location.search) ? "androidtv" : "windows", controller: { connected: !location.search.includes("nopad"), name: (location.search.match(/pad=([^&]+)/) || [])[1] || "DualSense Wireless Controller", family: (location.search.match(/fam=(\w+)/) || [])[1] || "ps5", pct: 55 } }),
+      get_state: async () => ({ version: "dev", config: cfg, connect_times: { "Living Room PS5": 6 }, chiaki_found: location.search.includes("nochiaki") ? "" : "C:\\Program Files\\chiaki-ng\\chiaki.exe", registered: location.search.includes("nochiaki") ? [] : ["PS5-123", "PS5-456"], streaming: false, platform: /[?&]tv\b/.test(location.search) ? "androidtv" : "windows", controller: { connected: !location.search.includes("nopad"), name: (location.search.match(/pad=([^&]+)/) || [])[1] || "DualSense Wireless Controller", family: (location.search.match(/fam=(\w+)/) || [])[1] || "ps5", pct: 55 } }),
       get_telemetry: async () => ({ battery: { connected: true, pct: 55, wired: false }, ping_ms: 3.1, jitter_ms: 1.2, loss_pct: 0, watchdog: { state: "streaming", inbound_kbps: 29800, recoveries: 0, reason: "Streaming" } }),
       validate_host: async (s) => (ipOk(s) ? { value: s.trim(), error: null } : { value: null, error: "An IP address has four numbers, like 192.168.1.20." }),
       validate_pin: async (s) => { const d = s.replace(/\D/g, ""); return d.length === 8 ? { value: d, error: null } : { value: null, error: `The PIN has 8 digits; you entered ${d.length}.` }; },
       add_console: async (name, host, nick) => { cfg.consoles.push({ name: name || nick, host, nickname: nick }); return { ok: true, config: cfg }; },
       remove_console: async (i) => { cfg.consoles.splice(i, 1); return cfg; },
-      set_logs_consent: async (ok) => { if (ok === true) cfg.logs_consent = true; return cfg; },
+      set_logs_consent: async (ok) => { cfg.logs_consent = ok === true; cfg.logs_answered = true; return cfg; },
       set_lan_search: async (ok) => { cfg.lan_search = ok ? "yes" : "no"; return cfg; },
       set_console_route: async (i, r) => { if (cfg.consoles[i] && (r !== "home" || cfg.consoles[i].host)) cfg.consoles[i].route = r; return cfg; },
       discover: async () => { await new Promise((r) => setTimeout(r, 500)); if (cfg.lan_search !== "yes") return []; return [{ host: "192.168.1.20", name: "PS5-123", awake: true, type: "PS5" }, { host: "192.168.1.31", name: "PS5-456", awake: false, type: "PS5" }]; },

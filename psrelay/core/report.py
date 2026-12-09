@@ -688,3 +688,14 @@ def recent(n: int = 5, path: Path | None = None) -> list[dict]:
         except ValueError:
             pass
     return out
+
+
+def connect_times(sessions: list[dict], last: int = 5) -> dict:
+    """v1.92: console name -> median seconds to the first frame over its last
+    `last` connects that reached one (the connecting screen's estimate)."""
+    per: dict[str, list[float]] = {}
+    for sm in sessions:
+        c, t = sm.get("console"), sm.get("connect_s")
+        if isinstance(c, str) and isinstance(t, (int, float)) and 0 < t < 300:
+            per.setdefault(c, []).append(float(t))
+    return {c: max(1, round(_median(v[-last:]))) for c, v in per.items() if v}

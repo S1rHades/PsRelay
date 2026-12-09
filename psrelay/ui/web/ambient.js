@@ -55,12 +55,12 @@
   }
   function start() {
     if (running || document.hidden || document.body.classList.contains("streaming") || document.body.classList.contains("bg-still")) return;
-    if (reduced.matches) { t = 4000; draw(0); return; } // a still frame
+    if (reduced.matches || document.body.classList.contains("reduce-motion")) { t = 4000; draw(0); return; } // a still frame
     running = true; last = performance.now(); raf = requestAnimationFrame(frame);
   }
   function stop() { running = false; cancelAnimationFrame(raf); }
 
-  addEventListener("resize", () => { resize(); if (reduced.matches) start(); });
+  addEventListener("resize", () => { resize(); if (reduced.matches || document.body.classList.contains("reduce-motion")) start(); });
   if (reduced.addEventListener) reduced.addEventListener("change", () => { stop(); start(); });
   document.addEventListener("visibilitychange", () => (document.hidden ? stop() : start()));
   resize(); seed();

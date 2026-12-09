@@ -173,8 +173,10 @@ class PsrApi(private val home: HomeActivity)
 
 	private val consoles get() = cfg.getJSONArray("consoles")
 
-	/** v1.87: the user agreed to share stream logs (the first-launch page). */
+	/** v1.87: the user agreed to share stream logs. v1.92: a real choice, so
+	 *  logsAnswered (either answer) is what lets PSRelay be used. */
 	val logsConsent get() = synchronized(lock) { cfg.optBoolean("logs_consent", false) }
+	val logsAnswered get() = synchronized(lock) { cfg.optBoolean("logs_answered", false) || cfg.optBoolean("logs_consent", false) }
 
 	/** Console names, removed from uploaded logs. */
 	val consoleNames: List<String> get() = synchronized(lock) {
@@ -217,7 +219,12 @@ class PsrApi(private val home: HomeActivity)
 			configForUi()
 		}
 		// v1.87: the first-launch page about stream logs. Only a yes is saved.
-		"set_logs_consent" -> synchronized(lock) { if(args.opt(0) == true) { cfg.put("logs_consent", true); save() }; configForUi() }
+		"set_logs_consent" -> synchronized(lock) {
+			val yes = args.opt(0) == true
+			cfg.put("logs_consent", yes).put("logs_answered", true); save()
+			if(!yes) com.metallic.chiaki.common.LogUpload.clearQueue(home)
+			configForUi()
+		}
 		"quit" -> { home.runOnUiThread { home.finishAffinity() }; true }
 		"set_lan_search" -> synchronized(lock) { cfg.put("lan_search", if(args.optBoolean(0)) "yes" else "no"); save(); configForUi() }
 		"discover" -> if(cfg.optString("lan_search") != "yes") JSONArray() else JSONArray(discover(null, 2500).map { hostJson(it) })
@@ -355,6 +362,14 @@ class PsrApi(private val home: HomeActivity)
 			if(data.has(k)) cfg.put(k, data.optString(k))
 		if(data.optString("lan_search") in setOf("yes", "no"))
 			cfg.put("lan_search", data.optString("lan_search"))
+		if(data.opt("reduce_motion") is Boolean)
+			cfg.put("reduce_motion", data.optBoolean("reduce_motion"))
+		data.optJSONObject("custom_mix")?.let { m ->
+			val clean = JSONObject()
+			for(k in listOf("resolution", "bitrate_mbps", "bitrate_auto", "upscale", "upscale_to"))
+				if(m.has(k) && (m.get(k) is Int || m.get(k) is String || m.get(k) is Boolean)) clean.put(k, m.get(k))
+			cfg.put("custom_mix", clean)
+		}
 		if(data.opt("menu_sounds") is Boolean)
 			cfg.put("menu_sounds", data.optBoolean("menu_sounds"))
 		if(data.optString("on_start") in setOf("home", "connect"))
@@ -745,8 +760,8 @@ class PsrApi(private val home: HomeActivity)
 	{
 		if(connecting || streaming)
 			return err("A stream is already running.")
-		if(!logsConsent)
-			return err("Agree to sharing stream logs first (PSRelay's first page).")
+		if(!logsAnswered)
+			return err("Answer the stream logs question first (PSRelay's first page).")
 		val console = synchronized(lock) {
 			if(index !in 0 until consoles.length())
 				return err("Pick a console first.")

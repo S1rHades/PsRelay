@@ -55,7 +55,20 @@ class Api:
             # Once: the settings file couldn't be read in full (a copy was kept).
             "notice": self._take_load_problem(),
             "last_session": self._last_session(),
+            "connect_times": self._connect_times(),
         }
+
+    @staticmethod
+    def _connect_times():
+        """v1.92 (field guide: perceived waiting time): how long connecting
+        usually takes, per console: the median of its last 5 connects, in
+        whole seconds, for the connecting screen's "usually about N s"."""
+        from ..core import report
+
+        try:
+            return report.connect_times(report.recent(40))
+        except Exception:
+            return {}
 
     @staticmethod
     def _last_session():
@@ -183,12 +196,17 @@ class Api:
         return _config_for_ui(cfg)
 
     def set_logs_consent(self, agreed):
-        """v1.87: the first-launch page's answer. Only a yes is saved: without
-        it the page stays (and PSRelay can't be used)."""
+        """The first-launch page's answer (v1.87), and Settings > System's
+        Share stream logs. v1.92: a real choice; either answer lets PSRelay be
+        used. Saying no also drops logs still waiting to be sent."""
         cfg = self._shell.cfg
-        if agreed is True:
-            cfg.logs_consent = True
-            cfg.save()
+        cfg.logs_consent = agreed is True
+        cfg.logs_answered = True
+        cfg.save()
+        if not cfg.logs_consent:
+            from ..core import logupload
+
+            logupload.clear_queue()
         return _config_for_ui(cfg)
 
     def refresh_registered(self):
@@ -288,6 +306,12 @@ class Api:
             cfg.background = data["background"]
         if data.get("lan_search") in ("yes", "no"):
             cfg.lan_search = data["lan_search"]
+        if isinstance(data.get("reduce_motion"), bool):
+            cfg.reduce_motion = data["reduce_motion"]
+        if "custom_mix" in data:
+            from ..core.config import clean_mix
+
+            cfg.custom_mix = clean_mix(data["custom_mix"])
         if isinstance(data.get("menu_sounds"), bool):
             cfg.menu_sounds = data["menu_sounds"]
         if data.get("on_start") in ("home", "connect"):
@@ -732,8 +756,8 @@ class Shell:
     def connect(self, index: int):
         if self.session and self.session.active:
             return {"ok": False, "error": "A stream is already running."}
-        if not self.cfg.logs_consent:
-            return {"ok": False, "error": "Agree to sharing stream logs first (PSRelay's first page)."}
+        if not self.cfg.logs_answered:
+            return {"ok": False, "error": "Answer the stream logs question first (PSRelay's first page)."}
         if not 0 <= index < len(self.cfg.consoles):
             return {"ok": False, "error": "Pick a console first."}
         console = self.cfg.consoles[index]

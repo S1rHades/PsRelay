@@ -235,6 +235,17 @@ class Console:
                    auto_home_mbps=learned("auto_home_mbps"), auto_away_mbps=learned("auto_away_mbps"))
 
 
+MIX_KEYS = ("resolution", "bitrate_mbps", "bitrate_auto", "upscale", "upscale_to")
+
+
+def clean_mix(raw) -> dict:
+    """v1.92: a saved Custom Quality mix, only its known keys with plain
+    values (StreamSettings.normalised checks the values when it's applied)."""
+    if not isinstance(raw, dict):
+        return {}
+    return {k: v for k, v in raw.items() if k in MIX_KEYS and isinstance(v, (int, str, bool)) and not isinstance(v, float)}
+
+
 @dataclass
 class AppConfig:
     chiaki_path: str = ""  # empty = auto-detect
@@ -259,9 +270,18 @@ class AppConfig:
     # devices on it) only with the user's permission: "ask" until they choose,
     # then "yes" or "no" (Settings → Consoles & Pairing can change it).
     lan_search: str = "ask"
-    # v1.87: agreed, on the first-launch page, that every stream's anonymised
-    # logs are uploaded (core/logupload.py). PSRelay can't be used until then.
+    # v1.87: every stream's anonymised logs are uploaded (core/logupload.py)
+    # only when this is True. v1.92 (field guide: dark patterns, the user's
+    # choice of 9 Dec): a real choice. The first page needs an answer
+    # (logs_answered), either one; Settings > System changes it later.
     logs_consent: bool = False
+    logs_answered: bool = False
+    # v1.92: Settings > Appearance > Reduce motion (else the system's setting).
+    reduce_motion: bool = False
+    # v1.92: the player's own Quality mix, kept when they try a preset, so
+    # Custom can bring it back (keys: resolution, bitrate_mbps, bitrate_auto,
+    # upscale, upscale_to; checked by StreamSettings when applied).
+    custom_mix: dict = field(default_factory=dict)
 
     # ---- persistence -------------------------------------------------------
     # Set when config.json couldn't be read in full: a copy was kept and the
@@ -367,6 +387,9 @@ class AppConfig:
         cfg.cc_hints_shown = clamp(raw.get("cc_hints_shown", 0), 0, 99, 0)
         cfg.lan_search = raw.get("lan_search") if raw.get("lan_search") in ("ask", "yes", "no") else "ask"
         cfg.logs_consent = raw.get("logs_consent") is True
+        cfg.logs_answered = raw.get("logs_answered") is True or cfg.logs_consent
+        cfg.reduce_motion = raw.get("reduce_motion") is True
+        cfg.custom_mix = clean_mix(raw.get("custom_mix"))
         return cfg
 
     def refresh_experiments(self, path: Path | None = None) -> None:

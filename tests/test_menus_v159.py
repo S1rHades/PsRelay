@@ -73,7 +73,7 @@ def test_motion():
     assert "prefers-reduced-motion" in AMB and "draw(0)" in AMB
     assert "transform 260ms" in CSS
     assert "else nudge(cur, dir);" in NAV and "@keyframes nudge-down" in CSS
-    assert ".row .help { font-size: 15px" in CSS
+    assert ".row .help { font-size: var(--fs-2)" in CSS  # v1.92: 15 px, as a type token
 
 
 def test_end_stream_disarms_after_three_seconds():

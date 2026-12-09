@@ -1,5 +1,27 @@
 # Changelog
 
+## v1.92
+
+**The full UX field guide: readable on a TV, clear without colour, and stream logs as a real choice**
+PSRelay checked against all 46 laws and the chapters of the UI, UX and motion field guide (plan: https://claude.ai/artifact/PQJqEtxcRTvZjZNckptQmt), on top of v1.88's 20 laws.
+- **Stream logs are your choice** (your pick on 9 Dec). The first page asks "Share anonymous stream logs?" with **Share Stream Logs** and **Don't Share**, which look the same; PSRelay works either way. **Settings → System → Share stream logs** changes it later; turning it off deletes logs still waiting to be sent. Players who agreed before keep sharing.
+- **Control Center: every toggle says its state in words** under its name (Overlay Top, Wi-Fi mode On, Recovery On, Full screen Off, Mic Muted), and "on" is one colour, blue (Wi-Fi mode and Mic were green). Labels are bigger (at least 15 px on a 1080p screen).
+- **Stream summary:** an amber or red number also says so ("A little low", "Some") with a mark. A suggested fix confirms on the button itself. Save Report moved behind Square with the other numbers, so three buttons remain.
+- **Quality presets keep your Custom mix.** Try Balanced, High or Best; Custom stays in the list and brings your own settings back.
+- **Settings:** segmented choices sit in a visible track, so the options not picked read as options. Unfocused rows show one complete short sentence instead of a line cut off with dots; the focused row shows all of it. Network's "Advanced" is now **Timeouts and MTU**.
+- **Confirmations appear next to what you pressed**, not in the top-right corner.
+- **Connecting says how long it usually takes** ("0:03 · usually about 6 s"), from that console's recent connects (Windows; the TV shows the timer as before).
+- **Android TV:** the whole interface is 1.4× (was 1.2×) and sits inside the TV's safe area, so the logo, clock and button prompts are no longer cropped on TVs that cut their edges.
+- **Screen readers:** the focused item now has a role, a name and its value for Narrator and TalkBack, and notices are announced.
+- **Appearance → Reduce motion**, for TVs and PCs whose system setting isn't reachable. Cross gives a short visible press on whatever it selects.
+- **First launch:** the home-network question is a full page and step 2 of setup, not a pop-up over the home screen. Step trackers are joined by a line.
+- Six text sizes (was 21), nothing under 13 px; spacing in steps of 4 px; the Control Center uses the same colour values as the rest of the app.
+- `docs/ux-laws.md` now lists all 46 laws and the chapter checks, CLAUDE.md's rule covers the whole guide, and `tests/test_ux_guide.py` checks what a machine can.
+
+Checked against `docs/ux-laws.md`: colour alone (WCAG 1.4.1), control contrast (1.4.11), screen readers (4.1.2), reduce motion (2.3.3), TV safe area and text size, type scale, spacing, dark patterns (forced action, interface interference), change blindness, cognitive load, signifiers, information scent, error recovery, perceived waiting time, uniform connectedness, modals sparingly, similarity, Hick and feedback loops. Kept on purpose: the names "Recovery" and "Wi-Fi mode" (v1.59 made them one vocabulary; mere exposure), now explained by their state words and short help.
+
+**Not tried on real hardware.** The TV layout was checked only in a 1920×1080 browser render, and screen-reader support wasn't tried with Narrator or TalkBack yet.
+
 ## v1.91
 
 **2K the way PXPlay does it: 1080p from the PS5, upscaled on your PC**
