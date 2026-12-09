@@ -312,6 +312,10 @@ class Api:
             from ..core.config import clean_mix
 
             cfg.custom_mix = clean_mix(data["custom_mix"])
+        if "custom_lag" in data:
+            from ..core.config import LAG_KEYS, clean_mix
+
+            cfg.custom_lag = clean_mix(data["custom_lag"], LAG_KEYS)
         if isinstance(data.get("menu_sounds"), bool):
             cfg.menu_sounds = data["menu_sounds"]
         if data.get("on_start") in ("home", "connect"):
