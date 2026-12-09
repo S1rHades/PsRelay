@@ -187,10 +187,15 @@ def test_a_ps5_close_after_our_side_went_dead_is_a_drop(patched):
     # every resend counts, on the Takion and the Ctrl side
     for text in (sb, rsb):
         assert text.index("psrelay_link_resends_since_ack++;") > text.index("packet->tries++;")
-    # only a real ack from the PS5 resets it (not the send buffer's own drop path)
-    assert tk.index("psrelay_link_resends_since_ack = 0;") < tk.index("chiaki_takion_send_buffer_ack(&takion->send_buffer, cumulative_seq_num")
+    # only a real ack from the PS5 resets it (not the send buffer's own drop path),
+    # and v1.91: only one that acknowledges something new (not a repeated, stale ack)
+    ack = tk.index("chiaki_takion_send_buffer_ack(&takion->send_buffer, cumulative_seq_num")
+    assert tk.index("if(acked_seq_nums_count > 0)", ack) < tk.index("psrelay_link_resends_since_ack = 0;", ack)
+    assert "psrelay_link_resends_since_ack = 0;" not in tk[:ack]
     a = ru.index("CHIAKI_EXPORT ChiakiErrorCode chiaki_rudp_ack_packet(")
-    assert ru.index("psrelay_link_resends_since_ack = 0;", a) < ru.index("chiaki_rudp_send_buffer_ack(", a)
+    ack = ru.index("chiaki_rudp_send_buffer_ack(", a)
+    assert ru.index("if(acked_seq_nums_count > 0)", ack) < ru.index("psrelay_link_resends_since_ack = 0;", ack)
+    assert "psrelay_link_resends_since_ack = 0;" not in ru[a:ack]
     # fresh at each session start
     assert se.index("psrelay_link_resends_since_ack = 0;") > se.index("psrelay_ctrl_login_ok = false; /* PSRelay */")
     # the close: a drop (an error, so the app reconnects) only after a dead stretch

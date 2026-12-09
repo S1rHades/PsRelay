@@ -1833,11 +1833,18 @@ LINK_SB_INC_NEW = LINK_SB_INC_OLD + "\t\t\tpsrelay_link_resends_since_ack++; /* 
 LINK_RSB_INC_OLD = "\t\t\tchiaki_rudp_send_raw(send_buffer->rudp, packet->buf, packet->buf_size);\n\t\t\tpacket->tries++;\n"
 LINK_RSB_INC_NEW = LINK_RSB_INC_OLD + "\t\t\tpsrelay_link_resends_since_ack++; /* PSRelay */\n"
 LINK_TAKION_ACK_OLD = "\tchiaki_takion_send_buffer_ack(&takion->send_buffer, cumulative_seq_num, acked_seq_nums, &acked_seq_nums_count);\n"
-LINK_TAKION_ACK_NEW = ("\tpsrelay_link_resends_since_ack = 0; /* PSRelay: the PS5 heard us */\n"
-                       "\tpsrelay_link_last_ack_ms = chiaki_time_now_monotonic_ms();\n") + LINK_TAKION_ACK_OLD
+# v1.91 (9 Dec, 16:50): only an ack that acknowledges something we sent
+# counts. The PS5 repeats its last ack on packets it sends anyway, so while
+# nothing of ours got through (10 s, then "Server shutting down") those stale
+# acks kept resetting the watch, and the user read "Your PS5 ended the stream".
+LINK_ACK_RESET = ("\tif(acked_seq_nums_count > 0) /* PSRelay: the PS5 heard something new from us */\n"
+                  "\t{\n"
+                  "\t\tpsrelay_link_resends_since_ack = 0;\n"
+                  "\t\tpsrelay_link_last_ack_ms = chiaki_time_now_monotonic_ms();\n"
+                  "\t}\n")
+LINK_TAKION_ACK_NEW = LINK_TAKION_ACK_OLD + LINK_ACK_RESET
 LINK_RUDP_ACK_OLD = "\tChiakiErrorCode err = chiaki_rudp_send_buffer_ack(&rudp->send_buffer, counter_to_ack, acked_seq_nums, &acked_seq_nums_count);\n"
-LINK_RUDP_ACK_NEW = ("\tpsrelay_link_resends_since_ack = 0; /* PSRelay: the PS5 heard us */\n"
-                     "\tpsrelay_link_last_ack_ms = chiaki_time_now_monotonic_ms();\n") + LINK_RUDP_ACK_OLD
+LINK_RUDP_ACK_NEW = LINK_RUDP_ACK_OLD + LINK_ACK_RESET
 LINK_START_OLD = "\tpsrelay_ctrl_login_ok = false; /* PSRelay */\n"
 LINK_START_NEW = LINK_START_OLD + ("\tpsrelay_link_resends_since_ack = 0; /* PSRelay: link watch starts fresh */\n"
                                    "\tpsrelay_link_last_ack_ms = chiaki_time_now_monotonic_ms();\n")

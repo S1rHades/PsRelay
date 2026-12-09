@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.91
+
+From the 87-minute stream on 9 Dec (v1.89, through PSN).
+- **A PS5 that closes the stream because it stopped hearing us now reconnects (Windows and Android TV).** At 16:50 nothing this PC sent reached the PS5 for about 10 s, while the PS5's own packets still arrived. The PS5 then closed the stream ("Server shutting down"), and PSRelay showed "Your PS5 ended the stream" without reconnecting. Since v1.77, PSRelay has told this apart from a PS5 put into rest mode by counting what goes unanswered. But the PS5 repeats its last answer on everything it sends, and those repeats kept resetting the count. Now only an answer to something new counts, so this ends as "The connection to your PS5 dropped" and PSRelay reconnects. A PS5 put into rest mode on a working connection still ends the stream.
+
+**Not tried on real hardware.**
+
 ## v1.90
 
 From the 9 Dec stream on v1.89 (Windows).
