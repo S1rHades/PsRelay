@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.88
+
+From the 8 Dec stream (23:20 to 23:55, through PSN). The stats overlay showed 1.6 to 1.9 Mbps, which looked like the bitrate dropping to 2 Mbps. Windows.
+
+**The stats overlay shows what the PS5 allows next to what arrives**
+- The overlay's Mbps is the video that arrived in the last second. In a menu or a still scene the PS5 sends very little, because the picture is already sharp. On 8 Dec, 55 of the 63 readings under 2.5 Mbps were at a full 30 fps with no loss, while the PS5 was allowed 20 to 39 Mbps. The other 8 came during network outages.
+- The overlay now reads, for example, "1.8 of 38.8 Mbps": what arrived, then the PS5's own target. When the PS5 really lowers its bitrate (after an outage it stayed at 20 to 22 Mbps for minutes, and once fell to 12.4), the second number shows it.
+- The Control Center already showed "PS5 aiming for N of M Mbps". The overlay now matches.
+
+**Not tried on real hardware.**
+
 ## v1.87
 
 **Stream logs go to GitHub by themselves (Windows and Android TV)**
