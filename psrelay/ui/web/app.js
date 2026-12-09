@@ -28,9 +28,24 @@
   tickClock();
 
   let toastTimer = 0;
-  function toast(text, level = "info", ms = 2200) {
+  // v1.92 (field guide: change blindness, feedback loops): a confirmation
+  // shows where the player is looking, just under (or over) the focused item,
+  // not in a far corner. Notices about nothing in particular (near = false)
+  // keep the top-right spot.
+  function toast(text, level = "info", ms = 2200, near = true) {
     const t = $("#toast");
     t.textContent = text; t.className = `toast show ${level}`;
+    t.style.left = t.style.top = t.style.right = "";
+    const f = near && NAV.top() && NAV.top().focused;
+    const r = f && f.getBoundingClientRect();
+    if (r && r.width && r.height) {
+      const z = parseFloat(getComputedStyle(document.body).getPropertyValue("--z")) || 1;
+      const vw = innerWidth / z, vh = innerHeight / z, x = r.left / z, below = r.bottom / z + 12;
+      t.classList.add("near");
+      t.style.right = "auto";
+      t.style.left = `${Math.max(24, Math.min(x, vw - Math.min(560, vw * 0.8) - 24))}px`;
+      t.style.top = below + 60 < vh - 64 ? `${below}px` : `${Math.max(24, r.top / z - 64)}px`;
+    }
     clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.className = "toast"), ms);
   }
 
@@ -222,13 +237,18 @@
     balanced: "Steady on busy Wi-Fi or a slower PC: 1080p at up to 25 Mbps, plain sharpening.",
     high: "Sharp 1080p at up to 40 Mbps, stepping down by itself on a weak link. Right for most homes and PSN.",
     best: "The most detail: up to 50 Mbps with FSR upscaling. Needs a strong connection.",
-    custom: "Your own mix, set under Picture tuning. Choose a preset to replace it.",
+    custom: "Your own mix, set under Picture tuning. Try a preset: Custom brings your mix back.",
   };
   function presetValues(k) {
     const tv = S.platform === "androidtv";
     const v = { balanced: { bitrate_mbps: 25, upscale: "sharp" }, high: { bitrate_mbps: 40, upscale: tv ? "sharp" : "fsr" }, best: { bitrate_mbps: 50, upscale: "fsr" } }[k];
     return { resolution: 1080, bitrate_auto: true, upscale_to: "screen", ...v };
   }
+  // v1.92 (field guide: error prevention and recovery): choosing a preset
+  // keeps the player's own mix (config custom_mix), and Custom stays in the
+  // list to bring it back, so trying a preset is never a one-way step.
+  const MIX_KEYS = ["resolution", "bitrate_mbps", "bitrate_auto", "upscale", "upscale_to"];
+  const hasMix = () => !!(S.cfg && S.cfg.custom_mix && Object.keys(S.cfg.custom_mix).length);
   function presetOf() {
     const st = S.cfg && S.cfg.stream;
     if (!st) return "high";
@@ -237,52 +257,54 @@
   const STREAM_ROWS = [
     // v1.88 (UX laws: Hick, Miller, progressive disclosure): one Quality choice up front,
     // the rest one step down under Picture tuning. Sound and controller rows live in Controller & Sound.
-    { key: "preset", label: "Quality", get help() { return PRESET_HELP[presetOf()]; }, kind: "seg", get options() { return [...PRESET_KEYS.map((k) => [k, PRESET_NAMES[k]]), ...(presetOf() === "custom" ? [["custom", "Custom"]] : [])]; } },
+    { key: "preset", label: "Quality", get help() { return PRESET_HELP[presetOf()]; }, kind: "seg", get options() { return [...PRESET_KEYS.map((k) => [k, PRESET_NAMES[k]]), ...(presetOf() === "custom" || hasMix() ? [["custom", "Custom"]] : [])]; } },
     { key: "fps", label: "Frame rate", help: "60 for smooth motion. 30 gives each frame twice the data at the same bitrate: clearer in motion, less smooth (PXPlay's Standard uses 30).", kind: "seg", options: [[30, "30"], [60, "60"]] },
     { key: "codec", label: "Video codec", help: "HEVC looks sharper at the same bitrate. HDR needs an HDR screen.", kind: "seg", options: [["h264", "H.264"], ["h265", "HEVC"], ["h265_hdr", "HEVC HDR"]] },
-    { pc: true, key: "hdr", label: "HDR output", help: "With HEVC HDR: Auto sends HDR to your screen when Windows' Use HDR is on for it, toned to its brightness. Off (or an SDR screen) converts HDR to SDR so it never looks washed out.", kind: "seg", options: [["auto", "Auto"], ["off", "Off"]], when: () => S.cfg && S.cfg.stream.codec === "h265_hdr" },
-    { key: "fit", label: "Picture fit", help: "Fit keeps the true shape, and shows 1080p pixel for pixel on a screen only a little larger (sharpest). Stretch fills the whole screen: a little too tall and softer on a 16:10 laptop.", kind: "seg", options: [["fit", "Fit"], ["stretch", "Stretch"]] },
-    { pc: true, key: "present", label: "Lowest lag", help: "On shows each frame the moment it's ready (about 20 ms sooner here) but can tear in fast motion.", kind: "seg", options: [["smooth", "Off"], ["immediate", "On"]] },
+    { pc: true, key: "hdr", label: "HDR output", help: "With HEVC HDR: Auto sends HDR to your screen when Windows' Use HDR is on for it, toned to its brightness. Off (or an SDR screen) converts HDR to SDR so it never looks washed out.", short: "Auto sends HDR when Windows' Use HDR is on.", kind: "seg", options: [["auto", "Auto"], ["off", "Off"]], when: () => S.cfg && S.cfg.stream.codec === "h265_hdr" },
+    { key: "fit", label: "Picture fit", help: "Fit keeps the true shape, and shows 1080p pixel for pixel on a screen only a little larger (sharpest). Stretch fills the whole screen: a little too tall and softer on a 16:10 laptop.", short: "Fit keeps the true shape. Stretch fills the screen.", kind: "seg", options: [["fit", "Fit"], ["stretch", "Stretch"]] },
+    { pc: true, key: "present", label: "Lowest lag", help: "On shows each frame the moment it's ready (about 20 ms sooner here) but can tear in fast motion.", short: "About 20 ms sooner, but fast motion can tear.", kind: "seg", options: [["smooth", "Off"], ["immediate", "On"]] },
     { pc: true, key: "hwcheck", label: "Recommended settings for this PC", help: "Tests your graphics chip and your connection to the PS5, then suggests settings. You choose whether to use them.", kind: "check" },
     { kind: "expander", key: "tune", label: "Picture tuning", help: "Resolution, bitrate, upscaling, sharpening, colour and recovery, one by one." },
     { key: "resolution", label: "Stream resolution", help: "What the PS5 sends. 1080p is the most a PS5 streams, to PXPlay too. For a 2K picture, use Upscale to.", kind: "seg", options: [[720, "720p"], [1080, "1080p"]], adv: "tune" },
     { key: "bitrate_mbps", get label() { return S.cfg && S.cfg.stream.bitrate_auto ? "Bitrate (at most)" : "Bitrate"; }, get help() { return S.cfg && S.cfg.stream.bitrate_auto ? "Auto bitrate never asks for more than this. Higher is sharper." : "Higher is sharper. Lower it if the picture breaks up on Wi-Fi."; }, kind: "range", min: 15, max: 50, step: 5, fmt: (v) => `${v} Mbps`, adv: "tune" },
-    { key: "bitrate_auto", label: "Auto bitrate", help: "Learns the highest bitrate your connection holds, per console, at home and through PSN: a drop steps it down 5 Mbps for the reconnect, long clean streams step it back up. Never above the Bitrate setting, never below 15.", kind: "seg", options: [[false, "Off"], [true, "On"]], adv: "tune" },
-    { pc: true, key: "upscale_to", label: "Upscale to", help: "Upscales the PS5's 1080p to 2K with FSR, like PXPlay, never larger than your screen: on a smaller screen it upscales to the screen's size, the most it can show. Steps down by itself if your graphics chip can't keep up.", kind: "seg", options: [["screen", "Screen"], ["1440", "2K"]], adv: "tune" },
-    { pc: true, key: "upscale", label: "Sharpening & scaling", help: "FSR 1.0 is AMD's upscaler and sharpener: the crispest. Steps down by itself on a slow graphics chip.", kind: "seg", options: [["off", "Off"], ["sharp", "Sharp"], ["enhanced", "Enhanced"], ["fsr", "FSR 1.0"]], adv: "tune" },
+    { key: "bitrate_auto", label: "Auto bitrate", help: "Learns the highest bitrate your connection holds, per console, at home and through PSN: a drop steps it down 5 Mbps for the reconnect, long clean streams step it back up. Never above the Bitrate setting, never below 15.", short: "Learns the most your connection holds, per console.", kind: "seg", options: [[false, "Off"], [true, "On"]], adv: "tune" },
+    { pc: true, key: "upscale_to", label: "Upscale to", help: "Upscales the PS5's 1080p to 2K with FSR, like PXPlay, never larger than your screen: on a smaller screen it upscales to the screen's size, the most it can show. Steps down by itself if your graphics chip can't keep up.", short: "Upscales the PS5's 1080p with FSR, like PXPlay.", kind: "seg", options: [["screen", "Screen"], ["1440", "2K"]], adv: "tune" },
+    { pc: true, key: "upscale", label: "Sharpening & scaling", help: "FSR 1.0 is AMD's upscaler and sharpener: the crispest. Steps down by itself on a slow graphics chip.", short: "FSR is AMD's upscaler and sharpener: the crispest.", kind: "seg", options: [["off", "Off"], ["sharp", "Sharp"], ["enhanced", "Enhanced"], ["fsr", "FSR 1.0"]], adv: "tune" },
     { pc: true, key: "fsr_sharpness", label: "FSR strength", help: "Stronger shows more detail, but also more compression blocks.", kind: "range", values: [0, 0.2, 0.5, 1, 1.5, 2], fmt: (v) => ({ 0: "Strongest", 0.2: "Strong (AMD default)", 0.5: "Medium", 1: "Light", 1.5: "Lighter", 2: "Lightest" })[v] ?? String(v), when: isFsr, adv: "tune" },
     { pc: true, key: "fsr_denoise", label: "FSR grain filter", help: "On keeps grain and compression noise soft. Off sharpens everything.", kind: "seg", options: [[false, "Off"], [true, "On"]], when: isFsr, adv: "tune" },
-    { tv: true, key: "upscale", label: "Sharpening & scaling", help: "FSR 1.0, AMD's upscaler and sharpener as on Windows, upscales to your TV's resolution. Standard leaves it to the TV box.", kind: "seg", get options() { const u = S.cfg && S.cfg.stream.upscale; return [[u === "fsr" ? "sharp" : u || "sharp", "Standard"], ["fsr", "FSR 1.0"]]; }, adv: "tune" },
-    { tv: true, key: "upscale_to", label: "Upscale to", help: "The size FSR builds the picture at, never larger than your TV.", kind: "seg", options: [["screen", "Screen"], ["1440", "2K"]], when: isFsr, adv: "tune" },
+    { tv: true, key: "upscale", label: "Sharpening & scaling", help: "FSR 1.0, AMD's upscaler and sharpener as on Windows, upscales to your TV's resolution. Standard leaves it to the TV box.", short: "FSR is AMD's upscaler and sharpener: the crispest.", kind: "seg", get options() { const u = S.cfg && S.cfg.stream.upscale; return [[u === "fsr" ? "sharp" : u || "sharp", "Standard"], ["fsr", "FSR 1.0"]]; }, adv: "tune" },
+    { tv: true, key: "upscale_to", label: "Upscale to", help: "The size FSR builds the picture at, never larger than your TV.", short: "Upscales the PS5's 1080p with FSR, like PXPlay.", kind: "seg", options: [["screen", "Screen"], ["1440", "2K"]], when: isFsr, adv: "tune" },
     { tv: true, key: "fsr_sharpness", label: "FSR strength", help: "Stronger shows more detail, but also more compression blocks.", kind: "range", values: [0, 0.2, 0.5, 1, 1.5, 2], fmt: (v) => ({ 0: "Strongest", 0.2: "Strong (AMD default)", 0.5: "Medium", 1: "Light", 1.5: "Lighter", 2: "Lightest" })[v] ?? String(v), when: isFsr, adv: "tune" },
     { tv: true, key: "fsr_denoise", label: "FSR grain filter", help: "On keeps grain and compression noise soft. Off sharpens everything.", kind: "seg", options: [[false, "Off"], [true, "On"]], when: isFsr, adv: "tune" },
     { pc: true, key: "color", label: "Picture colour", help: "Accurate is exactly what the PS5 sends. Vivid adds a little colour and contrast.", kind: "seg", options: [["accurate", "Accurate"], ["vivid", "Vivid"]], adv: "tune" },
-    { pc: true, key: "recovery", label: "Recovery", help: "Hides glitches: keeps the last good picture while frames are damaged, instead of showing smears.", kind: "seg", options: [["off", "Off"], ["smart", "On"], ["strong", "Strong"]], adv: "tune" },
-    { tv: true, key: "recovery", label: "Recovery", help: "Hides glitches: keeps the last good picture for a moment after a loss, instead of showing smears.", kind: "seg", options: [["off", "Off"], ["smart", "On"], ["strong", "Strong"]], adv: "tune" },
+    { pc: true, key: "recovery", label: "Recovery", help: "Hides glitches: keeps the last good picture while frames are damaged, instead of showing smears.", short: "Hides glitches by keeping the last good picture.", kind: "seg", options: [["off", "Off"], ["smart", "On"], ["strong", "Strong"]], adv: "tune" },
+    { tv: true, key: "recovery", label: "Recovery", help: "Hides glitches: keeps the last good picture for a moment after a loss, instead of showing smears.", short: "Hides glitches by keeping the last good picture.", kind: "seg", options: [["off", "Off"], ["smart", "On"], ["strong", "Strong"]], adv: "tune" },
     { pc: true, key: "overlay", label: "Performance overlay", help: "Live numbers in the corner of the stream. Also in the Control Center.", kind: "seg", options: [["off", "Off"], ["top", "Top line"], ["side", "Side"]], adv: "tune" },
     { pc: true, key: "pacing", label: "Frame pacing", help: "Adaptive evens out an uneven network with a little buffering. Only used in Smooth mode.", kind: "seg", options: [["adaptive", "Adaptive"], ["low_latency", "Off"]], adv: "tune" },
     { pc: true, key: "boost", label: "Priority boost", help: "Game priority for the stream's threads. Leave on unless another program misbehaves.", kind: "seg", options: [[false, "Off"], [true, "On"]], adv: "tune" },
-    { pc: true, key: "latency_test", label: "Latency test", help: "For measuring lag: a square in the corner of the stream lights while you hold a button, PSRelay times each press until the PS5's answer is on screen, and saves per-frame timings with the logs. Leave off to play.", kind: "seg", options: [[false, "Off"], [true, "On"]], adv: "tune" },
+    { pc: true, key: "latency_test", label: "Latency test", help: "For measuring lag: a square in the corner of the stream lights while you hold a button, PSRelay times each press until the PS5's answer is on screen, and saves per-frame timings with the logs. Leave off to play.", short: "Times each press until the PS5's answer is on screen.", kind: "seg", options: [[false, "Off"], [true, "On"]], adv: "tune" },
   ];
   const ADV_ROWS = [
-    { group: "root", key: "lan_search", label: "Look for consoles on this network", help: "PSRelay sends a short discovery message to the devices on your home network to find PS5s, the way Sony's Remote Play app does. Nothing leaves your network. Off: only consoles you add, and PSN.", kind: "seg", options: [["no", "Off"], ["yes", "On"]] },
-    { pc: true, group: "stream", key: "wifi_mode", label: "Wi-Fi mode", help: "While you stream, Windows stops scanning for other networks in the background (each scan briefly takes the adapter off your network: a hitch about once a minute) and puts the adapter in media-streaming mode. Undone automatically when the stream ends. No effect on a cable.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
-    { pc: true, group: "stream", key: "hw_decoder", label: "Video decoder", help: "Hardware decodes on the graphics chip with Vulkan Video, straight into the picture with no extra copy. Software is a last resort for driver problems.", kind: "seg", options: [["auto", "Hardware"], ["none", "Software"]] },
+    { group: "root", key: "lan_search", label: "Look for consoles on this network", help: "PSRelay sends a short discovery message to the devices on your home network to find PS5s, the way Sony's Remote Play app does. Nothing leaves your network. Off: only consoles you add, and PSN.", short: "Finds PS5s on your home network, like Sony's app.", kind: "seg", options: [["no", "Off"], ["yes", "On"]] },
+    { pc: true, group: "stream", key: "wifi_mode", label: "Wi-Fi mode", help: "While you stream, Windows stops scanning for other networks in the background (each scan briefly takes the adapter off your network: a hitch about once a minute) and puts the adapter in media-streaming mode. Undone automatically when the stream ends. No effect on a cable.", short: "Stops Windows' Wi-Fi scans, which cause a hitch a minute.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
+    { pc: true, group: "stream", key: "hw_decoder", label: "Video decoder", help: "Hardware decodes on the graphics chip with Vulkan Video, straight into the picture with no extra copy. Software is a last resort for driver problems.", short: "Hardware decodes on the graphics chip. Software is a fallback.", kind: "seg", options: [["auto", "Hardware"], ["none", "Software"]] },
     { pc: true, group: "stream", key: "mtu", label: "Network MTU", help: "Lower (e.g. 1450) stops packet fragmentation on some routers or VPNs. Needs admin; resets on reboot.", kind: "range", values: [null, 1400, 1410, 1420, 1430, 1440, 1450, 1460, 1470, 1480, 1490, 1500], fmt: (v) => (v == null ? "Auto" : String(v)), adv: "netadv" },
     { pc: true, group: "watchdog", key: "stall_timeout_s", label: "Stall detection", help: "Reconnect when no video arrives for this long.", kind: "range", min: 2, max: 10, step: 1, fmt: (v) => `${v} s`, adv: "netadv" },
-    { pc: true, group: "watchdog", key: "handshake_timeout_s", label: "Connection timeout", help: "How long to wait for the console to start streaming (waking from rest takes longer).", kind: "range", min: 10, max: 60, step: 5, fmt: (v) => `${v} s`, adv: "netadv" },
+    { pc: true, group: "watchdog", key: "handshake_timeout_s", label: "Connection timeout", help: "How long to wait for the console to start streaming (waking from rest takes longer).", short: "How long to wait for the console to start streaming.", kind: "range", min: 10, max: 60, step: 5, fmt: (v) => `${v} s`, adv: "netadv" },
     { pc: true, group: "watchdog", key: "max_recoveries", label: "Auto-reconnect attempts", help: "Within two minutes, before PSRelay stops trying.", kind: "range", min: 0, max: 5, step: 1, fmt: (v) => (v ? String(v) : "Off"), adv: "netadv" },
-    { pc: true, kind: "expander", key: "netadv", label: "Advanced", help: "Connection timeouts, reconnect attempts and MTU. The defaults suit most networks." },
+    { pc: true, kind: "expander", key: "netadv", label: "Timeouts and MTU", help: "Connection timeouts, reconnect attempts and MTU. The defaults suit most networks." },
     // Only when the built-in copy is missing (UX laws: Occam's razor).
     { pc: true, group: "root", key: "chiaki_path", label: "Pairing helper (chiaki-ng)", help: "", kind: "text", when: () => !S.chiakiBundled },
     { group: "root", key: "accent", label: "Colour", help: "Highlights, buttons and the animated background's light.", kind: "swatch", options: Object.keys(THEME.ACCENTS).map((k) => [k, THEME.ACCENTS[k].name]) },
     { group: "root", key: "background", label: "Background", help: "", kind: "link" },
-    { group: "root", key: "on_start", label: "When PSRelay starts", help: "Connect: wakes the console you played last from rest mode and starts the stream, like pressing Connect yourself. You get 5 seconds to cancel with Circle.", kind: "seg", options: [["home", "Stay on Home"], ["connect", "Connect"]] },
+    { group: "root", key: "on_start", label: "When PSRelay starts", help: "Connect: wakes the console you played last from rest mode and starts the stream, like pressing Connect yourself. You get 5 seconds to cancel with Circle.", short: "Connect wakes your last console and starts the stream.", kind: "seg", options: [["home", "Stay on Home"], ["connect", "Connect"]] },
+    { group: "root", key: "reduce_motion", label: "Reduce motion", help: "On swaps slides and zooms for plain fades and keeps the background still. Off follows your system's setting.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
     { group: "root", key: "menu_sounds", label: "Menu sounds", help: "A soft click when you move or choose in menus. Never during a stream.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
     { pc: true, group: "root", key: "fullscreen", label: "Full screen", help: "Fill the whole screen with PSRelay, like a console. F11 switches it on a keyboard. Streams are always full screen.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
-    { pc: true, group: "action", key: "diagnostics", label: "Diagnostics report", help: "Everything needed to look into a problem, in one text file: versions, your PC and network, settings, recent streams and the logs. Keys, tokens and account IDs are removed. Saved to your Desktop and copied, ready to share.", kind: "link" },
+    { pc: true, group: "action", key: "diagnostics", label: "Diagnostics report", help: "Everything needed to look into a problem, in one text file: versions, your PC and network, settings, recent streams and the logs. Keys, tokens and account IDs are removed. Saved to your Desktop and copied, ready to share.", short: "One text file with everything needed to look into a problem.", kind: "link" },
     { group: "update", key: "software_update", label: "Software update", help: "", kind: "update" },
     { pc: true, group: "update", key: "update_access", label: "Update access", help: "", kind: "token", when: () => !!(S.update.has_token || S.update.status === "error") },
+    { group: "root", key: "logs_consent", label: "Share stream logs", help: "On: after each stream, its anonymised logs go to PSRelay's developer to find and fix problems. Off: nothing is sent, and logs waiting to be sent are deleted.", short: "Anonymised logs after each stream, to find and fix problems.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
     { group: "action", key: "reset", label: "Restore defaults", help: "Stream quality and recovery settings go back to PSRelay's defaults.", kind: "action" },
   ];
 
@@ -297,15 +319,22 @@
   }
   function setVal(row, v) {
     if (row.key === "fullscreen") return setFullscreen(v);
-    if (row.key === "preset") { if (v !== "custom") { Object.assign(S.cfg.stream, presetValues(v)); save(); } return; }
+    if (row.key === "preset") {
+      if (v === "custom") { if (hasMix()) { Object.assign(S.cfg.stream, S.cfg.custom_mix); save(); } return; }
+      let extra = null;
+      if (presetOf() === "custom") { S.cfg.custom_mix = Object.fromEntries(MIX_KEYS.map((k) => [k, S.cfg.stream[k]])); extra = { custom_mix: S.cfg.custom_mix }; }
+      Object.assign(S.cfg.stream, presetValues(v)); save(extra); return;
+    }
     if (row.key === "accent" || row.key === "background") { S.cfg[row.key] = v; THEME.apply(S.cfg); return save({ [row.key]: v }); }
     if (row.group === "controls") { S.cfg.controls = { ...(S.cfg.controls || {}), [row.key]: v }; return save({ controls: S.cfg.controls }); }
     if (row.group === "watchdog") S.cfg.watchdog[row.key] = v;
-    else if (row.group === "root") { S.cfg[row.key] = v; if (row.key === "menu_sounds" && v) NAV.click("confirm"); }
+    else if (row.key === "logs_consent") { S.cfg.logs_consent = v; api.set_logs_consent(v).then((c) => { if (c) S.cfg = c; toast(v ? "Stream logs will be shared after each stream." : "Stream logs won't be shared, and any still waiting were deleted."); }); return; }
+    else if (row.group === "root") { S.cfg[row.key] = v; if (row.key === "menu_sounds" && v) NAV.click("confirm"); if (row.key === "reduce_motion") THEME.apply(S.cfg); }
     else S.cfg.stream[row.key] = v;
     save(row.group === "root" ? { [row.key]: v } : null);
   }
 
+  const firstSentence = (t) => { const m = /^.*?[.!?](?=\s|$)/.exec(t); return m ? m[0] : t; };
   function rowHtml(row, i, prefix) {
     if (row.kind === "header") return `<div class="row-head">${esc(row.label)}</div>`;
     const v = getVal(row);
@@ -337,8 +366,14 @@
     if (row.key === "background") help = `${THEME.BACKGROUNDS[getVal(row)].name}. Choose from animated or still backgrounds.`;
     if (row.key === "software_update") help = `You have v${S.update.current || "?"}. PSRelay checks for new versions each time it starts.`;
     if (row.key === "update_access") help = "Only needed while PSRelay's GitHub repository is private: a read-only token lets the updater see new releases.";
+    // v1.92 (field guide: cognitive load, line length): unfocused rows show
+    // one complete short sentence (row.short, or the help's first sentence),
+    // never a line cut off mid-word; the focused row shows all of it.
+    const short = help && (row.short || firstSentence(help));
+    const helpHtml = !help ? "" : short === help ? `<div class="help">${esc(help)}</div>`
+      : `<div class="help"><span class="hs">${esc(short)}</span><span class="hf">${esc(help)}</span></div>`;
     return `<div class="row" data-focus ${row.kind === "range" || row.kind === "seg" || row.kind === "swatch" ? "data-stepper" : ""} id="${prefix}-${i}">
-      <div><div class="label">${row.label}</div>${help ? `<div class="help">${esc(help)}</div>` : ""}</div>
+      <div><div class="label">${row.label}</div>${helpHtml}</div>
       <div class="value">${value}</div></div>`;
   }
 
@@ -410,14 +445,14 @@
     { pc: true, key: "mic", label: "Microphone", help: "Talk in party and game chat. The stream starts with the mic muted: press the DualSense's mic button, or Mic in the Control Center, to talk. Uses a DualSense's own mic when one is plugged in by USB, else Windows' default microphone. A headset avoids the game's sound echoing back.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
     { pc: true, key: "mic_start", label: "Start with the mic", help: "Muted is how a PS5 starts. On: the mic is live as soon as the stream connects.", kind: "seg", options: [[false, "Muted"], [true, "On"]] },
     { pc: true, kind: "header", label: "Controller" },
-    { pc: true, key: "dualsense", label: "DualSense features", help: "With a DualSense connected when the stream starts: the game's haptics, adaptive triggers and light bar. Haptics play best over USB; over Bluetooth they become rumble. Other controllers always get plain rumble.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
+    { pc: true, key: "dualsense", label: "DualSense features", help: "With a DualSense connected when the stream starts: the game's haptics, adaptive triggers and light bar. Haptics play best over USB; over Bluetooth they become rumble. Other controllers always get plain rumble.", short: "Haptics, adaptive triggers and light bar from the game.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
     { pc: true, key: "motion", label: "Motion controls", help: "Sends the controller's gyro to the PS5, for games that aim or steer by tilting. Works with a DualSense, DualShock 4 or Switch Pro Controller.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
   ];
   const pick = (keys) => keys.map((k) => ADV_ROWS.find((r) => r.key === k));
   const NET_ROWS = pick(["wifi_mode", "hw_decoder", "netadv", "mtu", "stall_timeout_s", "handshake_timeout_s", "max_recoveries"]);
   NAV.soundsOn = () => !!(S.cfg && S.cfg.menu_sounds);
-  const LOOK_ROWS = pick(["accent", "background", "menu_sounds"]);
-  const SYS_ROWS = pick(["diagnostics", "software_update", "update_access", "reset"]);
+  const LOOK_ROWS = pick(["accent", "background", "reduce_motion", "menu_sounds"]);
+  const SYS_ROWS = pick(["diagnostics", "logs_consent", "software_update", "update_access", "reset"]);
   const ENG_ROWS = pick(["on_start", "lan_search", "chiaki_path"]);
   const LISTS = { ctrl: ["#ctrl-list", CTRL_ROWS], st: ["#stream-list", STREAM_ROWS], net: ["#net-list", NET_ROWS], sys: ["#sys-list", SYS_ROWS], look: ["#look-list", LOOK_ROWS], eng: ["#eng-list", ENG_ROWS] };
   function rerender(prefix) {
@@ -606,10 +641,16 @@
         if (ok) refreshFound();
         resolve(ok);
       };
-      m.innerHTML = `<h2>Look for your PS5 on this network?</h2>
-        <p>To find PlayStation consoles at home, PSRelay sends a short discovery message to the devices on your local network, the way Sony's Remote Play app does. Nothing leaves your network, and nothing is read from the other devices.</p>
-        <p style="color:var(--text-3)">You can change this any time in Settings → Consoles &amp; Pairing. Without it, PSRelay connects to the consoles you add and through PSN.</p>
-        <div class="actions"><span class="btn primary" data-focus id="lan-yes">Allow</span><span class="btn" data-focus id="lan-no">Not Now</span></div>`;
+      // v1.92 (field guide: modals sparingly, first impressions, goal-gradient):
+      // a full page like the logs page, not a pop-up over a live home screen;
+      // right after the logs page it's step 2 of the same setup.
+      const steps = S.setupSteps && S.setupSteps.length > 1
+        ? `<div class="psteps consent-steps">${S.setupSteps.map((n, i) => `<span class="pstep ${n === "Home network" ? "now" : i < S.setupSteps.indexOf("Home network") ? "done" : ""}"><b>${i + 1}</b>${n}</span>`).join("")}</div>`
+        : `<div class="launch-kicker">Home network</div>`;
+      m.innerHTML = `<div class="launch-body">${steps}<h2>Look for your PS5 on this network?</h2>
+        <p class="clead">To find PlayStation consoles at home, PSRelay sends a short discovery message to the devices on your local network, the way Sony's Remote Play app does. Nothing leaves your network, and nothing is read from the other devices.</p>
+        <p class="must" style="color:var(--text-2)">You can change this any time in Settings, Consoles &amp; Pairing. Without it, PSRelay connects to the consoles you add and through PSN.</p>
+        <div class="actions"><span class="btn primary" data-focus id="lan-yes">Allow</span><span class="btn" data-focus id="lan-no">Not Now</span></div></div>`;
       $("#lan-yes", m).addEventListener("confirm", () => done(true));
       $("#lan-no", m).addEventListener("confirm", () => done(false));
       openModal(m, { prompts: [["cross", "Select"], ["circle", "Not Now"]], onBack: () => done(false) });
@@ -621,7 +662,7 @@
   // control); skipped when an update is waiting or there's nothing to connect to.
   function autoConnect() {
     const c = S.cfg.consoles[S.focusIndex];
-    if (!c || S.connecting || !S.cfg.logs_consent || ["available", "downloading", "installing", "restarting"].includes(S.update && S.update.status)) return Promise.resolve();
+    if (!c || S.connecting || !logsAnswered() || ["available", "downloading", "installing", "restarting"].includes(S.update && S.update.status)) return Promise.resolve();
     const m = $("#modal-autostart");
     return new Promise((resolve) => {
       let left = 5, timer = null;
@@ -637,57 +678,50 @@
     });
   }
 
-  // v1.87: the first page on first launch. Every stream's logs are uploaded
-  // (anonymised) for study; PSRelay can't be used until the user agrees, and
-  // the answer is kept, so this shows only once.
+  // v1.87: the first page on first launch, shown once. v1.92 (field guide:
+  // dark patterns; the user's choice of 9 Dec): a real choice. Share and
+  // Don't Share look the same, PSRelay works either way, and Settings > System
+  // changes it later. Circle doesn't pick an answer for the player.
+  const logsAnswered = () => !!(S.cfg && (S.cfg.logs_answered || S.cfg.logs_consent));
   function askLogsConsent() {
     const m = $("#modal-consent");
     const tv = S.platform === "androidtv";
     const dev = tv ? "TV" : "PC";
     return new Promise((resolve) => {
-      const show = (refused) => {
-        m.classList.toggle("refused", refused);
-        // v1.88 (UX laws: goal-gradient, common region, Miller, peak-end):
-        // step 1 of setup when no console is added yet; the same facts in
-        // three boxes, the privacy box set apart.
-        const steps = S.cfg && S.cfg.consoles.length ? "" : `<div class="psteps consent-steps"><span class="pstep now"><b>1</b>Stream logs</span><span class="pstep"><b>2</b>Add your PS5</span><span class="pstep"><b>3</b>Play</span></div>`;
-        m.innerHTML = `<div class="launch-body">
-          ${steps || `<div class="launch-kicker">Welcome to PSRelay</div>`}
-          <h2>${refused ? "PSRelay needs to share stream logs" : "PSRelay shares anonymous stream logs"}</h2>
-          <p class="clead">${refused
-            ? "PSRelay can't be used without sharing stream logs. They're how freezes, drops and slow connects get found and fixed, so they're required."
-            : "After every stream, PSRelay sends that stream's logs to its developer, so problems like freezes, drops and slow connects can be studied and fixed."}</p>
-          ${refused ? "" : `<div class="cgrid">
-            <div class="cbox"><h3>What's sent</h3><ul>
-              <li>How the stream went: frame rate, bitrate, lost packets, round trip, reconnects and why it ended</li>
-              <li>Your PSRelay settings, and this ${dev}'s hardware and ${tv ? "Android" : "Windows"} version</li>
-              <li>The app's technical log lines from that stream</li></ul></div>
-            <div class="cbox safe"><h3>What's removed first, on this ${dev}</h3><ul>
-              <li>Your PSN account, sign-in tokens and console keys</li>
-              <li>Console names, this ${dev}'s name${tv ? "" : " and your Windows user name"}</li>
-              <li>IP addresses, MAC addresses and email addresses</li></ul></div>
-            <div class="cbox"><h3>When and where</h3><ul>
-              <li>After a stream ends. Never while you're streaming</li>
-              <li>A private GitHub repository that only PSRelay's developer can read</li>
-              <li>This ${dev} is known only by a random ID</li></ul></div>
-          </div>`}
-          <p class="must">${refused ? "Agree to continue, or quit." : "Required to use PSRelay. If you don't agree, PSRelay can't be used. You're asked only once."}</p>
-          <div class="actions"><span class="btn primary" data-focus id="consent-yes">Agree and Continue</span>
-            ${refused ? `<span class="btn" data-focus id="consent-quit">Quit PSRelay</span>` : `<span class="btn" data-focus id="consent-no">Don't Agree</span>`}</div>
-        </div>`;
-        $("#consent-yes", m).addEventListener("confirm", async () => {
-          try { S.cfg = await api.set_logs_consent(true); } catch {}
-          if (!S.cfg.logs_consent) { toast("Couldn't save your answer. Try again.", "warn"); return; }
-          closeModal(m); resolve(true);
-        });
-        const no = $("#consent-no", m);
-        if (no) no.addEventListener("confirm", () => { show(true); NAV.setFocus($("#consent-yes", m)); });
-        const quit = $("#consent-quit", m);
-        if (quit) quit.addEventListener("confirm", () => { try { api.quit(); } catch {} });
+      // v1.88 (UX laws: goal-gradient, common region, Miller, peak-end) and
+      // v1.92: honest steps for the path this player is on: a new install
+      // adds a PS5 next; an update with home consoles asks about the network.
+      const ss = S.setupSteps = ["Stream logs", ...(!S.cfg || !S.cfg.consoles.length ? ["Add your PS5", "Play"] : S.cfg.lan_search === "ask" && S.cfg.consoles.some((c) => c.host) ? ["Home network"] : [])];
+      const steps = ss.length < 2 ? `<div class="launch-kicker">Welcome to PSRelay</div>` : `<div class="psteps consent-steps">${ss.map((n, i) => `<span class="pstep ${i ? "" : "now"}"><b>${i + 1}</b>${n}</span>`).join("")}</div>`;
+      m.innerHTML = `<div class="launch-body">
+        ${steps}
+        <h2>Share anonymous stream logs?</h2>
+        <p class="clead">If you share them, PSRelay sends each stream's logs to its developer after the stream ends, so freezes, drops and slow connects can be studied and fixed.</p>
+        <div class="cgrid">
+          <div class="cbox"><h3>What's sent</h3><ul>
+            <li>How the stream went: frame rate, bitrate, lost packets, round trip, reconnects and why it ended</li>
+            <li>Your PSRelay settings, and this ${dev}'s hardware and ${tv ? "Android" : "Windows"} version</li>
+            <li>The app's technical log lines from that stream</li></ul></div>
+          <div class="cbox safe"><h3>What's removed first, on this ${dev}</h3><ul>
+            <li>Your PSN account, sign-in tokens and console keys</li>
+            <li>Console names, this ${dev}'s name${tv ? "" : " and your Windows user name"}</li>
+            <li>IP addresses, MAC addresses and email addresses</li></ul></div>
+          <div class="cbox"><h3>When and where</h3><ul>
+            <li>After a stream ends. Never while you're streaming</li>
+            <li>A private GitHub repository that only PSRelay's developer can read</li>
+            <li>This ${dev} is known only by a random ID</li></ul></div>
+        </div>
+        <p class="must">PSRelay works the same either way. You can change this any time in Settings, System.</p>
+        <div class="actions"><span class="btn equal" data-focus id="consent-yes">Share Stream Logs</span><span class="btn equal" data-focus id="consent-no">Don't Share</span></div>
+      </div>`;
+      const answer = async (yes) => {
+        try { S.cfg = await api.set_logs_consent(yes); } catch {}
+        if (!logsAnswered()) { toast("Couldn't save your answer. Try again.", "warn"); return; }
+        closeModal(m); resolve(yes);
       };
-      show(false);
-      // Circle can't skip it: it's the same as Don't Agree.
-      openModal(m, { prompts: [["cross", "Select"]], initial: "#consent-yes", onBack: () => { if (!m.classList.contains("refused")) { show(true); NAV.setFocus($("#consent-yes", m)); } } });
+      $("#consent-yes", m).addEventListener("confirm", () => answer(true));
+      $("#consent-no", m).addEventListener("confirm", () => answer(false));
+      openModal(m, { prompts: [["cross", "Select"]], initial: "#consent-yes", onBack: () => {} });
     });
   }
 
@@ -746,7 +780,7 @@
       m.innerHTML = `<h2>Press the button for ${esc(row ? row.label : MAP.listening)}</h2>
         <p>Press any button on your ${esc(I.name)}. It becomes ${esc(row ? row.label : "")}, and whatever used that button takes over the old one, so nothing is lost.</p>
         <div class="progress"><i id="mp-bar" style="transform:scaleX(1);transition:transform 8s linear"></i></div>
-        <p style="font-size:14px;color:var(--text-3);margin-top:12px">Every button counts while PSRelay is listening, so wait 8 seconds to cancel.</p>`;
+        <p style="font-size:var(--fs-2);color:var(--text-3);margin-top:12px">Every button counts while PSRelay is listening, so wait 8 seconds to cancel.</p>`;
       requestAnimationFrame(() => { const b = $("#mp-bar"); if (b) b.style.transform = "scaleX(0)"; });
     } else {
       m.innerHTML = `<h2>Button mapping</h2>
@@ -810,7 +844,7 @@
     m.innerHTML = `<div class="launch-body ph-grid"><div class="ph-qr"><img alt="QR code" src="${esc(r.qr)}"><div class="ph-url">${esc(r.url)}</div></div>
       <div><div class="launch-kicker">PlayStation Network</div><h2>Sign in with your phone</h2>
       <ol class="steps" id="ph-steps"></ol><p class="ph-state" id="ph-state"></p>
-      <p style="font-size:14px;color:var(--text-3)">Your phone must be on the same Wi-Fi as this TV. Your password goes only to Sony. PSRelay carries on by itself once you paste the address.</p>
+      <p style="font-size:var(--fs-2);color:var(--text-3)">Your phone must be on the same Wi-Fi as this TV. Your password goes only to Sony. PSRelay carries on by itself once you paste the address.</p>
       <div class="actions"><span class="btn" data-focus id="ph-tv">Sign In on This TV Instead</span><span class="btn" data-focus id="ph-cancel">Cancel</span></div></div></div>`;
     paint("waiting");
     $("#ph-tv", m).addEventListener("confirm", () => stop(true));
@@ -830,7 +864,7 @@
     if (P0.signed_in && P0.remote_ready !== false) {
       m.innerHTML = `<h2>${esc(P0.online_id)}</h2>
         <p>Signed in to PlayStation Network. PSRelay keeps your account ID and an encrypted sign-in for this Windows account. It never sees your password.</p>
-        <div class="field"><div class="flabel">Account ID (used for pairing)</div><div class="fvalue" style="font-size:18px">${esc(P0.account_id)}</div></div>
+        <div class="field"><div class="flabel">Account ID (used for pairing)</div><div class="fvalue" style="font-size:var(--fs-3)">${esc(P0.account_id)}</div></div>
         <div class="actions"><span class="btn primary" data-focus id="ps-copy">Copy Account ID</span><span class="btn danger" data-focus id="ps-out">Sign Out</span><span class="btn" data-focus id="ps-close">Close</span></div>`;
       $("#ps-copy", m).addEventListener("confirm", async () => { try { await navigator.clipboard.writeText(P0.account_id); toast("Account ID copied"); } catch { toast("Couldn't copy. Select the ID above instead.", "warn"); } });
       $("#ps-out", m).addEventListener("confirm", async () => {
@@ -840,7 +874,7 @@
       m.innerHTML = `<h2>${P0.signed_in ? "Sign in once more" : "Sign in to PlayStation Network"}</h2>
         ${P0.signed_in ? `<p>To play through PSN, away from home, PSN needs a sign-in tied to ${here()}. Your earlier sign-in doesn't have that. This is needed once.</p>` : ""}
         <p>${S.platform === "androidtv" ? "You sign in on your phone: scan a code, sign in on Sony's page, and paste the address it ends on." : "Sony's sign-in page opens in a new window. Type your email and password there."} Your password goes only to Sony, never to PSRelay. You only need to do this once.</p>
-        <p style="font-size:14px;color:var(--text-3)">${S.platform === "androidtv" ? "No phone to hand? You can sign in on the TV instead, with its on-screen keyboard." : "The sign-in page needs a keyboard (or Windows' on-screen keyboard). Everything after it works with the controller again."}</p>
+        <p style="font-size:var(--fs-2);color:var(--text-3)">${S.platform === "androidtv" ? "No phone to hand? You can sign in on the TV instead, with its on-screen keyboard." : "The sign-in page needs a keyboard (or Windows' on-screen keyboard). Everything after it works with the controller again."}</p>
         <div class="ferror" id="ps-err"></div>
         <div class="actions"><span class="btn primary" data-focus id="ps-in">Open Sign-In</span><span class="btn" data-focus id="ps-close">Not Now</span></div>`;
       $("#ps-in", m).addEventListener("confirm", async () => {
@@ -921,7 +955,7 @@
       html = `<h2>Sign in to PlayStation Network</h2>
         <p class="lead">Recommended. With your PSN account, PSRelay pairs your PS5 by itself and you can also play it away from home. You sign in once, on Sony's own page; PSRelay never sees your password.</p>
         <div class="actions"><span class="btn primary" data-focus id="pn-sign">${S.psn.busy ? "Waiting for Sony's page…" : "Sign In"}</span><span class="btn" data-focus id="pn-skip">Use a Link Code Instead</span></div>
-        ${S.psn.busy ? `<p class="lead" style="font-size:15px">Finish signing in on Sony's page. PSRelay carries on by itself.</p>` : ""}`;
+        ${S.psn.busy ? `<p class="lead" style="font-size:var(--fs-2)">Finish signing in on Sony's page. PSRelay carries on by itself.</p>` : ""}`;
     } else if (P.step === "engine") {
       html = `<h2>The pairing helper is missing</h2>
         <p class="lead">PSRelay pairs consoles with its built-in chiaki-ng, which isn't in this copy. That usually means the zip was only partly extracted.</p>
@@ -957,8 +991,8 @@
             <div class="field pcode" data-focus id="pl-code"><div class="flabel">Code shown on your PS5</div><div class="fvalue ${P.pin ? "" : "placeholder"}">${P.pin ? esc(P.pin.replace(/(\d{4})(\d{4})/, "$1 $2")) : "Select to enter"}</div></div>
             <div class="ferror">${esc(P.msg)}</div>
             ${f && !f.awake ? `<p class="lead" style="color:var(--warn)">This console is in rest mode. Turn it on first. Linking only works while it's on.</p>` : ""}
-            ${S.psn.signed_in ? `<p class="lead" style="font-size:14px">Pairing as <b>${esc(S.psn.online_id)}</b>. PSRelay pairs the console itself, with no extra windows.</p>`
-              : `<p class="lead" style="font-size:14px">Sign in to PSN first and PSRelay pairs the console by itself. Without it, chiaki-ng's pairing window opens for the last step.</p>
+            ${S.psn.signed_in ? `<p class="lead" style="font-size:var(--fs-2)">Pairing as <b>${esc(S.psn.online_id)}</b>. PSRelay pairs the console itself, with no extra windows.</p>`
+              : `<p class="lead" style="font-size:var(--fs-2)">Sign in to PSN first and PSRelay pairs the console by itself. Without it, chiaki-ng's pairing window opens for the last step.</p>
                  <div class="chips" style="margin-bottom:10px"><span class="chip on" data-focus id="pl-psn">${S.psn.busy ? "Signing in…" : "Sign in with PSN"}</span></div>`}
             <div class="actions"><span class="btn primary" data-focus id="pl-next" ${P.pin ? "" : "disabled"}>Pair</span><span class="btn" data-focus id="pl-back">Back</span></div>
           </div>
@@ -1105,14 +1139,14 @@
     let body = "", actions = "";
     if (u.status === "available") {
       body = `<p>PSRelay <b>v${esc(u.release.version)}</b> is ready to install. You have v${esc(u.current)}.</p>
-        <div style="max-height:190px;overflow:hidden;color:var(--text-2);font-size:14px;line-height:1.6;margin-bottom:8px">${notes.map((l) => esc(l.replace(/^#+\s*/, ""))).join("<br>")}</div>
-        ${u.from_source ? `<p class="ferror">You're running from source, so update with <b>git pull</b> instead.</p>` : `<p style="font-size:14px;color:var(--text-3)">${S.platform === "androidtv" ? "Android asks you to confirm the install. Your consoles and settings are kept." : "PSRelay will close, install the update and reopen. Your consoles and settings are kept."}</p>`}`;
+        <div style="max-height:190px;overflow:hidden;color:var(--text-2);font-size:var(--fs-2);line-height:1.6;margin-bottom:8px">${notes.map((l) => esc(l.replace(/^#+\s*/, ""))).join("<br>")}</div>
+        ${u.from_source ? `<p class="ferror">You're running from source, so update with <b>git pull</b> instead.</p>` : `<p style="font-size:var(--fs-2);color:var(--text-3)">${S.platform === "androidtv" ? "Android asks you to confirm the install. Your consoles and settings are kept." : "PSRelay will close, install the update and reopen. Your consoles and settings are kept."}</p>`}`;
       actions = u.from_source ? `<span class="btn primary" data-focus id="up-close">OK</span>` : `<span class="btn primary" data-focus id="up-install">Install and Restart</span><span class="btn" data-focus id="up-close">Later</span>`;
     } else if (u.status === "downloading" || u.status === "installing" || u.status === "restarting") {
       body = `<p>${u.status === "downloading" ? `Downloading v${esc(u.release.version)}…` : u.status === "installing" ? "Checking and unpacking the update…" : "Restarting PSRelay…"}</p>
         <div class="progress"><i style="transform:scaleX(${u.progress || 0})"></i></div>`;
     } else if (u.status === "error") {
-      body = `<p class="ferror" style="font-size:16px">${esc(u.error)}</p>`;
+      body = `<p class="ferror" style="font-size:var(--fs-3)">${esc(u.error)}</p>`;
       actions = `<span class="btn primary" data-focus id="up-check">Try Again</span><span class="btn" data-focus id="up-close">Close</span>`;
     } else if (u.status === "checking") {
       body = `<p>Checking GitHub for a newer version…</p><div class="progress"><i style="transform:scaleX(.35)"></i></div>`;
@@ -1137,7 +1171,7 @@
     const has = S.update.has_token;
     m.innerHTML = `<h2>Update access</h2>
       <p>PSRelay's GitHub repository is private, so the updater needs a read-only token to see new releases. Making the repository public removes this step.</p>
-      <p style="font-size:14px;color:var(--text-2)">On github.com: <b>Settings → Developer settings → Fine-grained tokens → Generate new token</b>. Pick only the PsRelay repository and give it <b>Contents: Read-only</b>. Copy the token, then choose <b>Paste token</b> here. It's stored encrypted for your Windows account.</p>
+      <p style="font-size:var(--fs-2);color:var(--text-2)">On github.com: <b>Settings → Developer settings → Fine-grained tokens → Generate new token</b>. Pick only the PsRelay repository and give it <b>Contents: Read-only</b>. Copy the token, then choose <b>Paste token</b> here. It's stored encrypted for your Windows account.</p>
       <div class="ferror" id="tok-msg"></div>
       <div class="actions"><span class="btn primary" data-focus id="tok-paste">Paste Token</span>${has ? `<span class="btn danger" data-focus id="tok-clear">Remove Token</span>` : ""}<span class="btn" data-focus id="tok-close">Close</span></div>`;
     $("#tok-paste", m).addEventListener("confirm", async () => {
@@ -1173,7 +1207,7 @@
     m.innerHTML = `<h2>Recommended settings for this PC</h2>
       <p>Looking at your graphics card, your connection to ${esc((S.cfg.consoles[S.cfg.last_console] || {}).name || "your console")} and how steady it is. This takes a few seconds.</p>
       <ol class="steps"><li class="now"><span class="n">1</span>Graphics chip and processor</li><li class="now"><span class="n">2</span>Network adapter, band and signal</li><li class="now"><span class="n">3</span>10 pings to your console</li></ol>
-      <p class="ck-time" style="color:var(--text-3);font-size:14px">Checking… <span id="ck-secs">0 s</span></p>`;
+      <p class="ck-time" style="color:var(--text-3);font-size:var(--fs-2)">Checking… <span id="ck-secs">0 s</span></p>`;
     // v1.88 (UX laws: Doherty threshold): what's being checked and a live
     // clock, in place of a bar that only pretended to know the progress.
     const t0 = Date.now(), tick = setInterval(() => { const e = $("#ck-secs", m); if (!e || !m.classList.contains("show")) return clearInterval(tick); e.textContent = `${Math.floor((Date.now() - t0) / 1000)} s`; }, 500);
@@ -1192,19 +1226,19 @@
     const rows = Object.keys(FIELD_LABEL).map((k) => {
       const cur = r.current[k], rec = r.recommended[k], same = cur === rec;
       return `<tr><td>${FIELD_LABEL[k]}</td><td style="color:var(--text-2)">${fmtField(k, cur)}</td><td style="font-weight:600;${same ? "" : "color:#9ccaff"}">${fmtField(k, rec)}${same ? " ✓" : ""}</td></tr>
-        <tr><td></td><td colspan="2" style="font-size:12.5px;color:var(--text-3);padding-bottom:8px">${esc(r.reasons[REASON_KEY[k] || k] || "")}</td></tr>`;
+        <tr><td></td><td colspan="2" style="font-size:var(--fs-1);color:var(--text-3);padding-bottom:8px">${esc(r.reasons[REASON_KEY[k] || k] || "")}</td></tr>`;
     }).join("");
     const changes = Object.keys(FIELD_LABEL).filter((k) => r.current[k] !== r.recommended[k]).length;
     m.innerHTML = `<h2>Recommended settings</h2>
-      <div style="display:grid;grid-template-columns:110px 1fr;gap:6px 14px;font-size:14px;margin:6px 0 14px">
+      <div style="display:grid;grid-template-columns:110px 1fr;gap:6px 14px;font-size:var(--fs-2);margin:6px 0 14px">
         <span style="color:var(--text-3)">Graphics</span><span>${gpu}</span>
         <span style="color:var(--text-3)">Processor</span><span>${rep.cpu_cores || "?"} cores${rep.cpu_ghz ? ` · ${rep.cpu_ghz} GHz` : ""}</span>
         <span style="color:var(--text-3)">Connection</span><span>${link}</span>
         <span style="color:var(--text-3)">Latency</span><span>${latTxt}</span>
       </div>
       ${r.warnings.map((w) => `<p class="ferror" style="color:var(--warn);margin:0 0 8px">${esc(w)}</p>`).join("")}
-      <div style="max-height:250px;overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:15px">
-        <tr style="color:var(--text-3);font-size:12px;text-transform:uppercase;letter-spacing:1px"><td></td><td>Current</td><td>Recommended</td></tr>${rows}
+      <div style="max-height:250px;overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:var(--fs-2)">
+        <tr style="color:var(--text-3);font-size:var(--fs-1);text-transform:uppercase;letter-spacing:1px"><td></td><td>Current</td><td>Recommended</td></tr>${rows}
       </table></div>
       <div class="actions">${changes ? `<span class="btn primary" data-focus id="ck-apply">Apply Recommended</span><span class="btn" data-focus id="ck-keep">Keep Current</span>` : `<span class="btn primary" data-focus id="ck-keep">Done: already optimal</span>`}</div>`;
     const apply = $("#ck-apply", m);
@@ -1233,7 +1267,10 @@
     $("#conn-kicker").textContent = !kc.host || kc.route === "psn" ? "Remote Play · through PSN" : "Remote Play";
     const t0 = Date.now();
     clearInterval(conn.timer);
-    const tick = () => { if (!S.connecting && !conn.el.classList.contains("show")) return clearInterval(conn.timer); const s = Math.floor((Date.now() - t0) / 1000); $("#conn-elapsed").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+    // v1.92 (field guide: perceived waiting time): an explained wait feels
+    // shorter, so the timer says how long this console usually takes.
+    const usual = S.connectTimes && S.connectTimes[kc.name];
+    const tick = () => { if (!S.connecting && !conn.el.classList.contains("show")) return clearInterval(conn.timer); const s = Math.floor((Date.now() - t0) / 1000); $("#conn-elapsed").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}${usual ? ` · usually about ${usual} s` : ""}`; };
     tick(); conn.timer = setInterval(tick, 1000);
     $("#conn-detail").textContent = ""; $("#conn-detail").className = "conn-detail";
     $("#conn-actions").innerHTML = `<span class="btn" data-focus id="conn-cancel">Cancel</span>`;
@@ -1321,7 +1358,14 @@
   function showDebrief(sm) {
     const m = $("#modal-debrief");
     const e = sm.ending || { kind: "normal", title: "The stream ended" };
-    const tile = (label, value, sub, cls = "") => `<div class="db-tile ${cls}"><div class="db-label">${label}</div><div class="db-value">${value ?? "—"}</div>${sub ? `<div class="db-sub">${sub}</div>` : ""}</div>`;
+    // v1.92 (field guide: WCAG 1.4.1, colour never alone): an amber or red
+    // number also says so in a word, with a drawn mark.
+    const WORDS = { "Frame rate": ["A little low", "Low"], "Packet loss": ["Some", "High"], Freezes: ["Some", "Many"], Reconnects: ["Some", "Many"] };
+    const mark = (cls) => cls === "warn" ? `<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1.5 11 10.5H1z" fill="currentColor"/></svg>` : `<svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="4.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M6 3.5v3.2M6 8.2v.3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`;
+    const tile = (label, value, sub, cls = "") => {
+      const w = (cls === "warn" || cls === "bad") && WORDS[label] ? `<b class="db-word">${mark(cls)}${WORDS[label][cls === "warn" ? 0 : 1]}</b>` : "";
+      return `<div class="db-tile ${cls}"><div class="db-label">${label}</div><div class="db-value">${value ?? "—"}</div>${sub || w ? `<div class="db-sub">${w}${w && sub ? " · " : ""}${sub || ""}</div>` : ""}</div>`;
+    };
     const fpsCls = sm.fps_avg == null ? "" : sm.fps_avg >= sm.fps_target * 0.95 ? "good" : sm.fps_avg >= sm.fps_target * 0.8 ? "warn" : "bad";
     const loss = sm.loss_avg_pct ?? sm.loss_max_pct;
     const lossCls = loss == null ? "" : loss <= 0.5 ? "good" : loss <= 2 ? "warn" : "bad";
@@ -1364,24 +1408,30 @@
         ${tile("Reconnects", sm.reconnects ?? 0, sm.reconnects ? "automatic" : "none needed", sm.reconnects ? "warn" : "good")}
         ${sm.pc_ms != null ? tile("PC latency", `${sm.pc_ms} ms`, sm.decode === "sw" && sm.decode_ms != null ? `decode ${sm.decode_ms} ms · after the network` : "from the network to your screen") : tile("Connect time", sm.connect_s != null ? `${sm.connect_s} s` : null, "until the first frame")}
       </div>
-      <div class="db-hint" id="db-hint">${GLYPH.square}<span>All numbers: bitrate, packet loss, reconnects, ${sm.pc_ms != null ? "PC latency" : "connect time"}</span></div>
+      <div class="actions db-more-actions" id="db-more-actions" hidden><span class="btn small" data-focus id="db-report">Save Report</span></div>
+      <div class="db-hint" id="db-hint">${GLYPH.square}<span>All numbers (bitrate, packet loss, reconnects, ${sm.pc_ms != null ? "PC latency" : "connect time"}) and Save Report</span></div>
       ${(sm.tips || []).length ? `<ul class="db-tips">${sm.tips.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>` : ""}
-      <div class="actions"><span class="btn primary" data-focus id="db-again">Play Again</span><span class="btn" data-focus id="db-done">Done</span>${sm.fix ? `<span class="btn" data-focus id="db-fix">${esc(sm.fix.label)}</span>` : ""}<span class="btn" data-focus id="db-report">Save Report</span></div>`;
+      <div class="actions"><span class="btn primary" data-focus id="db-again">Play Again</span><span class="btn" data-focus id="db-done">Done</span>${sm.fix ? `<span class="btn" data-focus id="db-fix">${esc(sm.fix.label)}</span>` : ""}</div>`;
     $("#db-done", m).addEventListener("confirm", () => closeModal(m));
     // The tip's suggested change, in one press (applies to the next stream).
     const fix = $("#db-fix", m);
     if (fix) fix.addEventListener("confirm", async () => {
       const r = await api.apply_settings(sm.fix.stream);
       if (!r || !r.ok) return toast((r && r.error) || "Couldn't change the setting.", "warn");
-      S.cfg = r.config; fix.remove(); NAV.setFocus($("#db-done", m), { instant: true });
-      toast(`Done: ${sm.fix.label.replace(/^Set /, "").replace(/^Use /, "").replace(/^Switch to /, "")}. Applies to your next stream.`);
+      S.cfg = r.config;
+      // v1.92 (field guide: change blindness): confirmed where the press was,
+      // the button becoming the result, not a toast in a far corner.
+      const ok = document.createElement("span");
+      ok.className = "btn done-note"; ok.setAttribute("role", "status");
+      ok.textContent = `\u2713 Done: ${sm.fix.label.replace(/^Set /, "").replace(/^Use /, "").replace(/^Switch to /, "")}, from your next stream`;
+      fix.replaceWith(ok); NAV.setFocus($("#db-done", m), { instant: true });
     });
     $("#db-again", m).addEventListener("confirm", () => { closeModal(m); connect(S.focusIndex); });
     $("#db-report", m).addEventListener("confirm", saveReport);
     if (conn.el.classList.contains("show")) closeModal(conn.el);
     S.playedThis = false;
     // Focus on Done, not Play Again: a stray Cross never starts a stream.
-    const more = () => { const d = $("#db-more", m); d.hidden = !d.hidden; $("#db-hint", m).hidden = !d.hidden; };
+    const more = () => { const d = $("#db-more", m); d.hidden = !d.hidden; $("#db-more-actions", m).hidden = d.hidden; $("#db-hint", m).hidden = !d.hidden; };
     openModal(m, { prompts: [["cross", "Select"], ["square", "All Numbers"], ["circle", "Close"]], onBack: () => closeModal(m), initial: "#db-done",
       onAction: (a) => { if (a === "square") { more(); return true; } return false; } });
   }
@@ -1445,7 +1495,9 @@
         if (e.state === "stopped") { S.connecting = false; setStreaming(false); if (conn.el.classList.contains("show")) closeModal(conn.el); }
         updateHero($(`#card-${S.focusIndex}`) || $("#card-add"));
         break;
-      case "debrief": endReconnecting(); showDebrief(e.summary); S.lastSession = e.summary; lastStreamLine(); break;
+      case "debrief": endReconnecting(); showDebrief(e.summary); S.lastSession = e.summary; lastStreamLine();
+        if (e.summary && e.summary.connect_s > 0) { S.connectTimes = S.connectTimes || {}; const was = S.connectTimes[e.summary.console]; S.connectTimes[e.summary.console] = Math.max(1, Math.round(was ? (was * 2 + e.summary.connect_s) / 3 : e.summary.connect_s)); }
+        break;
       case "stream_mode":
         if (e.on) S.playedThis = true;
         // In PSRelay: the stream window sits over this page, which stays a plain black stage behind it.
@@ -1553,19 +1605,20 @@
     api = a;
     const st = await api.get_state();
     S.lastSession = st.last_session || null;
+    S.connectTimes = st.connect_times || {};
     S.platform = st.platform || "windows"; document.body.classList.toggle("androidtv", S.platform === "androidtv");
     if (S.platform === "androidtv") tvWording();
     if (S.platform === "androidtv") { const fs = $("#fs-icon"); fs.style.display = "none"; fs.removeAttribute("data-focus"); } // a TV app is always full screen
     S.cfg = st.config; THEME.apply(S.cfg); paintFs(); S.registered = st.registered; S.chiakiFound = st.chiaki_found; S.chiakiBundled = !!st.chiaki_bundled;
     $("#app-version").textContent = `v${st.version}`;
-    if (st.notice) setTimeout(() => toast(st.notice, "warn", 9000), 1200);
+    if (st.notice) setTimeout(() => toast(st.notice, "warn", 9000, false), 1200);
     if (api.get_update_state) { try { S.update = await api.get_update_state(); } catch {} }
     S.focusIndex = Math.min(S.cfg.last_console || 0, Math.max(0, S.cfg.consoles.length - 1));
     renderConsoles();
     if (st.controller) setController(st.controller);
     if (api.psn_state) { try { S.psn = await api.psn_state(); } catch {} }
     NAV.renderPrompts();
-    if (!S.cfg.logs_consent && api.set_logs_consent) {
+    if (!logsAnswered() && api.set_logs_consent) {
       await askLogsConsent();
       // First launch: step 2 of setup is adding a console (pairing starts by itself).
       if (!S.cfg.consoles.length) openAdd();
@@ -1573,7 +1626,7 @@
     pollTelemetry();
     if (S.cfg.on_start === "connect") await autoConnect();
     // Consoles added on the home network: ask (once) before looking for them.
-    if (S.cfg.lan_search === "ask" && S.cfg.consoles.some((c) => c.host)) setTimeout(() => { if (!S.connecting) askLanSearch(false); }, 600);
+    if (S.cfg.lan_search === "ask" && S.cfg.consoles.some((c) => c.host)) setTimeout(() => { if (!S.connecting) askLanSearch(false).then(() => { S.setupSteps = null; }); }, S.setupSteps ? 0 : 600);
     setTimeout(pollDiscovery, 300);
   });
 })();

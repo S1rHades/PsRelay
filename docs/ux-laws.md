@@ -1,12 +1,17 @@
 # UX laws checklist
 
-Every PSRelay menu, screen and feature is checked against these 20 laws
-(CLAUDE.md, "UX laws"). Go through the list for anything you add or change,
-pick the laws that apply, and apply them. The "In PSRelay" column says what
-each law means for a controller-first app on a PC or a TV.
+Every PSRelay menu, screen and feature is checked against the whole UI, UX
+and motion field guide (CLAUDE.md, "UX laws"): the 46 laws below (the core 20,
+then 26 more) and the chapter checks after them. Go through the lists for
+anything you add or change, pick the laws and checks that apply, and apply
+them. The "In PSRelay" column says what each one means for a controller-first
+app on a PC or a TV.
 
-The audit and plan that introduced this list (v1.88):
-https://claude.ai/artifact/Dwes8hvEj2ybyUiV4AdiDX
+- The field guide itself: https://claude.ai/artifact/E6NrXoQWjxg8SEgPJ2bX6W
+- The 20-law audit and plan (v1.88): https://claude.ai/artifact/Dwes8hvEj2ybyUiV4AdiDX
+- The full-guide audit and plan (v1.92): https://claude.ai/artifact/PQJqEtxcRTvZjZNckptQmt
+
+## The core 20
 
 | # | Law | In PSRelay |
 |---|-----|------------|
@@ -30,6 +35,69 @@ https://claude.ai/artifact/Dwes8hvEj2ybyUiV4AdiDX
 | 18 | Postel's law | Accept input loosely (PINs with spaces, IPs with blanks, any controller, keyboard or mouse); be strict and clear in what PSRelay shows. |
 | 19 | Occam's razor | Remove rows and steps that no longer earn their place; never two ways to set the same thing. |
 | 20 | Feedback loops | Every change gets a visible response: a "Saved" tick, a toast, "Reconnect to apply" for changes that wait for the next stream. Never during a stream unless the player opened a menu. |
+
+## 26 more laws (v1.92)
+
+| # | Law | In PSRelay |
+|---|-----|------------|
+| 21 | Uniform connectedness | Steps of one flow are joined by a line (pairing tracker, connect steps, first-run steps). |
+| 22 | Prägnanz and closure | Icons are simple, closed SVG shapes that read at a glance from the sofa. |
+| 23 | Common fate | A panel and its contents move as one; unrelated things never animate together. |
+| 24 | Change and inattentional blindness | Confirm a change where the player is looking: on the row (Saved tick), on the button (the summary's fix), or a toast next to the focused item. Never only in a far corner. |
+| 25 | Banner blindness | Important notes sit inline with the content they're about, styled as content. |
+| 26 | First impressions in 50 ms | The first screen is calm: one question, one block of facts, two answers. No pop-up over a live screen at first launch. |
+| 27 | Cognitive load | Unfocused rows show one complete short sentence (`short:`), the focused row all of it. Plain words before jargon. |
+| 28 | Zeigarnik effect | A multi-step setup shows what's left; let the player pick up where they stopped. Never nag with it. |
+| 29 | Affordances and signifiers | Every control looks like one: segmented choices sit in a visible track, link rows show a chevron. |
+| 30 | Power law of practice | Clear for the first time, fast for the hundredth: shoulder-button jumps, Triangle to the gear, connect on start. |
+| 31 | Mere-exposure effect | Change familiar layouts gradually and keep landmarks (top bar, prompt bar, category order) where they are. |
+| 32 | Choice overload | Recommended choice first (presets), the rest one step away. |
+| 33 | Default effect | Defaults are the safe, best-for-most choice. Never pre-pick data sharing or anything the player would mind. |
+| 34 | Satisficing | The first plausible option is the right one: Connect is first and focused. |
+| 35 | Information scent | Labels say what's behind them ("Timeouts and MTU", not "Advanced"); a toggle says its state in words. |
+| 36 | Paradox of the active user | No tutorials. Teach in context: the hint where the gesture is used. |
+| 37 | Endowed progress | Count only real finished work as progress. |
+| 38 | Labor illusion | Long waits show the real steps PSRelay is taking. Never pad a wait. |
+| 39 | Anchoring | Show real reference points beside a number (the target beside the frame rate). |
+| 40 | Steering law | No hover menus or thin drag paths. |
+| 41 | Keystroke-level model | Count presses for frequent tasks (Connect: 1, Settings: 2) and keep them low. |
+| 42 | Response-time limits | Under 0.1 s feels instant, 1 s keeps the thought, past 10 s let the player cancel. |
+| 43 | Perceived waiting time | Explain a wait and how long it usually takes ("usually about 6 s"). |
+| 44 | Error prevention and recovery | Prefer a way back to a warning: trying a preset keeps the Custom mix. Confirm only what can't be undone (Remove, Restore defaults). |
+| 45 | Kano model | Stream stability and picture first; delighters (sounds, motion) only on a solid core, and off by default. |
+| 46 | Flow | Nothing interrupts play: no notices, prompts or menus during a stream unless the player opened one. |
+
+## Chapter checks (v1.92)
+
+- **Accessibility (WCAG 2.2 AA).** Text 4.5:1, controls and focus rings 3:1
+  (1.4.3, 1.4.11). Colour is never the only signal: a word or a mark goes with
+  it (1.4.1). Everything works by controller and keyboard with a visible focus
+  (2.1.1, 2.4.7, 2.4.11). Every focusable item has a role, a name and its
+  value for Narrator and TalkBack (4.1.2; nav.js `aria()`). Moving things can
+  be stilled (Appearance > Reduce motion, still backgrounds); nothing flashes.
+- **Typography.** Only the six `--fs-*` sizes in style.css; nothing under
+  13 px at 1x. Help lines stay under about 75 characters. Tabular numerals for
+  numbers that change.
+- **Colour.** One accent for action. Colours come from the tokens in
+  style.css; the engine's Control Center uses the same values
+  (engine/cc_layout.h, checked by tests/test_ux_guide.py).
+- **Layout.** Spacing in steps of 4 px. On Android TV everything sits inside
+  the safe area (`--safe-x`, `--safe-y`) at 1.4x.
+- **Interaction states.** Every control has default, focus, pressed (Cross
+  gives a 140 ms press), busy, disabled, error and done states.
+- **Forms.** Labels above, input accepted loosely, buttons name the outcome,
+  honest step trackers.
+- **Motion.** Each animation orients, confirms, connects or alerts; 100 to
+  500 ms, eased, transform and opacity only, interruptible, and nothing runs
+  while streaming.
+- **Perceived speed.** A press answers within 100 ms; progress after a
+  second; past ten seconds, a way to cancel.
+- **10-foot UI.** One unmistakable focus, Back always goes up one level and
+  never exits without a guard, D-pad paths stay short, text readable from 3 m.
+- **Dark patterns.** No forced action, nagging, obstruction, sneaking or
+  confirmshaming; yes and no carry the same weight. The test: would the player
+  thank you for this nudge if they could see it? Stream log sharing is a real
+  choice (v1.92), changeable in Settings > System.
 
 Never trade stream performance for any of this: nothing here may run while a
 stream plays (CLAUDE.md, UI rules).

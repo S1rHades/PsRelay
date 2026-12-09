@@ -101,11 +101,11 @@
 <!-- Modals -->
 <div class="scrim modal-scrim" id="modal-scrim"></div>
 <!-- Launching a stream: full screen, like a PS5 game launch -->
-<div class="modal launch" id="modal-connect" role="dialog" aria-label="Connecting">
+<div class="modal launch" id="modal-connect" role="dialog" aria-modal="true" aria-label="Connecting">
   <div class="launch-body">
     <div class="launch-kicker" id="conn-kicker">Remote Play</div>
     <h2 id="conn-title">Connecting</h2>
-    <ol class="steps" id="conn-steps"></ol>
+    <ol class="steps" id="conn-steps" aria-live="polite"></ol>
     <div class="conn-detail" id="conn-detail"></div>
     <div class="actions" id="conn-actions"></div>
     <div class="launch-tip" id="conn-tip"></div>
@@ -121,7 +121,7 @@
 <div class="modal" id="modal-options" role="dialog" aria-label="Console options"></div>
 <div class="modal" id="modal-update" role="dialog" aria-label="Software update"></div>
 <div class="modal" id="modal-check" role="dialog" aria-label="Recommended settings for this PC"></div>
-<div class="modal" id="modal-lan" role="dialog" aria-label="Look for consoles on this network"></div>
+<div class="modal launch consent" id="modal-lan" role="dialog" aria-modal="true" aria-label="Look for consoles on this network"></div>
 <div class="modal launch phone" id="modal-phone" role="dialog" aria-label="Sign in with your phone"></div>
 <div class="modal" id="modal-autostart" role="dialog" aria-label="Connecting on start"></div>
 <div class="modal" id="modal-map" role="dialog" aria-label="Button mapping"></div>
@@ -132,7 +132,7 @@
 <div class="scrim osk-scrim" id="osk-scrim"></div>
 <div class="osk" id="osk"></div>
 
-<div class="toast" id="toast"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 <div class="notify" id="notify" role="status" aria-live="polite"></div>
 
 <script src="themes.js"></script>

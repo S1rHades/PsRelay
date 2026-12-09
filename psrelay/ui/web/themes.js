@@ -38,7 +38,10 @@
     Object.keys(BACKGROUNDS).forEach((k) => b.classList.remove(`bgart-${k}`));
     b.classList.add(`bgart-${bgKey}`);
     b.classList.toggle("bg-still", BACKGROUNDS[bgKey].still);
-    if (window.AMBIENT) BACKGROUNDS[bgKey].still ? AMBIENT.stop() : AMBIENT.start();
+    // v1.92 (field guide: WCAG 2.3.3, motion): Settings > Appearance > Reduce
+    // motion, for TVs and PCs whose system setting isn't reachable or isn't set.
+    b.classList.toggle("reduce-motion", !!(cfg && cfg.reduce_motion));
+    if (window.AMBIENT) { AMBIENT.stop(); if (!BACKGROUNDS[bgKey].still) AMBIENT.start(); }
   }
   window.THEME = { ACCENTS, BACKGROUNDS, apply, rgb: () => rgb };
 })();

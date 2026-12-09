@@ -110,7 +110,8 @@ def test_captions_say_what_to_do(harness):
     assert "Apply now" not in texts(layout(harness, 1920, 1200, focus=2))
     t = texts(layout(harness, 1920, 1200, focus=11, end_armed=1))
     assert "Press again" in t and "End stream" in t and "Cancel" in t   # label, and the Cross hint
-    assert "Overlay \u00b7 Top" in texts(layout(harness, 1920, 1200, focus=4))
+    t = texts(layout(harness, 1920, 1200, focus=4))
+    assert "Overlay" in t and "Top" in t                                # v1.92: the state on its own line
 
 
 @pytest.mark.parametrize("family,ok,back", [(1, "A", "B"), (2, "A", "B"), (3, "B", "A")])
@@ -138,7 +139,7 @@ def test_mic_button_sits_before_end_stream(harness):
     s = keys(harness, "right right right right right right cross")
     assert s[5]["focus"] == "10" and s[6]["what"] == "5" and s[6]["item"] == "10"
     t = texts(layout(harness, 1920, 1200, focus=10))
-    assert "Mic \u00b7 Muted" in t
+    assert "Mic" in t and "Muted" in t
     assert click(harness, 1920, 1200, 1094, 968)["what"] == "5"
     # Up from Mic: the nearest card (FSR); down from FSR stays on Full screen.
     s = keys(harness, "right right right right right right up down")

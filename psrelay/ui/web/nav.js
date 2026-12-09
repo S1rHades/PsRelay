@@ -30,6 +30,12 @@
     if (layer.focused && layer.focused !== el) layer.focused.classList.remove("focused");
     layer.focused = el;
     el.classList.add("focused");
+    // v1.92 (field guide: WCAG 4.1.2, screen readers): the focused item also
+    // gets the browser's focus, with a role, a name and its value, so Narrator
+    // or TalkBack reads what the ring is on. preventScroll: the code below
+    // decides scrolling, as before.
+    aria(el);
+    if (document.activeElement !== el) { try { el.focus({ preventScroll: true }); } catch {} }
     // Focus that follows the mouse never scrolls: scrolling would slide the
     // next item under the pointer and the focus would chase it.
     const row = opts.mouse ? null : el.closest("[data-scroll-row]");
@@ -45,6 +51,37 @@
     if (!opts.silent) { listeners.change.forEach((f) => f(el, layer)); if (!opts.instant) click("move"); }
     if (layer.onFocus) layer.onFocus(el);
     if (typeof layer.prompts === "function") NAV.renderPrompts();
+  }
+
+  // Role, name and value for the item in focus (and again after a step).
+  function aria(el) {
+    if (!el || !el.setAttribute) return;
+    if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "-1");
+    const stepper = el.dataset.stepper !== undefined;
+    if (!el.getAttribute("role")) el.setAttribute("role", stepper ? "slider" : "button");
+    const label = el.querySelector(".label, .name, .pcard-name, .set-cat-name");
+    const help = el.querySelector(".help .hf, .help, .sub, .pcard-sub");
+    if (label && !el.hasAttribute("aria-label")) {
+      el.setAttribute("aria-label", label.textContent.trim());
+    }
+    if (help) el.setAttribute("aria-description", help.textContent.trim());
+    if (stepper) {
+      const on = el.querySelector(".seg .on, .swatch.on");
+      const val = on ? (on.textContent || on.title || "").trim() : (el.querySelector(".value") || el).textContent.replace(/[‹›]/g, "").trim();
+      el.setAttribute("aria-valuetext", val);
+    }
+    const exp = el.querySelector(".value > span:first-child");
+    if (!stepper && exp && /^(Show|Hide)$/.test(exp.textContent.trim())) el.setAttribute("aria-expanded", exp.textContent.trim() === "Hide" ? "true" : "false");
+  }
+
+  // v1.92 (field guide: interaction states, pressed within 100 ms): Cross
+  // gives the focused item a short visible press, even when what it opens
+  // takes a moment.
+  function pressed(el) {
+    if (!el) return;
+    el.classList.remove("pressed"); void el.offsetWidth;
+    el.classList.add("pressed");
+    clearTimeout(el._pressT); el._pressT = setTimeout(() => el.classList.remove("pressed"), 140);
   }
 
   // Optional menu sounds (Settings > Appearance, off by default). A short
@@ -156,6 +193,7 @@
       case "up": case "down": case "left": case "right": move(name); break;
       case "cross":
         click("confirm");
+        pressed(layer.focused);
         if (layer.focused) layer.focused.dispatchEvent(new CustomEvent("confirm", { bubbles: true }));
         break;
       case "circle": if (layer.onBack) { click("back"); layer.onBack(); } break;
@@ -214,7 +252,7 @@
   });
 
   window.NAV = {
-    push, pop, top, action, setFocus, move, focusables, nudge, click,
+    push, pop, top, action, setFocus, move, focusables, nudge, click, aria,
     soundsOn: null,
     onChange(f) { listeners.change.push(f); },
     keyHook: null,

@@ -133,6 +133,9 @@ object LogUpload
 
 	private fun queueDir(ctx: Context) = File(ctx.filesDir, QUEUE).also { it.mkdirs() }
 
+	/** v1.92: stream log sharing turned off: drop what's still waiting. */
+	fun clearQueue(ctx: Context) = synchronized(lock) { (queueDir(ctx).listFiles() ?: arrayOf()).count { it.isFile && it.delete() } }
+
 	// ---- bundling ------------------------------------------------------------------
 	/** A stream is starting: what it writes from here is its own. */
 	fun markStream() { markMs = System.currentTimeMillis() }

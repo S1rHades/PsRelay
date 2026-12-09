@@ -229,12 +229,11 @@ static void cc_hit(CcList *l, int item, int part, float x, float y, float w, flo
 #define CC_TEXT3 0xCFD5E2FFu // labels
 #define CC_CARD 0x282C389Eu  // rgba(40,44,56,.62)
 #define CC_CTRL 0x282C38B3u  // rgba(40,44,56,.70)
-#define CC_BLUE 0x3B82F6FFu
-#define CC_GREEN 0x22C55EFFu
+#define CC_BLUE 0x2F6BFFFFu  // = --accent in psrelay/ui/web/style.css (v1.92: one token list, docs/ux-laws.md)
 #define CC_RED 0xDC2626D9u
 #define CC_KNOB 0xFFFFFF24u // rgba(255,255,255,.14)
-#define CC_WARN 0xFBBF24FFu // amber: something worth noticing
-#define CC_ACCENT 0x8DB8FFFFu // light blue: a next step to take
+#define CC_WARN 0xFFC857FFu // amber: something worth noticing (= --warn)
+#define CC_ACCENT 0x8FB4FFFFu // light blue: a next step to take (= --accent-2)
 
 static void cc_focus_ring(CcList *l, float x, float y, float w, float h, float r, bool blue)
 {
@@ -245,7 +244,8 @@ static void cc_focus_ring(CcList *l, float x, float y, float w, float h, float r
 	cc_ring(l, x, y, w, h, r, 4, c);
 }
 
-#define CC_CAPTION 18 // card captions and round-button labels (design px)
+#define CC_CAPTION 20 // card captions and round-button labels (design px; v1.92: 18 -> 20, at least 15 px on a 1080p screen)
+#define CC_STATE 18   // a toggle's state under its label
 
 static void cc_card_caption_c(CcList *l, int i, const wchar_t *text, uint32_t rgba)
 {
@@ -351,7 +351,7 @@ static void cc_build(const CcState *s, int W, int H, CcList *l)
 		swprintf(b, 96, L"%d frame%ls lost so far", s->lost, s->lost == 1 ? L"" : L"s");
 	else
 		swprintf(b, 96, L"No frames lost so far");
-	cc_text(l, 150, CC_CARD_Y + (s->ps_target > 0 && s->asked > 0 ? 212 : 202), 17, false, CC_LEFT, CC_TEXT2, b);
+	cc_text(l, 150, CC_CARD_Y + (s->ps_target > 0 && s->asked > 0 ? 212 : 202), 18, false, CC_LEFT, CC_TEXT2, b);
 
 	swprintf(b, 96, L"%d%%", s->volume);
 	cc_slider_card(l, s, 1, CC_VOLUME, L"Volume", b, s->volume / 100.0f, s->volume ? L"volume" : L"mute");
@@ -372,9 +372,12 @@ static void cc_build(const CcState *s, int W, int H, CcList *l)
 	// Controls row, PS5-style: round buttons, the focused one a little bigger.
 	cc_fill(l, 418, CC_CTRL_Y, 1, CC_CTRL_D, 0, 0xFFFFFF2Eu);
 	cc_fill(l, 1187, CC_CTRL_Y, 1, CC_CTRL_D, 0, 0xFFFFFF2Eu);
-	static const wchar_t *const stats_names[3] = {L"Overlay", L"Overlay \u00B7 Top", L"Overlay \u00B7 Side"};
-	static const wchar_t *const rec_names[3] = {L"Recovery \u00B7 Off", L"Recovery", L"Recovery \u00B7 Strong"};
-	static const wchar_t *const mic_names[4] = {L"Mic \u00B7 Muted", L"Mic on", L"No mic found", L"Mic \u00B7 Settings"};
+	// v1.92 (field guide: WCAG 1.4.1 colour alone, similarity, information
+	// scent): every toggle says its state in words on a second line, and "on"
+	// is one colour (blue) for all of them; the label is only the name.
+	static const wchar_t *const stats_states[3] = {L"Off", L"Top", L"Side"};
+	static const wchar_t *const rec_states[3] = {L"Off", L"On", L"Strong"};
+	static const wchar_t *const mic_states[4] = {L"Muted", L"On", L"No mic found", L"Off in Settings"};
 	for(int k = 0; k < CC_CONTROLS; k++)
 	{
 		int item = CC_FIRST_CONTROL + k;
@@ -382,20 +385,23 @@ static void cc_build(const CcState *s, int W, int H, CcList *l)
 		float d = sel ? CC_CTRL_D * 1.08f : CC_CTRL_D;
 		float cx = cc_ctrl_cx[k], cy = CC_CTRL_Y + CC_CTRL_D / 2;
 		uint32_t bg = CC_CTRL;
-		const wchar_t *icon = L"", *label = L"";
+		const wchar_t *icon = L"", *label = L"", *state = NULL;
+		bool on = false;
 		switch(item)
 		{
 			case CC_RESUME: icon = L"play"; label = L"Resume"; break;
 			// v1.88 (UX laws: Von Restorff, feedback loops): a waiting Bitrate or
 			// Picture change makes Reconnect stand out as the way to apply it.
 			case CC_RECONNECT: icon = L"refresh"; label = s->apply_pending ? L"Apply now" : L"Reconnect"; if(s->apply_pending) bg = CC_BLUE; break;
-			case CC_STATS: icon = L"stats"; label = stats_names[s->stats]; if(s->stats) bg = CC_BLUE; break;
-			case CC_WIFI: icon = L"wifi"; label = L"Wi-Fi mode"; if(s->wifi) bg = CC_GREEN; break;
-			case CC_RECOVERY: icon = L"shield"; label = rec_names[s->recovery]; if(s->recovery) bg = CC_BLUE; break;
-			case CC_FULLSCREEN: icon = L"fullscreen"; label = L"Full screen"; if(s->fullscreen) bg = CC_BLUE; break;
-			case CC_MIC: icon = L"mic"; label = mic_names[s->mic & 3]; if(s->mic == 1) bg = CC_GREEN; break;
+			case CC_STATS: icon = L"stats"; label = L"Overlay"; state = stats_states[s->stats % 3]; on = s->stats != 0; break;
+			case CC_WIFI: icon = L"wifi"; label = L"Wi-Fi mode"; state = s->wifi ? L"On" : L"Off"; on = s->wifi; break;
+			case CC_RECOVERY: icon = L"shield"; label = L"Recovery"; state = rec_states[s->recovery % 3]; on = s->recovery != 0; break;
+			case CC_FULLSCREEN: icon = L"fullscreen"; label = L"Full screen"; state = s->fullscreen ? L"On" : L"Off"; on = s->fullscreen; break;
+			case CC_MIC: icon = L"mic"; label = L"Mic"; state = mic_states[s->mic & 3]; on = s->mic == 1; break;
 			case CC_END: icon = L"power"; label = s->end_armed ? L"Press again" : L"End stream"; bg = CC_RED; break;
 		}
+		if(on)
+			bg = CC_BLUE;
 		cc_fill(l, cx - d / 2, cy - d / 2, d, d, d / 2, bg);
 		cc_ring(l, cx - d / 2, cy - d / 2, d, d, d / 2, 1, 0xFFFFFF14u);
 		if(sel)
@@ -404,6 +410,8 @@ static void cc_build(const CcState *s, int W, int H, CcList *l)
 		if(sel && item == CC_END && s->end_armed)
 			cc_ring(l, cx - d / 2 - 8, cy - d / 2 - 8, d + 16, d + 16, d / 2 + 8, 3, CC_RED | 0xFFu);
 		cc_text(l, cx, CC_CTRL_Y + CC_CTRL_D + 20, CC_CAPTION, sel, CC_CENTER, sel ? CC_WHITE : CC_TEXT3, label);
+		if(state)
+			cc_text(l, cx, CC_CTRL_Y + CC_CTRL_D + 48, CC_STATE, true, CC_CENTER, on ? CC_ACCENT : CC_TEXT2, state);
 		cc_hit(l, item, 0, cx - 73, CC_CTRL_Y - 6, 146, CC_CTRL_D + 54);
 	}
 
@@ -437,7 +445,7 @@ static void cc_build(const CcState *s, int W, int H, CcList *l)
 		cc_hint(l, 1708, L"menu", L"Close", true);
 	}
 	if(!s->pad[0]) // mouse and keyboard only: controller players have the button hints
-		cc_text(l, 120, 1118, 17, false, CC_LEFT, 0x9AA3B5FFu, L"Click outside the menu to close it");
+		cc_text(l, 120, 1118, 18, false, CC_LEFT, 0x9AA3B5FFu, L"Click outside the menu to close it");
 }
 
 // ---------------------------------------------------------------------------

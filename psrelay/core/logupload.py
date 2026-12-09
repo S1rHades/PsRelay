@@ -162,6 +162,21 @@ def queue_dir() -> Path:
     return logs_dir() / QUEUE_DIR
 
 
+def clear_queue(folder: Path | None = None) -> int:
+    """v1.92: the player turned stream log sharing off: drop what's waiting."""
+    q = folder or queue_dir()
+    n = 0
+    if q.is_dir():
+        for p in q.iterdir():
+            if p.is_file():
+                try:
+                    p.unlink()
+                    n += 1
+                except OSError:
+                    pass
+    return n
+
+
 def device_id() -> str:
     """A random id for this PC (no name, no hardware ids), made once."""
     p = app_dir() / "device-id.txt"

@@ -20,7 +20,7 @@ def test_rule_is_written_down():
     claude = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
     laws = (ROOT / "docs" / "ux-laws.md").read_text(encoding="utf-8")
     assert "docs/ux-laws.md" in claude
-    assert len(re.findall(r"^\| \d+ \|", laws, re.M)) == 20
+    assert len(re.findall(r"^\| \d+ \|", laws, re.M)) == 46  # v1.92: the full field guide
 
 
 def test_quality_preset_leads_and_tuning_is_one_step_down():
@@ -137,7 +137,7 @@ def test_wake_and_connect_on_start_is_optional_with_a_countdown():
     assert 'key: "on_start"' in app and '[["home", "Stay on Home"], ["connect", "Connect"]]' in app
     auto = app.split("function autoConnect()")[1].split("\n  }\n")[0]
     assert "left = 5" in auto and 'onBack: () => done(false)' in auto  # Circle stays on Home
-    assert "logs_consent" in auto and "available" in auto  # never before consent or over an update
+    assert "logsAnswered()" in auto and "available" in auto  # never before the logs answer or over an update
     assert "if (!S.connecting) askLanSearch(false)" in app
     kt = (ROOT / "android/app/src/main/java/com/metallic/chiaki/home/PsrApi.kt").read_text(encoding="utf-8")
     assert '"on_start"' in kt
