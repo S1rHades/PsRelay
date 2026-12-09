@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.87
+
+**Stream logs go to GitHub by themselves (Windows and Android TV)**
+- After every stream, PSRelay bundles what that stream wrote into one file: how it ended (the summary), and the new lines in PSRelay's log, the engine's log and chiaki-ng's log. On Android TV that's the session log and the app's own log lines. The file is scrubbed with the diagnostics report's rules (console keys, PSN tokens, account IDs, emails and long hex/base64 strings are removed), then queued.
+- The queue is sent to the private PsRelay-logs repository, one file per stream: `<device id>/<date>/<time>-<windows|androidtv>-v<version>.txt`. Files over 256 KB are gzipped. Each PC or TV is named by a random 8-character ID, nothing else.
+- Nothing is sent while a stream runs. Sending waits for the stream to end and goes through GitHub's other servers when the usual one doesn't answer, like the updater. A failed send stays queued and is tried again after 1 minute, doubling up to 30 minutes, and at every start. The queue keeps at most 60 files (150 MB), oldest dropped first.
+- Always on. Release builds carry a token that can only read and write the logs repository (the LOGS_UPLOAD_TOKEN secret). Builds without it keep the logs queued.
+
 ## v1.86
 
 From the failed connects on 7 Dec, 20:00 to 20:15: the internet line on the PC's side was losing 6-11% of its packets, to anywhere. Windows and Android TV both.

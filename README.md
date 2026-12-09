@@ -189,6 +189,8 @@ Start with **Settings → Streaming → Recommended settings for this PC**, and 
 
 If something still goes wrong, create a **Diagnostics report** (Settings → System). It's saved to your Desktop and copied, ready to attach to an [issue](../../issues). Logs are in `%APPDATA%\PSRelay\logs\` and are kept for 14 days, up to 200 MB in total.
 
+**Stream logs are uploaded.** After every stream, PSRelay (Windows and Android TV) sends that stream's logs to a private GitHub repository owned by PSRelay's developer, so problems can be studied without anyone sharing files by hand. This is always on. Before upload, console keys, PSN tokens, PSN account IDs, email addresses and long hex/base64 strings are removed. The logs still contain your console's name, network details (IP addresses, round trips, Wi-Fi band) and your settings. Each PC or TV is named only by a random ID. Nothing is sent while a stream runs.
+
 ## Architecture
 
 ```mermaid

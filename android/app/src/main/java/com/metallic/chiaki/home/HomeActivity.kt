@@ -95,7 +95,12 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 			(d?.getLongExtra(StreamActivity.EXTRA_MEASURED_KBPS, 0L) ?: 0L) / 1000.0,
 			d?.getBooleanExtra(StreamActivity.EXTRA_GRADUAL, true) ?: true,
 			d?.getBooleanExtra(StreamActivity.EXTRA_REFRESH, false) ?: false)
+		// v1.87: this stream's logs to the private logs repository, sent between streams.
+		// The mark is taken before a reconnect can start the next stream.
+		val logStart = com.metallic.chiaki.common.LogUpload.takeMark()
+		val logEnd = System.currentTimeMillis()
 		worker.execute { api.streamEnded(end) }
+		worker.execute { com.metallic.chiaki.common.LogUpload.queueStream(this, logStart, logEnd, "result ${r.resultCode}: $end", com.metallic.chiaki.common.LogManager(this)) }
 	}
 
 	private val psnLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
@@ -108,6 +113,7 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 	{
 		super.onCreate(savedInstanceState)
 		com.metallic.chiaki.common.CaBundle.install(this) // before anything uses PSN's HTTPS (v1.66)
+		com.metallic.chiaki.common.LogUpload.start(this) // v1.87: sends stream logs left queued
 		window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 		WindowCompat.setDecorFitsSystemWindows(window, false)
 		WindowInsetsControllerCompat(window, window.decorView).let {
@@ -192,9 +198,9 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 
 	fun openPsnSignIn() = psnLauncher.launch(Intent(this, PsnSignInActivity::class.java))
 
-	fun startStream(info: ConnectInfo, picture: com.metallic.chiaki.stream.PictureSettings, refreshNotBefore: Long = 0L) = streamLauncher.launch(Intent(this, StreamActivity::class.java)
+	fun startStream(info: ConnectInfo, picture: com.metallic.chiaki.stream.PictureSettings, refreshNotBefore: Long = 0L) = com.metallic.chiaki.common.LogUpload.markStream().let { streamLauncher.launch(Intent(this, StreamActivity::class.java)
 		.putExtra(StreamActivity.EXTRA_CONNECT_INFO, info).putExtra(StreamActivity.EXTRA_FIT, picture.fit)
-		.putExtra(StreamActivity.EXTRA_PICTURE, picture).putExtra(StreamActivity.EXTRA_REFRESH_NOT_BEFORE, refreshNotBefore))
+		.putExtra(StreamActivity.EXTRA_PICTURE, picture).putExtra(StreamActivity.EXTRA_REFRESH_NOT_BEFORE, refreshNotBefore)) }
 
 	// ---- the controller ----------------------------------------------------
 	private fun nav(action: String) = emit(JSONObject().put("type", "nav").put("action", action))
