@@ -495,13 +495,55 @@ body.bg-still #ambient { display: none; }
   .psteps { padding-bottom: 10px; }
 }
 
+/* v1.88 (UX laws: Miller, progressive disclosure, visual hierarchy): help is
+   one line until its row has focus, then shows in full. */
+.row:not(.focused) .help { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+.set-ico svg { width: 22px; height: 22px; display: block; margin: 0 auto; }
+.pcard-art.big svg { width: 44px; height: 44px; }
+.hero-hint { margin-top: 22px; color: var(--text-2); font-size: 16px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.hero-hint b { color: var(--text); }
+.chip .dot { display: inline-block; margin-right: 8px; vertical-align: 1px; }
+.pstep.alt-path { margin-left: auto; color: var(--text-3); font-size: 14px; }
+/* v1.88 stream summary: a grade ring and the verdict in words lead. */
+.db-head { justify-content: flex-start; align-items: center; }
+.db-title h2 { margin: 2px 0 6px; }
+.db-ring { --c: var(--text-2); flex: none; width: 112px; height: 112px; border-radius: 50%; display: grid; place-items: center;
+  background: conic-gradient(var(--c) calc(var(--p) * 360deg), rgba(255, 255, 255, 0.08) 0); }
+.db-ring > div { width: 90px; height: 90px; border-radius: 50%; background: #0d1322; display: grid; place-content: center; text-align: center; }
+.db-ring span { font-size: 22px; font-weight: 700; color: var(--c); }
+.db-ring small { font-size: 11px; color: var(--text-3); }
+.db-ring.g-excellent, .db-ring.g-good { --c: var(--good); }
+.db-ring.g-fair { --c: var(--warn); }
+.db-ring.g-poor { --c: var(--bad); }
+.db-grid { margin-top: 20px; }
+.db-more { margin-top: 12px; }
+.db-hint { margin: 12px 0 0; color: var(--text-3); font-size: 14px; display: flex; align-items: center; gap: 8px; }
+.db-hint .glyph { width: 20px; height: 20px; }
+.db-hint[hidden], .db-more[hidden] { display: none; }
+.hero-last { margin-top: 30px; display: inline-flex; gap: 14px; align-items: center; padding: 11px 18px; border-radius: 14px; background: var(--glass); border: 1px solid var(--glass-border); font-size: 15px; color: var(--text-2); }
+.hero-last[hidden] { display: none; }
+.hero-last b { font-size: 16px; }
+.hero-last b.g-excellent, .hero-last b.g-good { color: var(--good); }
+.hero-last b.g-fair { color: var(--warn); }
+.hero-last b.g-poor { color: var(--bad); }
 /* v1.87: the first-launch page about stream logs (full window, above everything). */
 .modal.launch.consent { z-index: 40; overflow-y: auto; justify-content: flex-start; padding: 7vh 0; }
 .consent .launch-body { width: min(1100px, 84vw); }
 .consent h2 { margin-bottom: 18px; }
-.consent .cgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px 40px; margin: 8px 0 6px; }
+.consent .cgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; margin: 18px 0 6px; }
+.consent .cbox { padding: 18px 20px; border-radius: 16px; background: var(--glass); border: 1px solid var(--glass-border); }
+.consent .cbox.safe { background: rgba(79, 209, 165, 0.07); border-color: rgba(79, 209, 165, 0.32); }
+.consent .cbox.safe h3 { color: var(--good); }
+.consent .cgrid li { margin-bottom: 6px; }
+.consent .clead { font-size: 18px; color: var(--text-2); max-width: 900px; }
+.consent-steps { padding: 0 0 22px; }
+@media (max-width: 1100px) { .consent .cgrid { grid-template-columns: 1fr; } }
 .consent .cgrid h3 { margin: 0 0 6px; font-size: 18px; font-weight: 600; color: var(--text); }
-.consent .cgrid p, .consent .cgrid li { font-size: 16px; color: var(--text-2); line-height: 1.5; margin: 0; }
+.consent .cgrid p, .consent .cgrid li { font-size: 15px; color: var(--text-2); line-height: 1.5; margin: 0; }
 .consent .cgrid ul { margin: 0; padding-left: 20px; }
 .consent .must { color: var(--text); font-size: 17px; margin-top: 18px; }
 .consent.refused .must { color: var(--bad); }
+/* v1.88: the "Saved" tick on a changed row (feedback loops). */
+.row { position: relative; }
+.row::after { content: "\2713  Saved"; position: absolute; top: 8px; right: 18px; font-size: 12px; font-weight: 600; color: var(--good); opacity: 0; transition: opacity var(--t); pointer-events: none; }
+.row.saved::after { opacity: 1; }

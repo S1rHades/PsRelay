@@ -388,7 +388,9 @@ static void cc_build(const CcState *s, int W, int H, CcList *l)
 		switch(item)
 		{
 			case CC_RESUME: icon = L"play"; label = L"Resume"; break;
-			case CC_RECONNECT: icon = L"refresh"; label = L"Reconnect"; break;
+			// v1.88 (UX laws: Von Restorff, feedback loops): a waiting Bitrate or
+			// Picture change makes Reconnect stand out as the way to apply it.
+			case CC_RECONNECT: icon = L"refresh"; label = s->apply_pending ? L"Apply now" : L"Reconnect"; if(s->apply_pending) bg = CC_BLUE; break;
 			case CC_STATS: icon = L"stats"; label = stats_names[s->stats]; if(s->stats) bg = CC_BLUE; break;
 			case CC_WIFI: icon = L"wifi"; label = L"Wi-Fi mode"; if(s->wifi) bg = CC_GREEN; break;
 			case CC_RECOVERY: icon = L"shield"; label = rec_names[s->recovery]; if(s->recovery) bg = CC_BLUE; break;

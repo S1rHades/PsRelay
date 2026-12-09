@@ -12,6 +12,7 @@
     dpad: s('<path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6z" fill="none" stroke="rgba(255,255,255,0.75)" stroke-width="1.6" stroke-linejoin="round"/>'),
     l1: '<span class="glyph-pill">L1</span>',
     r1: '<span class="glyph-pill">R1</span>',
+    l2r2: '<span class="glyph-pill">L2</span><span class="glyph-pill">R2</span>',
     options: '<span class="glyph-pill">≡</span>',
     ps: '<span class="glyph-pill">PS</span>',
     gear: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.7"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
@@ -31,17 +32,17 @@
   };
   // Button artwork per controller family. Actions are positional (SDL maps
   // the bottom face button to "cross" on every pad), so only the art changes.
-  const ps = { cross: G.cross, circle: G.circle, square: G.square, triangle: G.triangle, l1: G.l1, r1: G.r1, options: G.options, ps: G.ps };
+  const ps = { cross: G.cross, circle: G.circle, square: G.square, triangle: G.triangle, l1: G.l1, r1: G.r1, l2r2: G.l2r2, options: G.options, ps: G.ps };
   const letter = (ch, col) => s(ring + `<text x="12" y="16.2" text-anchor="middle" font-size="11" font-weight="700" font-family="Segoe UI, sans-serif" fill="${col}">${ch}</text>`);
   const pill = (t) => `<span class="glyph-pill">${t}</span>`;
   const key = (t) => `<span class="glyph-pill key">${t}</span>`;
   const FAMILIES = {
     ps5: ps,
     ps4: { ...ps, options: pill("OPT") },
-    xbox: { cross: letter("A", "#6fd36f"), circle: letter("B", "#ff6b6b"), square: letter("X", "#6aa8ff"), triangle: letter("Y", "#ffd34d"), l1: pill("LB"), r1: pill("RB"), options: pill("≡"), ps: pill("XBOX") },
-    switch: { cross: letter("B", "#fff"), circle: letter("A", "#fff"), square: letter("Y", "#fff"), triangle: letter("X", "#fff"), l1: pill("L"), r1: pill("R"), options: pill("+"), ps: pill("HOME") },
-    keyboard: { cross: key("Enter"), circle: key("Esc"), square: key("S"), triangle: key("T"), l1: key("Q"), r1: key("E"), options: key("Tab"), ps: key("Home") },
-    generic: { cross: letter("1", "#fff"), circle: letter("2", "#fff"), square: letter("3", "#fff"), triangle: letter("4", "#fff"), l1: pill("L1"), r1: pill("R1"), options: pill("START"), ps: pill("HOME") },
+    xbox: { cross: letter("A", "#6fd36f"), circle: letter("B", "#ff6b6b"), square: letter("X", "#6aa8ff"), triangle: letter("Y", "#ffd34d"), l1: pill("LB"), r1: pill("RB"), l2r2: pill("LT") + pill("RT"), options: pill("≡"), ps: pill("XBOX") },
+    switch: { cross: letter("B", "#fff"), circle: letter("A", "#fff"), square: letter("Y", "#fff"), triangle: letter("X", "#fff"), l1: pill("L"), r1: pill("R"), l2r2: pill("ZL") + pill("ZR"), options: pill("+"), ps: pill("HOME") },
+    keyboard: { cross: key("Enter"), circle: key("Esc"), square: key("S"), triangle: key("T"), l1: key("Q"), r1: key("E"), l2r2: key("PgUp") + key("PgDn"), options: key("Tab"), ps: key("Home") },
+    generic: { cross: letter("1", "#fff"), circle: letter("2", "#fff"), square: letter("3", "#fff"), triangle: letter("4", "#fff"), l1: pill("L1"), r1: pill("R1"), l2r2: pill("L2") + pill("R2"), options: pill("START"), ps: pill("HOME") },
   };
   const NAMES = {
     ps5: { cross: "Cross", triangle: "Triangle", options: "Options", ps: "PS" },

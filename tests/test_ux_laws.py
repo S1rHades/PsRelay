@@ -1,0 +1,130 @@
+"""v1.88: the UX-laws pass (docs/ux-laws.md), checked against the app's sources
+the way tests/test_menus_v159.py checks the v1.59 menus."""
+
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+WEB = ROOT / "psrelay" / "ui" / "web"
+APP = (WEB / "app.js").read_text(encoding="utf-8")
+HTML = (WEB / "index.html").read_text(encoding="utf-8")
+CSS = (WEB / "style.css").read_text(encoding="utf-8")
+
+
+def _rows(name):
+    i = APP.index(f"const {name} = [")
+    return APP[i:APP.index("\n  ];", i)]
+
+
+def test_rule_is_written_down():
+    claude = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
+    laws = (ROOT / "docs" / "ux-laws.md").read_text(encoding="utf-8")
+    assert "docs/ux-laws.md" in claude
+    assert len(re.findall(r"^\| \d+ \|", laws, re.M)) == 20
+
+
+def test_quality_preset_leads_and_tuning_is_one_step_down():
+    rows = _rows("STREAM_ROWS")
+    keys = re.findall(r'key: "(\w+)"', rows)
+    assert keys[0] == "preset"
+    tune = keys.index("tune")
+    # Before Picture tuning: a short list (Miller / Hick); everything after it is folded.
+    assert len(set(keys[:tune])) <= 7
+    for line in rows.splitlines()[rows.splitlines().index(next(l for l in rows.splitlines() if 'key: "tune"' in l)) + 1:]:
+        if "key:" in line:
+            assert 'adv: "tune"' in line, line
+    # Presets never change frame rate, codec or Lowest lag (the user's own choices).
+    i = APP.index("function presetValues(")
+    body = APP[i:APP.index("\n  }", i)]
+    for k in ("fps", "codec", "present"):
+        assert k not in body
+
+
+def test_one_resolution_row_and_switches_list_off_first():
+    assert APP.count('key: "resolution"') == 1
+    for m in re.finditer(r"options: \[\[(true|false), \"(\w+)\"\], \[(true|false), \"(\w+)\"\]\]", APP):
+        assert m.group(1) == "false", m.group(0)
+
+
+def test_sound_and_controller_rows_live_in_controller_and_sound():
+    st, ctrl = _rows("STREAM_ROWS"), _rows("CTRL_ROWS")
+    for k in ("volume", "mic", "mic_start", "dualsense", "motion"):
+        assert f'key: "{k}"' in ctrl and f'key: "{k}"' not in st, k
+    assert 'data-cat="controls"' in HTML and "Controller &amp; Sound" in HTML
+
+
+def test_leftovers_only_when_needed():
+    assert re.search(r'key: "update_access".*when: \(\) => !!\(S\.update\.has_token \|\| S\.update\.status === "error"\)', APP)
+    assert re.search(r'key: "chiaki_path".*when: \(\) => !S\.chiakiBundled', APP)
+    for k in ("mtu", "stall_timeout_s", "handshake_timeout_s", "max_recoveries"):
+        assert re.search(r'key: "%s".*adv: "netadv" \}' % k, APP), k
+
+
+def test_icons_are_drawn_not_characters():
+    nav = HTML[HTML.index('id="set-nav"'):HTML.index("</nav>")]
+    assert nav.count("<svg") == 6
+    for ch in "▶≋✚▣✦⚙":
+        assert ch not in nav
+    assert '<div class="pcard-art big">⌨</div>' not in APP
+
+
+def test_help_is_one_line_until_focused():
+    assert ".row:not(.focused) .help { display: -webkit-box; -webkit-line-clamp: 1;" in CSS
+
+
+def test_nothing_pops_over_full_pages():
+    i = APP.index("function notify(")
+    assert "fullPageUp()" in APP[i:i + 400]
+    assert 'if (el.classList.contains("launch")) holdNotify();' in APP
+
+
+def test_home_status_first_hint_and_last_stream():
+    i = APP.index("function updateHero(")
+    hero = APP[i:APP.index("const base = {", i)]
+    assert "consoleStatus(c)" in hero and "esc(c.host)" not in hero
+    assert "ccTip()" in hero and "lastStreamLine()" in hero
+    assert 'id="hero-hint"' in HTML and 'id="hero-last"' in HTML
+    py = (ROOT / "psrelay" / "ui" / "app.py").read_text(encoding="utf-8")
+    assert '"last_session": self._last_session()' in py
+
+
+def test_pairing_tracker_follows_the_path():
+    i = APP.index("function pairSteps()")
+    body = APP[i:APP.index("\n  }", i)]
+    assert "P.viaPsn" in body and "P.codePath" in body
+    assert "Use a Link Code Instead" in APP
+
+
+def test_summary_leads_with_the_verdict_and_hides_the_rest_behind_square():
+    i = APP.index("function showDebrief(")
+    body = APP[i:APP.index("function openBackgrounds(", i)]
+    assert "of smooth play" in body and 'id="db-more" hidden' in body
+    assert '["square", "All Numbers"]' in body and 'initial: "#db-done"' in body
+    assert body.index('id="db-again"') < body.index('id="db-done"')   # Play Again first, focus on Done
+
+
+def test_first_launch_is_step_one_of_setup():
+    i = APP.index("function askLogsConsent(")
+    body = APP[i:APP.index("function openOptions(", i)]
+    assert "Stream logs" in body and "Add your PS5" in body and 'class="cbox safe"' in body
+    assert "if (!S.cfg.consoles.length) openAdd();" in APP
+
+
+def test_tv_stream_menu_matches_windows():
+    kt = ROOT / "android" / "app" / "src" / "main"
+    menu = (kt / "java" / "com" / "metallic" / "chiaki" / "stream" / "StreamMenu.kt").read_text(encoding="utf-8")
+    strings = (kt / "res" / "values" / "strings.xml").read_text(encoding="utf-8")
+    assert "R.layout.item_stream_menu" in menu and "R.drawable.psr_menu_power" in menu
+    assert '<string name="psrelay_stream_menu_back_to_game">Resume</string>' in strings
+    assert (kt / "res" / "layout" / "item_stream_menu.xml").exists()
+
+
+def test_menu_sounds_are_optional_and_off_by_default():
+    from psrelay.core.config import AppConfig
+    assert AppConfig().menu_sounds is False
+    app = (WEB / "app.js").read_text(encoding="utf-8")
+    nav = (WEB / "nav.js").read_text(encoding="utf-8")
+    assert 'key: "menu_sounds"' in app and '[[false, "Off"], [true, "On"]]' in app
+    assert 'classList.contains("streaming")' in nav.split("function click")[1].split("function centre")[0]
+    kt = (ROOT / "android/app/src/main/java/com/metallic/chiaki/home/PsrApi.kt").read_text(encoding="utf-8")
+    assert '"menu_sounds"' in kt

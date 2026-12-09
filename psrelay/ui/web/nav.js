@@ -42,9 +42,27 @@
     } else if (el.closest("[data-scroll-col]")) {
       el.scrollIntoView({ block: "nearest", behavior: opts.instant ? "auto" : "smooth" });
     }
-    if (!opts.silent) listeners.change.forEach((f) => f(el, layer));
+    if (!opts.silent) { listeners.change.forEach((f) => f(el, layer)); if (!opts.instant) click("move"); }
     if (layer.onFocus) layer.onFocus(el);
     if (typeof layer.prompts === "function") NAV.renderPrompts();
+  }
+
+  // Optional menu sounds (Settings > Appearance, off by default). A short
+  // synthesised tick, so there's no audio file to ship. Never while streaming.
+  let actx = null;
+  function click(kind) {
+    if (!NAV.soundsOn || !NAV.soundsOn() || document.body.classList.contains("streaming")) return;
+    try {
+      actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+      const t = actx.currentTime, o = actx.createOscillator(), g = actx.createGain();
+      o.type = "sine";
+      o.frequency.setValueAtTime(kind === "confirm" ? 880 : kind === "back" ? 440 : 660, t);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(kind === "move" ? 0.035 : 0.06, t + 0.005);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + (kind === "move" ? 0.05 : 0.09));
+      o.connect(g).connect(actx.destination);
+      o.start(t); o.stop(t + 0.1);
+    } catch {}
   }
 
   function centre(r) { return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }
@@ -137,9 +155,10 @@
     switch (name) {
       case "up": case "down": case "left": case "right": move(name); break;
       case "cross":
+        click("confirm");
         if (layer.focused) layer.focused.dispatchEvent(new CustomEvent("confirm", { bubbles: true }));
         break;
-      case "circle": if (layer.onBack) layer.onBack(); break;
+      case "circle": if (layer.onBack) { click("back"); layer.onBack(); } break;
     }
   }
 
@@ -147,7 +166,7 @@
   const KEYS = {
     ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right",
     Enter: "cross", " ": "cross", Escape: "circle", Backspace: "circle",
-    q: "l1", e: "r1", t: "triangle", s: "square", Tab: "options",
+    q: "l1", e: "r1", t: "triangle", s: "square", Tab: "options", PageUp: "l2", PageDown: "r2",
   };
   document.addEventListener("keydown", (ev) => {
     if (NAV.keyHook && NAV.keyHook(ev) === true) { ev.preventDefault(); return; }
@@ -195,7 +214,8 @@
   });
 
   window.NAV = {
-    push, pop, top, action, setFocus, move, focusables, nudge,
+    push, pop, top, action, setFocus, move, focusables, nudge, click,
+    soundsOn: null,
     onChange(f) { listeners.change.push(f); },
     keyHook: null,
     promptsEl: null,

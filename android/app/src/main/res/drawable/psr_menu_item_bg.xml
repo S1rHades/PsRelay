@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- PSRelay v1.88: stream menu rows, the focused one outlined in white like the Windows Control Center. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true"><shape><corners android:radius="18dp"/><solid android:color="#2EFFFFFF"/><stroke android:width="2dp" android:color="#FFFFFFFF"/></shape></item>
+    <item android:state_selected="true"><shape><corners android:radius="18dp"/><solid android:color="#2EFFFFFF"/><stroke android:width="2dp" android:color="#FFFFFFFF"/></shape></item>
+    <item android:state_pressed="true"><shape><corners android:radius="18dp"/><solid android:color="#40FFFFFF"/></shape></item>
+    <item><shape><corners android:radius="18dp"/><solid android:color="#00000000"/></shape></item>
+</selector>

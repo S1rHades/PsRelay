@@ -54,7 +54,21 @@ class Api:
             "controller": s.gamepad.battery if s.gamepad else None,
             # Once: the settings file couldn't be read in full (a copy was kept).
             "notice": self._take_load_problem(),
+            "last_session": self._last_session(),
         }
+
+    @staticmethod
+    def _last_session():
+        """v1.88: the home screen's "Last stream" line (UX laws: peak-end)."""
+        from ..core import report
+
+        try:
+            for sm in reversed(report.recent(1)):
+                if sm.get("played_s"):
+                    return {k: sm.get(k) for k in ("console", "grade", "played_s", "route", "started")}
+        except Exception:
+            pass
+        return None
 
     def _take_load_problem(self) -> str:
         cfg = self._shell.cfg
@@ -274,6 +288,8 @@ class Api:
             cfg.background = data["background"]
         if data.get("lan_search") in ("yes", "no"):
             cfg.lan_search = data["lan_search"]
+        if isinstance(data.get("menu_sounds"), bool):
+            cfg.menu_sounds = data["menu_sounds"]
         if "dualsense_haptics" in data:
             cfg.dualsense_haptics = bool(data["dualsense_haptics"])
         if "chiaki_path" in data:

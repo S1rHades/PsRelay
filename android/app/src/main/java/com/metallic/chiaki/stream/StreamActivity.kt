@@ -563,6 +563,11 @@ class StreamActivity : AppCompatActivity()
 				StreamMenu.Choice.ARMED -> {}
 			}
 		}
+		// v1.88: the Windows Control Center's look (dark glass, white focus outline).
+		dialog.window?.setBackgroundDrawableResource(R.drawable.psr_menu_panel)
+		dialog.listView.selector = androidx.core.content.ContextCompat.getDrawable(this, R.drawable.psr_menu_item_bg)
+		dialog.listView.divider = null
+		dialog.listView.setPadding(16, 8, 16, 16)
 		dialog.listView.setSelection(0)
 		dialog.listView.requestFocus()
 		streamMenu = dialog

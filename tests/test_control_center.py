@@ -106,6 +106,8 @@ def texts(items):
 def test_captions_say_what_to_do(harness):
     t = texts(layout(harness, 1920, 1200, focus=2, pending=1))
     assert t.count("Reconnect to apply") == 1 and "Picture \u00b7 next reconnect" in t
+    assert "Apply now" in t and "Reconnect" not in t                     # v1.88: the button says it too
+    assert "Apply now" not in texts(layout(harness, 1920, 1200, focus=2))
     t = texts(layout(harness, 1920, 1200, focus=11, end_armed=1))
     assert "Press again" in t and "End stream" in t and "Cancel" in t   # label, and the Cross hint
     assert "Overlay \u00b7 Top" in texts(layout(harness, 1920, 1200, focus=4))

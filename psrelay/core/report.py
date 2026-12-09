@@ -81,7 +81,7 @@ REASONS: list[tuple[str, str, str, str, str]] = [
      "Messages between this PC and your PS5 got lost while the stream was being set up.",
      "PSRelay retries by itself. If it keeps happening, your internet connection may be losing packets: restart the router, or try a cable or another network."),
     (r"stream stalled", "network", "The connection stopped delivering video",
-     "No video arrived for a few seconds. That's usually Wi-Fi interference or a busy network.", "Use 5 GHz Wi-Fi or a cable, or lower the bitrate (Settings → Streaming)."),
+     "No video arrived for a few seconds. That's usually Wi-Fi interference or a busy network.", "Use 5 GHz Wi-Fi or a cable, or choose Quality: Balanced (Settings → Streaming)."),
     (r"no video arrived", "network", "The console didn't start sending video",
      "The connection opened, but no picture followed.", "Check the PS5 is on and not busy with an update, then connect again."),
     (r"stopped responding", "crash", "The stream window froze",

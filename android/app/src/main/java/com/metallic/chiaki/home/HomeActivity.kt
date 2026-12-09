@@ -62,6 +62,8 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 			KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_MENU -> "options"
 			KeyEvent.KEYCODE_BUTTON_L1 -> "l1"
 			KeyEvent.KEYCODE_BUTTON_R1 -> "r1"
+			KeyEvent.KEYCODE_BUTTON_L2 -> "l2"
+			KeyEvent.KEYCODE_BUTTON_R2 -> "r2"
 			else -> null
 		}
 

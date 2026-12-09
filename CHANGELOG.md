@@ -1,5 +1,27 @@
 # Changelog
 
+## v1.88
+
+**Menus checked against 20 UX laws (Windows and Android TV)**
+From a review of every screen against the laws in `docs/ux-laws.md` (Hick's, Miller's, Fitts's, progressive disclosure, peak-end and the rest). Every menu and feature from now on is checked against the same list (CLAUDE.md). Nothing here runs while a stream plays.
+- **Settings → Streaming starts with Quality**: Balanced, High or Best, like PXPlay's Rendering Preset and Asobi's presets. Each sets resolution, the bitrate ceiling (25, 40 or 50 Mbps, auto bitrate on) and upscaling. Frame rate, codec, Picture fit and Lowest lag stay rows of their own and no preset changes them. Settings that match no preset show as **Custom**, so nothing changes after updating.
+- Everything else moved one step down, under **Picture tuning**: resolution, bitrate, auto bitrate, upscaling, FSR, colour, recovery, overlay, pacing, priority and the latency test. The page went from 19 rows to 8.
+- Help text is one line until its row has focus, then shows in full.
+- **Controller & Sound** (was Controls) now holds Volume, Microphone, DualSense features and Motion controls, which were under Streaming.
+- **Network**: connection timeouts, reconnect attempts and MTU are under **Advanced**. "Look for consoles on this network" moved to Consoles & Pairing. On Android TV the empty Network category is gone.
+- One Stream resolution row instead of two (the old "Ask the PS5 for" row did the same). Every switch lists Off before On. "Update access" shows only when a token is saved or an update check failed; the chiaki-ng path only when the built-in copy is missing.
+- Drawn icons in Settings and pairing, in place of text characters.
+- **Home screen**: the console's status comes first, then the Quality preset and the numbers (the IP address is in Console Options). A line under Connect says how to open the Control Center during a stream, and a **Last stream** line shows the last session's grade.
+- Controller notifications wait while a full page is up (first launch, pairing, connecting).
+- **Pairing** shows the steps of the path you're on: Sign in, Find, Done for a console added from your PSN account; the link-code steps appear only when you use a code. "Skip" is now "Use a Link Code Instead".
+- **First launch**: the stream logs page is step 1 of 3 (Stream logs, Add your PS5, Play), with the same facts in three boxes. Agreeing goes straight to pairing when no console is added yet.
+- **Stream summary** leads with a grade ring and the verdict in words ("1 h 17 min of smooth play"), then four numbers. Bitrate, packet loss, reconnects and PC latency open with Square. Buttons: Play Again, Done, Save Report, with focus on Done so a stray Cross never starts a stream.
+- **Control Center** (Windows): after changing Bitrate or Picture, the Reconnect button turns blue and reads "Apply now".
+- **Android TV stream menu**: Resume, Reconnect and End stream with round icons and a line each, in the Control Center's dark look. Same list underneath, so the remote and controller work as before. Not yet tried on the TV.
+- **Settings**: L2 and R2 jump to the top or bottom of the page you're on (shown in the prompts, with the right names for Xbox and Switch pads). A changed setting shows "✓ Saved" for a moment.
+- **Check this PC** lists what it's testing and counts the seconds, in place of a bar that only looked like progress.
+- **Menu sounds** (Settings → Appearance, Off by default): a soft click when you move, choose or go back in menus. Never during a stream.
+
 ## v1.87
 
 **Stream logs go to GitHub by themselves (Windows and Android TV)**
