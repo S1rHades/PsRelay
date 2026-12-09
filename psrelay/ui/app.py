@@ -387,8 +387,10 @@ class Api:
     def connect(self, index):
         return self._shell.connect(index)
 
-    def disconnect(self):
-        self._shell.disconnect()
+    def disconnect(self, why: str = ""):
+        # v1.93: the page says which button ("stream menu", "cancel connecting" ...).
+        why = " ".join(str(why or "").split())[:60]
+        self._shell.disconnect(f"{why or 'Disconnect'} (app)")
         return True
 
     def set_overlay(self, mode):
@@ -517,6 +519,54 @@ class Api:
 
     def quit(self):
         self._shell.quit()
+
+
+# v1.93: what the user did in PSRelay's menus, one log line per action, so a
+# stream's log shows what happened around it (a setting picked, Reconnect,
+# Disconnect, a console added). Name -> which arguments may be logged: only
+# plain choices (an index, on/off, a mode), never a name, address, PIN or
+# token. Polling calls (get_state, psn_state ...) aren't logged.
+UI_ACTIONS = {
+    "connect": ("index",), "disconnect": ("why",), "reconnect": ("why",), "retry_now": (),
+    "set_fullscreen": ("on",), "set_overlay": ("mode",), "set_console_route": ("index", "route"),
+    "remove_console": ("index",), "add_console": (), "add_psn_console": (), "pair_console": ("use_window",),
+    "discover": ("full",), "set_lan_search": ("allowed",), "set_logs_consent": ("agreed",),
+    "save_settings": (), "apply_settings": (), "restore_defaults": (), "run_hw_check": (),
+    "check_update": (), "install_update": (), "psn_sign_in": (), "psn_sign_out": (),
+    "start_remap": ("ps_button",), "cancel_remap": (), "reset_mapping": (), "diagnostics_save": (),
+    "close_overlay": (), "quit": (), "open_chiaki_for_registration": (), "clear_token": (),
+}
+
+
+def _logged(fn, name: str, safe: tuple):
+    import functools
+    import inspect
+
+    params = [p for p in inspect.signature(fn).parameters if p != "self"]
+
+    @functools.wraps(fn)
+    def wrapper(self, *args, **kwargs):
+        try:
+            from ..core.applog import log
+
+            shown = []
+            for i, v in enumerate(args):
+                if i < len(params) and params[i] in safe and isinstance(v, (bool, int, float, str)) and len(str(v)) <= 60:
+                    shown.append(f"{params[i]}={v}")
+            for k, v in kwargs.items():
+                if k in safe and isinstance(v, (bool, int, float, str)) and len(str(v)) <= 60:
+                    shown.append(f"{k}={v}")
+            log.info("UI: %s%s", name, f" ({', '.join(shown)})" if shown else "")
+        except Exception:
+            pass
+        return fn(self, *args, **kwargs)
+
+    return wrapper
+
+
+for _name, _safe in UI_ACTIONS.items():
+    if hasattr(Api, _name):
+        setattr(Api, _name, _logged(getattr(Api, _name), _name, _safe))
 
 
 def _config_for_ui(cfg: AppConfig) -> dict:
@@ -725,7 +775,7 @@ class Shell:
         return {"ok": True}
 
     def quit(self):
-        self.disconnect()
+        self.disconnect("PSRelay closed")
         if self.gamepad:
             self.gamepad.stop()
         for w in (self.overlay, self.main):
@@ -913,9 +963,9 @@ class Shell:
         except Exception:
             pass
 
-    def disconnect(self):
+    def disconnect(self, why: str = "Disconnect"):
         if self.session:
-            self.session.stop()
+            self.session.stop(why)
         self._leave_stream_mode()
 
     # ---- PSN account -------------------------------------------------------
@@ -1042,9 +1092,9 @@ class Shell:
             act = args[0] if args else ""
             log.info("Control Center: %s", act)
             if act == "reconnect" and s:
-                self.api.reconnect()
+                self.api.reconnect("Control Center: Reconnect")
             elif act == "end":
-                threading.Thread(target=self.disconnect, daemon=True).start()
+                threading.Thread(target=self.disconnect, args=("Control Center: End stream",), daemon=True).start()
             return
         if kind != "CCSET" or len(args) < 2:
             return

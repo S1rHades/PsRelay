@@ -52,6 +52,7 @@ class StreamActivity : AppCompatActivity()
 		// PSRelay: what the home screen hears back (HomeActivity).
 		const val RESULT_FAILED = RESULT_FIRST_USER
 		const val EXTRA_REASON = "reason"
+		const val EXTRA_BY = "ended_by" // v1.93: who ended the stream
 		const val EXTRA_PLAYED = "played"
 		// PSRelay v1.69: a drop or the stream menu's Reconnect goes back to the
 		// home screen, which shows the reconnecting screen and connects again.
@@ -307,6 +308,9 @@ class StreamActivity : AppCompatActivity()
 	private var endReason: String? = null
 	private var endRefresh = false
 	private var playStart = 0L
+	// v1.93: who ended the stream, for the log and the uploaded summary (as the
+	// Windows app's "Stream stopped: ..." and the engine's END line).
+	private var endBy = ""
 
 	/** Back to the home screen to connect again: its reconnecting screen shows meanwhile. */
 	private fun reconnect(drop: Boolean, reason: String? = null)
@@ -314,12 +318,15 @@ class StreamActivity : AppCompatActivity()
 		endReconnect = true
 		endDrop = drop
 		endReason = reason
+		if(endBy.isEmpty())
+			endBy = when { drop -> "drop: ${reason ?: "connection lost"}"; reason == REFRESH_REASON -> "app: auto refresh"; else -> "user: Reconnect" }
 		finish()
 	}
 
 	// Every way out of a stream that played reports how it went (auto bitrate).
 	override fun finish()
 	{
+		android.util.Log.i("PSRelay", "Stream ended: ${endBy.ifEmpty { "unknown" }}${if(played) "" else " (before the first picture)"}")
 		if(played && ::viewModel.isInitialized)
 		{
 			val c = viewModel.session.counters()
@@ -328,7 +335,8 @@ class StreamActivity : AppCompatActivity()
 				.putExtra(EXTRA_PLAYED, true).putExtra(EXTRA_PLAYED_S, playedS).putExtra(EXTRA_UNREPAIRED, c[0])
 				.putExtra(EXTRA_MEASURED_KBPS, if(c.size > 3) c[3] else 0L)
 				.putExtra(EXTRA_GRADUAL, c.size <= 5 || AutoBitrate.gradualLoss(c[4].toInt(), c[5].toInt()))
-				.putExtra(EXTRA_DROP, endDrop).putExtra(EXTRA_REASON, endReason).putExtra(EXTRA_REFRESH, endRefresh))
+				.putExtra(EXTRA_DROP, endDrop).putExtra(EXTRA_REASON, endReason).putExtra(EXTRA_REFRESH, endRefresh)
+				.putExtra(EXTRA_BY, endBy))
 		}
 		super.finish()
 	}
@@ -395,6 +403,7 @@ class StreamActivity : AppCompatActivity()
 	/** PSRelay: a stream that never started goes back to the home screen, which says why (as on Windows). */
 	private fun failToHome(reason: String)
 	{
+		if(endBy.isEmpty()) endBy = "failed: $reason"
 		setResult(RESULT_FAILED, Intent().putExtra(EXTRA_REASON, reason).putExtra(EXTRA_PLAYED, false))
 		finish()
 	}
@@ -429,7 +438,11 @@ class StreamActivity : AppCompatActivity()
 						reconnect(true, state.reasonString ?: state.reason.toString())
 					}
 					else
+					{
+						// Not an error: the PS5 ended it (rest mode, off), or this app did.
+						if(endBy.isEmpty()) endBy = "ps5: ${state.reasonString ?: state.reason.toString()}"
 						finish()
+					}
 				}
 			}
 
@@ -558,8 +571,8 @@ class StreamActivity : AppCompatActivity()
 			when(menu.choose(position))
 			{
 				StreamMenu.Choice.BACK_TO_GAME -> dialog.dismiss()
-				StreamMenu.Choice.RECONNECT -> { dialog.dismiss(); reconnect(false) }
-				StreamMenu.Choice.END_STREAM -> { dialog.dismiss(); finish() }
+				StreamMenu.Choice.RECONNECT -> { dialog.dismiss(); endBy = "user: stream menu Reconnect"; reconnect(false) }
+				StreamMenu.Choice.END_STREAM -> { dialog.dismiss(); endBy = "user: stream menu End stream"; finish() }
 				StreamMenu.Choice.ARMED -> {}
 			}
 		}

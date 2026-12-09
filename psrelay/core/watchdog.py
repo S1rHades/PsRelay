@@ -168,7 +168,7 @@ class Watchdog:
             self.start()
             return True
 
-    def stop_by_user(self) -> None:
+    def stop_by_user(self, why: str = "") -> None:
         # Set first, without waiting: an engine the watchdog thread is starting
         # right now (a reconnect through PSN can take seconds) sees it and is
         # stopped as soon as it exists, instead of running with nothing
@@ -179,6 +179,11 @@ class Watchdog:
         # Detach before killing: a graceful quit takes a few seconds, and the
         # watchdog thread must not see that exit and act on it meanwhile.
         if h is not None:
+            if why:
+                try:
+                    h.quit_why = why  # v1.93: the engine's END line says who ended it
+                except Exception:
+                    pass
             self._kill(h)  # its last stats arrive before the summary is built
         self._set(State.STOPPED, "Stream ended")
 
@@ -376,6 +381,10 @@ class Watchdog:
         now = self._clock()
         from_stream = self.status.state == State.STREAMING
         if self.handle is not None:
+            try:
+                self.handle.quit_why = f"watchdog: {reason}"  # v1.93, for the engine's END line
+            except Exception:
+                pass
             self._kill(self.handle)
             self.handle = None
         ever = getattr(self, "_ever_streamed", False)

@@ -36,6 +36,10 @@
 #include "log.h"
 #include "chiaki-jni.h"
 
+// v1.93: the link watch (scripts/patch_libchiaki.py), for the END log line
+extern volatile long psrelay_link_resends_since_ack;
+extern volatile uint64_t psrelay_link_last_ack_ms;
+
 static char *strdup_jni(const char *str)
 {
 	if(!str)
@@ -220,6 +224,23 @@ static void android_chiaki_event_cb(ChiakiEvent *event, void *user)
 			break;
 		case CHIAKI_EVENT_QUIT:
 		{
+			// v1.93, as the Windows engine's END line: who ended it and how
+			// the link looked then (9 Dec: a PS5 put in rest mode was read as
+			// a one-way blackout). ps5 = it closed the stream; link = it did
+			// after nothing sent from here got through; engine = the picture
+			// watch; app = this app stopped it (StreamActivity logs why).
+			{
+				const char *rs = event->quit.reason_str ? event->quit.reason_str : "";
+				ChiakiQuitReason qr = event->quit.reason;
+				const char *who = qr == CHIAKI_QUIT_REASON_STOPPED ? "app"
+					: qr == CHIAKI_QUIT_REASON_SESSION_REQUEST_UNKNOWN ? "engine"
+					: (qr == CHIAKI_QUIT_REASON_STREAM_CONNECTION_REMOTE_SHUTDOWN || qr == CHIAKI_QUIT_REASON_STREAM_CONNECTION_REMOTE_DISCONNECTED)
+						? (!strncmp(rs, "The connection to your PS5 broke", 32) ? "link" : "ps5") : "libchiaki";
+				uint64_t ack = psrelay_link_last_ack_ms, mono = chiaki_time_now_monotonic_ms();
+				CHIAKI_LOGI(session->log, "PSRelay END by=%s reason=%s uplink_resends=%ld uplink_last_ack_ms=%lld text=\"%s\"",
+						who, chiaki_quit_reason_string(qr), (long)psrelay_link_resends_since_ack,
+						ack && mono >= ack ? (long long)(mono - ack) : -1LL, rs);
+			}
 			char *reason_str = strdup_jni(event->quit.reason_str);
 			jstring reason_str_java = reason_str ? E->NewStringUTF(env, reason_str) : NULL;
 			E->CallVoidMethod(env, session->java_session,

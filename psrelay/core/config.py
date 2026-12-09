@@ -7,6 +7,7 @@ clamped, so a hand-edited or older config never stops the app from starting.
 from __future__ import annotations
 
 import json
+import re
 import os
 import sys
 import tempfile
@@ -321,6 +322,11 @@ class AppConfig:
             kept = _keep_bad_copy(path)
             cfg.load_problem = (f"{len(dropped) - len(cfg.consoles)} saved console(s) had an address PSRelay can't use any more "
                                 f"and aren't shown. The old settings were kept as {kept.name if kept else 'config.json'}.")
+        # v1.93: the file as read, so the next save logs what changed (a
+        # migration included: it shows up in that save, source "migration").
+        cfg._saved_flat = _flat_settings(raw)
+        if _flat_settings(cfg._data()) != cfg._saved_flat:
+            cfg._pending_source = "migration on load"
         return cfg
 
     @classmethod
@@ -412,11 +418,17 @@ class AppConfig:
         for k in EXPERIMENT_KEYS:
             setattr(self.stream, k, getattr(probe, k))
 
-    def save(self, path: Path | None = None) -> None:
+    def _data(self) -> dict:
+        return {k: v for k, v in asdict(self).items() if k != "load_problem"}
+
+    def save(self, path: Path | None = None, source: str = "") -> None:
+        """source (v1.93): what changed the settings, for the log line listing
+        the changes; by default the function that called save()."""
         path = path or app_dir() / "config.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         self.refresh_experiments(path)
-        data = {k: v for k, v in asdict(self).items() if k != "load_problem"}
+        data = self._data()
+        _log_changes(self, data, source)
         text = json.dumps(data, indent=2)
         # Atomic write: a crash mid-save must never leave a half-written config.
         # One save at a time (UI threads and the Control Center can both save).
@@ -435,6 +447,64 @@ class AppConfig:
 
 
 EXPERIMENT_KEYS = ("exp_launch_rtt_ms", "exp_start_bitrate", "exp_bitrate_nudge")
+
+# v1.93: settings changes in PSRelay's log, with what changed them (9 Dec: the
+# picture fit was back to Stretch and nothing said whether a migration, a
+# Settings page or the Control Center did it). Values of keys that could name
+# a person, a place or a secret are never written, only that they changed.
+_PRIVATE_KEY = re.compile(r"(?i)(host|name|nick|regist|key|token|duid|mac|account|path|device|psn_id|online_id|morning|mix)")
+MAX_LOGGED_CHANGES = 30
+
+
+def _flat_settings(d, prefix: str = "") -> dict:
+    out = {}
+    if isinstance(d, dict):
+        for k, v in d.items():
+            out.update(_flat_settings(v, f"{prefix}{k}."))
+    elif isinstance(d, list) and prefix.startswith("consoles"):
+        for i, v in enumerate(d):
+            out.update(_flat_settings(v, f"{prefix[:-1]}[{i}]."))
+    else:
+        out[prefix[:-1]] = d
+    return out
+
+
+def _shown(key: str, v) -> str:
+    if v is _MISSING:
+        return "-"
+    if _PRIVATE_KEY.search(key.rsplit(".", 1)[-1]):
+        return "(set)" if v not in ("", None, [], {}) else "(empty)"
+    s = json.dumps(v) if not isinstance(v, str) else v
+    return s if len(s) <= 40 else s[:37] + "..."
+
+
+_MISSING = object()
+
+
+def _log_changes(cfg, data: dict, source: str = "") -> None:
+    import logging
+    import sys
+
+    try:
+        now = _flat_settings(data)
+        before = getattr(cfg, "_saved_flat", None)
+        cfg._saved_flat = now
+        if before is None:
+            return
+        changed = sorted(k for k in set(now) | set(before) if now.get(k, _MISSING) != before.get(k, _MISSING))
+        if not changed:
+            return
+        if not source:
+            f = sys._getframe(2)  # save()'s caller
+            source = f.f_code.co_name if f else "?"
+        pending = getattr(cfg, "_pending_source", "")
+        if pending:
+            source, cfg._pending_source = f"{pending}, then {source}", ""
+        items = [f"{k} {_shown(k, before.get(k, _MISSING))} -> {_shown(k, now.get(k, _MISSING))}" for k in changed[:MAX_LOGGED_CHANGES]]
+        more = f" (+{len(changed) - MAX_LOGGED_CHANGES} more)" if len(changed) > MAX_LOGGED_CHANGES else ""
+        logging.getLogger("psrelay").info("Settings changed (%s): %s%s", source, ", ".join(items), more)
+    except Exception:
+        pass
 
 import threading as _threading
 
