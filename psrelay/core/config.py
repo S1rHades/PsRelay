@@ -240,14 +240,16 @@ class Console:
 
 
 MIX_KEYS = ("resolution", "bitrate_mbps", "bitrate_auto", "upscale", "upscale_to")
+LAG_KEYS = ("present", "pacing", "recovery", "frame_gen")  # v1.95: what a Latency mode sets
 
 
-def clean_mix(raw) -> dict:
-    """v1.92: a saved Custom Quality mix, only its known keys with plain
-    values (StreamSettings.normalised checks the values when it's applied)."""
+def clean_mix(raw, keys=MIX_KEYS) -> dict:
+    """v1.92: a saved Custom Quality mix (v1.95: or Latency mix, keys=LAG_KEYS),
+    only its known keys with plain values (StreamSettings.normalised checks
+    the values when it's applied)."""
     if not isinstance(raw, dict):
         return {}
-    return {k: v for k, v in raw.items() if k in MIX_KEYS and isinstance(v, (int, str, bool)) and not isinstance(v, float)}
+    return {k: v for k, v in raw.items() if k in keys and isinstance(v, (int, str, bool)) and not isinstance(v, float)}
 
 
 @dataclass
@@ -286,6 +288,7 @@ class AppConfig:
     # Custom can bring it back (keys: resolution, bitrate_mbps, bitrate_auto,
     # upscale, upscale_to; checked by StreamSettings when applied).
     custom_mix: dict = field(default_factory=dict)
+    custom_lag: dict = field(default_factory=dict)  # v1.95: the player's own Latency mix, kept while they try a mode
 
     # ---- persistence -------------------------------------------------------
     # Set when config.json couldn't be read in full: a copy was kept and the
@@ -399,6 +402,7 @@ class AppConfig:
         cfg.logs_answered = raw.get("logs_answered") is True or cfg.logs_consent
         cfg.reduce_motion = raw.get("reduce_motion") is True
         cfg.custom_mix = clean_mix(raw.get("custom_mix"))
+        cfg.custom_lag = clean_mix(raw.get("custom_lag"), LAG_KEYS)
         return cfg
 
     def refresh_experiments(self, path: Path | None = None) -> None:

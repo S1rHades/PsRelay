@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.95
+
+**Latency modes: Lowest lag, Balanced or Smoothest in one choice (Windows)**
+Asobi offers named latency modes; PSRelay had four separate rows for the same trade. **Settings → Streaming → Latency mode** now sets them together:
+- **Lowest lag:** each frame the moment it's ready (about 20 ms sooner, fast motion can tear), no pacing buffer. For shooters and fighting games.
+- **Balanced** (the defaults, so nothing changes after updating): no tearing, adaptive frame pacing, glitches hidden.
+- **Smoothest:** frame generation (v1.94: 30 fps moves like 60) and Strong recovery, for slower games. About 17 ms more lag at 30 fps.
+- Each knob stays a row of its own under **Picture tuning** (Lowest lag moved there from the first page, so each setting has one row). A mix that matches no mode shows as **Custom**, and trying a mode keeps it: Custom brings it back.
+
+Checked against `docs/ux-laws.md`: Hick and choice overload (one choice of three in front, the knobs one step away), Tesler, Jakob (Asobi's latency modes), Occam (one row per setting: Lowest lag is no longer on two pages), error prevention and recovery (Custom kept), default effect (Balanced = today's defaults), cognitive load (each mode's one-line summary says its cost), information scent (Picture tuning's summary now mentions lag). Segmented control: 3 choices, 4 with Custom.
+
+**Not tried on real hardware.**
+
 ## v1.94
 
 **Frame generation: 30 fps that moves like 60 (Windows, off by default)**

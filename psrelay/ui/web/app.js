@@ -249,6 +249,39 @@
   // list to bring it back, so trying a preset is never a one-way step.
   const MIX_KEYS = ["resolution", "bitrate_mbps", "bitrate_auto", "upscale", "upscale_to"];
   const hasMix = () => !!(S.cfg && S.cfg.custom_mix && Object.keys(S.cfg.custom_mix).length);
+  // Latency modes (v1.95), like Asobi's Competition / Low modes: one choice
+  // for the knobs that trade lag for smoothness (Lowest lag, Frame pacing,
+  // Recovery, Frame generation), which stay rows of their own under Picture
+  // tuning. A mix that matches no mode is Custom and is kept while the
+  // player tries a mode (config custom_lag), as the Quality presets do.
+  const LAG_KEYS = ["competitive", "balanced", "smooth"];
+  const LAG_NAMES = { competitive: "Lowest lag", balanced: "Balanced", smooth: "Smoothest", custom: "Custom" };
+  const LAG_HELP = {
+    competitive: "Each frame the moment it's ready: about 20 ms sooner than Balanced, but fast motion can tear. For shooters and fighting games.",
+    balanced: "No tearing, a steady rhythm on an uneven network, glitches hidden. Right for most games.",
+    smooth: "Adds frame generation (30 fps moves like 60) and stronger glitch hiding, for slower games. About 17 ms more lag at 30 fps.",
+    custom: "Your own mix, set under Picture tuning. Try a mode: Custom brings your mix back.",
+  };
+  const LAG_SHORT = {
+    competitive: "About 20 ms sooner, but fast motion can tear.",
+    balanced: "No tearing, steady rhythm, glitches hidden.",
+    smooth: "30 fps moves like 60, about 17 ms more lag.",
+    custom: "Your own mix, set under Picture tuning.",
+  };
+  const LAG_MIX = ["present", "pacing", "recovery", "frame_gen"];
+  function lagValues(k) {
+    return {
+      competitive: { present: "immediate", pacing: "low_latency", recovery: "smart", frame_gen: "off" },
+      balanced: { present: "smooth", pacing: "adaptive", recovery: "smart", frame_gen: "off" },
+      smooth: { present: "smooth", pacing: "adaptive", recovery: "strong", frame_gen: "linear" },
+    }[k];
+  }
+  const hasLagMix = () => !!(S.cfg && S.cfg.custom_lag && Object.keys(S.cfg.custom_lag).length);
+  function lagOf() {
+    const st = S.cfg && S.cfg.stream;
+    if (!st) return "balanced";
+    return LAG_KEYS.find((k) => Object.entries(lagValues(k)).every(([key, val]) => (st[key] ?? lagValues("balanced")[key]) === val)) || "custom";
+  }
   function presetOf() {
     const st = S.cfg && S.cfg.stream;
     if (!st) return "high";
@@ -262,9 +295,10 @@
     { key: "codec", label: "Video codec", help: "HEVC looks sharper at the same bitrate. HDR needs an HDR screen.", kind: "seg", options: [["h264", "H.264"], ["h265", "HEVC"], ["h265_hdr", "HEVC HDR"]] },
     { pc: true, key: "hdr", label: "HDR output", help: "With HEVC HDR: Auto sends HDR to your screen when Windows' Use HDR is on for it, toned to its brightness. Off (or an SDR screen) converts HDR to SDR so it never looks washed out.", short: "Auto sends HDR when Windows' Use HDR is on.", kind: "seg", options: [["auto", "Auto"], ["off", "Off"]], when: () => S.cfg && S.cfg.stream.codec === "h265_hdr" },
     { key: "fit", label: "Picture fit", help: "Fit keeps the true shape, and shows 1080p pixel for pixel on a screen only a little larger (sharpest). Stretch fills the whole screen: a little too tall and softer on a 16:10 laptop.", short: "Fit keeps the true shape. Stretch fills the screen.", kind: "seg", options: [["fit", "Fit"], ["stretch", "Stretch"]] },
-    { pc: true, key: "present", label: "Lowest lag", help: "On shows each frame the moment it's ready (about 20 ms sooner here) but can tear in fast motion.", short: "About 20 ms sooner, but fast motion can tear.", kind: "seg", options: [["smooth", "Off"], ["immediate", "On"]] },
+    // v1.95 (UX laws: Hick, Tesler, Jakob: Asobi's latency modes; Occam: Lowest lag moved under Picture tuning, one row each).
+    { pc: true, key: "lag_mode", label: "Latency mode", get help() { return LAG_HELP[lagOf()]; }, get short() { return LAG_SHORT[lagOf()]; }, kind: "seg", get options() { return [...LAG_KEYS.map((k) => [k, LAG_NAMES[k]]), ...(lagOf() === "custom" || hasLagMix() ? [["custom", "Custom"]] : [])]; } },
     { pc: true, key: "hwcheck", label: "Recommended settings for this PC", help: "Tests your graphics chip and your connection to the PS5, then suggests settings. You choose whether to use them.", kind: "check" },
-    { kind: "expander", key: "tune", label: "Picture tuning", help: "Resolution, bitrate, upscaling, sharpening, colour and recovery, one by one." },
+    { kind: "expander", key: "tune", label: "Picture tuning", help: "Resolution, bitrate, upscaling, sharpening, colour, recovery and lag, one by one." },
     { key: "resolution", label: "Stream resolution", help: "What the PS5 sends. 1080p is the most a PS5 streams, to PXPlay too. For a 2K picture, use Upscale to.", kind: "seg", options: [[720, "720p"], [1080, "1080p"]], adv: "tune" },
     { key: "bitrate_mbps", get label() { return S.cfg && S.cfg.stream.bitrate_auto ? "Bitrate (at most)" : "Bitrate"; }, get help() { return S.cfg && S.cfg.stream.bitrate_auto ? "Auto bitrate never asks for more than this. Higher is sharper." : "Higher is sharper. Lower it if the picture breaks up on Wi-Fi."; }, kind: "range", min: 15, max: 50, step: 5, fmt: (v) => `${v} Mbps`, adv: "tune" },
     { key: "bitrate_auto", label: "Auto bitrate", help: "Learns the highest bitrate your connection holds, per console, at home and through PSN: a drop steps it down 5 Mbps for the reconnect, long clean streams step it back up. Never above the Bitrate setting, never below 15.", short: "Learns the most your connection holds, per console.", kind: "seg", options: [[false, "Off"], [true, "On"]], adv: "tune" },
@@ -281,6 +315,7 @@
     { tv: true, key: "recovery", label: "Recovery", help: "Hides glitches: keeps the last good picture for a moment after a loss, instead of showing smears.", short: "Hides glitches by keeping the last good picture.", kind: "seg", options: [["off", "Off"], ["smart", "On"], ["strong", "Strong"]], adv: "tune" },
     { pc: true, key: "overlay", label: "Performance overlay", help: "Live numbers in the corner of the stream. Also in the Control Center.", kind: "seg", options: [["off", "Off"], ["top", "Top line"], ["side", "Side"]], adv: "tune" },
     // v1.94 (UX laws: Kano and default effect: a delighter, off by default; Jakob: Asobi's name for it; the cost said up front).
+    { pc: true, key: "present", label: "Lowest lag", help: "On shows each frame the moment it's ready (about 20 ms sooner here) but can tear in fast motion.", short: "About 20 ms sooner, but fast motion can tear.", kind: "seg", options: [["smooth", "Off"], ["immediate", "On"]], adv: "tune" },
     { pc: true, key: "frame_gen", label: "Frame generation", help: "Shows a blended picture between the PS5's frames, so 30 fps moves like 60 on a 60 Hz screen (like Asobi's Linear). Each frame shows half a frame later (about 17 ms at 30 fps), and fast motion can look a little doubled. Needs a screen at least twice the frame rate.", short: "Blends in-between pictures: 30 fps moves like 60.", kind: "seg", options: [["off", "Off"], ["linear", "On"]], adv: "tune" },
     { pc: true, key: "pacing", label: "Frame pacing", help: "Adaptive evens out an uneven network with a little buffering. Only used in Smooth mode.", kind: "seg", options: [["adaptive", "Adaptive"], ["low_latency", "Off"]], adv: "tune" },
     { pc: true, key: "boost", label: "Priority boost", help: "Game priority for the stream's threads. Leave on unless another program misbehaves.", kind: "seg", options: [[false, "Off"], [true, "On"]], adv: "tune" },
@@ -314,6 +349,7 @@
     if (row.group === "controls") return (S.cfg.controls || {})[row.key];
     if (row.group === "watchdog") return S.cfg.watchdog[row.key];
     if (row.key === "preset") return presetOf();
+    if (row.key === "lag_mode") return lagOf();
     if (row.key === "accent") return S.cfg.accent || "blue";
     if (row.key === "background") return S.cfg.background || "animated";
     if (row.group === "root") return S.cfg[row.key] ?? (row.kind === "seg" ? row.options[0][0] : undefined);
@@ -321,6 +357,12 @@
   }
   function setVal(row, v) {
     if (row.key === "fullscreen") return setFullscreen(v);
+    if (row.key === "lag_mode") {
+      if (v === "custom") { if (hasLagMix()) { Object.assign(S.cfg.stream, S.cfg.custom_lag); save(); } return; }
+      let extra = null;
+      if (lagOf() === "custom") { S.cfg.custom_lag = Object.fromEntries(LAG_MIX.map((k) => [k, S.cfg.stream[k]])); extra = { custom_lag: S.cfg.custom_lag }; }
+      Object.assign(S.cfg.stream, lagValues(v)); save(extra); return;
+    }
     if (row.key === "preset") {
       if (v === "custom") { if (hasMix()) { Object.assign(S.cfg.stream, S.cfg.custom_mix); save(); } return; }
       let extra = null;
