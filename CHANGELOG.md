@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.90
+
+From the 9 Dec stream on v1.89 (Windows).
+- **A resolution the PS5 refuses is remembered on the home network too.** With 1440p asked, the PS5 quit before any video ("AvCap failed to initialize video") and the switch to 1080p cost 38 s. PSRelay already remembered this through PSN; now it remembers it per console on the home network as well, and the next stream starts at 1080p with a note. Picking 1440p again in the Control Center and pressing Reconnect tries it once more.
+- **"Streaming" means a picture arrived.** With PSRelay's own engine, the stream counts as started only once the first frame is decoded, at home as through PSN. Before, the handshake's traffic at home already read as "Streaming", even when the PS5 then refused the video.
+- Picture fit: nothing in v1.85 to v1.89 changes it (the one-time switch from Stretch to Fit was in v1.84). Stretch can only come from the Picture fit row in Settings, so it stays as chosen.
+
+**Not tried on real hardware.**
+
 ## v1.89
 
 **Sign in on the TV with your phone, and connect when PSRelay starts**

@@ -452,3 +452,27 @@ def test_sound_backup_copies_are_used_before_a_frame_is_invented(tmp_path):
     assert run(lost3)["concealed"] == 1          # only the frame with no copy left
     r = run(late3)
     assert r["concealed"] == 1 and r["late"] == 1  # came 60 ms late: invented, counted
+
+
+def test_a_resolution_refused_at_home_is_remembered_too(tmp_path, monkeypatch):
+    # v1.90 (9 Dec): 1440p refused on the home network was tried again every stream (38 s each).
+    from psrelay.core import runner
+    from psrelay.core.config import AppConfig, Console
+    cfg = AppConfig()
+    monkeypatch.setattr(cfg, "save", lambda *a: None)
+    cfg.stream.resolution = 1440
+    con = Console("PS5", "192.168.1.20", "PS5-1")
+    events = []
+    s = runner.StreamSession(cfg, con, events.append)
+    s.mode = "home"
+    s._engine_line("QUIT 2 AvCap failed to initialize video: [InitResult:-6]\n")
+    assert con.refused_res_home == 1440 and con.refused_res_psn == 0
+    s2 = runner.StreamSession(cfg, con, events.append)
+    s2.mode = "home"
+    assert s2._stream().resolution == 1080
+    assert any("doesn't stream 1440p on your home network" in e.get("text", "") for e in events)
+    s3 = runner.StreamSession(cfg, con, events.append)
+    s3.mode = "away"  # through PSN it may still work: only that route's memory counts
+    assert s3._stream().resolution == 1440
+    back = Console.from_dict({"name": "PS5", "host": "192.168.1.20", "nickname": "PS5-1", "refused_res_home": 1440})
+    assert back.refused_res_home == 1440

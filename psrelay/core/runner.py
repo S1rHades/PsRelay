@@ -134,7 +134,8 @@ class ChiakiProcess:
     """A launched chiaki-ng, adapted to the watchdog's Handle protocol."""
 
     def __init__(self, cmd: list[str], log_path: Path, raise_priority: bool, traffic: Callable[[], int | None],
-                 stdin_text: str | None = None, on_line: Callable[[str], None] | None = None):
+                 stdin_text: str | None = None, on_line: Callable[[str], None] | None = None,
+                 markers: tuple[str, ...] = VIDEO_MARKERS):
         log_path.parent.mkdir(parents=True, exist_ok=True)
         self._log = _SharedLog.get(log_path)
         self._log.write(f"\n--- {datetime.now():%Y-%m-%d %H:%M:%S} {' '.join(cmd)}\n")
@@ -167,6 +168,12 @@ class ChiakiProcess:
         self.on_line = on_line
         self.saw_output = False
         self.video_started = False  # set from the engine's log, see VIDEO_MARKERS
+        # v1.90: PSRelay's engine says FIRST_FRAME when a picture is decoded, so
+        # only that counts, and the watchdog doesn't go by traffic (9 Dec: the
+        # handshake's traffic read as "Streaming" at home, then the PS5 quit with
+        # "AvCap failed" before any video).
+        self._markers = markers
+        self.exact_video_signal = markers == ("FIRST_FRAME",)
         self.last_lines: list[str] = []
         threading.Thread(target=self._pump, name="chiaki-log", daemon=True).start()
 
@@ -186,7 +193,7 @@ class ChiakiProcess:
         for line in self.proc.stdout:
             self._log.write(line if line.endswith("\n") else line + "\n")
             self.saw_output = True
-            if not self.video_started and any(m in line for m in VIDEO_MARKERS):
+            if not self.video_started and any(m in line for m in self._markers):
                 self.video_started = True
             if self.on_line:
                 try:
@@ -307,20 +314,25 @@ class StreamSession:
     PSN_SETTLE_S = 4.0
     CC_HINT_STREAMS = 3
 
+    def _refused_key(self) -> str:
+        """Where a refused resolution is remembered: per console and per route."""
+        return "refused_res_psn" if self.mode == "away" else "refused_res_home"
+
     def _stream(self):
         """The stream settings for the next (re)start: the user's, with the
         resolution lowered if the PS5 refused it."""
         import dataclasses
 
         s = self.cfg.stream.normalised()
-        refused = getattr(self.console, "refused_res_psn", 0)
-        if self.mode == "away" and refused and s.resolution >= refused and not self._res_cap:
-            self._res_cap = 1080  # refused before through PSN: don't spend a connect on it
+        refused = getattr(self.console, self._refused_key(), 0)
+        if refused and s.resolution >= refused and not self._res_cap:
+            self._res_cap = 1080  # refused before on this route: don't spend a connect on it
             from .applog import log
 
-            log.info("The PS5 refused %sp through PSN before: streaming at 1080p", refused)
+            where = "through PSN" if self.mode == "away" else "on your home network"
+            log.info("The PS5 refused %sp %s before: streaming at 1080p", refused, where)
             self.on_event({"type": "notice", "level": "info", "long": True,
-                           "text": f"Your PS5 doesn't stream {'4K' if refused == 2160 else f'{refused}p'} through PSN, so PSRelay uses 1080p. "
+                           "text": f"Your PS5 doesn't stream {'4K' if refused == 2160 else f'{refused}p'} {where}, so PSRelay uses 1080p. "
                                    "To try again, pick it in the Control Center and Reconnect."})
         if self._res_cap and s.resolution > self._res_cap:
             s = dataclasses.replace(s, resolution=self._res_cap)
@@ -698,7 +710,8 @@ class StreamSession:
             wd_settings,
             launch=lambda: ChiakiProcess(cmd, log_path, self.cfg.raise_stream_priority, traffic,
                                          stdin_text() if callable(stdin_text) else stdin_text,
-                                         on_line=self._engine_line),
+                                         on_line=self._engine_line,
+                                         markers=("FIRST_FRAME",) if self.engine == "psrelay" else VIDEO_MARKERS),
             kill=kill_tree,
             on_change=self._on_watchdog,
             video_signal_only=self.mode == "away" or not self.console.host,
@@ -844,8 +857,8 @@ class StreamSession:
 
                 self._res_cap = 1080
                 self._res_fallback_pending = True
-                if self.mode == "away" and hasattr(self.console, "refused_res_psn"):
-                    self.console.refused_res_psn = asked  # remembered: next time start at 1080p
+                if hasattr(self.console, self._refused_key()):
+                    setattr(self.console, self._refused_key(), asked)  # remembered: next time start at 1080p
                     try:
                         self.cfg.save()
                     except OSError:
@@ -960,8 +973,8 @@ class StreamSession:
         self._res_fallback_pending = False
         if chosen:
             self._res_cap = None
-            if getattr(self.console, "refused_res_psn", 0):
-                self.console.refused_res_psn = 0  # the user asked again: try it
+            if getattr(self.console, self._refused_key(), 0):
+                setattr(self.console, self._refused_key(), 0)  # the user asked again: try it
                 try:
                     self.cfg.save()
                 except OSError:

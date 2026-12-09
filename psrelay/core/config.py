@@ -178,6 +178,9 @@ class Console:
     # The PS5 refused this resolution (or higher) through PSN: start there at
     # 1080p instead of trying again every time (each try cost ~1.5 min).
     refused_res_psn: int = 0
+    # v1.90: the same on the home network (9 Dec: 1440p refused, the fall
+    # back to 1080p cost 38 s; it was tried again at every stream).
+    refused_res_home: int = 0
     # How to reach it: "auto" (home network if it answers there, else PSN),
     # "home" (home network only) or "psn" (always through PSN: the home
     # network isn't searched first, which saves time away from home).
@@ -203,10 +206,13 @@ class Console:
         if err or not nickname:
             return None
         name = str(d.get("name", "")).strip() or nickname
-        try:
-            refused = int(d.get("refused_res_psn", 0) or 0)
-        except (TypeError, ValueError):
-            refused = 0
+        def res(key):
+            try:
+                v = int(d.get(key, 0) or 0)
+            except (TypeError, ValueError):
+                return 0
+            return v if v in (1440, 2160) else 0
+
         route = str(d.get("route", "auto") or "auto")
         if route not in CONSOLE_ROUTES or (route == "home" and not host):
             route = "auto"  # "home" needs a console paired on the home network
@@ -218,7 +224,7 @@ class Console:
             return v if BITRATE_MIN <= v <= BITRATE_MAX else 0
 
         return cls(name=name[:40], host=host, nickname=nickname, duid=duid,
-                   refused_res_psn=refused if refused in (1440, 2160) else 0, route=route,
+                   refused_res_psn=res("refused_res_psn"), refused_res_home=res("refused_res_home"), route=route,
                    auto_home_mbps=learned("auto_home_mbps"), auto_away_mbps=learned("auto_away_mbps"))
 
 

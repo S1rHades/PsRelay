@@ -251,7 +251,7 @@ class Watchdog:
             if signal:
                 self._low_since = None
                 self._set(State.STREAMING, "Streaming")
-            elif not self.video_signal_only and kbps is not None and kbps >= self.cfg.stall_min_kbps:
+            elif not self.video_signal_only and not getattr(h, "exact_video_signal", False) and kbps is not None and kbps >= self.cfg.stall_min_kbps:
                 # At home the traffic is measured on the adapter that reaches
                 # the console, so it's a reliable sign on its own.
                 self._low_since = None
