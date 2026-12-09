@@ -47,7 +47,11 @@ object GithubRoute
 	fun covers(url: URL) = url.protocol == "https" && url.host in FALLBACK_IPS
 
 	/** GET url through GitHub's other front ends (the usual one didn't answer). Body read whole unless [headOnly]. */
-	fun get(url: URL, requestHeaders: Map<String, String>, headOnly: Boolean = false): Response
+	fun get(url: URL, requestHeaders: Map<String, String>, headOnly: Boolean = false): Response =
+		send(url, "GET", requestHeaders, null, headOnly)
+
+	/** v1.87: any request (the logs upload PUTs), with an optional body. */
+	fun send(url: URL, method: String, requestHeaders: Map<String, String>, body: ByteArray?, headOnly: Boolean = false): Response
 	{
 		val host = url.host
 		val known = synchronized(working) { working[host] }
@@ -60,10 +64,11 @@ object GithubRoute
 				synchronized(working) { working[host] = ip }
 				Log.w(TAG, "$host didn't answer; reached it through GitHub's server $ip")
 				val path = (url.path.ifEmpty { "/" }) + (url.query?.let { "?$it" } ?: "")
-				val req = StringBuilder("GET $path HTTP/1.1\r\nHost: $host\r\nConnection: close\r\n")
+				val req = StringBuilder("$method $path HTTP/1.1\r\nHost: $host\r\nConnection: close\r\n")
 				requestHeaders.forEach { (k, v) -> req.append("$k: $v\r\n") }
+				if(body != null) req.append("Content-Length: ${body.size}\r\n")
 				req.append("\r\n")
-				s.outputStream.apply { write(req.toString().toByteArray(Charsets.US_ASCII)); flush() }
+				s.outputStream.apply { write(req.toString().toByteArray(Charsets.US_ASCII)); body?.let { write(it) }; flush() }
 				return parse(s.inputStream, headOnly)
 			}
 		}

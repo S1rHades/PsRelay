@@ -56,6 +56,10 @@ jobs:
           else
             echo "::warning::No signing secrets: building a debug APK. A later signed APK can't install over it."
           fi
+      - name: Logs upload token
+        env:
+          LOGS_UPLOAD_TOKEN: ${{ secrets.LOGS_UPLOAD_TOKEN }}
+        run: python scripts/write_logs_key.py android
       - name: Build and test the APK
         run: bash scripts/build_android.sh
       # Install and start it on an emulator (no PS5 there): it must start and

@@ -244,6 +244,9 @@ class AppConfig:
     # devices on it) only with the user's permission: "ask" until they choose,
     # then "yes" or "no" (Settings → Consoles & Pairing can change it).
     lan_search: str = "ask"
+    # v1.87: agreed, on the first-launch page, that every stream's anonymised
+    # logs are uploaded (core/logupload.py). PSRelay can't be used until then.
+    logs_consent: bool = False
 
     # ---- persistence -------------------------------------------------------
     # Set when config.json couldn't be read in full: a copy was kept and the
@@ -346,6 +349,7 @@ class AppConfig:
         cfg.last_console = clamp(raw.get("last_console", 0), 0, max(0, len(cfg.consoles) - 1), 0)
         cfg.cc_hints_shown = clamp(raw.get("cc_hints_shown", 0), 0, 99, 0)
         cfg.lan_search = raw.get("lan_search") if raw.get("lan_search") in ("ask", "yes", "no") else "ask"
+        cfg.logs_consent = raw.get("logs_consent") is True
         return cfg
 
     def refresh_experiments(self, path: Path | None = None) -> None:

@@ -82,6 +82,8 @@ class StreamActivity : AppCompatActivity()
 	override fun onCreate(savedInstanceState: Bundle?)
 	{
 		super.onCreate(savedInstanceState)
+		com.metallic.chiaki.common.LogUpload.streams++ // v1.87: no logs upload while a stream runs
+		countedStream = true
 
 		com.metallic.chiaki.common.CaBundle.install(this) // PSN's HTTPS (v1.66)
 		val connectInfo = IntentCompat.getParcelableExtra(intent, EXTRA_CONNECT_INFO, ConnectInfo::class.java)
@@ -290,6 +292,7 @@ class StreamActivity : AppCompatActivity()
 	override fun onDestroy()
 	{
 		super.onDestroy()
+		if(countedStream) { countedStream = false; com.metallic.chiaki.common.LogUpload.streams-- } // v1.87: logs may upload again
 		fsr?.release()
 		fsr = null
 		uiVisibilityHandler.removeCallbacks(openMenuRunnable)
@@ -298,6 +301,7 @@ class StreamActivity : AppCompatActivity()
 		controlsJob?.cancel()
 	}
 
+	private var countedStream = false
 	private var endReconnect = false
 	private var endDrop = false
 	private var endReason: String? = null
