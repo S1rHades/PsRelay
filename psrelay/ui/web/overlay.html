@@ -116,8 +116,8 @@
   $("#t-resume").addEventListener("confirm", close);
   let recovering = false;
   let route = "home";
-  $("#t-reconnect").addEventListener("confirm", () => { recovering ? api.retry_now() : api.reconnect(); close(); });
-  $("#t-disconnect").addEventListener("confirm", () => { api.disconnect(); close(); });
+  $("#t-reconnect").addEventListener("confirm", () => { recovering ? api.retry_now() : api.reconnect("stream menu: Reconnect"); close(); });
+  $("#t-disconnect").addEventListener("confirm", () => { api.disconnect("stream menu: Disconnect"); close(); });
   function stepBitrate(d) { cfg.stream.bitrate_mbps = Math.max(15, Math.min(50, cfg.stream.bitrate_mbps + 5 * d)); save(); }
   $("#t-bitrate").addEventListener("confirm", () => { cfg.stream.bitrate_mbps = cfg.stream.bitrate_mbps >= 50 ? 15 : cfg.stream.bitrate_mbps + 5; save(); });
   function stepQuality(d) {

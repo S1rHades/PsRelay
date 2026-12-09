@@ -1,5 +1,20 @@
 # Changelog
 
+## v1.93
+
+**Stream logs that answer "what happened?"**
+Past investigations kept hitting gaps: on 9 Dec a PS5 put in rest mode was read as a one-way network blackout, the picture fit was back to Stretch with nothing saying why, and the overlay's Mbps looked like a bitrate cut. The logs now carry the evidence.
+- **Who ended every engine run, and how the link looked then.** A new `END` line before each `QUIT`: `by` (user, app with its reason, engine, ps5, link or libchiaki), how many resends were waiting for the PS5's ack and when it last acked, when video last arrived and a picture was last shown, the round trip and the run's length. A "Server shutting down" while the PS5 was still acknowledging everything is the PS5's own doing (rest mode, off); the summary now says so.
+- **Uplink stalls are logged as they happen**: "nothing sent from here acknowledged for X s; its frames still arrive (one-way)" and "acknowledges again after X s". The silence ride-out line includes the uplink state too.
+- **STATS lines carry each interval's worst moments**: `decode_max_ms`, `draw_max_ms`, `shown_gap_max_ms` (longest wait between two pictures), `rx_gap_max_ms`, `uplink_quiet_max_ms`, `uplink_resends_max`, and `asked_kbps` next to the PS5's `ps_target` and the arrived `mbps`. The summary has a `worst` block (with stutter intervals), `asked_mbps` and `uplink_stalls`.
+- **Settings changes are logged with their source**: "Settings changed (save_settings): stream.fit fit -> stretch", including migrations on load and Control Center changes. Names, addresses, keys and device names show only "(set)".
+- **What you did in the menus**: one "UI: ..." line per action (Connect, Disconnect, Reconnect, settings saved, route changed ...), with only plain choices, never names, addresses or PINs. Disconnects say which button (stream menu, Control Center End stream, cancelled while connecting, reconnecting screen, PSRelay closed), and PSRelay's QUIT to the engine carries that reason.
+- **The summary** has all picture and latency settings (fit, upscaling, present, pacing, recovery, HDR, ...), the network type (cable, Wi-Fi with band and signal, VPN) and link speed, who stopped the stream and who ended each run.
+- **Android TV in parity**: its stats line adds the PS5's target and the uplink state, a `PSRelay END` line says who ended the session, "Stream ended: ..." says what ended it, UI actions and settings changes are logged the same way, and the uploaded summary has who ended it and the stream settings.
+- The consent page now also lists the settings you changed, the menu buttons you pressed and the network type.
+
+Checked against `docs/ux-laws.md`: only the consent page's text changed (it lists what's sent, so it stays honest: dark patterns, transparency); no layout or flow change. **Not tried on real hardware.**
+
 ## v1.92
 
 **The full UX field guide: readable on a TV, clear without colour, and stream logs as a real choice**

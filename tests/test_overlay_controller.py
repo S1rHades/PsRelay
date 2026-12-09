@@ -50,7 +50,7 @@ def _cc_shell(tmp_path, monkeypatch):
     sh.session.send = sent.append
     sh.session.set_wifi_mode = wifi.append
     sh.session.engine = "psrelay"
-    sh.api = SimpleNamespace(reconnect=lambda: sent.append("RECONNECT"))
+    sh.api = SimpleNamespace(reconnect=lambda *why: sent.append("RECONNECT"))
     return sh, sent, wifi
 
 

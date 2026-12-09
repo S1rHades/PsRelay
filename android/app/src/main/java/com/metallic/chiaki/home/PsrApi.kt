@@ -40,6 +40,16 @@ class PsrApi(private val home: HomeActivity)
 	companion object
 	{
 		private const val TAG = "PSRelay"
+		// v1.93: page calls that are user actions -> which arguments may be logged (by position)
+		private val UI_ACTIONS = mapOf(
+			"connect" to listOf(0), "disconnect" to listOf(0), "reconnect" to listOf(0), "retry_now" to listOf(),
+			"set_console_route" to listOf(0, 1), "remove_console" to listOf(0), "add_console" to listOf(), "add_psn_console" to listOf(),
+			"pair_console" to listOf(), "discover" to listOf(), "set_lan_search" to listOf(0), "set_logs_consent" to listOf(0),
+			"save_settings" to listOf(), "apply_settings" to listOf(), "restore_defaults" to listOf(), "check_update" to listOf(),
+			"install_update" to listOf(), "psn_sign_in" to listOf(), "psn_phone_start" to listOf(), "psn_sign_out" to listOf(),
+			"quit" to listOf())
+		// Settings whose values never go in the log (names).
+		private val PRIVATE_KEYS = setOf("mic_device")
 		val STEPS = listOf("Starting the streaming engine", "Loading your settings", "Checking your network", "Waking your PS5", "Connecting to console", "Streaming")
 		val AWAY_STEPS = listOf("Starting the streaming engine", "Loading your settings", "Checking your network", "Signing in to PSN", "Connecting through PSN", "Streaming")
 		const val SESSION_KEY_SIZE = 0x10 // CHIAKI_SESSION_AUTH_SIZE and the morning key
@@ -150,6 +160,11 @@ class PsrApi(private val home: HomeActivity)
 	private val lock = Any()
 	private var cfg: JSONObject = load()
 
+	/** v1.93: the stream settings for the uploaded summary, without names. */
+	val studySettings: JSONObject get() = synchronized(lock) {
+		JSONObject(cfg.optJSONObject("stream")?.toString() ?: "{}").apply { PRIVATE_KEYS.forEach { remove(it) } }
+	}
+
 	@Volatile private var psnBusy = false
 	@Volatile private var connecting = false
 	@Volatile private var cancelled = false
@@ -160,7 +175,34 @@ class PsrApi(private val home: HomeActivity)
 
 	private fun load(): JSONObject = merge(defaults, try { JSONObject(cfgFile.readText()) } catch(e: Exception) { null })
 
+	private var savedFlat: Map<String, String>? = try { flatSettings(cfg) } catch(e: Exception) { null }
+
+	private fun flatSettings(c: JSONObject): Map<String, String>
+	{
+		val out = sortedMapOf<String, String>()
+		for(k in c.keys())
+		{
+			val v = c.opt(k)
+			if(v is JSONObject && k in setOf("stream", "watchdog", "controls"))
+				for(k2 in v.keys()) v.opt(k2).let { if(it !is JSONObject && it !is JSONArray) out["$k.$k2"] = if(k2 in PRIVATE_KEYS) "(set)" else "$it" }
+			else if(v !is JSONObject && v !is JSONArray)
+				out[k] = "$v"
+		}
+		return out
+	}
+
 	private fun save() = synchronized(lock) {
+		// v1.93: what changed and what changed it, as the Windows app logs it
+		// (9 Dec: the picture fit was back to Stretch and nothing said why).
+		val now = flatSettings(cfg)
+		val before = savedFlat
+		if(before != null)
+		{
+			val changed = (now.keys + before.keys).filter { now[it] != before[it] }
+			if(changed.isNotEmpty())
+				Log.i(TAG, "Settings changed (${saveSource}): " + changed.take(30).joinToString(", ") { "$it ${before[it] ?: "-"} -> ${now[it] ?: "-"}" })
+		}
+		savedFlat = now
 		val tmp = File(cfgFile.path + ".tmp")
 		tmp.writeText(cfg.toString(1))
 		tmp.renameTo(cfgFile)
@@ -185,8 +227,25 @@ class PsrApi(private val home: HomeActivity)
 	private fun ok(vararg kv: Pair<String, Any?>) = JSONObject().put("ok", true).apply { kv.forEach { put(it.first, it.second ?: JSONObject.NULL) } }
 	private fun err(message: String, vararg kv: Pair<String, Any?>) = JSONObject().put("ok", false).put("error", message).apply { kv.forEach { put(it.first, it.second) } }
 
-	/** One call from the page: api.<name>(...args). */
-	fun call(name: String, args: JSONArray): Any? = when(name)
+	/** One call from the page: api.<name>(...args). v1.93: what the user did is
+	 *  logged (as on Windows), with only plain choices (an index, on/off, a
+	 *  mode), never a name, address, PIN or token; polling calls aren't. */
+	fun call(name: String, args: JSONArray): Any?
+	{
+		if(name in UI_ACTIONS)
+		{
+			val shown = UI_ACTIONS[name].orEmpty().mapNotNull { i ->
+				args.opt(i)?.takeIf { it is Boolean || it is Number || (it is String && it.length <= 60) }?.let { "$it" }
+			}
+			Log.i(TAG, "UI: $name${if(shown.isEmpty()) "" else " (${shown.joinToString(", ")})"}")
+			saveSource = name
+		}
+		return dispatch(name, args)
+	}
+
+	@Volatile private var saveSource = "start"
+
+	private fun dispatch(name: String, args: JSONArray): Any? = when(name)
 	{
 		"get_state" -> JSONObject()
 			.put("version", BuildConfig.VERSION_NAME)

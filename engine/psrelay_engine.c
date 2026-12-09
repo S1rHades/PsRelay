@@ -519,6 +519,32 @@ static atomic_llong last_shown_ms;
 #define FREEZE_ARRIVING_LIMIT_MS 15000
 static atomic_llong last_video_in_ms;
 extern volatile long psrelay_frames_seen; // libchiaki videoreceiver.c (patched): frames the PS5 started sending
+// v1.93 log evidence: the link watch's numbers (scripts/patch_libchiaki.py,
+// patch_link_watch): resends since the PS5 last acknowledged anything sent
+// from here, and when that ack came (chiaki_time_now_monotonic_ms).
+extern volatile long psrelay_link_resends_since_ack;
+extern volatile uint64_t psrelay_link_last_ack_ms;
+// Per STATS interval (v1.93): the worst moments, which a 5 s average hides.
+// Written by the decode and render threads, read and reset by STATS; a lost
+// update between them only loses one sample.
+static volatile LONG stat_decode_max_ms;   // network arrival -> decoded, slowest frame
+static volatile LONG stat_uplink_quiet_ms; // longest the PS5 left something sent from here unacknowledged
+static volatile LONG stat_rx_gap_ms;       // longest gap with no video packet from the PS5
+static volatile LONG stat_uplink_resends;  // most resends waiting for an ack
+// Uplink: the PS5 hasn't acknowledged anything sent from here (the link
+// watch's rule: 3+ resends, 2+ s), as in a one-way blackout.
+static long uplink_ack_quiet_ms(void)
+{
+	if(psrelay_link_resends_since_ack <= 0 || psrelay_link_last_ack_ms == 0)
+		return 0;
+	uint64_t now = chiaki_time_now_monotonic_ms(), at = psrelay_link_last_ack_ms;
+	return now > at ? (long)(now - at) : 0;
+}
+static void stat_max(volatile LONG *slot, long v)
+{
+	if(v > *slot)
+		InterlockedExchange(slot, (LONG)v);
+}
 
 // PICTURE_WATCH_BEGIN (compiled on its own by the loss replay, scripts/loss_replay.py)
 // Starved of frames (v1.71). A frame FEC can't rebuild, or one whose
@@ -655,6 +681,46 @@ static void start_reaper(void)
 		CloseHandle(CreateThread(NULL, 0, reaper_thread, NULL, 0, NULL));
 }
 
+// v1.93: who ended the run, for the END line (first one wins): the user,
+// PSRelay (its reason comes with its QUIT command), the engine itself, the
+// PS5, or the link. 9 Dec: a PS5 put in rest mode was read as a one-way
+// blackout, because the log didn't say whether anything sent from here was
+// still being acknowledged when the PS5 closed the stream.
+static char end_by[200];
+static SRWLOCK end_lock = SRWLOCK_INIT;
+static void end_by_set(const char *by)
+{
+	AcquireSRWLockExclusive(&end_lock);
+	if(!end_by[0])
+	{
+		size_t j = 0;
+		for(const char *c = by; *c && j < sizeof(end_by) - 1; c++)
+			end_by[j++] = (*c == '"' || *c == '\n' || *c == '\r') ? '\'' : *c;
+		end_by[j] = 0;
+	}
+	ReleaseSRWLockExclusive(&end_lock);
+}
+static double now_ms(void);
+static double run_started_ms;
+static double live_rtt_ms(void);
+static void say_end(int code, const char *text)
+{
+	AcquireSRWLockShared(&end_lock);
+	char by[sizeof(end_by)];
+	memcpy(by, end_by[0] ? end_by : (code == 0 ? "engine" : "error"), sizeof(by));
+	by[sizeof(by) - 1] = 0;
+	ReleaseSRWLockShared(&end_lock);
+	double t = now_ms();
+	long long rx = last_video_in_ms, shown = last_shown_ms;
+	uint64_t ack = psrelay_link_last_ack_ms, mono = chiaki_time_now_monotonic_ms();
+	// by=... first word: user / app / engine / ps5 / link / error
+	say("END by=\"%s\" code=%d uplink_resends=%ld uplink_last_ack_ms=%lld rx_last_ms=%lld shown_last_ms=%lld rtt_ms=%.1f run_s=%.0f text=\"%s\"",
+			by, code, (long)psrelay_link_resends_since_ack,
+			ack && mono >= ack ? (long long)(mono - ack) : -1LL,
+			rx > 0 ? (long long)(t - (double)rx) : -1LL, shown > 0 ? (long long)(t - (double)shown) : -1LL,
+			live_rtt_ms(), run_started_ms > 0 ? (t - run_started_ms) / 1000.0 : 0.0, text ? text : "");
+}
+
 static void engine_quit(int code, const char *text)
 {
 	// One QUIT line per run: the first reason is the real one (a later
@@ -665,6 +731,7 @@ static void engine_quit(int code, const char *text)
 	if(!atomic_exchange(&said, true))
 	{
 		exit_code = code;
+		say_end(code, text);
 		say("QUIT %d %s", code, text ? text : "");
 	}
 	running = false;
@@ -742,7 +809,10 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 			return 0;
 		case WM_CLOSE:
 			if(!internal_close)
+			{
 				user_closed = true; // Alt+F4 or the window's close command: the user ended it
+				end_by_set("user: closed the stream window");
+			}
 			running = false;
 			start_reaper(); // a window close must end the process too, even if shutdown hangs
 			DestroyWindow(h);
@@ -3217,6 +3287,7 @@ static DWORD WINAPI render_thread(LPVOID arg)
 	const double frame_ms = 1000.0 / (cfg.fps > 0 ? cfg.fps : 60);
 	double last_stats = now_ms(), last_arrival = 0, last_present = 0, last_due = 0;
 	double jitter = 0, wait_sum = 0, draw_ms = 0, last_strip = now_ms();
+	double draw_max_ms = 0, shown_gap_max_ms = 0, prev_shown_at = 0; // v1.93, per STATS interval
 	int count = 0, waits = 0, slow_draws = 0, count1 = 0, unshown = 0;
 	double no_image_since = 0;
 	bool rebuilt = false, freeze_noted = false;
@@ -3264,12 +3335,38 @@ static DWORD WINAPI render_thread(LPVOID arg)
 		int pw = session_running ? picture_watch(&pwatch, now_ms(), (double)last_video_in_ms, seen_at, any_at,
 				(double)shown_at, FREEZE_LIMIT_MS, FREEZE_ARRIVING_LIMIT_MS, SILENCE_RIDE_OUT_MS) : PW_NONE;
 		if(pwatch.silent_from > 0.0 && was_silent <= 0.0)
-			fprintf(stderr, "[psrelay] nothing from the PS5 for %.1f s: keeping the session through up to %.0f s of silence (the link may be blacked out)\n",
-					(now_ms() - pwatch.silent_from) / 1000.0, SILENCE_RIDE_OUT_MS / 1000.0);
+			fprintf(stderr, "[psrelay] nothing from the PS5 for %.1f s: keeping the session through up to %.0f s of silence (the link may be blacked out; uplink: %ld resends unacknowledged for %.1f s)\n",
+					(now_ms() - pwatch.silent_from) / 1000.0, SILENCE_RIDE_OUT_MS / 1000.0, (long)psrelay_link_resends_since_ack, uplink_ack_quiet_ms() / 1000.0);
 		else if(pwatch.silent_from <= 0.0 && was_silent > 0.0)
 			fprintf(stderr, "[psrelay] frames from the PS5 again after %.1f s of silence%s\n", pwatch.last_silence_ms / 1000.0,
 					pwatch.back_at != was_back ? ": asking for a keyframe once they arrive steadily" : "");
 		bool arriving = now_ms() - (double)last_video_in_ms < 1000.0 || now_ms() - seen_at < 1000.0;
+		// v1.93: the uplink, about every 100 ms (two reads, no work for the
+		// stream). A one-way blackout (frames still arriving, nothing sent
+		// from here acknowledged) looks nothing like the PS5 going to rest
+		// (acks normal until its "Server shutting down").
+		if(session_running)
+		{
+			static bool uplink_noted;
+			static double uplink_from;
+			long quiet = uplink_ack_quiet_ms(), resends = psrelay_link_resends_since_ack;
+			stat_max(&stat_uplink_quiet_ms, quiet);
+			stat_max(&stat_uplink_resends, resends);
+			if(last_video_in_ms > 0)
+				stat_max(&stat_rx_gap_ms, (long)(now_ms() - (double)last_video_in_ms));
+			if(!uplink_noted && resends >= 3 && quiet >= 2000)
+			{
+				uplink_noted = true;
+				uplink_from = now_ms() - quiet;
+				fprintf(stderr, "[psrelay] uplink: nothing sent from here acknowledged by the PS5 for %.1f s (%ld resends); %s\n",
+						quiet / 1000.0, resends, arriving ? "its frames still arrive (one-way: this side to the PS5)" : "nothing arrives from it either (both ways)");
+			}
+			else if(uplink_noted && resends == 0)
+			{
+				uplink_noted = false;
+				fprintf(stderr, "[psrelay] uplink: the PS5 acknowledges again after %.1f s\n", (now_ms() - uplink_from) / 1000.0);
+			}
+		}
 		if(pw == PW_ASK)
 		{
 			if(frozen_ms > FREEZE_LIMIT_MS && !freeze_noted && pwatch.back_at <= (double)shown_at)
@@ -3296,6 +3393,7 @@ static DWORD WINAPI render_thread(LPVOID arg)
 			else
 				fprintf(stderr, "[psrelay] no new picture for %.0f s%s: reconnecting\n", frozen_ms / 1000.0,
 						arriving ? " (keyframes asked for didn't bring it back)" : ", and no video arriving");
+			end_by_set(pwatch.silent_from > 0.0 ? "engine: nothing from the PS5" : "engine: picture froze");
 			engine_quit(2, "The picture froze: no new frames from the PS5 for a few seconds");
 			break;
 		}
@@ -3476,7 +3574,19 @@ static DWORD WINAPI render_thread(LPVOID arg)
 		if(nav_mode)
 			slow_draws = 0;
 		else if(last_gpu_ms >= 0)
+		{
 			draw_ms = draw_ms * 0.9 + last_gpu_ms * 0.1;
+			if(last_gpu_ms > draw_max_ms)
+				draw_max_ms = last_gpu_ms; // v1.93: the slowest frame to draw in this STATS interval
+		}
+		// v1.93: the longest wait between two pictures on screen (a stutter
+		// the average fps hides).
+		if(shown)
+		{
+			if(prev_shown_at > 0 && last_present - prev_shown_at > shown_gap_max_ms)
+				shown_gap_max_ms = last_present - prev_shown_at;
+			prev_shown_at = last_present;
+		}
 		// Slow drawing must last: about 3 s of slow frames in a row (a fast
 		// frame starts the count again, below). It used to add up every slow
 		// frame of the whole stream, so a stream drawing near the limit lost
@@ -3582,11 +3692,15 @@ static DWORD WINAPI render_thread(LPVOID arg)
 						fr.frame->width, fr.frame->height, win_w, win_h);
 			if(draw_ms > 0)
 				prev_draw = draw_ms;
-			say("STATS fps=%.1f mbps=%.1f loss=%.4f lost=%d net_lost=%d local_drop=%d rtt_ms=%.1f decode=%s res=%dx%d jitter_ms=%.1f pacing_ms=%.1f fec_fail=%d hidden=%d draw_ms=%.1f upscale=%d skipped=%d superseded=%d unshown=%d decode_ms=%.1f pc_ms=%.1f audio_underrun=%ld audio_drop=%ld audio_q_ms=%.0f overlay=%d nav=%d out_h=%d ps_target=%d audio_target_ms=%ld audio_gap_max_ms=%ld audio_q_min_ms=%ld audio_concealed=%ld audio_late=%ld video_late=%llu rtt_start_ms=%.1f loss_held=%ld loss_sent=%ld idr_asked=%d frames_seen=%ld",
+			say("STATS fps=%.1f mbps=%.1f loss=%.4f lost=%d net_lost=%d local_drop=%d rtt_ms=%.1f decode=%s res=%dx%d jitter_ms=%.1f pacing_ms=%.1f fec_fail=%d hidden=%d draw_ms=%.1f upscale=%d skipped=%d superseded=%d unshown=%d decode_ms=%.1f pc_ms=%.1f audio_underrun=%ld audio_drop=%ld audio_q_ms=%.0f overlay=%d nav=%d out_h=%d ps_target=%d audio_target_ms=%ld audio_gap_max_ms=%ld audio_q_min_ms=%ld audio_concealed=%ld audio_late=%ld video_late=%llu rtt_start_ms=%.1f loss_held=%ld loss_sent=%ld idr_asked=%d frames_seen=%ld asked_kbps=%d decode_max_ms=%ld draw_max_ms=%.1f shown_gap_max_ms=%.0f rx_gap_max_ms=%ld uplink_quiet_max_ms=%ld uplink_resends_max=%ld",
 					count / secs, mbps, loss, (int)net_lost + (int)local_dropped, (int)net_lost, (int)local_dropped, rtt, hw_decode ? "hw" : "sw", fr.frame->width, fr.frame->height,
 					jitter, waits ? wait_sum / waits : 0.0, (int)fec_failures, (int)frames_hidden, draw_ms, upscale_level, map_failures + render_failures, (int)superseded, unshown, decode_ms_avg, pc_ms_avg, (long)audio_underruns, (long)audio_dropped, audio_queue_ms_avg, (int)strip_mode, nav_mode ? 1 : 0, up_used, ps_target_kbps(), (long)audio_target_now,
 					(long)InterlockedExchange(&audio_gap_max_ms, 0), (long)InterlockedExchange(&audio_q_min_ms, -1), (long)psrelay_audio_concealed, (long)psrelay_audio_late,
-					(unsigned long long)(session_running ? session.stream_connection.takion.psrelay_video_late : 0), session_running ? session.rtt_us / 1000.0 : 0.0, (long)psrelay_loss_held, (long)psrelay_loss_reported, (int)idr_requests, (long)psrelay_frames_seen);
+					(unsigned long long)(session_running ? session.stream_connection.takion.psrelay_video_late : 0), session_running ? session.rtt_us / 1000.0 : 0.0, (long)psrelay_loss_held, (long)psrelay_loss_reported, (int)idr_requests, (long)psrelay_frames_seen,
+					cfg.bitrate_kbps, (long)InterlockedExchange(&stat_decode_max_ms, 0), draw_max_ms, shown_gap_max_ms,
+					(long)InterlockedExchange(&stat_rx_gap_ms, 0), (long)InterlockedExchange(&stat_uplink_quiet_ms, 0), (long)InterlockedExchange(&stat_uplink_resends, 0));
+			draw_max_ms = 0;
+			shown_gap_max_ms = 0;
 			lat_say(&latw);
 			count = 0;
 			waits = 0;
@@ -5012,6 +5126,17 @@ static void event_cb(ChiakiEvent *e, void *user)
 			break;
 		case CHIAKI_EVENT_QUIT:
 			session_live = false;
+			{
+				// v1.93: who ended it, unless the user or PSRelay already did.
+				char by[200];
+				const char *rs = e->quit.reason_str ? e->quit.reason_str : "";
+				if(e->quit.reason == CHIAKI_QUIT_REASON_STREAM_CONNECTION_REMOTE_SHUTDOWN
+						|| e->quit.reason == CHIAKI_QUIT_REASON_STREAM_CONNECTION_REMOTE_DISCONNECTED)
+					snprintf(by, sizeof(by), "%s: %s", !strncmp(rs, "The connection to your PS5 broke", 32) ? "link" : "ps5", rs);
+				else
+					snprintf(by, sizeof(by), "libchiaki: %s%s%s", chiaki_quit_reason_string(e->quit.reason), rs[0] ? " - " : "", rs);
+				end_by_set(by);
+			}
 			if(!chiaki_quit_reason_is_error(e->quit.reason) && user_closed)
 				engine_quit(0, "You closed the stream");
 			else
@@ -5544,6 +5669,8 @@ static DWORD WINAPI decode_thread(LPVOID arg)
 		{
 			double decoded_at = now_ms(), decoded = decoded_at - f.arrived_ms;
 			decode_ms_avg = decode_ms_avg ? decode_ms_avg * 0.95 + decoded * 0.05 : decoded;
+			if(decoded >= 0 && decoded < 60000)
+				stat_max(&stat_decode_max_ms, (long)decoded);
 			bool damaged = atomic_exchange(&decode_damage, false) || fr.recovered
 					|| (fr.frame->decode_error_flags != 0) || (fr.frame->flags & AV_FRAME_FLAG_CORRUPT);
 			double answers = cfg.latency_test ? lat_probe_frame(&probe, f.first_ms, (double)f.size, is_keyframe(fr.frame), damaged, decoded_at) : 0;
@@ -5819,10 +5946,14 @@ static DWORD WINAPI command_thread(LPVOID arg)
 		int v;
 		if(sscanf(line, "OVERLAY %d", &v) == 1)
 			PostMessageW(hwnd, WM_STRIP_MODE, (WPARAM)(v < 0 || v > 2 ? 0 : v), 0);
-		else if(!strcmp(line, "QUIT"))
+		else if(!strcmp(line, "QUIT") || !strncmp(line, "QUIT ", 5))
 		{
 			// PSRelay ending this run (Disconnect, Reconnect, or the watchdog
 			// restarting it): not "You closed the stream".
+			// v1.93: "QUIT <why>" says which, for the END line.
+			char by[200];
+			snprintf(by, sizeof(by), "app: %s", line[4] ? line + 5 : "(no reason given)");
+			end_by_set(by);
 			internal_close = true;
 			PostMessageW(hwnd, WM_CLOSE, 0, 0);
 		}
@@ -6018,6 +6149,7 @@ int main(int argc, char **argv)
 		say("QUIT 1 couldn't start the video decoder");
 		return 1;
 	}
+	run_started_ms = now_ms();
 	say("READY decode=%s", hw_decode ? "hw" : "sw");
 	lat_csv_start();
 	if(cfg.latency_test)

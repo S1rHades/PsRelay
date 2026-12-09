@@ -55,7 +55,7 @@ class _SharedLog:
     BURST = 5
     WINDOW_S = 2.0
     MAX_BYTES = 64 * 1024 * 1024
-    ALWAYS = ("STATS ", "LATENCY ", "LATTEST ", "READY", "FIRST_FRAME", "QUIT", "STATUS ", "NOTICE ", "AUTOREFRESH", "[psrelay]", "---")
+    ALWAYS = ("STATS ", "LATENCY ", "LATTEST ", "READY", "FIRST_FRAME", "QUIT", "END ", "STATUS ", "NOTICE ", "AUTOREFRESH", "[psrelay]", "---")
 
     def __init__(self, path: Path, clock: Callable[[], float] = time.monotonic):
         self.f = open(path, "a", encoding="utf-8", errors="replace", buffering=1)
@@ -225,7 +225,9 @@ def kill_tree(handle) -> None:
     # keeps holding the old session, and the next connection gets no answer
     # (seen: "Your PS5 didn't answer through PSN" right after Reconnect).
     if hasattr(handle, "send") and getattr(proc, "stdin", None) is not None and not proc.stdin.closed:
-        handle.send("QUIT")
+        # v1.93: with why (the engine's END line says who ended the run).
+        why = " ".join(str(getattr(handle, "quit_why", "") or "").split())[:150]
+        handle.send(f"QUIT {why}" if why else "QUIT")
         try:
             proc.wait(timeout=GRACEFUL_QUIT_S)
             return
@@ -281,7 +283,7 @@ class StreamSession:
         s = cfg.stream.normalised()
         self.report = StreamReport(console.name, settings={"resolution": s.resolution, "fps": s.fps,
                                                            "bitrate_mbps": s.bitrate_mbps, "codec": s.codec,
-                                                           "upscale_to": s.upscale_to})
+                                                           "upscale_to": s.upscale_to, **study_settings(s)})
         if s.exp_launch_rtt_ms or s.exp_start_bitrate or s.exp_bitrate_nudge:  # an A/B test: record which arm this stream was
             self.report.settings["experiment"] = {"launch_rtt_ms": s.exp_launch_rtt_ms, "start_bitrate": s.exp_start_bitrate,
                                                   "bitrate_nudge": s.exp_bitrate_nudge}
@@ -678,6 +680,9 @@ class StreamSession:
         log.info("Starting %s for %s (%s)", "PSRelay's engine" if self.engine == "psrelay" else "chiaki-ng", self.console.name,
                  "through PSN" if self.mode == "away" else "home network")
         self._start_wifi()
+        if not self.report.network:
+            self.report.network = {"kind": "?"}  # once per stream, off this thread
+            threading.Thread(target=self._note_network, name="psrelay-netkind", daemon=True).start()
         log_path = app_dir() / "logs" / f"{name}-{datetime.now():%Y%m%d}.log"
         try:  # old logs out first (14 days, 200 MB in all), as at app start
             from .applog import prune
@@ -776,6 +781,25 @@ class StreamSession:
 
     WIFI_SAMPLE_S = 10.0
 
+    def _note_network(self) -> None:
+        """v1.93: wired, Wi-Fi or VPN, and the link speed, for the summary (the
+        logs only said so when Wi-Fi performance mode was on). No names or
+        addresses."""
+        from .applog import log
+
+        try:
+            from .hwcheck import detect_link
+
+            host = self.console.host if self.mode == "home" and self.console.host else "1.1.1.1"
+            link = detect_link(host)
+            net = {"kind": link.kind or "unknown", "link_mbps": link.speed_mbps or None}
+            if link.kind == "wifi":
+                net.update({"band": link.band, "signal_pct": link.signal_pct, "rx_mbps": link.rx_mbps})
+        except Exception as e:
+            net = {"kind": "unknown", "error": type(e).__name__}
+        self.report.network = net
+        log.info("Network for this stream: %s", ", ".join(f"{k} {v}" for k, v in net.items() if v is not None))
+
     def _watch_wifi(self, wifi) -> None:
         """v1.69: log the Wi-Fi link when it changes (signal, access point,
         channel, link rate), every 10 s while the stream runs. One cached
@@ -828,6 +852,7 @@ class StreamSession:
             # while the engine finishes shutting down. (Off the log thread:
             # stopping waits for the engine, which needs its output read.)
             self.report.feed_line(line)
+            self.report.stopped_by = self.report.stopped_by or "stream window closed (Alt+F4)"
             threading.Thread(target=self.stop, name="psrelay-user-close", daemon=True).start()
             return
         if line.startswith("NOTICE "):  # something the user should know (engine)
@@ -926,6 +951,7 @@ class StreamSession:
         # call it "Stream ended" (summary, Wi-Fi mode off) mid-reconnect.
         old, wd.handle = wd.handle, None
         if old is not None:
+            _set_quit_why(old, f"reconnect: {why}")
             kill_tree(old)
             if self.mode == "away":
                 time.sleep(self.PSN_SETTLE_S)  # let the PS5 close the old PSN session first
@@ -954,20 +980,25 @@ class StreamSession:
                 pass
             self._away_restore = None
 
-    def stop(self) -> None:
+    def stop(self, why: str = "") -> None:
+        """why (v1.93): what in PSRelay ended it ("Disconnect in the stream
+        menu", "Control Center: End stream", "PSRelay closed" ...), for the log,
+        the summary and the engine's END line."""
         import traceback
 
         from .applog import log
 
         caller = traceback.extract_stack(limit=3)[0]
-        log.info("Stream stopped by %s:%d (%s)", caller.name, caller.lineno,
+        why = why or self.report.stopped_by or f"{caller.name}:{caller.lineno}"
+        log.info("Stream stopped: %s (%s)", why,
                  "while connecting" if getattr(self, "_connecting", False) else "while streaming")
         self._cancelled.set()
         self.report.user_stopped = True
+        self.report.stopped_by = self.report.stopped_by or why
         with self._lifecycle:  # an engine being launched right now is either done, or won't start
             wd = self.watchdog
         if wd is not None:
-            wd.stop_by_user()
+            wd.stop_by_user(why)
             wd.shutdown()
         set_own_priority(background=False)
         self._restore_away()
@@ -987,6 +1018,26 @@ class StreamSession:
             State.STREAMING,
             State.RECOVERING,
         )
+
+
+def _set_quit_why(handle, why: str) -> None:
+    try:
+        handle.quit_why = why
+    except Exception:  # a handle that takes no attributes (tests)
+        pass
+
+
+# v1.93: the stream settings that change how a stream looks or behaves, for
+# the summary (it had only resolution, fps, bitrate, codec and upscale_to, so
+# a picture-fit change between streams couldn't be seen). Nothing personal:
+# the microphone's name is left out.
+STUDY_SETTINGS = ("bitrate_auto", "hw_decoder", "window", "pacing", "upscale", "fsr_sharpness", "fsr_denoise", "fit",
+                  "color", "hdr", "hide_broken", "overlay", "recovery", "present", "boost", "wifi_mode", "latency_test",
+                  "dualsense", "motion", "mic", "mic_start", "mtu")
+
+
+def study_settings(s) -> dict:
+    return {k: getattr(s, k) for k in STUDY_SETTINGS if hasattr(s, k)}
 
 
 def wait_for(predicate, timeout: float, interval: float = 0.05) -> bool:

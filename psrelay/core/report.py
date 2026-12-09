@@ -271,17 +271,54 @@ def parse_stats(line: str) -> dict | None:
     out = {}
     for part in line.split()[1:]:
         k, _, v = part.partition("=")
-        if k in ("fps", "mbps", "loss", "rtt_ms", "jitter_ms", "pacing_ms", "draw_ms", "decode_ms", "pc_ms", "audio_q_ms", "rtt_start_ms"):
+        if k in ("fps", "mbps", "loss", "rtt_ms", "jitter_ms", "pacing_ms", "draw_ms", "decode_ms", "pc_ms", "audio_q_ms", "rtt_start_ms",
+                 "draw_max_ms"):
             try:
                 out[k] = float(v)
             except ValueError:
                 pass
         elif k in ("lost", "fec_fail", "hidden", "net_lost", "local_drop", "upscale", "skipped", "superseded", "unshown",
                    "audio_underrun", "audio_drop", "out_h", "ps_target", "audio_target_ms", "audio_gap_max_ms", "audio_q_min_ms",
-                   "audio_concealed", "audio_late", "video_late", "loss_held", "loss_sent", "idr_asked", "frames_seen"):
+                   "audio_concealed", "audio_late", "video_late", "loss_held", "loss_sent", "idr_asked", "frames_seen",
+                   # v1.93: what PSRelay asked for, and each interval's worst moments
+                   "asked_kbps", "decode_max_ms", "shown_gap_max_ms", "rx_gap_max_ms", "uplink_quiet_max_ms",
+                   "uplink_resends_max", "overlay", "nav"):
             out[k] = int(v) if v.lstrip("-").isdigit() else 0
         elif k in ("decode", "res"):
             out[k] = v
+    return out
+
+
+_END_FIELD = re.compile(r'(\w+)=("[^"]*"|\S+)')
+
+
+def parse_end(line: str) -> dict | None:
+    """v1.93: the engine's END line, just before its QUIT: who ended the run
+    and how the link looked at that moment.
+    'END by="ps5: Server shutting down" code=0 uplink_resends=0
+    uplink_last_ack_ms=310 rx_last_ms=12 shown_last_ms=40 rtt_ms=85.2 run_s=5210 text="..."'
+    by's first word: user, app, engine, ps5, link, libchiaki or error."""
+    if not line.startswith("END "):
+        return None
+    body, _, text = line[4:].partition(' text="')
+    out: dict = {"text": text[:-1] if text.endswith('"') else text}
+    for k, v in _END_FIELD.findall(body):
+        if v.startswith('"'):
+            out[k] = v.strip('"')
+        else:
+            try:
+                out[k] = float(v) if "." in v else int(v)
+            except ValueError:
+                out[k] = v
+    by = str(out.get("by", ""))
+    out["who"] = by.split(":", 1)[0].strip() or "unknown"
+    # The PS5 closed the stream while what was sent from here still got
+    # through (fewer resends than the link watch's 3, or an ack under 2 s
+    # ago): it was the PS5's own doing (rest mode, off, Remote Play
+    # stopped), not a one-way blackout.
+    if out["who"] == "ps5":
+        ack = out.get("uplink_last_ack_ms", -1)
+        out["uplink_ok"] = out.get("uplink_resends", 0) < 3 or (isinstance(ack, (int, float)) and 0 <= ack < 2000)
     return out
 
 
@@ -382,6 +419,11 @@ class StreamReport:
     wifi_band: str | None = None  # "2.4 GHz" / "5 GHz" / ..., when on Wi-Fi
     latency: list[dict] = field(default_factory=list)  # v1.71: LATENCY windows (5 s each)
     latency_tests: list[dict] = field(default_factory=list)  # v1.71: latency test results (LATTEST)
+    end: dict | None = None  # v1.93: the last engine run's END line (who ended it, the link at that moment)
+    ends: list[dict] = field(default_factory=list)  # v1.93: every run's END, oldest first
+    stopped_by: str = ""  # v1.93: what in PSRelay ended the stream (Disconnect, Control Center, quit ...)
+    network: dict = field(default_factory=dict)  # v1.93: {"kind": "wired"|"wifi"|"other", "link_mbps": ...}
+    uplink_stalls: int = 0  # v1.93: times nothing sent from here was acknowledged for 2+ s
 
     # ---- feeding -----------------------------------------------------------
     # Counters the engine keeps from the start of its run. A reconnect starts
@@ -402,6 +444,15 @@ class StreamReport:
             self.run_start = len(self.stats)  # this run's first STATS sample (auto bitrate's drop rule)
             self._base = {k: self._base.get(k, 0) + self._last.get(k, 0) for k in self.RUN_TOTALS}
             self._last = {}
+            return
+        end = parse_end(line)
+        if end is not None:
+            self.end = end
+            self.ends.append(end)
+            del self.ends[:-50]
+            return
+        if line.startswith("[psrelay] uplink: nothing sent"):
+            self.uplink_stalls += 1
             return
         lat = parse_latency(line)
         if lat is not None:
@@ -499,7 +550,12 @@ class StreamReport:
                 e.detail = f"{e.detail} PSRelay tried to reconnect {self.recoveries} times.{self._earlier()}".strip()
             return e
         if self.quit_code == 0 and self.quit_text and "stopped" not in self.quit_text.lower():
-            return explain(self.quit_text)
+            e = explain(self.quit_text)
+            if e.kind == "console" and self.end and self.end.get("who") == "ps5" and self.end.get("uplink_ok"):
+                # v1.93: the END line shows the link was fine to the end.
+                e.detail = (e.detail + " PSRelay's packets were still reaching it right up to the end, "
+                            "so this wasn't a network drop.").strip()
+            return e
         return Ending("normal", "The stream ended", "The streaming engine closed normally (for example, the PS5 went into rest mode).")
 
     def summary(self) -> dict:
@@ -575,6 +631,16 @@ class StreamReport:
             "controller_reconnects": self.controller_reconnects,
             "mic": {"turned_on": self.mic_uses, "none_found": self.mic_missing},
             "quit": {"code": self.quit_code, "text": self.quit_text} if self.quit_code is not None else None,
+            # v1.93: who ended the last run and how the link looked then; who
+            # ended the others (reconnects); what in PSRelay stopped the stream.
+            "end": self.end,
+            "ends_by": [e.get("who") for e in self.ends[-20:]],
+            "stopped_by": self.stopped_by or None,
+            "network": self.network or None,
+            # v1.93: the worst moments of the stream, which the averages hide.
+            "worst": _worst(self.stats),
+            "uplink_stalls": self.uplink_stalls,
+            "asked_mbps": round(last["asked_kbps"] / 1000.0, 1) if last.get("asked_kbps") else None,
             "final": {"state": self.final_state, "reason": self.final_reason},
             "played": self.played,
             "ending": self.ending().as_dict(),
@@ -582,6 +648,19 @@ class StreamReport:
         s["grade"], s["tips"] = grade(s)
         s["fix"] = suggested_fix(s)
         return s
+
+
+def _worst(stats: list[dict]) -> dict | None:
+    """v1.93: the slowest frame to decode and to draw, the longest wait between
+    two pictures on screen, the longest gap with no video from the PS5 and the
+    longest the PS5 left what was sent from here unacknowledged."""
+    keys = ("decode_max_ms", "draw_max_ms", "shown_gap_max_ms", "rx_gap_max_ms", "uplink_quiet_max_ms")
+    out = {k: max((s[k] for s in stats if k in s), default=None) for k in keys}
+    if all(v is None for v in out.values()):
+        return None
+    # How often a picture waited over 100 ms (a visible stutter), per STATS line.
+    out["stutter_intervals"] = sum(1 for s in stats if s.get("shown_gap_max_ms", 0) >= 100 and s.get("fps", 0) > 0)
+    return out
 
 
 def suggested_fix(s: dict) -> dict | None:

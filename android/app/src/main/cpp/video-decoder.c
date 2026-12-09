@@ -11,6 +11,7 @@
 #include <android/native_window_jni.h>
 
 #include <chiaki/session.h>
+#include <chiaki/time.h>
 
 #include <stdlib.h>
 #include <string.h>
@@ -618,6 +619,9 @@ static bool psrelay_hide(AndroidChiakiVideoDecoder *decoder, uint64_t pts)
 }
 
 extern volatile long psrelay_frames_seen; // libchiaki videoreceiver.c (patched): frames the PS5 started sending
+// v1.93, as the Windows STATS line: the link watch (scripts/patch_libchiaki.py)
+extern volatile long psrelay_link_resends_since_ack;
+extern volatile uint64_t psrelay_link_last_ack_ms;
 
 // Frames that all fail (FEC can't rebuild them, or their reference is
 // missing) never reach the decoder, so psrelay_hide never runs and nothing
@@ -690,9 +694,16 @@ static void psrelay_stats(AndroidChiakiVideoDecoder *decoder)
 	double secs = (t - p->stats_since) / 1000.0;
 	if(secs < 5.0)
 		return;
-	CHIAKI_LOGI(decoder->log, "PSRelay stats: %.1f fps in, %.1f fps shown, %.1f Mbps, rtt %.0f ms, lost %ld (%ld episodes), hidden %ld, dropped here %ld (%ld flushes)",
+	// v1.93: the PS5's target next to what arrived (a real cut vs a quiet
+	// scene), and whether what this TV sends is still acknowledged.
+	ChiakiSession *ses = decoder->session;
+	uint32_t tgt = ses ? ses->stream_connection.psrelay_target_bitrate : 0;
+	uint64_t ack = psrelay_link_last_ack_ms, mono = chiaki_time_now_monotonic_ms();
+	long resends = psrelay_link_resends_since_ack;
+	CHIAKI_LOGI(decoder->log, "PSRelay stats: %.1f fps in, %.1f fps shown, %.1f Mbps, rtt %.0f ms, lost %ld (%ld episodes), hidden %ld, dropped here %ld (%ld flushes), PS5 target %u kbps, uplink %ld resends unacknowledged for %.1f s",
 			p->frames_in / secs, p->frames_shown / secs, p->bytes_in * 8.0 / secs / 1e6, live_rtt_ms(decoder),
-			p->net_lost, p->fec_failures, p->frames_hidden, p->local_dropped, p->queue_flushes);
+			p->net_lost, p->fec_failures, p->frames_hidden, p->local_dropped, p->queue_flushes,
+			(unsigned)(tgt > 1000000u ? tgt / 1000u : tgt), resends, resends > 0 && ack && mono > ack ? (mono - ack) / 1000.0 : 0.0);
 	if(p->frames_shown > 0)
 	{
 		p->mbps_hist[p->mbps_n++ % 24] = p->bytes_in * 8.0 / secs / 1e6;

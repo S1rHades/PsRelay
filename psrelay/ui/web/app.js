@@ -700,7 +700,8 @@
         <div class="cgrid">
           <div class="cbox"><h3>What's sent</h3><ul>
             <li>How the stream went: frame rate, bitrate, lost packets, round trip, reconnects and why it ended</li>
-            <li>Your PSRelay settings, and this ${dev}'s hardware and ${tv ? "Android" : "Windows"} version</li>
+            <li>Your PSRelay settings, which ones you changed and the menu buttons you pressed</li>
+            <li>This ${dev}'s hardware, network type (cable or Wi-Fi) and ${tv ? "Android" : "Windows"} version</li>
             <li>The app's technical log lines from that stream</li></ul></div>
           <div class="cbox safe"><h3>What's removed first, on this ${dev}</h3><ul>
             <li>Your PSN account, sign-in tokens and console keys</li>
@@ -1285,7 +1286,7 @@
     $("#conn-steps").innerHTML = steps.map((s, i) => `<li class="${i < current ? "done" : i === current ? "now" : ""}"><span class="n">${i < current ? "✓" : i + 1}</span>${s}</li>`).join("");
     $("#conn-bar").style.transform = `scaleX(${Math.min(1, (current + (current < steps.length - 1 ? 0.5 : 1)) / steps.length)})`;
   }
-  function cancelConnect() { api.disconnect(); S.connecting = false; clearInterval(conn.timer); closeModal(conn.el); }
+  function cancelConnect() { api.disconnect("cancelled while connecting"); S.connecting = false; clearInterval(conn.timer); closeModal(conn.el); }
   function failConnect(text, ending) {
     S.connecting = false;
     clearInterval(conn.timer);
@@ -1339,7 +1340,7 @@
       $("#conn-actions").innerHTML = e.manual ? `<span class="btn primary" data-focus id="rc-end">End Stream</span>`
         : `<span class="btn primary" data-focus id="rc-now">Retry Now</span><span class="btn" data-focus id="rc-end">End Stream</span>`;
       if ($("#rc-now")) $("#rc-now").addEventListener("confirm", () => api.retry_now());
-      $("#rc-end").addEventListener("confirm", () => { api.disconnect(); endReconnecting(); });
+      $("#rc-end").addEventListener("confirm", () => { api.disconnect("reconnecting screen: End"); endReconnecting(); });
       // Circle doesn't end the stream here: a Back press mid-reconnect is too
       // easy to make by accident. End Stream is one press away.
       openModal(conn.el, { prompts: [["cross", "Select"]], onBack: () => toast("Still reconnecting. Choose End Stream to stop.") });
