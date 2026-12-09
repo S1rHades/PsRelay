@@ -5,7 +5,7 @@ Every PSRelay menu, screen and feature is checked against these 20 laws
 pick the laws that apply, and apply them. The "In PSRelay" column says what
 each law means for a controller-first app on a PC or a TV.
 
-The audit and plan that introduced this list (v1.88 to v1.90):
+The audit and plan that introduced this list (v1.88):
 https://claude.ai/artifact/Dwes8hvEj2ybyUiV4AdiDX
 
 | # | Law | In PSRelay |

@@ -43,9 +43,15 @@
   // v1.88 (UX laws: Von Restorff): nothing pops up over a full-page screen
   // (first launch, pairing, connecting); the latest notice waits for it to close.
   const fullPageUp = () => !!document.querySelector(".modal.launch.show, #pair.show");
-  let notifyLater = null;
+  let notifyLater = null, notifyLast = null;
+  // A full page opening takes down a notice that's showing; it comes back after.
+  function holdNotify() {
+    const n = $("#notify");
+    if (n.classList.contains("show") && notifyLast) { n.classList.remove("show"); clearTimeout(notifyTimer); notify(...notifyLast); }
+  }
   function notify(title, sub, icon) {
     if (document.body.classList.contains("streaming")) return;
+    notifyLast = [title, sub, icon];
     if (fullPageUp()) {
       const first = !notifyLater;
       notifyLater = [title, sub, icon];
@@ -245,11 +251,11 @@
     { pc: true, key: "upscale_to", label: "Upscale to", help: "Upscales the PS5's 1080p to 2K or 4K with FSR, like PXPlay, never larger than your screen: on a smaller screen it upscales to the screen's size, the most it can show. Steps down by itself if your graphics chip can't keep up.", kind: "seg", options: [["screen", "Screen"], ["1440", "2K"], ["2160", "4K"]], adv: "tune" },
     { pc: true, key: "upscale", label: "Sharpening & scaling", help: "FSR 1.0 is AMD's upscaler and sharpener: the crispest. Steps down by itself on a slow graphics chip.", kind: "seg", options: [["off", "Off"], ["sharp", "Sharp"], ["enhanced", "Enhanced"], ["fsr", "FSR 1.0"]], adv: "tune" },
     { pc: true, key: "fsr_sharpness", label: "FSR strength", help: "Stronger shows more detail, but also more compression blocks.", kind: "range", values: [0, 0.2, 0.5, 1, 1.5, 2], fmt: (v) => ({ 0: "Strongest", 0.2: "Strong (AMD default)", 0.5: "Medium", 1: "Light", 1.5: "Lighter", 2: "Lightest" })[v] ?? String(v), when: isFsr, adv: "tune" },
-    { pc: true, key: "fsr_denoise", label: "FSR grain filter", help: "On keeps grain and compression noise soft. Off sharpens everything.", kind: "seg", options: [[true, "On"], [false, "Off"]], when: isFsr, adv: "tune" },
+    { pc: true, key: "fsr_denoise", label: "FSR grain filter", help: "On keeps grain and compression noise soft. Off sharpens everything.", kind: "seg", options: [[false, "Off"], [true, "On"]], when: isFsr, adv: "tune" },
     { tv: true, key: "upscale", label: "Sharpening & scaling", help: "FSR 1.0, AMD's upscaler and sharpener as on Windows, upscales to your TV's resolution. Standard leaves it to the TV box.", kind: "seg", get options() { const u = S.cfg && S.cfg.stream.upscale; return [[u === "fsr" ? "sharp" : u || "sharp", "Standard"], ["fsr", "FSR 1.0"]]; }, adv: "tune" },
     { tv: true, key: "upscale_to", label: "Upscale to", help: "The size FSR builds the picture at, never larger than your TV.", kind: "seg", options: [["screen", "Screen"], ["1440", "2K"], ["2160", "4K"]], when: isFsr, adv: "tune" },
     { tv: true, key: "fsr_sharpness", label: "FSR strength", help: "Stronger shows more detail, but also more compression blocks.", kind: "range", values: [0, 0.2, 0.5, 1, 1.5, 2], fmt: (v) => ({ 0: "Strongest", 0.2: "Strong (AMD default)", 0.5: "Medium", 1: "Light", 1.5: "Lighter", 2: "Lightest" })[v] ?? String(v), when: isFsr, adv: "tune" },
-    { tv: true, key: "fsr_denoise", label: "FSR grain filter", help: "On keeps grain and compression noise soft. Off sharpens everything.", kind: "seg", options: [[true, "On"], [false, "Off"]], when: isFsr, adv: "tune" },
+    { tv: true, key: "fsr_denoise", label: "FSR grain filter", help: "On keeps grain and compression noise soft. Off sharpens everything.", kind: "seg", options: [[false, "Off"], [true, "On"]], when: isFsr, adv: "tune" },
     { pc: true, key: "color", label: "Picture colour", help: "Accurate is exactly what the PS5 sends. Vivid adds a little colour and contrast.", kind: "seg", options: [["accurate", "Accurate"], ["vivid", "Vivid"]], adv: "tune" },
     { pc: true, key: "recovery", label: "Recovery", help: "Hides glitches: keeps the last good picture while frames are damaged, instead of showing smears.", kind: "seg", options: [["off", "Off"], ["smart", "On"], ["strong", "Strong"]], adv: "tune" },
     { tv: true, key: "recovery", label: "Recovery", help: "Hides glitches: keeps the last good picture for a moment after a loss, instead of showing smears.", kind: "seg", options: [["off", "Off"], ["smart", "On"], ["strong", "Strong"]], adv: "tune" },
@@ -556,6 +562,7 @@
   // ------------------------------------------------------------ modals
   function openModal(el, layer) {
     $("#modal-scrim").classList.add("show"); el.classList.add("show");
+    if (el.classList.contains("launch")) holdNotify();
     NAV.push({ root: el, ...layer });
   }
   function closeModal(el) {
@@ -600,26 +607,31 @@
     return new Promise((resolve) => {
       const show = (refused) => {
         m.classList.toggle("refused", refused);
+        // v1.88 (UX laws: goal-gradient, common region, Miller, peak-end):
+        // step 1 of setup when no console is added yet; the same facts in
+        // three boxes, the privacy box set apart.
+        const steps = S.cfg && S.cfg.consoles.length ? "" : `<div class="psteps consent-steps"><span class="pstep now"><b>1</b>Stream logs</span><span class="pstep"><b>2</b>Add your PS5</span><span class="pstep"><b>3</b>Play</span></div>`;
         m.innerHTML = `<div class="launch-body">
-          <div class="launch-kicker">Welcome to PSRelay</div>
-          <h2>${refused ? "PSRelay needs to share stream logs" : "Before you start: stream logs"}</h2>
-          <p>${refused
+          ${steps || `<div class="launch-kicker">Welcome to PSRelay</div>`}
+          <h2>${refused ? "PSRelay needs to share stream logs" : "PSRelay shares anonymous stream logs"}</h2>
+          <p class="clead">${refused
             ? "PSRelay can't be used without sharing stream logs. They're how freezes, drops and slow connects get found and fixed, so they're required."
-            : `After every stream, PSRelay sends that stream's logs to its developer, so problems like freezes, drops and slow connects can be studied and fixed. The logs are anonymous.`}</p>
+            : "After every stream, PSRelay sends that stream's logs to its developer, so problems like freezes, drops and slow connects can be studied and fixed."}</p>
           ${refused ? "" : `<div class="cgrid">
-            <div><h3>What's sent</h3><ul>
+            <div class="cbox"><h3>What's sent</h3><ul>
               <li>How the stream went: frame rate, bitrate, lost packets, round trip, reconnects and why it ended</li>
               <li>Your PSRelay settings, and this ${dev}'s hardware and ${tv ? "Android" : "Windows"} version</li>
               <li>The app's technical log lines from that stream</li></ul></div>
-            <div><h3>What's removed first, on this ${dev}</h3><ul>
+            <div class="cbox safe"><h3>What's removed first, on this ${dev}</h3><ul>
               <li>Your PSN account, sign-in tokens and console keys</li>
               <li>Console names, this ${dev}'s name${tv ? "" : " and your Windows user name"}</li>
-              <li>IP addresses, MAC addresses and email addresses</li>
+              <li>IP addresses, MAC addresses and email addresses</li></ul></div>
+            <div class="cbox"><h3>When and where</h3><ul>
+              <li>After a stream ends. Never while you're streaming</li>
+              <li>A private GitHub repository that only PSRelay's developer can read</li>
               <li>This ${dev} is known only by a random ID</li></ul></div>
-            <div><h3>When</h3><p>After a stream ends. Never while you're streaming.</p></div>
-            <div><h3>Where</h3><p>A private GitHub repository that only PSRelay's developer can read.</p></div>
           </div>`}
-          <p class="must">${refused ? "Agree to continue, or quit." : "Sharing stream logs is required to use PSRelay. If you don't agree, PSRelay can't be used. You're asked only once."}</p>
+          <p class="must">${refused ? "Agree to continue, or quit." : "Required to use PSRelay. If you don't agree, PSRelay can't be used. You're asked only once."}</p>
           <div class="actions"><span class="btn primary" data-focus id="consent-yes">Agree and Continue</span>
             ${refused ? `<span class="btn" data-focus id="consent-quit">Quit PSRelay</span>` : `<span class="btn" data-focus id="consent-no">Don't Agree</span>`}</div>
         </div>`;
@@ -778,7 +790,7 @@
   function openAdd() {
     const withPsn = S.chiakiFound && !S.psn.signed_in;
     Object.assign(P, { step: !S.chiakiFound ? "engine" : withPsn ? "psn" : "find", withPsn, found: [], host: "", name: "", pin: "", msg: "", viaPsn: false, codePath: false });
-    $("#pair").classList.add("show");
+    $("#pair").classList.add("show"); holdNotify();
     NAV.push({ root: $("#pair"), prompts: [["cross", "Select"], ["circle", "Back"]], onBack: pairBack });
     renderPair();
     if (P.step === "find") scan();
@@ -1459,7 +1471,11 @@
     if (st.controller) setController(st.controller);
     if (api.psn_state) { try { S.psn = await api.psn_state(); } catch {} }
     NAV.renderPrompts();
-    if (!S.cfg.logs_consent && api.set_logs_consent) await askLogsConsent();
+    if (!S.cfg.logs_consent && api.set_logs_consent) {
+      await askLogsConsent();
+      // First launch: step 2 of setup is adding a console (pairing starts by itself).
+      if (!S.cfg.consoles.length) openAdd();
+    }
     pollTelemetry();
     // Consoles added on the home network: ask (once) before looking for them.
     if (S.cfg.lan_search === "ask" && S.cfg.consoles.some((c) => c.host)) setTimeout(() => askLanSearch(false), 600);
