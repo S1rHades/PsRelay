@@ -1705,8 +1705,9 @@ static bool render_with(const struct pl_frame *img, const struct pl_frame *targe
 	mp.frame_mixer = &pl_filter_triangle; // "linear": weights fall off with distance in frame times
 	const struct pl_frame *frames[2] = { fg_mix.prev, img };
 	uint64_t sigs[2] = { fg_mix.prev_sig, fg_mix.cur_sig };
-	float ts[2];
-	fg_timestamps(fg_mix.t, ts);
+	float tf[2];
+	fg_timestamps(fg_mix.t, tf);
+	double ts[2] = { tf[0], tf[1] }; // libplacebo 7 takes doubles
 	struct pl_frame_mix mix = {
 		.num_frames = 2,
 		.frames = frames,
