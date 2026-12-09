@@ -608,10 +608,42 @@ class PsrApi(private val home: HomeActivity)
 		connecting = true
 		retryNow = false
 		val index = sessIndex
+		// v1.86, as on Windows (watchdog.py, core/linecheck.py): is this TV's own
+		// internet losing packets? Checked during the wait; from the 2nd
+		// reconnect on the try waits for the answer, and while the line is
+		// lossy the user is told and the waits grow (15, 30, 60 s).
+		fun startCheck() = java.util.concurrent.FutureTask { LineCheck.measure() }.also { Thread(it, "psrelay-linecheck").start() }
+		val firstCheck = if(sessActive && lastDrop) startCheck() else null
+		val tries = attempt
 		Thread({
 			val end = android.os.SystemClock.elapsedRealtime() + delayMs
 			while(android.os.SystemClock.elapsedRealtime() < end && !cancelled && !retryNow)
 				Thread.sleep(100)
+			var pending = firstCheck
+			var lineWaits = 0
+			while(pending != null && !cancelled && !retryNow)
+			{
+				val pct = try
+				{
+					if(tries >= 2 || lineWaits > 0) pending.get(10, java.util.concurrent.TimeUnit.SECONDS)
+					else if(pending.isDone) pending.get() else null
+				}
+				catch(e: Exception) { null }
+				if(!LineCheck.lossy(pct))
+					break
+				val wait = LineCheck.WAITS_MS[minOf(lineWaits, LineCheck.WAITS_MS.size - 1)]
+				lineWaits++
+				Log.i(TAG, "Internet check: $pct% of queries to public DNS unanswered: waiting ${wait / 1000} s before reconnecting")
+				watchdog("recovering", LineCheck.message(pct!!, wait), tries, wait / 1000.0, manual = false)
+				val until = android.os.SystemClock.elapsedRealtime() + wait
+				pending = null
+				while(android.os.SystemClock.elapsedRealtime() < until && !cancelled && !retryNow)
+				{
+					if(pending == null && android.os.SystemClock.elapsedRealtime() >= until - 7000)
+						pending = startCheck() // checked again just before the next try
+					Thread.sleep(100)
+				}
+			}
 			val console = synchronized(lock) { if(index in 0 until consoles.length()) JSONObject(consoles.getJSONObject(index).toString()) else null }
 			if(cancelled || console == null)
 			{
@@ -667,6 +699,16 @@ class PsrApi(private val home: HomeActivity)
 		}
 	}
 
+	/** v1.86: the TV can show HDR10 (a TV switches to HDR for HDR content by
+	 *  itself; one that can't shows a tone-mapped, duller picture). */
+	private fun screenHdr(): Boolean = try
+	{
+		@Suppress("DEPRECATION")
+		val d = (ctx.getSystemService(Context.DISPLAY_SERVICE) as android.hardware.display.DisplayManager).getDisplay(android.view.Display.DEFAULT_DISPLAY)
+		d.hdrCapabilities?.supportedHdrTypes?.contains(android.view.Display.HdrCapabilities.HDR_TYPE_HDR10) == true
+	}
+	catch(e: Exception) { true } // can't tell: keep what was asked
+
 	private fun connect(index: Int): JSONObject
 	{
 		if(connecting || streaming)
@@ -698,7 +740,11 @@ class PsrApi(private val home: HomeActivity)
 		val nickname = console.optString("nickname")
 		val reg = registered().firstOrNull { it.serverNickname == nickname }
 		val stream = synchronized(lock) { JSONObject(cfg.getJSONObject("stream").toString()) }
-		val base = videoProfile(stream)
+		val base = videoProfile(stream).let { p ->
+			// v1.86, as on Windows: HDR asked for, but this screen isn't showing
+			// HDR: ask the PS5 for SDR (a tone-mapped HDR10 stream looked duller).
+			if(p.codec == Codec.CODEC_H265_HDR && !screenHdr()) { Log.i(TAG, "HDR asked for, but this screen isn't in HDR: asking the PS5 for SDR (HEVC)"); p.copy(codec = Codec.CODEC_H265) } else p
+		}
 		val profileFor = { away: Boolean -> base.copy(bitrate = bitrateFor(stream, console, away) * 1000) }
 		val picture = com.metallic.chiaki.stream.PictureSettings.fromStream(stream)
 		progress(0, STEPS)

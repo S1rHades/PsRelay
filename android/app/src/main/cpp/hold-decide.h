@@ -51,7 +51,7 @@
 // cost little there and still asks sooner. Retries stay 2.5 s, then 3 s
 // apart (61 asks in 9.5 min, 6 Dec, made the picture choppier).
 #define HOLD_CAP_SMART 100.0      // ms the last good picture may stay up (Smart)
-#define HOLD_CAP_STRONG 250.0     // ...on Strong
+#define HOLD_CAP_STRONG 100.0     // ...on Strong too (v1.86; was 250: 7 Dec on Strong, 38 lost packets froze 255 frames)
 #define HOLD_IDR_AFTER_RTT 150.0  // first ask: damage has lasted the round trip + this
 #define HOLD_IDR_LOSING 700.0     // ...and at least this long while packets are still being lost
 #define HOLD_IDR_FIRST_GAP 2500.0 // ms between asks: the first retry...

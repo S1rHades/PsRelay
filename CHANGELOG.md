@@ -1,5 +1,30 @@
 # Changelog
 
+## v1.86
+
+From the failed connects on 7 Dec, 20:00 to 20:15: the internet line on the PC's side was losing 6-11% of its packets, to anywhere. Windows and Android TV both.
+
+**PSRelay tells you when your own internet is losing packets**
+- Before a reconnect, PSRelay sends 50 tiny DNS queries over 5 s to two public servers (1.1.1.1 and 8.8.8.8) and counts the answers. Plain UDP, like the stream: no admin rights needed.
+- If 5% or more go unanswered, it says "Your internet connection is losing packets (N% lost on the way to the internet, not just to your PS5)" and waits before trying again: 15 s, then 30 s, then 60 s, checking again just before each try. When the line is clean again, it reconnects.
+- Before, it reconnected 5 times in about 4 minutes into the bad line. Every try failed, and nothing said the PS5 wasn't the problem.
+- The first reconnect after a drop still goes at once; the check's answer is waited for from the second one on. Retry now skips the check. A server that answers nothing at all (blocked on that network) is left out, and when neither answers, reconnecting goes ahead as before.
+- These waits don't use up the reconnect allowance.
+
+**"Unknown" has a reason now**
+- When the PS5 never confirmed the start of the stream (its reply got lost), libchiaki quit without a reason and PSRelay showed "Unknown". Now it says "The connection failed while the stream was starting", with a tip about a lossy internet connection. Android TV shows the same text.
+
+**Recovery: Strong holds the picture as briefly as On**
+- On Strong, the last good picture was still kept up to 250 ms after a loss (v1.84 only shortened On). 7 Dec on Strong: 38 lost packets froze 255 frames, about 8 s in 2.5 minutes. Strong now holds about 3 frames (100 ms) too, and still tells the PS5 more of the loss.
+
+**No auto refresh on a lossy internet line**
+- The auto refresh reconnects to win back a bitrate the PS5 kept low. On 7 Dec at 21:24 it did that on a line losing packets, and the picture was gone for 36 s. It now runs the same internet check first; while the line is losing packets it doesn't refresh, and it watches a full window again before the next try.
+
+**SDR when the screen isn't showing HDR**
+- With HDR asked for (HEVC HDR) and Windows HDR off on the stream's screen, the PS5 sent HDR10 and PSRelay tone mapped it, which looked duller than PXPlay. The engine now asks the PS5 for SDR in that case, and HDR again whenever the screen has HDR on. On Android TV, HDR is asked for only when the TV supports HDR10.
+
+**Not tried on real hardware.** The internet check runs against a local test server in CI; the rest is checked by the replay and unit tests.
+
 ## v1.85
 
 A correction to v1.83, found while checking what libchiaki really hands PSRelay's loss filter. Windows and Android TV both (shared libchiaki patch).

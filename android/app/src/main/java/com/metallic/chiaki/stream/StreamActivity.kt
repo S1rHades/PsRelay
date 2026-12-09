@@ -212,19 +212,41 @@ class StreamActivity : AppCompatActivity()
 	// numbers read from libchiaki, nothing else), as Windows reads STATS.
 	private var recovery: TargetRecovery? = null
 	private var refreshWaitLogged = false
+	private var refreshCheck: java.util.concurrent.FutureTask<Double?>? = null // v1.86: the internet check before a refresh
 	private val recoveryTick: Runnable = object: Runnable {
 		override fun run()
 		{
 			val r = recovery ?: return
 			val b = viewModel.session.bitrate()
+			// v1.86, as on Windows: the refresh only on a clean internet line (7 Dec
+			// 21:24 a refresh on a line losing packets cost 36 s without a picture).
+			refreshCheck?.let { c ->
+				if(c.isDone)
+				{
+					refreshCheck = null
+					val pct = try { c.get() } catch(e: Exception) { null }
+					if(com.metallic.chiaki.home.LineCheck.lossy(pct))
+					{
+						android.util.Log.i("PSRelay", "PS5 target still low, but this TV's internet is losing $pct% of its packets: not refreshing now")
+						r.retryLater()
+					}
+					else
+					{
+						android.util.Log.i("PSRelay", "PS5 target ${b[0]} kbps of ${r.askedKbps} asked, network clean for ${r.lowS.toInt()} s: refreshing the stream to restore it")
+						endRefresh = true
+						reconnect(false, REFRESH_REASON)
+						return
+					}
+				}
+			}
 			if(r.feed(b[0].toInt(), b[1] / 1000.0, b[2], b[3] / 1000.0))
 			{
 				val notBefore = intent.getLongExtra(EXTRA_REFRESH_NOT_BEFORE, 0L)
 				if(android.os.SystemClock.elapsedRealtime() >= notBefore)
 				{
-					android.util.Log.i("PSRelay", "PS5 target ${b[0]} kbps of ${r.askedKbps} asked, network clean for ${r.lowS.toInt()} s: refreshing the stream to restore it")
-					endRefresh = true
-					reconnect(false, REFRESH_REASON)
+					if(refreshCheck == null)
+						refreshCheck = java.util.concurrent.FutureTask { com.metallic.chiaki.home.LineCheck.measure() }.also { Thread(it, "psrelay-linecheck").start() }
+					uiVisibilityHandler.postDelayed(this, RECOVERY_TICK_MS)
 					return
 				}
 				if(!refreshWaitLogged)

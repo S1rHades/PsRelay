@@ -57,6 +57,7 @@ class Status:
     retry_in: float = 0.0  # seconds until the next automatic reconnect
     kbps_sum: float = 0.0  # while streaming, for the average in the stream summary
     kbps_n: int = 0
+    line_loss_pct: float | None = None  # v1.86: this PC's internet was losing this much (linecheck)
 
     def as_dict(self) -> dict:
         return {
@@ -65,6 +66,7 @@ class Status:
             "reason": self.reason,
             "recoveries": self.recoveries,
             "inbound_kbps": round(self.inbound_kbps, 1),
+            "line_loss_pct": self.line_loss_pct,
         }
 
 
@@ -101,6 +103,8 @@ class Watchdog:
         on_change: Callable[[Status], None] | None = None,
         clock: Callable[[], float] = time.monotonic,
         video_signal_only: bool = False,
+        line_check: Callable[[], float | None] | None = None,
+        line_check_sync: bool = False,
     ):
         # video_signal_only: decide "streaming" only from the engine saying the
         # video started (handle.video_started), never from network traffic.
@@ -128,6 +132,18 @@ class Watchdog:
         self._lock = threading.RLock()  # tick() vs start() from the UI thread
         self._stopped = False  # the user ended it: never (re)start an engine after this
         self.min_retry_s = 0.0  # through PSN: give the PS5 time to close the old session first
+        # v1.86 (core/linecheck.py): before a reconnect, is this PC's own
+        # internet losing packets? Then say so and wait longer instead of
+        # reconnecting into it (7 Dec: 5 reconnects in ~4 minutes into a line
+        # that lost 6-11% of its packets to anywhere).
+        self._line_check = line_check
+        self._line_sync = line_check_sync  # tests: run the check inline
+        self._line_running = False
+        self._line_started = 0.0
+        self._line_pct: float | None = None
+        self._line_fresh = False  # a result from a check started after the last fault
+        self._line_waits = 0
+        self._skip_line_check = False
 
     # ---- public API --------------------------------------------------------
     def start(self) -> None:
@@ -167,9 +183,11 @@ class Watchdog:
         self._set(State.STOPPED, "Stream ended")
 
     def retry_now(self) -> None:
-        """Skip the back-off wait (the user pressed Retry now)."""
+        """Skip the back-off wait (the user pressed Retry now), and the
+        internet check: the user wants a try now."""
         if self.status.state == State.RECOVERING:
             self._relaunch_at = self._clock()
+            self._skip_line_check = True
 
     def run_in_background(self) -> None:
         self._stop.clear()
@@ -198,7 +216,10 @@ class Watchdog:
 
         if st == State.RECOVERING:
             self.status.retry_in = max(0.0, self._relaunch_at - now)
-            if now >= self._relaunch_at:
+            if (self._line_waits and not self._line_running and not self._line_fresh
+                    and now >= self._relaunch_at - self.LINE_CHECK_LEAD_S):
+                self._begin_line_check()  # waiting on a lossy line: check again just before the try
+            if now >= self._relaunch_at and not self._line_says_wait(now):
                 self._spawn()
             return
         h = self.handle  # one snapshot: another thread may detach it mid-tick
@@ -275,7 +296,63 @@ class Watchdog:
         self.status.inbound_kbps = kbps if self.status.inbound_kbps == 0 else 0.6 * kbps + 0.4 * self.status.inbound_kbps
         return kbps
 
+    # ---- the internet check (v1.86) ---------------------------------------
+    LINE_CHECK_FROM = 2     # wait for the check's answer from the 2nd reconnect on (the 1st goes at once)
+    LINE_CHECK_MAX_S = 10.0  # never hold a reconnect longer than this for an unfinished check
+    LINE_CHECK_LEAD_S = 7.0  # on a lossy line, the next check starts this long before the try (it takes ~6 s)
+
+    def _begin_line_check(self) -> None:
+        if self._line_check is None or self._line_running:
+            return
+        self._line_running = True
+        self._line_fresh = False
+        self._line_started = self._clock()
+
+        def run():
+            try:
+                pct = self._line_check()
+            except Exception:
+                pct = None
+            self._line_pct = pct
+            self._line_fresh = True
+            self._line_running = False
+
+        if self._line_sync:
+            run()
+        else:
+            threading.Thread(target=run, name="psrelay-linecheck", daemon=True).start()
+
+    def _line_says_wait(self, now: float) -> bool:
+        """At reconnect time: True to hold off (the check is still running, or
+        it found the internet losing packets: then a longer wait is set)."""
+        from . import linecheck
+
+        if self._line_check is None:
+            return False
+        if self._skip_line_check:
+            self._skip_line_check = False
+            return False
+        if self._line_running:
+            # The first reconnect after a drop doesn't wait for the answer.
+            first = self.status.recoveries < self.LINE_CHECK_FROM and not self._line_waits
+            if first or now - self._line_started >= self.LINE_CHECK_MAX_S:
+                return False
+            return True
+        if not self._line_fresh or not linecheck.lossy(self._line_pct):
+            self._line_waits = 0
+            self.status.line_loss_pct = None
+            return False
+        wait = linecheck.WAITS_S[min(self._line_waits, len(linecheck.WAITS_S) - 1)]
+        self._line_waits += 1
+        self._relaunch_at = now + wait
+        self.status.retry_in = wait
+        self.status.line_loss_pct = self._line_pct
+        self._line_fresh = False  # checked again just before the next try (LINE_CHECK_LEAD_S)
+        self._set(State.RECOVERING, linecheck.message(self._line_pct, wait))
+        return True
+
     def _spawn(self) -> None:
+        self._line_fresh = False
         self._last_bytes = None
         self._low_since = None
         self._hung_since = None
@@ -318,6 +395,7 @@ class Watchdog:
                 delay = max(delay, min(self.PSN_CONNECT_RETRY_MAX_S, self.PSN_CONNECT_RETRY_S * fails))
             self._relaunch_at = now + delay
             self._set(State.RECOVERING, f"{reason}. Reconnecting in {delay:g}s")
+            self._begin_line_check()
             return
         if from_stream:
             self._connect_fails = 0
@@ -340,6 +418,7 @@ class Watchdog:
         delay = max(min(12.0, self.min_retry_s * len(self._fault_times)), min(8.0, 2 ** (len(self._fault_times) - 1)))
         self._relaunch_at = now + delay
         self._set(State.RECOVERING, f"{reason}. Reconnecting in {delay:g}s")
+        self._begin_line_check()
 
     def _set(self, state: State, reason: str) -> None:
         if state == State.STREAMING:

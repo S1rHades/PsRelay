@@ -56,6 +56,15 @@ class TargetRecovery(val askedKbps: Int)
 	private var told = false
 	private val targets = ArrayDeque<Int>()
 
+	/** v1.86: the refresh was called off (the internet was losing packets):
+	 *  watch a full window again before the next one. */
+	fun retryLater()
+	{
+		told = false
+		lowS = 0.0
+		quietLines = 0
+	}
+
 	/** The PS5 is raising its target by itself (it will get there without a refresh). */
 	fun climbing(): Boolean =
 		targets.size > CLIMB_LINES && targets.last() - targets.first() >= askedKbps * CLIMB

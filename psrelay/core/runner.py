@@ -19,7 +19,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
-from . import chiaki
+from . import chiaki, linecheck
 from .config import OVERLAY_MODES, AppConfig, Console, app_dir
 from .probes import AdapterTraffic, ProcessProbe, psutil
 from .watchdog import State, Status, Watchdog
@@ -474,11 +474,9 @@ class StreamSession:
             return
         if recovery and recovery.feed(st):
             if self.auto_refresh_allowed():
-                self._auto_refreshes.append(time.monotonic())
-                log.info("PS5 target %d kbps of %d asked, network clean for %.0f s: refreshing the stream to restore it (%d/%d)",
-                         st.get("ps_target", 0), recovery.asked_kbps, recovery.low_s, len(self._auto_refreshes), self.AUTO_REFRESH_MAX)
-                self.report.feed_line(f"AUTOREFRESH target={st.get('ps_target', 0)} asked={recovery.asked_kbps}")
-                self.on_event({"type": "auto_refresh"})
+                # v1.86: only on a clean internet line. 7 Dec 21:24 a refresh
+                # on a line losing packets cost 36 s without a picture.
+                self._background(self._refresh_if_line_clean, st, recovery)
                 return
             log.info("PS5 target still low, but PSRelay already refreshed the stream %d times: not again", len(self._auto_refreshes))
             self.send("NOTE " + self.CEILING_NOTE)
@@ -486,6 +484,28 @@ class StreamSession:
         if ceiling.feed(st) and not self.auto_refresh_allowed():
             log.info("Bitrate held back after a loss burst (peak %.1f Mbps before): suggesting a reconnect", ceiling.peak_before)
             self.send("NOTE " + self.CEILING_NOTE)
+
+    def _background(self, fn, *args) -> None:
+        threading.Thread(target=fn, args=args, name="psrelay-refresh-check", daemon=True).start()
+
+    def _refresh_if_line_clean(self, st: dict, recovery, check=None) -> bool:
+        """The auto refresh, unless this PC's internet is losing packets (then
+        a reconnect would likely cost far more than the low bitrate does)."""
+        from .applog import log
+
+        pct = (check or linecheck.measure)()
+        if linecheck.lossy(pct):
+            log.info("PS5 target still low, but this PC's internet is losing %g%% of its packets: not refreshing now", pct)
+            recovery.retry_later()
+            return False
+        if getattr(self, "cancelled", False) or not self.auto_refresh_allowed():
+            return False
+        self._auto_refreshes.append(time.monotonic())
+        log.info("PS5 target %d kbps of %d asked, network clean for %.0f s: refreshing the stream to restore it (%d/%d)",
+                 st.get("ps_target", 0), recovery.asked_kbps, recovery.low_s, len(self._auto_refreshes), self.AUTO_REFRESH_MAX)
+        self.report.feed_line(f"AUTOREFRESH target={st.get('ps_target', 0)} asked={recovery.asked_kbps}")
+        self.on_event({"type": "auto_refresh"})
+        return True
 
     def _start_guarded(self) -> None:
         self._t0 = time.monotonic()
@@ -682,6 +702,7 @@ class StreamSession:
             kill=kill_tree,
             on_change=self._on_watchdog,
             video_signal_only=self.mode == "away" or not self.console.host,
+            line_check=linecheck.measure,  # v1.86: is this PC's internet losing packets?
         )
         if self.mode == "away":
             # The PS5 needs a few seconds to close a PSN session; a new one asked

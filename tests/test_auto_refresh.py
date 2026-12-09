@@ -136,8 +136,11 @@ def test_the_session_refreshes_itself_at_most_three_times_ten_minutes_apart(monk
 
     S = runner.StreamSession
     s = _Session()
-    for name in ("auto_refresh_allowed", "_watch_ceiling", "AUTO_REFRESH_MAX", "AUTO_REFRESH_GAP_S", "CEILING_NOTE"):
+    for name in ("auto_refresh_allowed", "_watch_ceiling", "AUTO_REFRESH_MAX", "AUTO_REFRESH_GAP_S", "CEILING_NOTE",
+                 "_refresh_if_line_clean"):
         setattr(_Session, name, getattr(S, name))
+    _Session._background = lambda self, fn, *a: fn(*a)
+    monkeypatch.setattr(runner.linecheck, "measure", lambda: 0.0)  # a clean internet line
     clock = [1000.0]
     monkeypatch.setattr(runner.time, "monotonic", lambda: clock[0])
 
@@ -166,3 +169,26 @@ def test_the_app_reconnects_on_an_auto_refresh():
     app = (Path(__file__).resolve().parents[1] / "psrelay" / "ui" / "app.py").read_text(encoding="utf-8")
     i = app.index('if evt.get("type") == "auto_refresh"')
     assert "self.api.reconnect(" in app[i:i + 300] and "not self.cc_open" in app[i:i + 300]
+
+
+def test_no_refresh_while_this_pcs_internet_is_losing_packets(monkeypatch):
+    # v1.86: 7 Dec 21:24 a refresh on a line losing packets cost 36 s without a picture.
+    from psrelay.core import runner
+
+    S = runner.StreamSession
+    s = _Session()
+    for name in ("auto_refresh_allowed", "_watch_ceiling", "AUTO_REFRESH_MAX", "AUTO_REFRESH_GAP_S", "CEILING_NOTE",
+                 "_refresh_if_line_clean"):
+        setattr(_Session, name, getattr(S, name))
+    _Session._background = lambda self, fn, *a: fn(*a)
+    loss = [9.0]
+    monkeypatch.setattr(runner.linecheck, "measure", lambda: loss[0])
+    s._watch_ceiling("READY")
+    for _ in range(40):
+        s._watch_ceiling(_stats_line(7449, 0.5))
+    assert s.events == [] and s.report.auto_refreshes == 0
+    assert not s._recovery.told  # watched again: a full window before the next try
+    loss[0] = 0.0
+    for _ in range(40):
+        s._watch_ceiling(_stats_line(7449, 0.5))
+    assert s.events == [{"type": "auto_refresh"}]
