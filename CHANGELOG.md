@@ -1,5 +1,20 @@
 # Changelog
 
+## v1.94
+
+**Frame generation: 30 fps that moves like 60 (Windows, off by default)**
+Asobi sells "Linear" frame generation; PXPlay has none. PSRelay now has the same idea, built on libplacebo's frame mixer.
+- **Settings → Streaming → Picture tuning → Frame generation.** On shows a blended picture between each two of the PS5's frames, so a 30 fps stream shows 60 pictures a second on a 60 Hz screen (and 60 fps shows 120 on a 120 Hz one).
+- **The cost, said where you choose it:** the blend needs the next frame, so each frame is shown half a frame later (about 17 ms at 30 fps, 8 ms at 60), and fast motion can look a little doubled. That's why it's off by default.
+- Each frame is upscaled (FSR and the rest) once and kept, so the in-between costs only a blend. If the graphics chip still can't keep up, frame generation turns itself off for that stream first, before upscaling steps down, and says so.
+- It works only when the screen refreshes at least twice the frame rate (checked at the start and every 5 s, so moving the window to another screen counts). After a held or lost frame, or under the Control Center, nothing is blended: there's no motion between the two pictures to fill in.
+- The log says whether it's on and why not ("frame generation: off (screen too slow) (screen 60 Hz, stream 60 fps)"); STATS lines count the in-between pictures (`generated=`), and the stream summary records the setting.
+- Not on Android TV yet: the TV's hardware decoder draws straight to the screen, with no step where a blend could go.
+
+Checked against `docs/ux-laws.md`: Kano and default effect (a delighter on a solid core, off by default), Jakob (Asobi's name for it), Tesler (the screen check and the slow-chip fallback are PSRelay's job), progressive disclosure (under Picture tuning, not the first page), similarity (Off then On), cognitive load (one short line unfocused, the cost when focused), dark patterns (the lag is stated, not hidden), flow (the only notice is the slow-chip one, as for upscaling).
+
+**Not tried on real hardware.** Checked in CI on software Vulkan (lavapipe): the in-between of a black and a white frame is grey, and the picture is still right with FSR.
+
 ## v1.93
 
 **Stream logs that answer "what happened?"**

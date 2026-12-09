@@ -1032,7 +1032,7 @@ def _set_quit_why(handle, why: str) -> None:
 # a picture-fit change between streams couldn't be seen). Nothing personal:
 # the microphone's name is left out.
 STUDY_SETTINGS = ("bitrate_auto", "hw_decoder", "window", "pacing", "upscale", "fsr_sharpness", "fsr_denoise", "fit",
-                  "color", "hdr", "hide_broken", "overlay", "recovery", "present", "boost", "wifi_mode", "latency_test",
+                  "color", "hdr", "hide_broken", "overlay", "recovery", "present", "frame_gen", "boost", "wifi_mode", "latency_test",
                   "dualsense", "motion", "mic", "mic_start", "mtu")
 
 

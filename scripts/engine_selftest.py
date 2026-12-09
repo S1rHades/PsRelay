@@ -6,6 +6,7 @@ writes the last frame it rendered. This checks decode, colour conversion,
 orientation and presenting, end to end. Exit code 0 = pass.
 """
 import subprocess
+import re
 import sys
 from pathlib import Path
 
@@ -75,6 +76,10 @@ def check_control_center(path):
 def main():
     engine, video, codec = sys.argv[1], sys.argv[2], sys.argv[3]
     extra = sys.argv[4:]  # e.g. --test-window 960x540 --upscale enhanced --pacing adaptive
+    # --expect-blend (this script's own): the clip alternates black and white
+    # frames, and with frame generation the dump is their in-between: grey.
+    expect_blend = "--expect-blend" in extra
+    extra = [a for a in extra if a != "--expect-blend"]
     out = Path("engine-test.ppm")
     out.unlink(missing_ok=True)
     p = subprocess.run([engine, "--test-file", video, "--test-codec", codec, "--test-frames", "10",
@@ -103,7 +108,19 @@ def main():
         assert "EASU): couldn't be set up" not in p.stderr, "FSR's upscaler (EASU) was rejected"
     if "--test-cc" in extra:
         check_control_center(extra[extra.index("--test-cc") + 1])
+    if "--frame-gen" in extra:
+        # v1.94: an in-between picture after most frames (not the first, nor after a gap).
+        assert "frame generation: on" in p.stderr, "frame generation didn't start"
+        m = re.search(r"TEST_OK .*generated=(\d+)", p.stdout)
+        assert m and int(m.group(1)) >= 5, f"too few in-between pictures: {m.group(0) if m else p.stdout[-300:]}"
+        print(f"frame generation: {m.group(1)} in-between pictures for 10 frames")
     w, h, px = read_ppm(out)
+    if expect_blend:
+        grey = avg(px, w, 0, w, 0, h)
+        print(f"{codec}: {w}x{h} in-between of a black and a white frame = {grey}")
+        assert all(60 < c < 205 for c in grey), f"the in-between should be grey (a 50/50 blend): {grey}"
+        print("ENGINE SELF-TEST PASSED")
+        return
     left = avg(px, w, 0, w // 2 - 8, 0, h)
     right = avg(px, w, w // 2 + 8, w, 0, h)
     print(f"{codec}: {w}x{h} left={left} right={right}")

@@ -282,7 +282,8 @@ def parse_stats(line: str) -> dict | None:
                    "audio_concealed", "audio_late", "video_late", "loss_held", "loss_sent", "idr_asked", "frames_seen",
                    # v1.93: what PSRelay asked for, and each interval's worst moments
                    "asked_kbps", "decode_max_ms", "shown_gap_max_ms", "rx_gap_max_ms", "uplink_quiet_max_ms",
-                   "uplink_resends_max", "overlay", "nav"):
+                   "uplink_resends_max", "overlay", "nav",
+                   "generated"):  # v1.94: frame generation's in-between pictures
             out[k] = int(v) if v.lstrip("-").isdigit() else 0
         elif k in ("decode", "res"):
             out[k] = v

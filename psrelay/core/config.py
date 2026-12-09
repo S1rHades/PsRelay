@@ -49,6 +49,7 @@ def app_dir() -> Path:
 
 OVERLAY_MODES = ("off", "top", "side")
 RECOVERY_MODES = ("off", "smart", "strong")
+FRAME_GEN_MODES = ("off", "linear")  # v1.94 (Windows): Asobi's "Linear"; no optical flow ("Flow") yet
 
 
 UPSCALE_MODES = ("off", "sharp", "enhanced", "fsr")
@@ -82,6 +83,7 @@ class StreamSettings:
     recovery: str = "smart"  # smart frame recovery: "off", "smart" or "strong" (see engine)
     present: str = "smooth"  # latency: "smooth" (no tearing) or "immediate" (may tear, a little sooner)
     boost: bool = True  # latency: Windows' game scheduling for the engine's threads
+    frame_gen: str = "off"  # v1.94: "linear" shows a blend between the PS5's frames (30 fps moves like 60), half a frame later
     wifi_mode: bool = True  # Wi-Fi performance mode while streaming (core/wifi.py)
     latency_test: bool = False  # v1.71: press marker, button-to-picture timing and a per-frame CSV (docs/latency-test.md)
     dualsense: bool = True  # haptics, adaptive triggers and light bar when a DualSense is connected
@@ -133,6 +135,7 @@ class StreamSettings:
         s.hide_broken = s.recovery != "off"  # older name for the same thing
         s.present = self.present if self.present in ("smooth", "immediate") else "smooth"
         s.boost = bool(self.boost)
+        s.frame_gen = self.frame_gen if self.frame_gen in FRAME_GEN_MODES else "off"
         s.wifi_mode = bool(self.wifi_mode)
         s.latency_test = self.latency_test is True
         s.dualsense = self.dualsense is not False
