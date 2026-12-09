@@ -241,36 +241,6 @@ def test_reconnect_detaches_the_old_engine_before_it_quits(monkeypatch):
     s.watchdog.shutdown()
 
 
-def test_ps5_refusing_1440p_reconnects_at_1080p_without_using_a_reconnect():
-    from psrelay.core import runner
-    from psrelay.core.config import AppConfig, Console, WatchdogSettings
-    from psrelay.core.watchdog import Watchdog, State
-
-    cfg = AppConfig()
-    cfg.stream.resolution = 1440
-    events = []
-    s = runner.StreamSession(cfg, Console("PS5", "192.168.1.20", "PS5-1"), events.append)
-    assert s._stream().resolution == 1440
-
-    class H:
-        def poll(self): return 2
-        def inbound_bytes(self): return None
-        def is_hung(self): return False
-
-    clock = [0.0]
-    s.watchdog = Watchdog(WatchdogSettings(), launch=H, kill=lambda h: None, on_change=s._on_watchdog, clock=lambda: clock[0])
-    s.watchdog.start()
-    s._engine_line("QUIT 2 Nagare did not init! AvCap failed to initialize video: [InitResult:-6]\n")
-    s.watchdog.tick()  # the engine has quit with code 2
-    st = s.watchdog.status
-    assert st.state == State.RECOVERING and st.recoveries == 0 and not s.watchdog._fault_times
-    assert s.watchdog._relaunch_at <= clock[0]          # straight away, no back-off
-    assert s._stream().resolution == 1080 and cfg.stream.resolution == 1440  # the saved setting is untouched
-    assert any(e.get("type") == "notice" and "1440p" in e["text"] for e in events)
-    s._engine_line("QUIT 2 Nagare did not init! AvCap failed\n")   # at 1080p too: a normal failure now
-    assert s._res_cap == 1080
-
-
 def test_cancel_while_waking_the_ps5_stops_before_the_engine_starts(monkeypatch):
     import threading
     from psrelay.core import runner
@@ -299,35 +269,6 @@ def test_cancel_while_waking_the_ps5_stops_before_the_engine_starts(monkeypatch)
     assert not s.active
     s._fail("PS5 didn't answer")
     assert not any(e.get("state") == "failed" for e in events)  # no failure screen after a cancel
-
-
-def test_a_resolution_refused_through_psn_is_remembered(tmp_path, monkeypatch):
-    from psrelay.core import runner
-    from psrelay.core.config import AppConfig, Console
-    cfg = AppConfig()
-    monkeypatch.setattr(cfg, "save", lambda *a: None)
-    cfg.stream.resolution = 1440
-    con = Console("PS5", "", "PS5-1", duid="d")
-    events = []
-    s = runner.StreamSession(cfg, con, events.append)
-    s.mode = "away"
-    s._engine_line("QUIT 2 Nagare did not init! AvCap failed\n")
-    assert con.refused_res_psn == 1440
-    # next stream: straight to 1080p, with a note
-    s2 = runner.StreamSession(cfg, con, events.append)
-    s2.mode = "away"
-    assert s2._stream().resolution == 1080
-    assert any("doesn't stream 1440p" in e.get("text", "") for e in events)
-    s2.watchdog = SimpleNamespace(handle=None, start=lambda: None, start_unless_stopped=lambda: True, _thread=SimpleNamespace(is_alive=lambda: True))
-    # a plain Reconnect (to restore a bitrate stuck low) keeps 1080p: no wasted connect
-    s2.reconnect()
-    assert con.refused_res_psn == 1440 and s2._stream().resolution == 1080
-    # a resolution picked in the Control Center, then Reconnect: tries it again
-    s2.resolution_chosen()
-    s2.reconnect()
-    assert con.refused_res_psn == 0 and s2._stream().resolution == 1440
-    s2.reconnect()  # the choice applies to that one reconnect only
-    assert s2._stream().resolution == 1440
 
 
 def test_connect_via_psn_skips_the_home_network_search(monkeypatch):
@@ -454,25 +395,24 @@ def test_sound_backup_copies_are_used_before_a_frame_is_invented(tmp_path):
     assert r["concealed"] == 1 and r["late"] == 1  # came 60 ms late: invented, counted
 
 
-def test_a_resolution_refused_at_home_is_remembered_too(tmp_path, monkeypatch):
-    # v1.90 (9 Dec): 1440p refused on the home network was tried again every stream (38 s each).
-    from psrelay.core import runner
+def test_1440p_asked_streams_1080p_upscaled_to_2k_like_pxplay(monkeypatch):
+    # v1.91 (9 Dec): the PS5 refused 1440p ("AvCap failed to initialize video:
+    # [InitResult:-6]") and the fallback cost 38 s. A PS5 streams at most 1080p;
+    # PXPlay's 2K is 1080p upscaled. A remembered v1.90 refusal changes nothing.
+    from psrelay.core import runner, engine
     from psrelay.core.config import AppConfig, Console
-    cfg = AppConfig()
-    monkeypatch.setattr(cfg, "save", lambda *a: None)
-    cfg.stream.resolution = 1440
-    con = Console("PS5", "192.168.1.20", "PS5-1")
-    events = []
-    s = runner.StreamSession(cfg, con, events.append)
-    s.mode = "home"
-    s._engine_line("QUIT 2 AvCap failed to initialize video: [InitResult:-6]\n")
-    assert con.refused_res_home == 1440 and con.refused_res_psn == 0
-    s2 = runner.StreamSession(cfg, con, events.append)
-    s2.mode = "home"
-    assert s2._stream().resolution == 1080
-    assert any("doesn't stream 1440p on your home network" in e.get("text", "") for e in events)
-    s3 = runner.StreamSession(cfg, con, events.append)
-    s3.mode = "away"  # through PSN it may still work: only that route's memory counts
-    assert s3._stream().resolution == 1440
-    back = Console.from_dict({"name": "PS5", "host": "192.168.1.20", "nickname": "PS5-1", "refused_res_home": 1440})
-    assert back.refused_res_home == 1440
+    for res, up in ((1440, "1440"), (2160, "1440")):  # v1.91: 4K upscaling removed
+        cfg = AppConfig()
+        monkeypatch.setattr(cfg, "save", lambda *a: None)
+        cfg.stream.resolution = res
+        con = Console("PS5", "192.168.1.20", "PS5-1", refused_res_home=1440, refused_res_psn=1440)
+        events = []
+        for mode in ("home", "away"):
+            s = runner.StreamSession(cfg, con, events.append)
+            s.mode = mode
+            st = s._stream()
+            assert (st.resolution, st.upscale_to) == (1080, up)
+            d = engine._stream_lines(st)
+            assert (d["width"], d["height"], d["upscale_to"]) == (1920, 1080, 1440)
+        assert not any(e.get("type") == "notice" for e in events)  # no "doesn't stream 1440p" note
+

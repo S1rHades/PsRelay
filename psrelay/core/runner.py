@@ -290,7 +290,6 @@ class StreamSession:
         self._away_restore: dict | None = None
         self.wifi = None  # Wi-Fi performance mode while the stream runs
         self._store = None
-        self._res_cap: int | None = None  # the PS5 refused a higher resolution: stream at this instead
         # Cancel while connecting: finding, waking and PSN sign-in take many
         # seconds before the engine starts; stop() during them must stick.
         self._cancelled = threading.Event()
@@ -303,39 +302,20 @@ class StreamSession:
         self._auto_refreshes: list[float] = []  # when PSRelay refreshed the stream itself (monotonic)
         self._lifecycle = threading.Lock()  # launch vs stop: one at a time
         self._connecting = False
-        self._res_fallback_pending = False
         self._auto_mbps: dict[str, int] = {}  # auto bitrate: the rate asked for, per route, this stream
         self._last_state = None
         self._auto_logged = None
 
-    # The PS5's own encoder ("Nagare"/"AvCap") can refuse 1440p or 4K (seen
-    # through PSN): it accepts the request, then quits before any video.
-    REFUSED_RES = ("Nagare did not init", "AvCap failed")
     PSN_SETTLE_S = 4.0
     CC_HINT_STREAMS = 3
 
-    def _refused_key(self) -> str:
-        """Where a refused resolution is remembered: per console and per route."""
-        return "refused_res_psn" if self.mode == "away" else "refused_res_home"
-
     def _stream(self):
         """The stream settings for the next (re)start: the user's, with the
-        resolution lowered if the PS5 refused it."""
+        auto bitrate applied. (A 1440p/4K request is already 1080p upscaled
+        here, StreamSettings.normalised(): a PS5 streams at most 1080p.)"""
         import dataclasses
 
         s = self.cfg.stream.normalised()
-        refused = getattr(self.console, self._refused_key(), 0)
-        if refused and s.resolution >= refused and not self._res_cap:
-            self._res_cap = 1080  # refused before on this route: don't spend a connect on it
-            from .applog import log
-
-            where = "through PSN" if self.mode == "away" else "on your home network"
-            log.info("The PS5 refused %sp %s before: streaming at 1080p", refused, where)
-            self.on_event({"type": "notice", "level": "info", "long": True,
-                           "text": f"Your PS5 doesn't stream {'4K' if refused == 2160 else f'{refused}p'} {where}, so PSRelay uses 1080p. "
-                                   "To try again, pick it in the Control Center and Reconnect."})
-        if self._res_cap and s.resolution > self._res_cap:
-            s = dataclasses.replace(s, resolution=self._res_cap)
         if s.bitrate_auto:
             mbps = self._auto_rate(s.bitrate_mbps)
             if mbps != s.bitrate_mbps:
@@ -850,24 +830,6 @@ class StreamSession:
             self.report.feed_line(line)
             threading.Thread(target=self.stop, name="psrelay-user-close", daemon=True).start()
             return
-        if line.startswith("QUIT ") and any(k in line for k in self.REFUSED_RES):
-            asked = self._stream().resolution
-            if asked > 1080 and self._res_cap is None:
-                from .applog import log
-
-                self._res_cap = 1080
-                self._res_fallback_pending = True
-                if hasattr(self.console, self._refused_key()):
-                    setattr(self.console, self._refused_key(), asked)  # remembered: next time start at 1080p
-                    try:
-                        self.cfg.save()
-                    except OSError:
-                        pass
-                self.report.settings["resolution"] = 1080
-                label = "4K" if asked == 2160 else f"{asked}p"
-                log.info("The PS5 couldn't start video at %s: reconnecting at 1080p", label)
-                self.on_event({"type": "notice", "level": "warn", "long": True,
-                               "text": f"Your PS5 couldn't stream at {label} on this connection, so PSRelay switched to 1080p."})
         if line.startswith("NOTICE "):  # something the user should know (engine)
             self.report.feed_line(line)
             self.on_event({"type": "notice", "text": line[7:].strip(), "level": "warn", "long": True})
@@ -901,17 +863,7 @@ class StreamSession:
             self._step(4, line[7:].strip())
 
     def _on_watchdog(self, st: Status) -> None:
-        if self._res_fallback_pending and st.state == State.RECOVERING and self.watchdog:
-            # Not a network drop: retry at once at 1080p, without using up
-            # one of the automatic reconnects.
-            self._res_fallback_pending = False
-            wd = self.watchdog
-            if wd._fault_times:
-                wd._fault_times.pop()
-            st.recoveries = max(0, st.recoveries - 1)
-            st.reason = "Reconnecting at 1080p"
-            wd.retry_now()
-        elif st.state == State.RECOVERING and self._last_state == State.STREAMING:
+        if st.state == State.RECOVERING and self._last_state == State.STREAMING:
             self._auto_after_drop()  # before the watchdog relaunches (it reads _stream() then)
         self._last_state = st.state
         self.report.on_watchdog(st.state.value, st.reason, st.inbound_kbps, st.recoveries)
@@ -949,10 +901,6 @@ class StreamSession:
         self.on_event({"type": "watchdog", "state": State.FAILED.value, "reason": text, "recoveries": 0, "inbound_kbps": 0,
                        "ending": self.report.ending().as_dict()})
 
-    def resolution_chosen(self) -> None:
-        """The user picked a resolution in the Control Center (applies at the next Reconnect)."""
-        self._res_chosen = True
-
     def _save_quietly(self) -> None:
         try:
             self.cfg.save()
@@ -964,21 +912,6 @@ class StreamSession:
         or PSRelay's auto refresh."""
         if self.watchdog is None:
             return
-        # A reconnect tries a resolution the PS5 refused through PSN again only
-        # when the user picked one in the Control Center during this stream.
-        # A plain Reconnect (e.g. to restore a bitrate stuck low) keeps 1080p:
-        # retrying spent a whole failed connect every time (2 Dec, 15:30).
-        chosen = getattr(self, "_res_chosen", False)
-        self._res_chosen = False
-        self._res_fallback_pending = False
-        if chosen:
-            self._res_cap = None
-            if getattr(self.console, self._refused_key(), 0):
-                setattr(self.console, self._refused_key(), 0)  # the user asked again: try it
-                try:
-                    self.cfg.save()
-                except OSError:
-                    pass
         wd = self.watchdog
         # v1.69: PSRelay's window shows the reconnecting screen while the old
         # session closes and the new one connects (it was black for 5-30 s).

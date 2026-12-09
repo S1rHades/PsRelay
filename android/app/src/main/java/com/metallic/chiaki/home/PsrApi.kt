@@ -88,6 +88,8 @@ class PsrApi(private val home: HomeActivity)
 			}
 			if(st.optInt("resolution", 1080) > 1080)
 				st.put("resolution", 1080)
+			if(st.optString("upscale_to") == "2160")
+				st.put("upscale_to", "1440") // v1.91: 4K upscaling removed, a saved 4K is 2K
 			return out
 		}
 

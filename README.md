@@ -60,8 +60,8 @@ The Android TV app started from chiaki-ng's Android app. It now has PSRelay's ow
 
 **Streaming**
 - PSRelay's own engine: libchiaki for the protocol, FFmpeg Vulkan Video decoding straight into the swapchain with no extra copy, and libplacebo for drawing. Video is decoded on its own thread, so a slow decode never blocks the packets arriving.
-- 720p or 1080p, at 30 or 60 fps, with H.264, HEVC or HEVC HDR. At home you can also ask the PS5 itself for 1440p or 4K.
-- **FSR 1.0** (AMD's EASU upscaler and RCAS sharpener) can upscale to your screen, 2K or 4K. It steps down by itself if the graphics chip can't keep up. "Picture fit: Stretch" uses Lanczos plus RCAS instead.
+- 720p or 1080p, at 30 or 60 fps, with H.264, HEVC or HEVC HDR. A PS5 streams at most 1080p; 2K is built on your PC by FSR (Upscale to), like PXPlay.
+- **FSR 1.0** (AMD's EASU upscaler and RCAS sharpener) can upscale to your screen or 2K. It steps down by itself if the graphics chip can't keep up. "Picture fit: Stretch" uses Lanczos plus RCAS instead.
 - **Lowest lag** mode shows each frame the moment it's decoded, and may tear. Off, frames are paced to the display.
 - **HDR10 output (Windows).** An HEVC HDR stream goes out as true HDR10 when Windows has HDR on for that screen, tone mapped to its peak brightness. On an SDR screen, or with *HDR output* set to Off, it's tone mapped to SDR. Android TV tells the TV's decoder the stream is HDR10.
 

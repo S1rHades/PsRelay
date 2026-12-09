@@ -77,7 +77,7 @@ def test_control_center_2k_4k_means_upscaled_1080p(tmp_path, monkeypatch):
     sh._cc_event("CCSET", ["picture", "1440", "60"])
     assert (st.resolution, st.upscale_to, st.fps) == (1080, "1440", 60)  # the PS5 is asked for 1080p
     sh._cc_event("CCSET", ["picture", "2160", "30"])
-    assert (st.resolution, st.upscale_to, st.fps) == (1080, "2160", 30)
+    assert (st.resolution, st.upscale_to, st.fps) == (1080, "1440", 30)  # v1.91: no 4K, 2K
     sh._cc_event("CCSET", ["picture", "1080", "60"])
     assert (st.resolution, st.upscale_to) == (1080, "screen")
 
@@ -153,7 +153,7 @@ def test_settings_save_keeps_every_stream_setting(tmp_path, monkeypatch):
     api = Api.__new__(Api)
     api._shell = sh
     want = dict(fit="stretch", color="vivid", fsr_sharpness=1.0, fsr_denoise=False, volume=40,
-                resolution=1440, upscale="fsr", present="immediate")
+                resolution=720, upscale="fsr", present="immediate")
     r = api.save_settings({"stream": want})
     assert r.get("ok", True) is not False
     got = asdict(sh.cfg.stream)
