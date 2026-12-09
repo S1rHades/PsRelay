@@ -4,7 +4,12 @@ package com.metallic.chiaki.stream
 
 import android.content.Context
 import android.view.InputDevice
-import android.widget.ArrayAdapter
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.BaseAdapter
+import android.widget.ImageView
+import android.widget.TextView
 import com.metallic.chiaki.R
 
 /** PSRelay: which glyphs to show, from the controller in the user's hands. */
@@ -24,8 +29,12 @@ enum class ButtonPrompts(val confirm: String, val back: String)
 }
 
 /**
- * PSRelay: the in-stream menu, as on Windows: Back to game, Reconnect, and
+ * PSRelay: the in-stream menu, as on Windows: Resume, Reconnect, and
  * End stream, which needs a second press (v1.59) so a stray press can't end it.
+ * v1.88 (UX laws: similarity, aesthetic-usability, serial position): the same
+ * names, order and look as the Windows Control Center, a round icon and one
+ * line saying what each does. Still a list, so the TV's D-pad and A/Cross
+ * work exactly as before.
  */
 class StreamMenu(context: Context, prompts: ButtonPrompts)
 {
@@ -36,15 +45,32 @@ class StreamMenu(context: Context, prompts: ButtonPrompts)
 
 	enum class Choice { BACK_TO_GAME, RECONNECT, END_STREAM, ARMED }
 
-	private val labels = mutableListOf(
-		context.getString(R.string.psrelay_stream_menu_back_to_game),
-		context.getString(R.string.psrelay_stream_menu_reconnect),
-		context.getString(R.string.psrelay_stream_menu_end))
-	private val endAgain = context.getString(R.string.psrelay_stream_menu_end_again, prompts.confirm)
-	private val backHint = context.getString(R.string.psrelay_stream_menu_back_hint, prompts.back)
+	private class Item(var label: String, var sub: String, val icon: Int, val tint: Int)
 
-	val adapter = ArrayAdapter(context, android.R.layout.simple_list_item_1, labels).also {
-		labels[0] = labels[0] + "    " + backHint
+	private val endAgain = context.getString(R.string.psrelay_stream_menu_end_again)
+	private val endAgainSub = context.getString(R.string.psrelay_stream_menu_end_again_sub, prompts.confirm)
+
+	private val items = listOf(
+		Item(context.getString(R.string.psrelay_stream_menu_back_to_game), context.getString(R.string.psrelay_stream_menu_resume_sub, prompts.back), R.drawable.psr_menu_play, 0xFF2A3040.toInt()),
+		Item(context.getString(R.string.psrelay_stream_menu_reconnect), context.getString(R.string.psrelay_stream_menu_reconnect_sub), R.drawable.psr_menu_refresh, 0xFF2A3040.toInt()),
+		Item(context.getString(R.string.psrelay_stream_menu_end), context.getString(R.string.psrelay_stream_menu_end_sub, prompts.confirm), R.drawable.psr_menu_power, 0xFFC62828.toInt()))
+
+	val adapter: BaseAdapter = object : BaseAdapter()
+	{
+		override fun getCount() = items.size
+		override fun getItem(position: Int): Any = items[position]
+		override fun getItemId(position: Int) = position.toLong()
+		override fun getView(position: Int, convertView: View?, parent: ViewGroup): View
+		{
+			val v = convertView ?: LayoutInflater.from(parent.context).inflate(R.layout.item_stream_menu, parent, false)
+			val item = items[position]
+			v.findViewById<TextView>(R.id.label).text = item.label
+			v.findViewById<TextView>(R.id.sub).text = item.sub
+			val icon = v.findViewById<ImageView>(R.id.icon)
+			icon.setImageResource(item.icon)
+			icon.background.mutate().setTint(item.tint)
+			return v
+		}
 	}
 
 	private var endArmed = false
@@ -55,7 +81,8 @@ class StreamMenu(context: Context, prompts: ButtonPrompts)
 		1 -> Choice.RECONNECT
 		else -> if(endArmed) Choice.END_STREAM else {
 			endArmed = true
-			labels[2] = endAgain
+			items[2].label = endAgain
+			items[2].sub = endAgainSub
 			adapter.notifyDataSetChanged()
 			Choice.ARMED
 		}

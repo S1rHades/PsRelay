@@ -18,6 +18,12 @@ to the user explicitly rather than quietly shipping something different.
 - Button prompts always match the connected controller family.
 - Never sacrifice stream performance for UI: no work while streaming.
 
+## UX laws (the user's rule, 9 Dec 2026)
+Every menu, screen or feature, existing or new, must follow the 20 UX laws in
+`docs/ux-laws.md`. Before adding or changing one, go through that checklist,
+decide which laws apply to it, and apply them. Say in the PR which laws were
+checked and what each changed; when a law is knowingly broken, say why.
+
 ## Engineering rules
 - PSRelay's own engine (`engine/`, libchiaki + FFmpeg + libplacebo) streams.
   chiaki-ng only pairs consoles; it ships inside the release zip

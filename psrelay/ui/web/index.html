@@ -35,6 +35,8 @@
         <h1 id="hero-name">&nbsp;</h1>
         <div class="meta" id="hero-meta"></div>
         <div class="actions" id="hero-actions"></div>
+        <div class="hero-hint" id="hero-hint"></div>
+        <div class="hero-last" id="hero-last" hidden></div>
       </div>
     </section>
 
@@ -51,30 +53,30 @@
   </header>
   <div class="set-body">
     <nav class="set-nav" id="set-nav" data-nav-group>
-      <div class="set-cat" data-focus data-cat="streaming"><span class="set-ico">▶</span>Streaming</div>
-      <div class="set-cat" data-focus data-cat="network"><span class="set-ico">≋</span>Network & Recovery</div>
-      <div class="set-cat" data-focus data-cat="controls"><span class="set-ico">✚</span>Controls</div>
-      <div class="set-cat" data-focus data-cat="consoles"><span class="set-ico">▣</span>Consoles & Pairing</div>
-      <div class="set-cat" data-focus data-cat="appearance"><span class="set-ico">✦</span>Appearance</div>
-      <div class="set-cat" data-focus data-cat="system"><span class="set-ico">⚙</span>System</div>
+      <div class="set-cat" data-focus data-cat="streaming"><span class="set-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M10 9l4 2-4 2z" fill="currentColor"/><path d="M8 20h8"/></svg></span>Streaming</div>
+      <div class="set-cat" data-focus data-cat="network"><span class="set-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.5a9.5 9.5 0 0 1 13 0M8.8 16a4.8 4.8 0 0 1 6.4 0"/><circle cx="12" cy="19.3" r="1" fill="currentColor"/></svg></span>Network</div>
+      <div class="set-cat" data-focus data-cat="controls"><span class="set-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 8h10a4 4 0 0 1 4 4l.6 4.2a2 2 0 0 1-3.5 1.5L16 15H8l-2.1 2.7a2 2 0 0 1-3.5-1.5L3 12a4 4 0 0 1 4-4z"/><path d="M8 10.5v3M6.5 12h3"/><circle cx="16" cy="11" r=".7" fill="currentColor"/><circle cx="17.6" cy="12.8" r=".7" fill="currentColor"/></svg></span>Controller &amp; Sound</div>
+      <div class="set-cat" data-focus data-cat="consoles"><span class="set-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="3" width="6" height="18" rx="1.5"/><path d="M14 11h3.5a2.5 2.5 0 0 1 2.5 2.5V21h-6"/></svg></span>Consoles &amp; Pairing</div>
+      <div class="set-cat" data-focus data-cat="appearance"><span class="set-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg></span>Appearance</div>
+      <div class="set-cat" data-focus data-cat="system"><span class="set-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg></span>System</div>
     </nav>
     <div class="set-panels" data-scroll-col data-nav-group>
       <div class="set-panel" data-panel="streaming">
-        <h2>Streaming</h2><p class="lead">How your next stream looks and feels. Not sure what to pick? Start with <b>Recommended settings for this PC</b>.</p>
+        <h2>Streaming</h2><p class="lead">Pick a Quality and PSRelay handles the rest. Everything else is under <b>Picture tuning</b>.</p>
         <p class="applies">Changes save by themselves and apply to your next stream.</p>
         <div class="list" id="stream-list"></div>
       </div>
       <div class="set-panel" data-panel="network" hidden>
-        <h2>Network & Recovery</h2><p class="lead">The defaults suit most home networks. Change these only if you see stutter or drop-outs.</p>
+        <h2>Network</h2><p class="lead">The defaults suit most home networks. Change these only if you see stutter or drop-outs.</p>
         <p class="applies">Changes save by themselves and apply to your next stream.</p>
         <div class="list" id="net-list"></div>
       </div>
       <div class="set-panel" data-panel="controls" hidden>
-        <h2>Controls</h2><p class="lead">While streaming, hold <b>Options</b> for just over half a second to open the Control Center; a short press still reaches the game. Button mappings are applied inside PSRelay's engine, so they add no input delay.</p>
+        <h2>Controller &amp; Sound</h2><p class="lead">While streaming, hold <b>Options</b> for just over half a second to open the Control Center; a short press still reaches the game. Button mappings are applied inside PSRelay's engine, so they add no input delay.</p>
         <div class="list" id="ctrl-list"></div>
       </div>
       <div class="set-panel" data-panel="consoles" hidden>
-        <h2>Consoles & Pairing</h2><p class="lead">Your consoles and pairing a new one. Pairing on your network uses the built-in chiaki-ng; streaming is always PSRelay's own engine.</p>
+        <h2>Consoles &amp; Pairing</h2><p class="lead">Your consoles and pairing a new one. Pairing on your network uses the built-in chiaki-ng; streaming is always PSRelay's own engine.</p>
         <div class="list" id="cons-list"></div>
       </div>
       <div class="set-panel" data-panel="appearance" hidden>

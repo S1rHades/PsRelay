@@ -242,7 +242,7 @@ class AppConfig:
     cc_hints_shown: int = 0  # streams that showed the "hold Options for the Control Center" hint
     # Looking for consoles on the local network (discovery messages to the
     # devices on it) only with the user's permission: "ask" until they choose,
-    # then "yes" or "no" (Settings → Network & Recovery can change it).
+    # then "yes" or "no" (Settings → Consoles & Pairing can change it).
     lan_search: str = "ask"
 
     # ---- persistence -------------------------------------------------------
