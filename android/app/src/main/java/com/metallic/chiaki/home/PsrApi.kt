@@ -244,6 +244,9 @@ class PsrApi(private val home: HomeActivity)
 		"reconnect", "cancel_remap", "close_overlay" -> true
 		"psn_state" -> psnState()
 		"psn_sign_in" -> psnSignIn()
+		"psn_phone_start" -> phoneStart()
+		"psn_phone_state" -> synchronized(lock) { phone?.let { JSONObject().put("state", it.state) } ?: JSONObject().put("state", "stopped") }
+		"psn_phone_stop" -> { synchronized(lock) { phone?.stop(); phone = null }; true }
 		"psn_sign_out" -> { PsnStore.clear(ctx); psnState() }
 		"psn_consoles" -> psnConsoles()
 		"controller_info" -> JSONObject().put("connected", false)
@@ -352,6 +355,8 @@ class PsrApi(private val home: HomeActivity)
 			cfg.put("lan_search", data.optString("lan_search"))
 		if(data.opt("menu_sounds") is Boolean)
 			cfg.put("menu_sounds", data.optBoolean("menu_sounds"))
+		if(data.optString("on_start") in setOf("home", "connect"))
+			cfg.put("on_start", data.optString("on_start"))
 		cfg = merge(defaults, cfg)
 		save()
 		ok("config" to configForUi())
@@ -415,6 +420,18 @@ class PsrApi(private val home: HomeActivity)
 		if(acc != null)
 			o.put("online_id", acc.onlineId).put("account_id", acc.accountIdBase64).put("remote_ready", acc.remoteReady)
 		return o
+	}
+
+	// v1.89: sign in with a phone (psn/PhoneSignIn.kt), the TV's default way.
+	private var phone: com.metallic.chiaki.psn.PhoneSignIn? = null
+
+	private fun phoneStart(): JSONObject = synchronized(lock) {
+		phone?.stop()
+		phone = null
+		val p = try { com.metallic.chiaki.psn.PhoneSignIn(ctx) { err -> synchronized(lock) { phone = null }; psnSignInDone(err) } }
+			catch(e: Exception) { return@synchronized JSONObject().put("ok", false).put("error", e.message ?: "Couldn't start the phone sign-in.") }
+		phone = p
+		JSONObject().put("ok", true).put("url", p.url).put("qr", p.qrDataUrl)
 	}
 
 	private fun psnSignIn(): JSONObject

@@ -128,3 +128,29 @@ def test_menu_sounds_are_optional_and_off_by_default():
     assert 'classList.contains("streaming")' in nav.split("function click")[1].split("function centre")[0]
     kt = (ROOT / "android/app/src/main/java/com/metallic/chiaki/home/PsrApi.kt").read_text(encoding="utf-8")
     assert '"menu_sounds"' in kt
+
+
+def test_wake_and_connect_on_start_is_optional_with_a_countdown():
+    from psrelay.core.config import AppConfig
+    assert AppConfig().on_start == "home"
+    app = (WEB / "app.js").read_text(encoding="utf-8")
+    assert 'key: "on_start"' in app and '[["home", "Stay on Home"], ["connect", "Connect"]]' in app
+    auto = app.split("function autoConnect()")[1].split("\n  }\n")[0]
+    assert "left = 5" in auto and 'onBack: () => done(false)' in auto  # Circle stays on Home
+    assert "logs_consent" in auto and "available" in auto  # never before consent or over an update
+    assert "if (!S.connecting) askLanSearch(false)" in app
+    kt = (ROOT / "android/app/src/main/java/com/metallic/chiaki/home/PsrApi.kt").read_text(encoding="utf-8")
+    assert '"on_start"' in kt
+
+
+def test_tv_signs_in_with_a_phone_and_keeps_the_tv_page():
+    app = (WEB / "app.js").read_text(encoding="utf-8")
+    assert "api.psn_phone_start" in app and "Sign In on This TV Instead" in app
+    # every sign-in button goes through the one helper
+    assert app.count("await api.psn_sign_in()") == 0 and app.count("await signInPsn()") == 3
+    kt = (ROOT / "android/app/src/main/java/com/metallic/chiaki/psn/PhoneSignIn.kt").read_text(encoding="utf-8")
+    assert "isSiteLocalAddress" in kt and "SecureRandom" in kt and "15 * 60_000" in kt
+    assert "PsnAuth.accountFromCode(code, duid)" in kt and "PsnStore.save" in kt
+    api = (ROOT / "android/app/src/main/java/com/metallic/chiaki/home/PsrApi.kt").read_text(encoding="utf-8")
+    assert '"psn_phone_start"' in api and '"psn_phone_state"' in api and '"psn_phone_stop"' in api
+    assert "com.google.zxing:core" in (ROOT / "android/app/build.gradle").read_text(encoding="utf-8")

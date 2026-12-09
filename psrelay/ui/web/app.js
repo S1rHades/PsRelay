@@ -277,6 +277,7 @@
     { pc: true, group: "root", key: "chiaki_path", label: "Pairing helper (chiaki-ng)", help: "", kind: "text", when: () => !S.chiakiBundled },
     { group: "root", key: "accent", label: "Colour", help: "Highlights, buttons and the animated background's light.", kind: "swatch", options: Object.keys(THEME.ACCENTS).map((k) => [k, THEME.ACCENTS[k].name]) },
     { group: "root", key: "background", label: "Background", help: "", kind: "link" },
+    { group: "root", key: "on_start", label: "When PSRelay starts", help: "Connect: wakes the console you played last from rest mode and starts the stream, like pressing Connect yourself. You get 5 seconds to cancel with Circle.", kind: "seg", options: [["home", "Stay on Home"], ["connect", "Connect"]] },
     { group: "root", key: "menu_sounds", label: "Menu sounds", help: "A soft click when you move or choose in menus. Never during a stream.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
     { pc: true, group: "root", key: "fullscreen", label: "Full screen", help: "Fill the whole screen with PSRelay, like a console. F11 switches it on a keyboard. Streams are always full screen.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
     { pc: true, group: "action", key: "diagnostics", label: "Diagnostics report", help: "Everything needed to look into a problem, in one text file: versions, your PC and network, settings, recent streams and the logs. Keys, tokens and account IDs are removed. Saved to your Desktop and copied, ready to share.", kind: "link" },
@@ -291,7 +292,7 @@
     if (row.key === "preset") return presetOf();
     if (row.key === "accent") return S.cfg.accent || "blue";
     if (row.key === "background") return S.cfg.background || "animated";
-    if (row.group === "root") return S.cfg[row.key] ?? (row.kind === "seg" && typeof row.options[0][0] === "boolean" ? false : S.cfg[row.key]);
+    if (row.group === "root") return S.cfg[row.key] ?? (row.kind === "seg" ? row.options[0][0] : undefined);
     return S.cfg.stream[row.key];
   }
   function setVal(row, v) {
@@ -417,7 +418,7 @@
   NAV.soundsOn = () => !!(S.cfg && S.cfg.menu_sounds);
   const LOOK_ROWS = pick(["accent", "background", "menu_sounds"]);
   const SYS_ROWS = pick(["diagnostics", "software_update", "update_access", "reset"]);
-  const ENG_ROWS = pick(["lan_search", "chiaki_path"]);
+  const ENG_ROWS = pick(["on_start", "lan_search", "chiaki_path"]);
   const LISTS = { ctrl: ["#ctrl-list", CTRL_ROWS], st: ["#stream-list", STREAM_ROWS], net: ["#net-list", NET_ROWS], sys: ["#sys-list", SYS_ROWS], look: ["#look-list", LOOK_ROWS], eng: ["#eng-list", ENG_ROWS] };
   function rerender(prefix) {
     if (prefix === "adv") { ["net", "sys"].forEach(rerender); renderConsolesPanel(); return; }
@@ -509,11 +510,17 @@
       return `<div class="row" data-focus id="cp-${i}"><div><div class="label">${esc(c.name)}</div><div class="help">${c.host ? `${esc(c.host)} · paired as “${esc(c.nickname)}”` : "Added from your PSN account · connects through PSN"}</div></div><div class="value">${pill}<span class="chev" style="opacity:.8">›</span></div></div>`;
     }).join("") +
       `<div class="row" data-focus id="cp-pair"><div><div class="label">Pair a new console</div><div class="help">Find your PS5, link it with the code it shows, done.</div></div><div class="value"><span class="chev" style="opacity:.8">›</span></div></div>` +
-      `<div class="section-title" style="margin-top:26px">Home network</div><div class="list" id="eng-list"></div>`;
+      `<div class="section-title" style="margin-top:26px">Start-up and home network</div><div class="list" id="eng-list"></div>`;
     cons.forEach((_, i) => $(`#cp-${i}`, box).addEventListener("confirm", () => openOptions(i)));
     $("#cp-pair", box).addEventListener("confirm", openAdd);
     $("#cp-psn", box).addEventListener("confirm", openPSN);
     rerender("eng");
+    // Redrawn under the focus (e.g. a sign-in finishing): keep it on the same row.
+    const L = NAV.top();
+    if (L && L.root === $("#settings") && L.focused && !document.body.contains(L.focused) && L.focused.id) {
+      const again = document.getElementById(L.focused.id);
+      if (again) NAV.setFocus(again, { instant: true, silent: true });
+    }
   }
 
   function openSettings(cat) {
@@ -606,6 +613,27 @@
       $("#lan-yes", m).addEventListener("confirm", () => done(true));
       $("#lan-no", m).addEventListener("confirm", () => done(false));
       openModal(m, { prompts: [["cross", "Select"], ["circle", "Not Now"]], onBack: () => done(false) });
+    });
+  }
+
+  // v1.89: "When PSRelay starts: Connect" (Asobi's wake-and-connect on start).
+  // A 5-second countdown first, so Circle can stop it (feedback loop, user
+  // control); skipped when an update is waiting or there's nothing to connect to.
+  function autoConnect() {
+    const c = S.cfg.consoles[S.focusIndex];
+    if (!c || S.connecting || !S.cfg.logs_consent || ["available", "downloading", "installing", "restarting"].includes(S.update && S.update.status)) return Promise.resolve();
+    const m = $("#modal-autostart");
+    return new Promise((resolve) => {
+      let left = 5, timer = null;
+      const done = (go) => { clearInterval(timer); closeModal(m); resolve(); if (go) connect(S.focusIndex); };
+      m.innerHTML = `<div class="as-ring"><span id="as-left">${left}</span></div>
+        <h2>Connecting to ${esc(c.name)}</h2>
+        <p>PSRelay wakes it from rest mode if it's asleep. You can turn this off in Settings → Consoles &amp; Pairing.</p>
+        <div class="actions"><span class="btn primary" data-focus id="as-go">Connect Now</span><span class="btn" data-focus id="as-stay">Stay on Home</span></div>`;
+      $("#as-go", m).addEventListener("confirm", () => done(true));
+      $("#as-stay", m).addEventListener("confirm", () => done(false));
+      openModal(m, { prompts: [["cross", "Select"], ["circle", "Stay on Home"]], onBack: () => done(false) });
+      timer = setInterval(() => { left -= 1; const el = $("#as-left", m); if (el) el.textContent = left; if (left <= 0) done(true); }, 1000);
     });
   }
 
@@ -750,6 +778,52 @@
   }
 
   // ------------------------------------------------------ PSN account
+  // v1.89: on the TV, sign in with a phone (like Sony's TV app): a QR code for
+  // a page the TV serves on the home network. The TV keyboard page stays as the
+  // other way. Windows opens Sony's page in a window, as before.
+  const PHONE = { timer: null };
+  async function signInPsn() {
+    if (!api.psn_phone_start) return api.psn_sign_in();
+    const r = await api.psn_phone_start();
+    if (!r.ok) return api.psn_sign_in(); // not on a home network: the TV page
+    S.psn = { ...S.psn, busy: true };
+    openPhoneSignIn(r);
+    return { ok: true, phone: true };
+  }
+  function phoneStep(state) { return { waiting: 0, opened: 1, exchanging: 2, done: 3 }[state] ?? 0; }
+  function openPhoneSignIn(r) {
+    const m = $("#modal-phone");
+    const steps = ["Scan the code with your phone's camera", "Sign in on Sony's page", "Copy the address Sony ends on, and paste it in"];
+    const paint = (state) => {
+      const at = phoneStep(state);
+      $("#ph-steps", m).innerHTML = steps.map((s, i) => `<li class="${i < at ? "done" : i === at ? "now" : ""}"><span class="n">${i < at ? "✓" : i + 1}</span>${s}</li>`).join("");
+      $("#ph-state", m).textContent = state === "exchanging" ? "Signing in…" : state === "opened" ? "Your phone opened the page." : "";
+    };
+    const stop = (andTv) => {
+      clearInterval(PHONE.timer); PHONE.timer = null;
+      if (m.classList.contains("show")) closeModal(m);
+      api.psn_phone_stop();
+      if (andTv) api.psn_sign_in().then((x) => { if (!x.ok) { S.psn = { ...S.psn, busy: false }; toast(x.error, "warn"); } });
+      else S.psn = { ...S.psn, busy: false };
+      if ($("#pair").classList.contains("show")) renderPair();
+    };
+    m.innerHTML = `<div class="launch-body ph-grid"><div class="ph-qr"><img alt="QR code" src="${esc(r.qr)}"><div class="ph-url">${esc(r.url)}</div></div>
+      <div><div class="launch-kicker">PlayStation Network</div><h2>Sign in with your phone</h2>
+      <ol class="steps" id="ph-steps"></ol><p class="ph-state" id="ph-state"></p>
+      <p style="font-size:14px;color:var(--text-3)">Your phone must be on the same Wi-Fi as this TV. Your password goes only to Sony. PSRelay carries on by itself once you paste the address.</p>
+      <div class="actions"><span class="btn" data-focus id="ph-tv">Sign In on This TV Instead</span><span class="btn" data-focus id="ph-cancel">Cancel</span></div></div></div>`;
+    paint("waiting");
+    $("#ph-tv", m).addEventListener("confirm", () => stop(true));
+    $("#ph-cancel", m).addEventListener("confirm", () => stop(false));
+    openModal(m, { prompts: [["cross", "Select"], ["circle", "Cancel"]], onBack: () => stop(false), initial: "#ph-cancel" });
+    clearInterval(PHONE.timer);
+    PHONE.timer = setInterval(async () => {
+      let st; try { st = await api.psn_phone_state(); } catch { return; }
+      if (st.state === "done" || st.state === "stopped") { clearInterval(PHONE.timer); PHONE.timer = null; if (m.classList.contains("show")) closeModal(m); return; }
+      paint(st.state);
+    }, 1000);
+  }
+
   function openPSN() {
     const m = $("#modal-options");
     const P0 = S.psn;
@@ -765,15 +839,16 @@
     } else {
       m.innerHTML = `<h2>${P0.signed_in ? "Sign in once more" : "Sign in to PlayStation Network"}</h2>
         ${P0.signed_in ? `<p>To play through PSN, away from home, PSN needs a sign-in tied to ${here()}. Your earlier sign-in doesn't have that. This is needed once.</p>` : ""}
-        <p>Sony's sign-in page opens ${S.platform === "androidtv" ? "full screen" : "in a new window"}. Type your email and password there. They go only to Sony, never to PSRelay. You only need to do this once.</p>
-        <p style="font-size:14px;color:var(--text-3)">${S.platform === "androidtv" ? "The sign-in page uses the TV's on-screen keyboard. Everything after it works with the controller again." : "The sign-in page needs a keyboard (or Windows' on-screen keyboard). Everything after it works with the controller again."}</p>
+        <p>${S.platform === "androidtv" ? "You sign in on your phone: scan a code, sign in on Sony's page, and paste the address it ends on." : "Sony's sign-in page opens in a new window. Type your email and password there."} Your password goes only to Sony, never to PSRelay. You only need to do this once.</p>
+        <p style="font-size:14px;color:var(--text-3)">${S.platform === "androidtv" ? "No phone to hand? You can sign in on the TV instead, with its on-screen keyboard." : "The sign-in page needs a keyboard (or Windows' on-screen keyboard). Everything after it works with the controller again."}</p>
         <div class="ferror" id="ps-err"></div>
         <div class="actions"><span class="btn primary" data-focus id="ps-in">Open Sign-In</span><span class="btn" data-focus id="ps-close">Not Now</span></div>`;
       $("#ps-in", m).addEventListener("confirm", async () => {
-        const r = await api.psn_sign_in();
-        if (!r.ok) { $("#ps-err", m).textContent = r.error; return; }
-        S.psn = { ...S.psn, busy: true }; closeModal(m); renderConsolesPanel();
-        toast("Sign in on Sony's page. PSRelay finishes by itself.", "info", 6000);
+        closeModal(m);
+        const r = await signInPsn();
+        if (!r.ok) { toast(r.error, "warn"); return; }
+        S.psn = { ...S.psn, busy: true }; renderConsolesPanel();
+        if (!r.phone) toast("Sign in on Sony's page. PSRelay finishes by itself.", "info", 6000);
       });
     }
     $("#ps-close", m).addEventListener("confirm", () => closeModal(m));
@@ -927,7 +1002,7 @@
       $("#ap-cancel", m).addEventListener("confirm", () => closeModal(m));
       openModal(m, { prompts: [["cross", "Select"], ["circle", "Back"]], onBack: () => closeModal(m) });
     }));
-    on("#pn-sign", async () => { if (S.psn.busy) return; const r = await api.psn_sign_in(); if (!r.ok) return toast(r.error, "warn"); S.psn = { ...S.psn, busy: true }; renderPair(); });
+    on("#pn-sign", async () => { if (S.psn.busy) return; const r = await signInPsn(); if (!r.ok) return toast(r.error, "warn"); S.psn = { ...S.psn, busy: true }; renderPair(); });
     on("#pn-skip", () => { P.codePath = true; go("find"); scan(); });
     on("#pf-scan", () => { if (!P.scanning) scan(); });
     (P.account || []).forEach((c, i) => on(`#pa-${i}`, () => c.remote_play
@@ -952,7 +1027,7 @@
     on("#pp-cancel", () => { clearInterval(P.watch); P.failed = false; go("link"); });
     on("#pf-again", () => { P.failed = false; go("link"); });
     on("#pf-window", () => startPairing(true));
-    on("#pl-psn", async () => { const r = await api.psn_sign_in(); if (!r.ok) return toast(r.error, "warn"); S.psn = { ...S.psn, busy: true }; renderPair(); toast("Sign in on Sony's page. PSRelay carries on by itself.", "info", 6000); });
+    on("#pl-psn", async () => { const r = await signInPsn(); if (!r.ok) return toast(r.error, "warn"); S.psn = { ...S.psn, busy: true }; renderPair(); if (!r.phone) toast("Sign in on Sony's page. PSRelay carries on by itself.", "info", 6000); });
     const copy = async (t, what) => { try { await navigator.clipboard.writeText(t); toast(`${what} copied`); } catch { toast("Couldn't copy", "warn"); } };
     on("#pp-code", () => copy(P.pin, "Code"));
     on("#pp-acct", () => copy(S.psn.account_id, "Account ID"));
@@ -1400,6 +1475,8 @@
         else { S.psn = { ...S.psn, busy: false }; if (e.status === "error") toast(e.error, "warn", 7000); }
         if ($("#settings").classList.contains("show")) renderConsolesPanel();
         if ($("#pair").classList.contains("show")) renderPair();
+        // Closed after the redraw, so focus comes back to the redrawn row (by id).
+        if (e.status === "signed_in" && $("#modal-phone").classList.contains("show")) { clearInterval(PHONE.timer); PHONE.timer = null; closeModal($("#modal-phone")); }
         break;
       case "update": {
         const { type, ...u } = e;
@@ -1494,8 +1571,9 @@
       if (!S.cfg.consoles.length) openAdd();
     }
     pollTelemetry();
+    if (S.cfg.on_start === "connect") await autoConnect();
     // Consoles added on the home network: ask (once) before looking for them.
-    if (S.cfg.lan_search === "ask" && S.cfg.consoles.some((c) => c.host)) setTimeout(() => askLanSearch(false), 600);
+    if (S.cfg.lan_search === "ask" && S.cfg.consoles.some((c) => c.host)) setTimeout(() => { if (!S.connecting) askLanSearch(false); }, 600);
     setTimeout(pollDiscovery, 300);
   });
 })();

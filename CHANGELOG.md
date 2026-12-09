@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.89
+
+**Sign in on the TV with your phone, and connect when PSRelay starts**
+The last part of the UX plan (phase 4). Checked against `docs/ux-laws.md`: Postel, Tesler, Fitts, goal-gradient, Doherty, feedback loops and Jakob.
+- **Android TV: sign in to PSN with your phone.** Sign-in now shows a QR code, like Sony's own TV app. Scan it, tap Sign In with PlayStation on the page that opens, sign in on Sony's page (passkeys and saved passwords work there), then copy the address Sony ends on and paste it back into the same page. The TV finishes by itself and the steps tick off on screen. Sony sends the sign-in only to its own page, so this paste is the one step Sony's app doesn't have. The page exists only on your home network, at a random address, while the sign-in screen is open (15 minutes at most); nothing goes through any other server. Pasting just the code works too. **Sign In on This TV Instead** opens the old page with the TV keyboard. Not yet tried on a TV.
+- **When PSRelay starts: Connect** (Settings → Consoles & Pairing, off by default), like Asobi's wake-and-connect on start. PSRelay counts down 5 seconds ("Connecting to Living Room PS5"), then connects to the console you played last and wakes it from rest mode on your home network, the same as pressing Connect. Circle or **Stay on Home** stops it. It never starts before the first-launch pages or while an update is waiting. Whether a PS5 in rest mode wakes through PSN (away from home) isn't tested yet.
+- Settings keeps the focus on the PlayStation account row when a sign-in finishes.
+
 ## v1.88
 
 **Menus checked against 20 UX laws (Windows and Android TV)**
