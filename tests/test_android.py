@@ -285,7 +285,7 @@ def test_fsr_is_the_windows_shader_code():
 def test_fsr_output_size_rules():
     # FsrRenderer.outputSize, mirrored: the TV's height, capped by Upscale to, never below the stream.
     r = read(KT / "stream" / "FsrRenderer.kt")
-    assert 'when(upscaleTo) { "1440" -> 1440; "2160" -> 2160; else -> screenLines }' in r
+    assert 'when(upscaleTo) { "1440", "2160" -> 1440; else -> screenLines }' in r
     assert "minOf(screenLines, cap).coerceAtLeast(videoH)" in r
 
 

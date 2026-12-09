@@ -73,11 +73,11 @@ def test_1440p_and_4k_ask_the_ps5_for_1080p_and_upscale():
     # 2K/4K are built on this PC, like PXPlay. A chosen Upscale to is kept.
     from psrelay.core.config import StreamSettings
     from psrelay.core import engine
-    for res in (1440, 2160):
+    for res in (1440, 2160):  # 4K upscaling was removed in v1.91: 2K
         d = engine._stream_lines(StreamSettings(resolution=res).normalised())
-        assert (d["width"], d["height"], d["upscale_to"]) == (1920, 1080, res)
-    d = engine._stream_lines(StreamSettings(resolution=1440, upscale_to="2160").normalised())
-    assert (d["height"], d["upscale_to"]) == (1080, 2160)
+        assert (d["width"], d["height"], d["upscale_to"]) == (1920, 1080, 1440)
+    d = engine._stream_lines(StreamSettings(resolution=720, upscale_to="1440").normalised())
+    assert (d["height"], d["upscale_to"]) == (720, 1440)
 
 
 def test_picture_fit_colour_and_fsr_noise_filter_reach_the_engine():
@@ -102,7 +102,7 @@ def test_hdr_output_reaches_the_engine_auto_by_default():
 def test_upscale_to_2k_and_4k_reaches_the_engine_and_the_ps5_still_sends_1080p():
     from psrelay.core.config import StreamSettings
     from psrelay.core import engine
-    for choice, h in (("screen", 0), ("1440", 1440), ("2160", 2160)):
+    for choice, h in (("screen", 0), ("1440", 1440), ("2160", 1440)):  # v1.91: a saved 4K is 2K
         d = engine._stream_lines(StreamSettings(upscale_to=choice).normalised())
         assert d["upscale_to"] == h and d["height"] == 1080   # the PS5 is still asked for 1080p
     assert StreamSettings(upscale_to="8k").normalised().upscale_to == "screen"

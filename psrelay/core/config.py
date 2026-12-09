@@ -22,7 +22,7 @@ RESOLUTIONS = (720, 1080)  # what the PS5 is asked for: a PS5 streams at most 10
 # 2K/4K, which is what PXPlay's 2K/4K is. The PS5 refuses more than 1080p at
 # home and through PSN ("Nagare did not init! AvCap failed to initialize video:
 # [InitResult:-6]", 9 Dec), so asking only cost a failed connect.
-ASK_TO_UPSCALE = {1440: "1440", 2160: "2160"}
+ASK_TO_UPSCALE = {1440: "1440", 2160: "1440"}  # 4K upscaling was removed in v1.91 (user's choice): 2K
 FPS_OPTIONS = (30, 60)
 CODECS = ("h264", "h265", "h265_hdr")
 # chiaki-ng's Windows decoders (gui/src/qmlsettings.cpp). "auto" lets it pick
@@ -51,7 +51,7 @@ RECOVERY_MODES = ("off", "smart", "strong")
 
 
 UPSCALE_MODES = ("off", "sharp", "enhanced", "fsr")
-UPSCALE_TO = ("screen", "1440", "2160")  # the 1080p stream drawn at the screen's size, 2K or 4K
+UPSCALE_TO = ("screen", "1440")  # the 1080p stream drawn at the screen's size or 2K (4K removed in v1.91: a saved 4K becomes 2K)
 FSR_SHARPNESS = (0.0, 0.2, 0.5, 1.0, 1.5, 2.0)  # stops, strongest first
 
 
@@ -72,7 +72,7 @@ class StreamSettings:
     upscale: str = "fsr"  # v1.69 default: RCAS sharpens even at 1:1 (PXPlay's crisper look). "off" (bilinear), "sharp" (EWA Lanczos sharp), "enhanced" (+ debanding), "fsr" (sharp + FSR 1.0 RCAS)
     fsr_sharpness: float = 0.2  # FSR 1.0 RCAS in AMD's stops: 0 strongest ... 2 light (AMD's default 0.2)
     fsr_denoise: bool = True  # FSR's noise filter (off: sharper, compression noise sharpened too)
-    upscale_to: str = "screen"  # "screen", "1440" or "2160": build the picture at 2K/4K (FSR), like PXPlay
+    upscale_to: str = "screen"  # "screen" or "1440": build the picture at 2K (FSR), like PXPlay
     fit: str = "fit"  # picture fit: "fit" (keep 16:9, bars if needed) or "stretch" (fill the screen)
     color: str = "accurate"  # "accurate" (as the PS5 sends it) or "vivid" (a bit more saturation and contrast)
     hdr: str = "auto"  # HEVC HDR on a screen with Windows HDR on: "auto" sends HDR10 to it, "off" tone maps to SDR
@@ -120,7 +120,8 @@ class StreamSettings:
         s.fsr_sharpness = min(FSR_SHARPNESS, key=lambda x: abs(x - v))
         s.fsr_denoise = bool(self.fsr_denoise)
         s.fit = self.fit if self.fit in ("fit", "stretch") else "fit"
-        s.upscale_to = str(self.upscale_to) if str(self.upscale_to) in UPSCALE_TO else "screen"
+        up = "1440" if str(self.upscale_to) == "2160" else str(self.upscale_to)  # v1.91: 4K became 2K
+        s.upscale_to = up if up in UPSCALE_TO else "screen"
         if self.resolution in ASK_TO_UPSCALE and s.upscale_to == "screen":
             s.upscale_to = ASK_TO_UPSCALE[self.resolution]  # 1440p/4K asked: 1080p upscaled, like PXPlay
         s.color = self.color if self.color in ("accurate", "vivid") else "accurate"

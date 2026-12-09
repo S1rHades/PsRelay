@@ -1040,7 +1040,7 @@ class Shell:
                 # 2K/4K in the Control Center: 1080p from the PS5, upscaled on
                 # this PC (a PS5 streams at most 1080p).
                 if h > 1080:
-                    st.resolution, st.upscale_to = 1080, str(h)
+                    st.resolution, st.upscale_to = 1080, "1440"  # 2K (4K was removed in v1.91)
                 else:
                     st.resolution, st.upscale_to = h, "screen"
             elif key == "overlay" and vals[0] in OVERLAY_MODES:

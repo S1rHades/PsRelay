@@ -47,7 +47,7 @@ class FsrRenderer(private val videoW: Int, private val videoH: Int, sharpnessSto
 		fun outputSize(videoW: Int, videoH: Int, screenW: Int, screenH: Int, upscaleTo: String): Pair<Int, Int>
 		{
 			val screenLines = minOf(screenW, screenH).let { if(it <= 0) videoH else it } // a landscape TV's height
-			val cap = when(upscaleTo) { "1440" -> 1440; "2160" -> 2160; else -> screenLines }
+			val cap = when(upscaleTo) { "1440", "2160" -> 1440; else -> screenLines } /* v1.91: 4K removed, a saved 4K is 2K */
 			val outH = minOf(screenLines, cap).coerceAtLeast(videoH)
 			val outW = (outH.toLong() * videoW / videoH).toInt()
 			return Pair(outW, outH)

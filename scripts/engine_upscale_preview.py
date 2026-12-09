@@ -49,7 +49,7 @@ def main():
         return chroma(engine, video)
     if len(sys.argv) > 3 and sys.argv[3] == "--stretch":
         return stretch(engine, video)
-    for name, extra in (("screen", []), ("2k", ["--upscale-to", "1440"]), ("4k", ["--upscale-to", "2160"])):
+    for name, extra in (("screen", []), ("2k", ["--upscale-to", "1440"])):
         (w, h, px), err = draw(engine, video, f"up-{name}.ppm", extra)
         built = [l for l in err.splitlines() if "picture built at" in l or "upscale to" in l]
         print(f"{name}: {w}x{h} {built[:1]}")

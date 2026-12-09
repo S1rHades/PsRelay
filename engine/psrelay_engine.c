@@ -228,7 +228,7 @@ static void read_stdin_config(void)
 		else if(!strcmp(k, "fsr_sharpness")) { cfg.fsr_sharpness = (float)atof(v); if(cfg.fsr_sharpness < 0) cfg.fsr_sharpness = 0; if(cfg.fsr_sharpness > 2) cfg.fsr_sharpness = 2; }
 		else if(!strcmp(k, "fsr_denoise")) cfg.fsr_denoise = atoi(v) != 0;
 		else if(!strcmp(k, "fit")) cfg.stretch = !strcmp(v, "stretch");
-		else if(!strcmp(k, "upscale_to")) cfg.upscale_to = atoi(v) == 2160 ? 2160 : atoi(v) == 1440 ? 1440 : 0;
+		else if(!strcmp(k, "upscale_to")) cfg.upscale_to = atoi(v) >= 1440 ? 1440 : 0; // v1.91: 4K removed, 2K at most
 		else if(!strcmp(k, "color")) cfg.vivid = !strcmp(v, "vivid");
 		else if(!strcmp(k, "hdr")) cfg.hdr_output = strcmp(v, "off") != 0;
 		else if(!strcmp(k, "cc_hint")) cfg.cc_hint = atoi(v) != 0;
@@ -2185,7 +2185,7 @@ static void cc_init(void)
 	cc.bitrate = cfg.bitrate_kbps / 1000;
 	// The picture shown: "Upscale to" when set (1080p from the PS5, built at 2K/4K here).
 	int pic_h = cfg.upscale_to > cfg.height ? cfg.upscale_to : cfg.height;
-	cc.picture = (pic_h >= 2160 ? 6 : pic_h >= 1440 ? 4 : pic_h >= 1080 ? 2 : 0) + (cfg.fps >= 60 ? 1 : 0);
+	cc.picture = (pic_h >= 1440 ? 4 : pic_h >= 1080 ? 2 : 0) + (cfg.fps >= 60 ? 1 : 0);
 	cc.stats = cfg.overlay;
 	cc.wifi = cfg.cc_wifi;
 	cc.recovery = cfg.recovery;
@@ -5961,7 +5961,7 @@ int main(int argc, char **argv)
 		else if(!strcmp(a, "--fit") && v) { cfg.stretch = !strcmp(v, "stretch"); i++; }
 		else if(!strcmp(a, "--stretch-scaler") && v) { cfg.stretch_scaler = !strcmp(v, "lanczos") ? 1 : !strcmp(v, "ewa") ? 2 : !strcmp(v, "spline") ? 3 : 0; i++; }
 		else if(!strcmp(a, "--chroma-scaler") && v) { cfg.chroma_scaler = !strcmp(v, "bilinear") ? 0 : !strcmp(v, "ewa") ? 1 : !strcmp(v, "spline") ? 2 : -1; i++; }
-		else if(!strcmp(a, "--upscale-to") && v) { cfg.upscale_to = atoi(v) == 2160 ? 2160 : atoi(v) == 1440 ? 1440 : 0; i++; }
+		else if(!strcmp(a, "--upscale-to") && v) { cfg.upscale_to = atoi(v) >= 1440 ? 1440 : 0; i++; }
 		else if(!strcmp(a, "--upscale") && v) { cfg.upscale = !strcmp(v, "off") ? 0 : !strcmp(v, "enhanced") ? 2 : !strcmp(v, "fsr") ? 3 : 1; i++; }
 		else if(!strcmp(a, "--pacing") && v) { cfg.pacing_adaptive = strcmp(v, "low_latency") != 0; i++; }
 		else if(!strcmp(a, "--test-window") && v) { sscanf(v, "%dx%d", &test_w, &test_h); i++; }

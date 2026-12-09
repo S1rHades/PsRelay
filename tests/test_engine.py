@@ -401,7 +401,7 @@ def test_1440p_asked_streams_1080p_upscaled_to_2k_like_pxplay(monkeypatch):
     # PXPlay's 2K is 1080p upscaled. A remembered v1.90 refusal changes nothing.
     from psrelay.core import runner, engine
     from psrelay.core.config import AppConfig, Console
-    for res, up in ((1440, "1440"), (2160, "2160")):
+    for res, up in ((1440, "1440"), (2160, "1440")):  # v1.91: 4K upscaling removed
         cfg = AppConfig()
         monkeypatch.setattr(cfg, "save", lambda *a: None)
         cfg.stream.resolution = res
@@ -413,6 +413,6 @@ def test_1440p_asked_streams_1080p_upscaled_to_2k_like_pxplay(monkeypatch):
             st = s._stream()
             assert (st.resolution, st.upscale_to) == (1080, up)
             d = engine._stream_lines(st)
-            assert (d["width"], d["height"], d["upscale_to"]) == (1920, 1080, res)
+            assert (d["width"], d["height"], d["upscale_to"]) == (1920, 1080, 1440)
         assert not any(e.get("type") == "notice" for e in events)  # no "doesn't stream 1440p" note
 

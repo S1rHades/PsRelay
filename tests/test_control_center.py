@@ -151,7 +151,7 @@ def test_values_stay_in_range(harness):
     s = keys(harness, "up right cross " + "right " * 10)
     assert s[-1]["fsr"] == "0"  # strongest
     s = keys(harness, "up right right right cross " + "right " * 6)
-    assert s[-1]["picture"] == "7"  # 4K 60, the last option
+    assert s[-1]["picture"] == "5"  # 2K 60, the last option (v1.91: 4K removed)
 
 
 def click(h, w, ht, x, y):

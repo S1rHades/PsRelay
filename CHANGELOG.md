@@ -4,12 +4,13 @@
 
 **2K the way PXPlay does it: 1080p from the PS5, upscaled on your PC**
 On 9 Dec the PS5 refused a 1440p stream ("Nagare did not init! AvCap failed to initialize video: [InitResult:-6]") and the fall back to 1080p cost 38 s. A PS5 streams at most 1080p over Remote Play: another chiaki-based client gets the same refusal for 1440p and 4K, and chiaki-ng has no setting above 1080p. PXPlay's 2K and 4K are its "Super Resolution" upscaling of the PS5's 1080p, not a 1440p stream.
-- **Stream resolution 1440p or 4K now means 1080p from the PS5, upscaled to 2K or 4K** with FSR on this PC, the same as the Control Center's "2K upscaled". A saved 1440p or 4K setting switches by itself (an Upscale to you picked stays). No refused connect, no 38 s wait, no note.
-- Stream resolution offers 720p and 1080p; 2K and 4K are under **Upscale to**.
+- **Stream resolution 1440p now means 1080p from the PS5, upscaled to 2K** with FSR on this PC, the same as the Control Center's "2K upscaled". A saved 1440p setting switches by itself. No refused connect, no 38 s wait, no note.
+- Stream resolution offers 720p and 1080p; 2K is under **Upscale to**.
+- **4K is gone** (your choice), from Settings and the Control Center on Windows and from the TV's Upscale to. A saved 4K (asked of the PS5 or upscaled) becomes 2K.
 - The v1.90 memory of a refused resolution is no longer used: the PS5 is never asked for more than 1080p.
 - On a screen smaller than 2K (such as a 1920×1200 laptop), Upscale to 2K builds the picture at the screen's size, the most it can show (as before).
 
-Checked against `docs/ux-laws.md`: Tesler (PSRelay absorbs the PS5's limit instead of the user), Postel (old 1440p/4K settings are accepted and converted), Hick (two fewer choices that could only fail), Jakob (2K/4K mean what they mean in PXPlay), Doherty (no 38 s failed connect).
+Checked against `docs/ux-laws.md`: Tesler (PSRelay absorbs the PS5's limit instead of the user), Postel (old 1440p/4K settings are accepted and converted), Hick (fewer choices: two that could only fail, and 4K), Jakob (2K/4K mean what they mean in PXPlay), Doherty (no 38 s failed connect).
 
 **Not tried on real hardware.**
 
