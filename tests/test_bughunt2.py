@@ -86,7 +86,7 @@ def test_engine_sends_the_pad_when_the_control_center_opens_or_closes():
 
 
 def test_pacing_follows_the_frames_schedule_not_the_last_present():
-    loop = ENGINE[ENGINE.index("// Adaptive pacing: show frames on a steady rhythm."):ENGINE.index("bool shown = present(fr.frame);") + 200]
+    loop = ENGINE[ENGINE.index("// Adaptive pacing: show frames on a steady rhythm."):ENGINE.index("bool shown = present_ex(") + 320]
     assert "double target = last_due + frame_ms;" in loop and "last_present + frame_ms" not in loop
     assert "last_due = due;" in loop
 
@@ -97,7 +97,7 @@ def test_jitter_is_measured_on_network_arrival():
 
 
 def test_control_center_blur_never_steps_the_upscaler_down():
-    s = ENGINE[ENGINE.index("bool shown = present(fr.frame);"):ENGINE.index("else if(draw_ms <= frame_ms * 0.8)")]
+    s = ENGINE[ENGINE.index("bool shown = present_ex("):ENGINE.index("else if(draw_ms <= frame_ms * 0.8)")]
     assert "if(nav_mode)\n\t\t\tslow_draws = 0;" in s and "!nav_mode && last_gpu_ms >= 0" in s
 
 

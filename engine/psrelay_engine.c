@@ -71,6 +71,7 @@
 #include <chiaki/time.h>
 #include "dualsense.h"
 #include "mic.h"
+#include "framegen.h"
 
 // Set in PSRelay's libchiaki patches (scripts/patch_libchiaki.py).
 extern int psrelay_launch_rtt_ms;
@@ -112,6 +113,7 @@ typedef struct {
 	// lights while a button is held, button-to-picture timing (latency.h) and
 	// a per-frame CSV in PSRelay's logs folder (latency_csv, set by PSRelay).
 	bool latency_test;
+	bool frame_gen;       // v1.94: an in-between picture between the PS5's frames (framegen.h), off by default
 	char latency_csv[520];
 	// DualSense features: with a DualSense connected when the stream
 	// starts, the PS5 is told the controller is one, and sends haptics,
@@ -151,6 +153,7 @@ typedef struct {
 	int test_dump_w, test_dump_h; // test only (--test-dump-size): draw the dump at this size, fitted as a stream window is (else the frame's own size, 1:1)
 	const char *test_cc; // open the Control Center and save what it drew (PPM)
 	bool test_blur;      // --test-dump saves the Control Center's frosted background instead
+	int test_display_hz; // --test-display-hz N: the screen's refresh rate as N Hz (frame generation tests)
 	int test_dump_hdr;   // --test-dump-hdr N: draw the dump as HDR10 (PQ) for a screen of N nits, as an HDR swapchain would get it
 } Config;
 
@@ -244,6 +247,7 @@ static void read_stdin_config(void)
 		else if(!strcmp(k, "menu_hold_ms")) cfg.menu_hold_ms = atoi(v);
 		else if(!strcmp(k, "overlay")) cfg.overlay = atoi(v);
 		else if(!strcmp(k, "latency_test")) cfg.latency_test = atoi(v) != 0;
+		else if(!strcmp(k, "frame_gen")) cfg.frame_gen = !strcmp(v, "linear");
 		else if(!strcmp(k, "latency_csv")) snprintf(cfg.latency_csv, sizeof(cfg.latency_csv), "%s", v);
 		else if(!strcmp(k, "cc_console")) snprintf(cfg.cc_console, sizeof(cfg.cc_console), "%s", v);
 		else if(!strcmp(k, "cc_route")) snprintf(cfg.cc_route, sizeof(cfg.cc_route), "%s", v);
@@ -1676,7 +1680,70 @@ static void hdr_target(struct pl_frame *target, bool stream_hdr)
 static bool render_blurred(const struct pl_frame *img, struct pl_frame *target);
 static bool render_picture(const struct pl_frame *img, struct pl_frame *target);
 
+// Frame generation (v1.94, framegen.h): while .on, render_picture() draws a
+// blend of .prev and the picture it's given, through libplacebo's frame
+// mixer, with the same upscaling and sharpening as a single frame. Each
+// frame is upscaled once and kept by its signature, so the in-between costs
+// a blend and the new frame after it comes from that cache.
+static struct {
+	bool on;
+	const struct pl_frame *prev;
+	uint64_t prev_sig, cur_sig;
+	float t; // FG_MID for the in-between, 1 for the new frame itself
+} fg_mix;
+static FgMode fg_state = FG_OFF;
+static double fg_display_hz;     // the screen's refresh rate (0: unknown)
+static long fg_generated;        // in-between pictures shown (this STATS interval)
+static double fg_gpu_ms = -1;    // the in-between's draw time, added to the new frame's
+static long fg_generated_total;  // (the self-test's TEST line)
+
+static bool render_with(const struct pl_frame *img, const struct pl_frame *target, const struct pl_render_params *p)
+{
+	if(!fg_mix.on || !fg_mix.prev)
+		return pl_render_image(renderer, img, target, p);
+	struct pl_render_params mp = *p;
+	mp.frame_mixer = &pl_filter_triangle; // "linear": weights fall off with distance in frame times
+	const struct pl_frame *frames[2] = { fg_mix.prev, img };
+	uint64_t sigs[2] = { fg_mix.prev_sig, fg_mix.cur_sig };
+	float ts[2];
+	fg_timestamps(fg_mix.t, ts);
+	struct pl_frame_mix mix = {
+		.num_frames = 2,
+		.frames = frames,
+		.signatures = sigs,
+		.timestamps = ts,
+		.vsync_duration = 0.5f, // the screen shows two pictures per stream frame
+	};
+	return pl_render_image_mix(renderer, &mix, target, &mp);
+}
+
+// The screen's refresh rate, from the monitor the window is on.
+static double display_refresh_hz(HWND w)
+{
+	if(cfg.test_display_hz > 0)
+		return cfg.test_display_hz;
+	HMONITOR mon = MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST);
+	MONITORINFOEXW mi;
+	memset(&mi, 0, sizeof(mi));
+	mi.cbSize = sizeof(mi);
+	if(!mon || !GetMonitorInfoW(mon, (MONITORINFO *)&mi))
+		return 0;
+	DEVMODEW dm;
+	memset(&dm, 0, sizeof(dm));
+	dm.dmSize = sizeof(dm);
+	if(!EnumDisplaySettingsW(mi.szDevice, ENUM_CURRENT_SETTINGS, &dm) || dm.dmDisplayFrequency <= 1)
+		return 0; // 0 and 1 mean the hardware's default
+	return dm.dmDisplayFrequency;
+}
+
+static bool dump_frame_mix(AVFrame *prev, AVFrame *f, const char *path);
 static bool dump_frame(AVFrame *f, const char *path)
+{
+	return dump_frame_mix(NULL, f, path);
+}
+
+// prev: also draw the in-between of prev and f, as frame generation shows it.
+static bool dump_frame_mix(AVFrame *prev, AVFrame *f, const char *path)
 {
 	pl_gpu gpu = vk->gpu;
 	int w = f->width, h = f->height;
@@ -1689,9 +1756,19 @@ static bool dump_frame(AVFrame *f, const char *path)
 	pl_tex tex = pl_tex_create(gpu, pl_tex_params(.w = w, .h = h, .format = fmt, .renderable = true, .host_readable = true));
 	if(!tex)
 		return false;
-	struct pl_frame img;
-	pl_tex dtex[4] = {0};
+	struct pl_frame img, pimg;
+	pl_tex dtex[4] = {0}, ptex[4] = {0};
 	bool ok = false;
+	bool have_prev = prev && pl_map_avframe_ex(gpu, &pimg, pl_avframe_params(.frame = prev, .tex = ptex));
+	if(have_prev)
+	{
+		stream_colour(prev, &pimg);
+		fg_mix.on = true;
+		fg_mix.prev = &pimg;
+		fg_mix.prev_sig = 0x7e57a;
+		fg_mix.cur_sig = 0x7e57b;
+		fg_mix.t = FG_MID;
+	}
 	if(pl_map_avframe_ex(gpu, &img, pl_avframe_params(.frame = f, .tex = dtex)))
 	{
 		bool stream_hdr = stream_colour(f, &img);
@@ -1739,8 +1816,14 @@ static bool dump_frame(AVFrame *f, const char *path)
 		}
 		pl_unmap_avframe(gpu, &img);
 	}
+	fg_mix.on = false;
+	if(have_prev)
+		pl_unmap_avframe(gpu, &pimg);
 	for(int i = 0; i < 4; i++)
+	{
 		pl_tex_destroy(gpu, &dtex[i]);
+		pl_tex_destroy(gpu, &ptex[i]);
+	}
 	pl_tex_destroy(gpu, &tex);
 	return ok;
 }
@@ -2179,7 +2262,7 @@ static bool render_picture(const struct pl_frame *img, struct pl_frame *target)
 			struct pl_render_params p = render_params;
 			p.hooks = &fsr_hooks[1]; // RCAS only
 			p.num_hooks = 1;
-			return pl_render_image(renderer, img, target, &p);
+			return render_with(img, target, &p);
 		}
 		// Stretch (16:9 on a 16:10 screen: the same width, 11% taller) is
 		// enlarged in one direction only, by a little. EASU is made for even
@@ -2196,10 +2279,10 @@ static bool render_picture(const struct pl_frame *img, struct pl_frame *target)
 			p.hooks = &fsr_hooks[1]; // RCAS only
 			p.num_hooks = 1;
 			p.upscaler = cfg.stretch_scaler == 1 ? &pl_filter_lanczos : cfg.stretch_scaler == 2 ? &pl_filter_ewa_lanczossharp : &pl_filter_spline36;
-			return pl_render_image(renderer, img, target, &p);
+			return render_with(img, target, &p);
 		}
 	}
-	return pl_render_image(renderer, img, target, &render_params);
+	return render_with(img, target, &render_params);
 }
 
 // ---------------------------------------------------------------------------
@@ -2881,7 +2964,18 @@ static bool cc_slide(float *dy)
 	return true;
 }
 
+static pl_tex fg_plane_tex[4]; // the previous frame's planes (software decode only)
+
+// prev (frame generation, v1.94): draw the blend of prev and f at t
+// (FG_MID: the in-between; 1: f itself, from the mixer's cache). Signatures
+// name each frame for that cache.
+static bool present_ex(AVFrame *prev, uint64_t prev_sig, AVFrame *f, uint64_t sig, float t);
 static bool present(AVFrame *f)
+{
+	return present_ex(NULL, 0, f, 0, 1.0f);
+}
+
+static bool present_ex(AVFrame *prev, uint64_t prev_sig, AVFrame *f, uint64_t sig, float t)
 {
 	pl_gpu gpu = vk->gpu;
 	no_image = false;
@@ -2911,6 +3005,13 @@ static bool present(AVFrame *f)
 		return false;
 	}
 	bool stream_hdr = stream_colour(f, &img);
+	struct pl_frame pimg;
+	bool have_prev = prev && !nav_mode && pl_map_avframe_ex(gpu, &pimg, pl_avframe_params(.frame = prev, .tex = fg_plane_tex));
+	if(have_prev)
+	{
+		stream_colour(prev, &pimg);
+		pimg.crop = img.crop;
+	}
 	if(stream_hdr && !hdr_stream_seen)
 		hdr_stream_seen = true;
 	hdr_render_params(stream_hdr);
@@ -2919,6 +3020,8 @@ static bool present(AVFrame *f)
 	if(!pl_swapchain_start_frame(swapchain, &swf))
 	{
 		pl_unmap_avframe(gpu, &img);
+		if(have_prev)
+			pl_unmap_avframe(gpu, &pimg);
 		no_image = true; // minimised, or the swapchain needs rebuilding
 		return false;
 	}
@@ -3117,7 +3220,16 @@ static bool present(AVFrame *f)
 		}
 	}
 	gpu_draw_ns = 0;
+	if(have_prev)
+	{
+		fg_mix.on = true;
+		fg_mix.prev = &pimg;
+		fg_mix.prev_sig = prev_sig;
+		fg_mix.cur_sig = sig;
+		fg_mix.t = t;
+	}
 	bool drawn = nav_mode ? render_blurred(&img, &target) : render_picture(&img, &target);
+	fg_mix.on = false;
 	// Timers report the previous run of each pass; 0 means no timer support.
 	last_gpu_ms = gpu_draw_ns ? gpu_draw_ns / 1e6 : -1;
 	if(gpu_draw_ns)
@@ -3143,6 +3255,8 @@ static bool present(AVFrame *f)
 	pl_swapchain_submit_frame(swapchain);
 	pl_swapchain_swap_buffers(swapchain);
 	pl_unmap_avframe(gpu, &img);
+	if(have_prev)
+		pl_unmap_avframe(gpu, &pimg);
 	return true;
 }
 
@@ -3296,6 +3410,10 @@ static DWORD WINAPI render_thread(LPVOID arg)
 	// about steady latency (v1.29 showed pc_ms=432 before the first picture).
 	// (The self-test plays only a few frames: it counts them all.)
 	int settle = cfg.test_file ? 0 : 30;
+	// Frame generation (v1.94): the last frame shown, kept for the next in-between.
+	AVFrame *fg_prev = NULL;
+	uint64_t fg_prev_sig = 0, fg_seq = 0;
+	double fg_prev_arrival = 0, fg_check_at = 0;
 	static LatWindow latw; // per-frame latency breakdown, 5 s at a time (latency.h)
 	while(running)
 	{
@@ -3498,6 +3616,25 @@ static DWORD WINAPI render_thread(LPVOID arg)
 			}
 		}
 
+		// Frame generation (v1.94, framegen.h): the in-between of the last
+		// frame and this one now, this one itself half a frame later. Not
+		// after a gap (a held or lost frame), and not under the Control Center.
+		bool fg_blend = fg_should_blend(fg_state, fg_prev != NULL, fg_prev_arrival, net_arrival, frame_ms, nav_mode)
+				&& (cfg.test_file || !IsIconic(hwnd));
+		uint64_t fg_sig = ++fg_seq;
+		fg_gpu_ms = -1;
+		if(fg_blend)
+		{
+			double blended_at = now_ms();
+			if(present_ex(fg_prev, fg_prev_sig, fr.frame, fg_sig, FG_MID))
+			{
+				fg_generated++;
+				fg_generated_total++;
+				fg_gpu_ms = last_gpu_ms;
+			}
+			wait_until(fg_real_due(blended_at, frame_ms));
+		}
+
 		if(frames_rendered == 0)
 			SendMessageW(hwnd, WM_APP + 1, 0, 0);
 		// Minimised: nothing can be seen, so draw nothing (saves the GPU's
@@ -3509,7 +3646,10 @@ static DWORD WINAPI render_thread(LPVOID arg)
 			continue;
 		}
 		taken_lat.present = now_ms();
-		bool shown = present(fr.frame);
+		// With frame generation on, the frame goes through the mixer too (the
+		// last one weighs nothing): it's kept upscaled for the next in-between.
+		bool fg_cache = fg_state == FG_ON && fg_prev && !nav_mode;
+		bool shown = present_ex(fg_cache ? fg_prev : NULL, fg_prev_sig, fr.frame, fg_sig, 1.0f);
 		last_present = now_ms();
 		taken_lat.submitted = present_submitted_ms;
 		taken_lat.presented = last_present;
@@ -3575,7 +3715,8 @@ static DWORD WINAPI render_thread(LPVOID arg)
 			slow_draws = 0;
 		else if(last_gpu_ms >= 0)
 		{
-			draw_ms = draw_ms * 0.9 + last_gpu_ms * 0.1;
+			double frame_gpu_ms = last_gpu_ms + (fg_gpu_ms > 0 ? fg_gpu_ms : 0); // v1.94: with its in-between
+			draw_ms = draw_ms * 0.9 + frame_gpu_ms * 0.1;
 			if(last_gpu_ms > draw_max_ms)
 				draw_max_ms = last_gpu_ms; // v1.93: the slowest frame to draw in this STATS interval
 		}
@@ -3591,9 +3732,19 @@ static DWORD WINAPI render_thread(LPVOID arg)
 		// frame starts the count again, below). It used to add up every slow
 		// frame of the whole stream, so a stream drawing near the limit lost
 		// FSR after a few minutes without a word (2 Dec, v1.50).
-		if(!cfg.test_file && !nav_mode && last_gpu_ms >= 0 && (upscale_level > 0 || up_used > 0) && draw_ms > frame_ms * 0.8 && ++slow_draws > cfg.fps * 3)
+		if(!cfg.test_file && !nav_mode && last_gpu_ms >= 0 && (upscale_level > 0 || up_used > 0 || fg_state == FG_ON) && draw_ms > frame_ms * 0.8 && ++slow_draws > cfg.fps * 3)
 		{
-			if(up_used > 0)
+			if(fg_state == FG_ON)
+			{
+				// Frame generation goes first: it's the extra the player added,
+				// and a picture that can't keep up stutters worse than 30 fps.
+				fg_state = FG_GPU_TOO_SLOW;
+				av_frame_free(&fg_prev);
+				fprintf(stderr, "[psrelay] drawing took %.1f ms of a %.1f ms frame with frame generation: frame generation off for this stream\n",
+						draw_ms, frame_ms);
+				say("NOTICE Your graphics chip couldn't keep up with frame generation, so PSRelay turned it off for this stream.");
+			}
+			else if(up_used > 0)
 			{
 				// "Upscale to" first: 4K -> 2K -> the window's size (this run only).
 				int was = up_used;
@@ -3628,6 +3779,12 @@ static DWORD WINAPI render_thread(LPVOID arg)
 				log_sizes("first frame", win_w, win_h);
 				fprintf(stderr, "[psrelay] present mode: %s (asked for %s)\n", present_mode_name(present_mode_used),
 						cfg.present_immediate ? "immediate" : "mailbox");
+				fg_display_hz = display_refresh_hz(hwnd);
+				fg_state = fg_mode(cfg.frame_gen, fg_display_hz, cfg.fps);
+				fg_check_at = last_present + 5000.0;
+				if(cfg.frame_gen)
+					fprintf(stderr, "[psrelay] frame generation: %s (screen %.0f Hz, stream %d fps%s)\n", fg_mode_name(fg_state),
+							fg_display_hz, cfg.fps, fg_state == FG_ON ? ": an in-between picture after each frame, which is shown half a frame later" : "");
 				fprintf(stderr, "[psrelay] upscaling: %s, overlay: %s\n",
 						upscale_name(upscale_level),
 						strip_mode == 1 ? "top" : strip_mode == 2 ? "side" : "off");
@@ -3667,6 +3824,20 @@ static DWORD WINAPI render_thread(LPVOID arg)
 				bitrate_nudge_tick(tgt);
 			last_strip = last_present;
 		}
+		if(cfg.frame_gen && fg_check_at > 0 && last_present >= fg_check_at && (fg_state == FG_ON || fg_state == FG_DISPLAY_TOO_SLOW))
+		{
+			fg_check_at = last_present + 5000.0;
+			double hz = display_refresh_hz(hwnd);
+			FgMode m = fg_mode(true, hz, cfg.fps);
+			if(m != fg_state)
+			{
+				fprintf(stderr, "[psrelay] frame generation: %s (screen now %.0f Hz)\n", fg_mode_name(m), hz);
+				fg_state = m;
+				fg_display_hz = hz;
+				if(m != FG_ON)
+					av_frame_free(&fg_prev);
+			}
+		}
 		double secs = (last_present - last_stats) / 1000.0;
 		if(secs >= 5.0)
 		{
@@ -3692,13 +3863,14 @@ static DWORD WINAPI render_thread(LPVOID arg)
 						fr.frame->width, fr.frame->height, win_w, win_h);
 			if(draw_ms > 0)
 				prev_draw = draw_ms;
-			say("STATS fps=%.1f mbps=%.1f loss=%.4f lost=%d net_lost=%d local_drop=%d rtt_ms=%.1f decode=%s res=%dx%d jitter_ms=%.1f pacing_ms=%.1f fec_fail=%d hidden=%d draw_ms=%.1f upscale=%d skipped=%d superseded=%d unshown=%d decode_ms=%.1f pc_ms=%.1f audio_underrun=%ld audio_drop=%ld audio_q_ms=%.0f overlay=%d nav=%d out_h=%d ps_target=%d audio_target_ms=%ld audio_gap_max_ms=%ld audio_q_min_ms=%ld audio_concealed=%ld audio_late=%ld video_late=%llu rtt_start_ms=%.1f loss_held=%ld loss_sent=%ld idr_asked=%d frames_seen=%ld asked_kbps=%d decode_max_ms=%ld draw_max_ms=%.1f shown_gap_max_ms=%.0f rx_gap_max_ms=%ld uplink_quiet_max_ms=%ld uplink_resends_max=%ld",
+			say("STATS fps=%.1f mbps=%.1f loss=%.4f lost=%d net_lost=%d local_drop=%d rtt_ms=%.1f decode=%s res=%dx%d jitter_ms=%.1f pacing_ms=%.1f fec_fail=%d hidden=%d draw_ms=%.1f upscale=%d skipped=%d superseded=%d unshown=%d decode_ms=%.1f pc_ms=%.1f audio_underrun=%ld audio_drop=%ld audio_q_ms=%.0f overlay=%d nav=%d out_h=%d ps_target=%d audio_target_ms=%ld audio_gap_max_ms=%ld audio_q_min_ms=%ld audio_concealed=%ld audio_late=%ld video_late=%llu rtt_start_ms=%.1f loss_held=%ld loss_sent=%ld idr_asked=%d frames_seen=%ld asked_kbps=%d decode_max_ms=%ld draw_max_ms=%.1f shown_gap_max_ms=%.0f rx_gap_max_ms=%ld uplink_quiet_max_ms=%ld uplink_resends_max=%ld generated=%ld",
 					count / secs, mbps, loss, (int)net_lost + (int)local_dropped, (int)net_lost, (int)local_dropped, rtt, hw_decode ? "hw" : "sw", fr.frame->width, fr.frame->height,
 					jitter, waits ? wait_sum / waits : 0.0, (int)fec_failures, (int)frames_hidden, draw_ms, upscale_level, map_failures + render_failures, (int)superseded, unshown, decode_ms_avg, pc_ms_avg, (long)audio_underruns, (long)audio_dropped, audio_queue_ms_avg, (int)strip_mode, nav_mode ? 1 : 0, up_used, ps_target_kbps(), (long)audio_target_now,
 					(long)InterlockedExchange(&audio_gap_max_ms, 0), (long)InterlockedExchange(&audio_q_min_ms, -1), (long)psrelay_audio_concealed, (long)psrelay_audio_late,
 					(unsigned long long)(session_running ? session.stream_connection.takion.psrelay_video_late : 0), session_running ? session.rtt_us / 1000.0 : 0.0, (long)psrelay_loss_held, (long)psrelay_loss_reported, (int)idr_requests, (long)psrelay_frames_seen,
 					cfg.bitrate_kbps, (long)InterlockedExchange(&stat_decode_max_ms, 0), draw_max_ms, shown_gap_max_ms,
-					(long)InterlockedExchange(&stat_rx_gap_ms, 0), (long)InterlockedExchange(&stat_uplink_quiet_ms, 0), (long)InterlockedExchange(&stat_uplink_resends, 0));
+					(long)InterlockedExchange(&stat_rx_gap_ms, 0), (long)InterlockedExchange(&stat_uplink_quiet_ms, 0), (long)InterlockedExchange(&stat_uplink_resends, 0), fg_generated);
+			fg_generated = 0;
 			draw_max_ms = 0;
 			shown_gap_max_ms = 0;
 			lat_say(&latw);
@@ -3712,16 +3884,27 @@ static DWORD WINAPI render_thread(LPVOID arg)
 		if(cfg.test_frames && n >= cfg.test_frames)
 		{
 			lat_say(&latw);
-			bool ok = !cfg.test_dump || dump_frame(fr.frame, cfg.test_dump);
+			// With frame generation, the dump is the in-between of the last two frames.
+			bool ok = !cfg.test_dump || dump_frame_mix(fg_state == FG_ON ? fg_prev : NULL, fr.frame, cfg.test_dump);
 			if(cfg.test_cc)
 				ok = ok && cc_dump(cfg.test_cc);
-			say("TEST_%s frames=%d decode=%s", ok ? "OK" : "DUMP_FAILED", n, hw_decode ? "hw" : "sw");
+			say("TEST_%s frames=%d decode=%s generated=%ld", ok ? "OK" : "DUMP_FAILED", n, hw_decode ? "hw" : "sw", fg_generated_total);
 			av_frame_free(&fr.frame);
 			engine_quit(ok ? 0 : 3, "test finished");
 			break;
 		}
+		if(fg_state == FG_ON && shown && !nav_mode)
+		{
+			// kept for the next in-between (one decoded picture, no copy)
+			av_frame_free(&fg_prev);
+			fg_prev = fr.frame;
+			fr.frame = NULL;
+			fg_prev_sig = fg_sig;
+			fg_prev_arrival = net_arrival;
+		}
 		av_frame_free(&fr.frame);
 	}
+	av_frame_free(&fg_prev);
 	return 0;
 }
 
@@ -6088,6 +6271,9 @@ int main(int argc, char **argv)
 		else if(!strcmp(a, "--hdr") && v) { cfg.hdr_output = strcmp(v, "off") != 0; i++; }
 		else if(!strcmp(a, "--test-display-hdr") && v) { test_display_hdr_nits = atoi(v); i++; }
 		else if(!strcmp(a, "--test-dump-hdr") && v) { cfg.test_dump_hdr = atoi(v); i++; }
+		else if(!strcmp(a, "--test-display-hz") && v) { cfg.test_display_hz = atoi(v); i++; }
+		else if(!strcmp(a, "--fps") && v) { cfg.fps = atoi(v); i++; }
+		else if(!strcmp(a, "--frame-gen") && v) { cfg.frame_gen = !strcmp(v, "linear"); i++; }
 		else if(!strcmp(a, "--test-asked-hdr")) cfg.codec = CHIAKI_CODEC_H265_HDR;
 		else if(!strcmp(a, "--fit") && v) { cfg.stretch = !strcmp(v, "stretch"); i++; }
 		else if(!strcmp(a, "--stretch-scaler") && v) { cfg.stretch_scaler = !strcmp(v, "lanczos") ? 1 : !strcmp(v, "ewa") ? 2 : !strcmp(v, "spline") ? 3 : 0; i++; }
@@ -6243,7 +6429,10 @@ int main(int argc, char **argv)
 		av_frame_free(&latest.frame);
 	chiaki_ffmpeg_decoder_fini(&decoder);
 	for(int i = 0; i < 4; i++)
+	{
 		pl_tex_destroy(vk->gpu, &plane_tex[i]);
+		pl_tex_destroy(vk->gpu, &fg_plane_tex[i]);
+	}
 	pl_tex_destroy(vk->gpu, &blur_tex);
 	pl_tex_destroy(vk->gpu, &blur_tex2);
 	pl_tex_destroy(vk->gpu, &blur_tex3);

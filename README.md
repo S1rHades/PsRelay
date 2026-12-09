@@ -90,11 +90,12 @@ The Android TV app started from chiaki-ng's Android app. It now has PSRelay's ow
 **Tools**
 - **Recommended settings for this PC** checks your graphics chip, processor and link to the console (cable or Wi-Fi, band, signal, ping, jitter, loss). It suggests settings, and changes nothing until you choose to.
 - **Performance overlay** and an **end-of-stream summary** (Windows), with where each frame's time goes (network, decode, display).
+- **Frame generation (Windows, off by default, v1.94).** A blended picture between each two of the PS5's frames, so 30 fps moves like 60 on a 60 Hz screen, like Asobi's "Linear". Each frame shows half a frame later (about 17 ms at 30 fps). Not tried on real hardware yet.
 - **Latency test (Windows, off by default).** A marker lights while you hold a button, PSRelay times each press until the PS5's answer is on screen, and per-frame timings are saved with the logs. See [docs/latency-test.md](docs/latency-test.md).
 - **Diagnostics report:** one text file with versions, PC and network details, settings, recent streams and logs. Keys, tokens and account IDs are removed.
 - **Built-in updates.** Updates are checked against a SHA-256 checksum and swapped in place, with automatic rollback if anything fails.
 
-**Not supported yet on Android TV:** DualSense haptics and adaptive triggers, motion controls and the microphone.
+**Not supported yet on Android TV:** DualSense haptics and adaptive triggers, motion controls, the microphone and frame generation.
 
 **Not tried on a real PS5 yet:** HDR10 output, DualSense features, motion controls, the microphone, the latency test and the Android TV auto refresh. Each is new in v1.73 and checked only by CI tests.
 
@@ -163,7 +164,7 @@ Settings is a full page, with categories on the left:
 
 | Category | What's there |
 |---|---|
-| **Streaming** | Recommended settings for this PC, resolution, frame rate, bitrate, auto bitrate, codec, upscaling and FSR, picture fit and colour, lowest lag, recovery, overlay, volume, HDR output, DualSense features, motion controls, microphone. Frame pacing, thread priority and the latency test are under *More streaming options* |
+| **Streaming** | Recommended settings for this PC, resolution, frame rate, bitrate, auto bitrate, codec, upscaling and FSR, picture fit and colour, lowest lag, frame generation, recovery, overlay, volume, HDR output, DualSense features, motion controls, microphone. Frame pacing, thread priority and the latency test are under *More streaming options* |
 | **Network & Recovery** | Looking for consoles on the network, Wi-Fi mode, video decoder, network MTU, stall detection, connection timeout, auto-reconnect attempts |
 | **Controls** | Button mapping |
 | **Consoles & Pairing** | Your consoles, your PlayStation account, the pairing helper |
