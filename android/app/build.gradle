@@ -124,6 +124,7 @@ ksp {
 
 dependencies {
     implementation fileTree(dir: 'libs', include: ['*.jar'])
+    implementation 'com.google.zxing:core:3.5.3' // v1.89: QR code for phone sign-in (Apache 2.0)
     implementation libs.activity.ktx
     implementation libs.appcompat
     implementation libs.core.ktx

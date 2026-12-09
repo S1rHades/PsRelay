@@ -315,6 +315,7 @@ PSRelay builds on the work of others:
 - **[SDL](https://www.libsdl.org/)** (zlib licence) for audio and controllers.
 - **[AMD FidelityFX Super Resolution 1.0](https://github.com/GPUOpen-Effects/FidelityFX-FSR)** (MIT). PSRelay's EASU and RCAS passes are ports of it. See [engine/LICENSE-FidelityFX-FSR.txt](engine/LICENSE-FidelityFX-FSR.txt).
 - **[pywebview](https://pywebview.flowrl.com/)** (BSD-3-Clause) for the Windows interface.
+- **[ZXing](https://github.com/zxing/zxing)** (Apache-2.0) for the QR code of the Android TV phone sign-in.
 
 The release builds use FFmpeg, libplacebo and SDL as shared libraries, and their sources are available from those projects.
 

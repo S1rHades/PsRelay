@@ -1027,11 +1027,21 @@ static int lat_text_w, lat_text_h;
 static double present_submitted_ms; // present(): when drawing was handed to the GPU
 
 // Render thread, once a second.
-static void strip_set(double fps, double mbps, double rtt, int net, int local, double draw, bool hw)
+// v1.88: the Mbps shown is what arrived, which falls to 1-2 Mbps in a menu or a
+// still scene while the PS5 still allows 20-39 (8 Dec: 55 of 63 readings under
+// 2.5 Mbps were like that), and read as the bitrate being cut. So the PS5's own
+// target follows it: "1.8 of 38.8 Mbps". A real cut shows in the second number.
+static void strip_set(double fps, double mbps, double rtt, int net, int local, double draw, bool hw, int target_kbps)
 {
 	if(!strip_mode)
 		return;
 	const wchar_t *sep = strip_mode == 2 ? L"\n" : L"   ";
+	wchar_t rate[48];
+	if(target_kbps > 0)
+		_snwprintf(rate, 47, L"%.1f of %.1f Mbps", mbps, target_kbps / 1000.0);
+	else
+		_snwprintf(rate, 47, L"%.1f Mbps", mbps);
+	rate[47] = 0;
 	AcquireSRWLockExclusive(&strip_lock);
 	// With hardware decoding FFmpeg returns the frame once the GPU decode is
 	// queued, so decode_ms is only the CPU part; PC latency (arrival to screen)
@@ -1039,8 +1049,8 @@ static void strip_set(double fps, double mbps, double rtt, int net, int local, d
 	wchar_t dec[32] = L"";
 	if(!hw)
 		_snwprintf(dec, 31, L" (decode %.0f)", decode_ms_avg);
-	_snwprintf(strip_text, 255, L"%.0f fps%ls%.1f Mbps%ls%.0f ms net%lsPC %.0f ms%ls%lslost %d \u00B7 dropped %d%lsdraw %.1f ms%ls%ls",
-			fps, sep, mbps, sep, rtt, sep, pc_ms_avg, dec, sep, net, local, sep, draw, sep, hw ? L"HW decode" : L"SW decode");
+	_snwprintf(strip_text, 255, L"%.0f fps%ls%ls%ls%.0f ms net%lsPC %.0f ms%ls%lslost %d \u00B7 dropped %d%lsdraw %.1f ms%ls%ls",
+			fps, sep, rate, sep, rtt, sep, pc_ms_avg, dec, sep, net, local, sep, draw, sep, hw ? L"HW decode" : L"SW decode");
 	strip_text[255] = 0;
 	ReleaseSRWLockExclusive(&strip_lock);
 	strip_dirty = true;
@@ -3530,7 +3540,7 @@ static DWORD WINAPI render_thread(LPVOID arg)
 		{
 			uint64_t b1 = (uint64_t)InterlockedExchange64(&video_bytes_1s, 0);
 			strip_set(count1 / secs1, b1 * 8.0 / secs1 / 1e6, live_rtt_ms(),
-					(int)net_lost, (int)local_dropped, draw_ms, hw_decode);
+					(int)net_lost, (int)local_dropped, draw_ms, hw_decode, ps_target_kbps());
 			cc_live(count1 / secs1, b1 * 8.0 / secs1 / 1e6, live_rtt_ms(),
 					(int)net_lost + (int)local_dropped, ps_target_kbps());
 			count1 = 0;

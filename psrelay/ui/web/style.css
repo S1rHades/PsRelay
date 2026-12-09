@@ -547,3 +547,16 @@ body.bg-still #ambient { display: none; }
 .row { position: relative; }
 .row::after { content: "\2713  Saved"; position: absolute; top: 8px; right: 18px; font-size: 12px; font-weight: 600; color: var(--good); opacity: 0; transition: opacity var(--t); pointer-events: none; }
 .row.saved::after { opacity: 1; }
+
+/* v1.89: wake-and-connect-on-start countdown */
+#modal-autostart { text-align: center; }
+#modal-autostart .as-ring { width: 64px; height: 64px; margin: 0 auto 12px; border-radius: 50%; display: grid; place-items: center;
+  border: 3px solid var(--accent, #3b82f6); font-size: 26px; font-weight: 700; }
+#modal-autostart .actions { justify-content: center; }
+
+/* v1.89: PSN sign-in with a phone (TV) */
+#modal-phone .ph-grid { display: grid; grid-template-columns: 300px 1fr; gap: 48px; align-items: center; }
+#modal-phone .ph-qr { background: #fff; border-radius: 18px; padding: 14px; text-align: center; }
+#modal-phone .ph-qr img { width: 272px; height: 272px; image-rendering: pixelated; display: block; }
+#modal-phone .ph-url { color: #333; font: 12px/1.3 monospace; word-break: break-all; margin-top: 6px; }
+#modal-phone .ph-state { min-height: 1.4em; color: var(--accent, #3b82f6); font-weight: 600; }
