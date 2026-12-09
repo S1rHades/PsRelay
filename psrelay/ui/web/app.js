@@ -516,6 +516,55 @@
     });
   }
 
+  // v1.87: the first page on first launch. Every stream's logs are uploaded
+  // (anonymised) for study; PSRelay can't be used until the user agrees, and
+  // the answer is kept, so this shows only once.
+  function askLogsConsent() {
+    const m = $("#modal-consent");
+    const tv = S.platform === "androidtv";
+    const dev = tv ? "TV" : "PC";
+    return new Promise((resolve) => {
+      const show = (refused) => {
+        m.classList.toggle("refused", refused);
+        m.innerHTML = `<div class="launch-body">
+          <div class="launch-kicker">Welcome to PSRelay</div>
+          <h2>${refused ? "PSRelay needs to share stream logs" : "Before you start: stream logs"}</h2>
+          <p>${refused
+            ? "PSRelay can't be used without sharing stream logs. They're how freezes, drops and slow connects get found and fixed, so they're required."
+            : `After every stream, PSRelay sends that stream's logs to its developer, so problems like freezes, drops and slow connects can be studied and fixed. The logs are anonymous.`}</p>
+          ${refused ? "" : `<div class="cgrid">
+            <div><h3>What's sent</h3><ul>
+              <li>How the stream went: frame rate, bitrate, lost packets, round trip, reconnects and why it ended</li>
+              <li>Your PSRelay settings, and this ${dev}'s hardware and ${tv ? "Android" : "Windows"} version</li>
+              <li>The app's technical log lines from that stream</li></ul></div>
+            <div><h3>What's removed first, on this ${dev}</h3><ul>
+              <li>Your PSN account, sign-in tokens and console keys</li>
+              <li>Console names, this ${dev}'s name${tv ? "" : " and your Windows user name"}</li>
+              <li>IP addresses, MAC addresses and email addresses</li>
+              <li>This ${dev} is known only by a random ID</li></ul></div>
+            <div><h3>When</h3><p>After a stream ends. Never while you're streaming.</p></div>
+            <div><h3>Where</h3><p>A private GitHub repository that only PSRelay's developer can read.</p></div>
+          </div>`}
+          <p class="must">${refused ? "Agree to continue, or quit." : "Sharing stream logs is required to use PSRelay. If you don't agree, PSRelay can't be used. You're asked only once."}</p>
+          <div class="actions"><span class="btn primary" data-focus id="consent-yes">Agree and Continue</span>
+            ${refused ? `<span class="btn" data-focus id="consent-quit">Quit PSRelay</span>` : `<span class="btn" data-focus id="consent-no">Don't Agree</span>`}</div>
+        </div>`;
+        $("#consent-yes", m).addEventListener("confirm", async () => {
+          try { S.cfg = await api.set_logs_consent(true); } catch {}
+          if (!S.cfg.logs_consent) { toast("Couldn't save your answer. Try again.", "warn"); return; }
+          closeModal(m); resolve(true);
+        });
+        const no = $("#consent-no", m);
+        if (no) no.addEventListener("confirm", () => { show(true); NAV.setFocus($("#consent-yes", m)); });
+        const quit = $("#consent-quit", m);
+        if (quit) quit.addEventListener("confirm", () => { try { api.quit(); } catch {} });
+      };
+      show(false);
+      // Circle can't skip it: it's the same as Don't Agree.
+      openModal(m, { prompts: [["cross", "Select"]], initial: "#consent-yes", onBack: () => { if (!m.classList.contains("refused")) { show(true); NAV.setFocus($("#consent-yes", m)); } } });
+    });
+  }
+
   function openOptions(index) {
     const c = S.cfg.consoles[index];
     const m = $("#modal-options");
@@ -1306,6 +1355,7 @@
     if (st.controller) setController(st.controller);
     if (api.psn_state) { try { S.psn = await api.psn_state(); } catch {} }
     NAV.renderPrompts();
+    if (!S.cfg.logs_consent && api.set_logs_consent) await askLogsConsent();
     pollTelemetry();
     // Consoles added on the home network: ask (once) before looking for them.
     if (S.cfg.lan_search === "ask" && S.cfg.consoles.some((c) => c.host)) setTimeout(() => askLanSearch(false), 600);

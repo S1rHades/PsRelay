@@ -3,10 +3,12 @@
 ## v1.87
 
 **Stream logs go to GitHub by themselves (Windows and Android TV)**
-- After every stream, PSRelay bundles what that stream wrote into one file: how it ended (the summary), and the new lines in PSRelay's log, the engine's log and chiaki-ng's log. On Android TV that's the session log and the app's own log lines. The file is scrubbed with the diagnostics report's rules (console keys, PSN tokens, account IDs, emails and long hex/base64 strings are removed), then queued.
-- The queue is sent to the private PsRelay-logs repository, one file per stream: `<device id>/<date>/<time>-<windows|androidtv>-v<version>.txt`. Files over 256 KB are gzipped. Each PC or TV is named by a random 8-character ID, nothing else.
+- New first page, shown once on the first launch of v1.87 (existing installs too, since this is the first version that shares logs): what's sent, what's removed, when and where. **Agree and Continue** saves the answer and it's never asked again. **Don't Agree** (or Circle) explains that PSRelay can't be used without it and offers **Quit PSRelay**; there's no way past the page otherwise. Connecting is refused without the agreement as well. Controller-navigable like the rest of the app.
+- After every stream, PSRelay bundles what that stream wrote into one file: how it ended (the summary, without the console's name), and the new lines in PSRelay's log, the engine's log and chiaki-ng's log. On Android TV that's the session log and the app's own log lines.
+- The logs are anonymous. Before anything leaves the device: console keys, PSN tokens, PSN account IDs and names, emails and long hex/base64 strings are removed (the diagnostics report's rules), and so are console names, the PC's name, the Windows user name (in paths too), MAC addresses and IP addresses. An IP is replaced by what kind it was (`[lan-ip]`, `[cgnat-ip]`, `[public-ip]`, `[ipv6]`), which is what matters for studying a connection; 0.0.0.0 and loopback stay, since they show bugs. Each PC or TV is known only by a random 8-character ID.
+- The queue is sent to the private PsRelay-logs repository, one file per stream: `<device id>/<date>/<time>-<windows|androidtv>-v<version>.txt`. Files over 256 KB are gzipped.
 - Nothing is sent while a stream runs. Sending waits for the stream to end and goes through GitHub's other servers when the usual one doesn't answer, like the updater. A failed send stays queued and is tried again after 1 minute, doubling up to 30 minutes, and at every start. The queue keeps at most 60 files (150 MB), oldest dropped first.
-- Always on. Release builds carry a token that can only read and write the logs repository (the LOGS_UPLOAD_TOKEN secret). Builds without it keep the logs queued.
+- Release builds carry a token that can only read and write the logs repository (the LOGS_UPLOAD_TOKEN secret). Builds without it keep the logs queued.
 
 ## v1.86
 

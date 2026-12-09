@@ -21,10 +21,11 @@ import java.util.zip.GZIPOutputStream
  * PSRelay v1.87: every stream's logs go to the private S1rHades/PsRelay-logs
  * repository by themselves, as on Windows (psrelay/core/logupload.py).
  *
- * When a stream ends, its session log and this app's own log lines from the
- * stream (logcat, this process only) are bundled with how it ended, scrubbed
- * (the same rules as Windows' diagnostics redact(): tokens, keys, account IDs,
- * emails, long hex/base64), and queued in files/upload-queue. A background
+ * When a stream ends (and only once the user agreed on the first-launch page),
+ * its session log and this app's own log lines from the stream (logcat, this
+ * process only) are bundled with how it ended, made anonymous (anonymize(), as
+ * Windows: tokens, keys, account IDs and names, emails, long hex/base64,
+ * console names, IP and MAC addresses), and queued in files/upload-queue. A background
  * thread sends the queue between streams, never while one runs, through
  * GitHub's other servers when the usual one doesn't answer (GithubRoute).
  * Failures stay queued and are retried (1 min doubling to 30 min, and at
@@ -73,6 +74,40 @@ object LogUpload
 		t = hex.replace(t, "[hex]")
 		t = b64.replace(t, "[removed]")
 		t = email.replace(t, "[email]")
+		return t
+	}
+
+	private val mac = Regex("\\b[0-9a-fA-F]{2}(?:[:-][0-9a-fA-F]{2}){5}\\b")
+	private val ipv6 = Regex("(?<![\\w:])(?:[0-9a-fA-F]{1,4}:){2,7}(?::|[0-9a-fA-F]{1,4})(?![\\w:])|(?<![\\w:])(?:[0-9a-fA-F]{1,4}:)*:(?::?[0-9a-fA-F]{1,4})+(?![\\w:])")
+	private val ipv4 = Regex("(?<![\\d.])(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})(?![\\d.])")
+	private val keepIps = setOf("0.0.0.0", "127.0.0.1", "255.255.255.255", "1.1.1.1", "8.8.8.8")
+
+	private fun maskIpv4(m: MatchResult): String
+	{
+		val ip = m.value
+		val (a, b, c, d) = m.groupValues.drop(1).map { it.toInt() }
+		return when
+		{
+			maxOf(a, b, c, d) > 255 || ip in keepIps || a >= 224 -> ip
+			a == 10 || (a == 172 && b in 16..31) || (a == 192 && b == 168) -> "[lan-ip]"
+			a == 100 && b in 64..127 -> "[cgnat-ip]"
+			a == 169 && b == 254 -> "[link-local-ip]"
+			else -> "[public-ip]"
+		}
+	}
+
+	/** Windows' logupload.anonymize(): redact(), then console names, IP and MAC addresses. */
+	fun anonymize(text: String, account: List<String> = emptyList(), consoles: List<String> = emptyList()): String
+	{
+		var t = text
+		for(n in consoles.filter { it.length >= 3 }.distinct().sortedByDescending { it.length }) t = t.replace(n, "[console]")
+		t = redact(t, account)
+		t = mac.replace(t, "[mac]")
+		t = ipv6.replace(t) { m ->
+			val v = m.value
+			if(v.count { it == ':' } < 2 || v == "::1" || (v.all { it.isDigit() || it == ':' } && v.count { it == ':' } == 2)) v else "[ipv6]"
+		}
+		t = ipv4.replace(t) { maskIpv4(it) }
 		return t
 	}
 
@@ -134,7 +169,7 @@ object LogUpload
 	/** The stream that just ended: when it started (0: not marked), now cleared. Main thread. */
 	fun takeMark(): Long = markMs.also { markMs = 0 }
 
-	fun queueStream(ctx: Context, start: Long, end: Long, summary: String, logs: LogManager)
+	fun queueStream(ctx: Context, start: Long, end: Long, summary: String, logs: LogManager, consoles: List<String> = emptyList())
 	{
 		if(start <= 0) return
 		try
@@ -148,7 +183,7 @@ object LogUpload
 			sb.append("\n== logcat (this app, from the stream's start) ==\n").append(logcat(start))
 			val acc = com.metallic.chiaki.psn.PsnStore.load(ctx)
 			val secrets = if(acc == null) emptyList() else listOf(acc.onlineId, acc.userId.toString(), acc.accountIdBase64, acc.duid)
-			var data = redact(sb.toString(), secrets).toByteArray()
+			var data = anonymize(sb.toString(), secrets, consoles).toByteArray()
 			val gz = data.size > GZIP_OVER
 			if(gz) data = java.io.ByteArrayOutputStream().also { o -> GZIPOutputStream(o).use { it.write(data) } }.toByteArray()
 			val rel = relPath(deviceId(ctx), start, BuildConfig.VERSION_NAME, gz)

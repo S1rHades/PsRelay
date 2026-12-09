@@ -168,6 +168,15 @@ class Api:
         cfg.save()
         return _config_for_ui(cfg)
 
+    def set_logs_consent(self, agreed):
+        """v1.87: the first-launch page's answer. Only a yes is saved: without
+        it the page stays (and PSRelay can't be used)."""
+        cfg = self._shell.cfg
+        if agreed is True:
+            cfg.logs_consent = True
+            cfg.save()
+        return _config_for_ui(cfg)
+
     def refresh_registered(self):
         self._shell.refresh_chiaki()
         return {"registered": self._shell.registered, "chiaki_found": str(self._shell.chiaki_exe or "")}
@@ -705,6 +714,8 @@ class Shell:
     def connect(self, index: int):
         if self.session and self.session.active:
             return {"ok": False, "error": "A stream is already running."}
+        if not self.cfg.logs_consent:
+            return {"ok": False, "error": "Agree to sharing stream logs first (PSRelay's first page)."}
         if not 0 <= index < len(self.cfg.consoles):
             return {"ok": False, "error": "Pick a console first."}
         console = self.cfg.consoles[index]
@@ -812,7 +823,9 @@ class Shell:
 
         acc = self._psn_account or None
         secrets = [acc.account_id, acc.online_id, acc.user_id, acc.duid] if acc else []
-        logupload.queue_stream(summary, getattr(s, "_log_mark", None), secrets)
+        if not self.cfg.logs_consent:
+            return
+        logupload.queue_stream(summary, getattr(s, "_log_mark", None), secrets, [n for c in self.cfg.consoles for n in (c.name, c.nickname)])
         if self.log_uploader:
             self.log_uploader.kick()
 

@@ -35,4 +35,15 @@ class LogUploadTest
 		assertEquals("ab12cd34/2026-12-09/130507-androidtv-v1.87.txt", LogUpload.relPath("ab12cd34", ms, "1.87", false))
 		assertTrue(LogUpload.relPath("ab12cd34", ms, "1.87", true).endsWith(".txt.gz"))
 	}
+
+	@Test
+	fun anonymizesLikeWindows()
+	{
+		val raw = "sends to 0.0.0.0:9296 from 192.168.1.20 via 41.100.2.3:5000 cgnat 100.70.1.2 ap aa:bb:cc:dd:ee:ff v6 2001:db8::1 at 12:34:56,123 Living Room PS5 (PS5-123) Player_One rtt_ms=92.1"
+		val t = LogUpload.anonymize(raw, listOf("Player_One"), listOf("Living Room PS5", "PS5-123"))
+		for(gone in listOf("192.168.1.20", "41.100.2.3", "100.70.1.2", "aa:bb:cc", "2001:db8", "Living Room", "PS5-123", "Player_One"))
+			assertFalse(gone, t.contains(gone))
+		for(kept in listOf("0.0.0.0:9296", "[lan-ip]", "[public-ip]:5000", "[cgnat-ip]", "[mac]", "[ipv6]", "12:34:56,123", "[console] ([console])", "rtt_ms=92.1"))
+			assertTrue(kept, t.contains(kept))
+	}
 }

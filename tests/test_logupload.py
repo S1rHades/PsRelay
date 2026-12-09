@@ -184,3 +184,21 @@ def test_put_treats_an_existing_file_as_sent_and_a_refused_token_as_final():
     with pytest.raises(logupload.UploadError) as e:
         logupload.put("a.txt", b"x", "t", opener=opener(502))
     assert e.value.retry
+
+
+def test_anonymize_keeps_what_helps_and_drops_who_and_where():
+    raw = (r"--- 2026-12-07 00:38:41 C:\Users\Ben\Documents\PSRelay-app\engine.exe sends to 0.0.0.0:9296 "
+           "from 192.168.1.20 via 41.100.2.3:5000 cgnat 100.70.1.2 ap aa:bb:cc:dd:ee:ff v6 2001:db8::1 fe80::1c2b:3a4c:5d6e:7f80 "
+           "at 12:34:56,123 Living Room PS5 (PS5-123) online_id Player_One v1.86 rtt_ms=92.1 /home/ben/x")
+    t = logupload.anonymize(raw, ["Player_One"], ["Living Room PS5", "PS5-123"])
+    for gone in ("Ben", "192.168.1.20", "41.100.2.3", "100.70.1.2", "aa:bb:cc", "2001:db8", "fe80", "Living Room", "PS5-123", "Player_One", "/home/ben"):
+        assert gone not in t, gone
+    for kept in ("0.0.0.0:9296", "[lan-ip]", "[public-ip]:5000", "[cgnat-ip]", "[mac]", "[ipv6]", "12:34:56,123",
+                 "2026-12-07 00:38:41", "[console] ([console])", "v1.86", "rtt_ms=92.1", r"C:\Users\[user]\Documents"):
+        assert kept in t, kept
+
+
+def test_bundle_drops_the_console_name_from_the_summary(home):
+    m = logupload.mark()
+    text = logupload.bundle({"console": "Living Room PS5", "played_s": 5}, m, consoles=["Living Room PS5"])
+    assert "Living Room" not in text and '"played_s": 5' in text

@@ -30,6 +30,7 @@ import base64
 import gzip
 import json
 import os
+import re
 import secrets as _rand
 import threading
 import time
@@ -78,6 +79,78 @@ def token() -> str:
         return unobfuscate(KEY) if KEY else ""
     except Exception:
         return ""
+
+
+# ---- anonymising ----------------------------------------------------------------
+_MAC = re.compile(r"\b[0-9a-fA-F]{2}(?:[:-][0-9a-fA-F]{2}){5}\b")
+_IPV6 = re.compile(r"(?<![\w:])(?:[0-9a-fA-F]{1,4}:){2,7}(?::|[0-9a-fA-F]{1,4})(?![\w:])|(?<![\w:])(?:[0-9a-fA-F]{1,4}:)*:(?::?[0-9a-fA-F]{1,4})+(?![\w:])|(?<![\w:])::(?![\w:])")
+_IPV4 = re.compile(r"(?<![\d.])(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?![\d.])")
+_USER_DIR = re.compile(r"(?i)([a-z]:[\\/]+(?:users|documents and settings)[\\/]+)[^\\/\s\"']+")
+_HOME_DIR = re.compile(r"(/(?:home|Users)/)[^/\s\"']+")
+# Kept as they are: they say what went wrong, not who it was (0.0.0.0 = "sent nowhere").
+_KEEP_IPS = ("0.0.0.0", "127.0.0.1", "255.255.255.255", "1.1.1.1", "8.8.8.8")
+
+
+def _ipv4(m: re.Match) -> str:
+    ip = m.group(0)
+    try:
+        a, b, c, d = (int(x) for x in m.groups())
+    except ValueError:
+        return ip
+    if max(a, b, c, d) > 255:
+        return ip  # not an address (a version number, a size)
+    if ip in _KEEP_IPS:
+        return ip
+    if a == 10 or (a == 172 and 16 <= b <= 31) or (a == 192 and b == 168):
+        return "[lan-ip]"
+    if a == 100 and 64 <= b <= 127:
+        return "[cgnat-ip]"
+    if a == 169 and b == 254:
+        return "[link-local-ip]"
+    if a >= 224:
+        return ip  # multicast/broadcast (discovery)
+    return "[public-ip]"
+
+
+def _ipv6(m: re.Match) -> str:
+    t = m.group(0)
+    if t.count(":") < 2 or t in ("::", "::1"):
+        return t
+    if re.fullmatch(r"[0-9:]+", t) and t.count(":") == 2:
+        return t  # a time of day (12:34:56)
+    return "[ipv6]"
+
+
+def anonymize(text: str, account: list[str] | None = None, consoles: list[str] | None = None) -> str:
+    """The diagnostics report's redact(), then everything that could say who
+    or where: console names, this PC's name and user, IP and MAC addresses.
+    Whether an address was on the home network, CGNAT or the internet stays."""
+    from .diagnostics import redact
+
+    for n in sorted({c for c in consoles or [] if c and len(c) >= 3}, key=len, reverse=True):
+        text = text.replace(n, "[console]")
+    pc = []
+    try:
+        import getpass
+        import platform as _pf
+
+        pc = [_pf.node(), getpass.getuser()]
+    except Exception:
+        pass
+    text = _USER_DIR.sub(lambda m: m.group(1) + "[user]", text)
+    text = _HOME_DIR.sub(lambda m: m.group(1) + "[user]", text)
+    for n in sorted({x for x in pc if x and len(x) >= 3}, key=len, reverse=True):
+        text = re.sub(r"(?i)(?<![\w])" + re.escape(n) + r"(?![\w])", "[pc]", text)
+    text = redact(text, account)
+    text = _MAC.sub("[mac]", text)
+    text = _IPV6.sub(_ipv6, text)
+    text = _IPV4.sub(_ipv4, text)
+    return text
+
+
+def study_summary(summary: dict) -> dict:
+    """The stream summary without the console's name."""
+    return {k: v for k, v in summary.items() if k not in ("console",)}
 
 
 # ---- bundling -------------------------------------------------------------------
@@ -154,9 +227,8 @@ def collect(m: dict, folder: Path | None = None) -> list[tuple[str, str]]:
 
 
 def bundle(summary: dict, m: dict, extra_secrets: list[str] | None = None, platform: str = "windows",
-           version: str | None = None, folder: Path | None = None) -> str:
+           version: str | None = None, folder: Path | None = None, consoles: list[str] | None = None) -> str:
     from .. import __version__
-    from .diagnostics import redact
 
     lines = [
         f"PSRelay stream logs: v{version or __version__} on {platform}, device {device_id()}",
@@ -164,11 +236,11 @@ def bundle(summary: dict, m: dict, extra_secrets: list[str] | None = None, platf
         f"bundled {time.strftime('%Y-%m-%d %H:%M:%S %z')}",
         "",
         "== Summary ==",
-        json.dumps(summary, indent=1, ensure_ascii=True, default=str),
+        json.dumps(study_summary(summary), indent=1, ensure_ascii=True, default=str),
     ]
     for name, text in collect(m, folder):
         lines += ["", f"== {name} (this stream's lines) ==", text.rstrip("\n")]
-    return redact("\n".join(lines), extra_secrets) + "\n"
+    return anonymize("\n".join(lines), extra_secrets, consoles) + "\n"
 
 
 def _name(m: dict, platform: str, version: str) -> str:
@@ -210,14 +282,15 @@ def trim(q: Path, max_files: int = MAX_FILES, max_mb: float = MAX_QUEUE_MB) -> l
     return gone
 
 
-def queue_stream(summary: dict, m: dict | None, extra_secrets: list[str] | None = None) -> Path | None:
+def queue_stream(summary: dict, m: dict | None, extra_secrets: list[str] | None = None,
+                 consoles: list[str] | None = None) -> Path | None:
     """After a stream: bundle and queue its logs. Never raises."""
     from .applog import log
 
     if not m:
         return None
     try:
-        p = enqueue(bundle(summary, m, extra_secrets), m)
+        p = enqueue(bundle(summary, m, extra_secrets, consoles=consoles), m)
         log.info("Stream logs queued for upload: %s", p.name)
         return p
     except Exception:

@@ -100,7 +100,8 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 		val logStart = com.metallic.chiaki.common.LogUpload.takeMark()
 		val logEnd = System.currentTimeMillis()
 		worker.execute { api.streamEnded(end) }
-		worker.execute { com.metallic.chiaki.common.LogUpload.queueStream(this, logStart, logEnd, "result ${r.resultCode}: $end", com.metallic.chiaki.common.LogManager(this)) }
+		if(api.logsConsent)
+			worker.execute { com.metallic.chiaki.common.LogUpload.queueStream(this, logStart, logEnd, "result ${r.resultCode}: $end", com.metallic.chiaki.common.LogManager(this), api.consoleNames) }
 	}
 
 	private val psnLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
