@@ -2062,6 +2062,158 @@ def patch_quit_reasons(src: Path) -> None:
     print("libchiaki: a missing switch-to-stream ack says so instead of \"Unknown\"")
 
 
+
+# v1.98: STUN servers asked all at once, the silent ones skipped. libchiaki
+# fetches a list of public STUN servers and asks them one after another, each
+# with a 5 s wait; on 9 Dec the first one on the list (stun.atagverwarming.nl)
+# never answered, on all 4 tries, so every hole punch lost about 4.5 s to it
+# (the connection offer took 6.0 s instead of 2.6 s), twice per connect (the
+# control and the data connections). Now one binding request goes to every
+# server on the list at the same moment, from a throwaway socket (so the hole
+# punch socket and its port-allocation test see no extra traffic), and the list
+# is reordered by who answered first; servers that didn't answer within 1.5 s
+# are dropped, as long as at least one did. If none answers (UDP blocked, no
+# network) the list is left exactly as it was. The port-allocation test then
+# uses the four fastest servers, as it used the first four before.
+STUN_RANK_FN = r"""
+/* PSRelay (v1.98): ask every STUN server at once, keep the ones that answer,
+ * fastest first. Returns the new count (servers dropped have their host freed). */
+#define PSRELAY_STUN_RACE_MS 1500
+#define PSRELAY_STUN_RACE_SETTLE_MS 250
+#define PSRELAY_STUN_RACE_MAX 16
+static size_t psrelay_stun_rank(ChiakiLog *log, StunServer *servers, size_t n)
+{
+	if(n < 2 || n > PSRELAY_STUN_RACE_MAX)
+		return n;
+	chiaki_socket_t s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+	if(CHIAKI_SOCKET_IS_INVALID(s))
+		return n;
+	uint8_t ids[PSRELAY_STUN_RACE_MAX][STUN_TRANSACTION_ID_LENGTH];
+	bool asked[PSRELAY_STUN_RACE_MAX], got[PSRELAY_STUN_RACE_MAX];
+	size_t order[PSRELAY_STUN_RACE_MAX], answered = 0, num_asked = 0;
+	uint64_t t0 = chiaki_time_now_monotonic_ms();
+	for(size_t i = 0; i < n; i++)
+	{
+		asked[i] = got[i] = false;
+		if(!servers[i].host)
+			continue;
+		struct addrinfo hints, *res = NULL;
+		memset(&hints, 0, sizeof(hints));
+		hints.ai_family = AF_INET;
+		hints.ai_socktype = SOCK_DGRAM;
+		char service[8];
+		snprintf(service, sizeof(service), "%u", (unsigned)servers[i].port);
+		if(getaddrinfo(servers[i].host, service, &hints, &res) != 0 || !res)
+			continue;
+		uint8_t req[STUN_HEADER_SIZE];
+		memset(req, 0, sizeof(req));
+		*(uint16_t *)(&req[0]) = htons(STUN_MSG_TYPE_BINDING_REQUEST);
+		*(uint32_t *)(&req[4]) = htonl(STUN_MAGIC_COOKIE);
+		chiaki_random_bytes_crypt(&req[8], STUN_TRANSACTION_ID_LENGTH);
+		memcpy(ids[i], &req[8], STUN_TRANSACTION_ID_LENGTH);
+		if(sendto(s, (CHIAKI_SOCKET_BUF_TYPE)req, sizeof(req), 0, res->ai_addr, (socklen_t)res->ai_addrlen) == (CHIAKI_SSIZET_TYPE)sizeof(req))
+		{
+			asked[i] = true;
+			num_asked++;
+		}
+		freeaddrinfo(res);
+	}
+	uint64_t settle_from = 0;
+	while(answered < num_asked)
+	{
+		uint64_t now = chiaki_time_now_monotonic_ms();
+		uint64_t left = now - t0 >= PSRELAY_STUN_RACE_MS ? 0 : PSRELAY_STUN_RACE_MS - (now - t0);
+		if(settle_from)
+		{
+			uint64_t settle_left = now - settle_from >= PSRELAY_STUN_RACE_SETTLE_MS ? 0 : PSRELAY_STUN_RACE_SETTLE_MS - (now - settle_from);
+			if(settle_left < left)
+				left = settle_left;
+		}
+		if(left == 0)
+			break;
+		fd_set fds;
+		FD_ZERO(&fds);
+		FD_SET(s, &fds);
+		struct timeval tv;
+		tv.tv_sec = (long)(left / 1000);
+		tv.tv_usec = (long)((left % 1000) * 1000);
+		int r = select((int)s + 1, &fds, NULL, NULL, &tv);
+		if(r <= 0)
+		{
+			if(r < 0)
+				break;
+			continue; /* timed out: the checks above end the loop */
+		}
+		uint8_t resp[256];
+		CHIAKI_SSIZET_TYPE got_n = recvfrom(s, (CHIAKI_SOCKET_BUF_TYPE)resp, sizeof(resp), 0, NULL, NULL);
+		if(got_n < STUN_HEADER_SIZE) /* an error (e.g. an ICMP unreachable) or a runt: keep listening */
+			continue;
+		if(*(uint16_t *)(&resp[0]) != htons(STUN_MSG_TYPE_BINDING_RESPONSE) || *(uint32_t *)(&resp[4]) != htonl(STUN_MAGIC_COOKIE))
+			continue;
+		for(size_t i = 0; i < n; i++)
+		{
+			if(asked[i] && !got[i] && memcmp(&resp[8], ids[i], STUN_TRANSACTION_ID_LENGTH) == 0)
+			{
+				got[i] = true;
+				order[answered++] = i;
+				if(answered == 4) /* enough for the port-allocation test: give the rest a moment more */
+					settle_from = chiaki_time_now_monotonic_ms();
+				break;
+			}
+		}
+	}
+	CHIAKI_SOCKET_CLOSE(s);
+	uint64_t took = chiaki_time_now_monotonic_ms() - t0;
+	if(answered == 0)
+	{
+		CHIAKI_LOGW(log, "PSRelay STUN: none of %zu servers answered within %" PRIu64 " ms; trying them one by one as before", n, took);
+		return n;
+	}
+	StunServer ranked[PSRELAY_STUN_RACE_MAX];
+	for(size_t k = 0; k < answered; k++)
+		ranked[k] = servers[order[k]];
+	for(size_t i = 0; i < n; i++)
+	{
+		if(got[i])
+			continue;
+		CHIAKI_LOGI(log, "PSRelay STUN: skipping %s:%u (no answer)", servers[i].host ? servers[i].host : "?", (unsigned)servers[i].port);
+		free(servers[i].host);
+		servers[i].host = NULL;
+	}
+	for(size_t k = 0; k < answered; k++)
+		servers[k] = ranked[k];
+	for(size_t i = answered; i < n; i++)
+		servers[i].host = NULL;
+	CHIAKI_LOGI(log, "PSRelay STUN: %zu of %zu servers answered in %" PRIu64 " ms, fastest %s:%u", answered, n, took,
+			servers[0].host, (unsigned)servers[0].port);
+	return answered;
+}
+"""
+STUN_RANK_ANCHOR = "static bool get_client_addr_remote_stun(Session *session, char *address, uint16_t *port, chiaki_socket_t *sock, bool ipv4)\n{"
+STUN_RANK_CALL_OLD = """            CHIAKI_LOGW(session->log, "Getting stun servers returned error %s", chiaki_error_string(err));
+        }
+"""
+STUN_RANK_CALL_NEW = """            CHIAKI_LOGW(session->log, "Getting stun servers returned error %s", chiaki_error_string(err));
+        }
+        session->num_stun_servers = psrelay_stun_rank(session->log, session->stun_server_list, session->num_stun_servers); /* PSRelay */
+"""
+
+
+def patch_stun(src: Path) -> None:
+    hp = src / "lib" / "src" / "remote" / "holepunch.c"
+    text = hp.read_text(encoding="utf-8")
+    if "psrelay_stun_rank" in text:
+        print("STUN race already patched")
+        return
+    for old, what in ((STUN_RANK_ANCHOR, "get_client_addr_remote_stun"), (STUN_RANK_CALL_OLD, "STUN server list fetch")):
+        if text.count(old) != 1:
+            sys.exit(f"patch_libchiaki: {what} not found in holepunch.c")
+    text = text.replace(STUN_RANK_ANCHOR, STUN_RANK_FN.lstrip("\n") + "\n" + STUN_RANK_ANCHOR)
+    text = text.replace(STUN_RANK_CALL_OLD, STUN_RANK_CALL_NEW)
+    hp.write_text(text, encoding="utf-8")
+    print("libchiaki: STUN servers asked all at once, silent ones skipped")
+
+
 if __name__ == "__main__":
     patch_audio(Path(sys.argv[1]))
     patch_quality(Path(sys.argv[1]))
@@ -2095,3 +2247,4 @@ if __name__ == "__main__":
     patch_latency(Path(sys.argv[1]))  # after patch_video (same file)
     patch_psn_answer(Path(sys.argv[1]))
     patch_quit_reasons(Path(sys.argv[1]))
+    patch_stun(Path(sys.argv[1]))

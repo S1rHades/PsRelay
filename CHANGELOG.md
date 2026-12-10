@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.98
+
+**Faster PSN connects when a STUN server is down**
+- To open a connection through PSN, PSRelay asks a public STUN server what its internet address is. libchiaki asked the servers on its list one after another and waited 5 s for each. On 9 Dec the first server on the list never answered, on all 4 tries, so each connect lost about 4.5 s, twice (once for the control connection, once for the data connection).
+- Now PSRelay asks every server on the list at the same moment, from a separate socket, and puts them in the order they answered. Servers that haven't answered within 1.5 s are skipped. If none answers, the list stays as it was and works the old way. Windows and Android TV both get this.
+- Logged as `PSRelay STUN: N of M servers answered in X ms, fastest ...` and `PSRelay STUN: skipping ... (no answer)`.
+
+**Android TV logs show decode time**
+- Every 5 s the TV log adds `PSRelay decode: X ms average (worst Y ms), frame complete to picture Z ms`. This is the TV's version of the Windows LATENCY line, so TV lag can be compared with the PC's.
+
+No change to the picture, the stream's bitrate or how frames are decoded and shown.
+
+**Not tried on real hardware.** The STUN change was tested against fake STUN servers in CI.
+
 ## v1.97
 
 **Android TV logs show how long things take**

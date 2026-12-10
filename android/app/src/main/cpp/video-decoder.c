@@ -47,6 +47,7 @@ typedef struct
 	bool damaged;
 	bool keyframe;
 	double arrived_ms;
+	double queued_ms; // v1.98: handed to the decoder (decode time = picture out - this)
 } FrameMeta;
 
 struct psrelay_decoder_private
@@ -90,6 +91,10 @@ struct psrelay_decoder_private
 
 	// stats (approximate counters, logged every 5 s like the Windows STATS line)
 	volatile long frames_in, bytes_in, frames_shown, frames_hidden, net_lost, local_dropped, queue_flushes, fec_failures;
+	// v1.98 (output thread only): how long the decoder held each picture, and
+	// frame complete -> picture out (the Windows LATENCY line's net..decode)
+	double dec_sum, dec_max, pipe_sum, pipe_max;
+	long dec_n;
 };
 
 static double now_ms(void)
@@ -534,7 +539,7 @@ static void *psrelay_input_thread_func(void *user)
 		{
 			uint64_t pts = decoder->timestamp_cur++; // raised by 1 for maximum realtime
 			chiaki_mutex_lock(&p->mutex);
-			p->meta[pts % META_SLOTS] = (FrameMeta){ pts, true, f.damaged, f.keyframe, f.arrived_ms };
+			p->meta[pts % META_SLOTS] = (FrameMeta){ pts, true, f.damaged, f.keyframe, f.arrived_ms, now_ms() };
 			chiaki_mutex_unlock(&p->mutex);
 			uint8_t *buf = f.data;
 			size_t buf_size = f.size;
@@ -704,6 +709,11 @@ static void psrelay_stats(AndroidChiakiVideoDecoder *decoder)
 			p->frames_in / secs, p->frames_shown / secs, p->bytes_in * 8.0 / secs / 1e6, live_rtt_ms(decoder),
 			p->net_lost, p->fec_failures, p->frames_hidden, p->local_dropped, p->queue_flushes,
 			(unsigned)(tgt > 1000000u ? tgt / 1000u : tgt), resends, resends > 0 && ack && mono > ack ? (mono - ack) / 1000.0 : 0.0);
+	if(p->dec_n > 0) // v1.98: where the time goes on this TV (Windows: the LATENCY line)
+		CHIAKI_LOGI(decoder->log, "PSRelay decode: %.1f ms average (worst %.1f ms), frame complete to picture %.1f ms (worst %.1f ms), %ld pictures",
+				p->dec_sum / p->dec_n, p->dec_max, p->pipe_sum / p->dec_n, p->pipe_max, p->dec_n);
+	p->dec_sum = p->dec_max = p->pipe_sum = p->pipe_max = 0.0;
+	p->dec_n = 0;
 	if(p->frames_shown > 0)
 	{
 		p->mbps_hist[p->mbps_n++ % 24] = p->bytes_in * 8.0 / secs / 1e6;
@@ -712,6 +722,30 @@ static void psrelay_stats(AndroidChiakiVideoDecoder *decoder)
 	p->lossy_last_lost = p->net_lost;
 	p->frames_in = p->frames_shown = p->bytes_in = 0;
 	p->stats_since = t;
+}
+
+// v1.98: decode time per picture, for the stats line (output thread).
+static void psrelay_decode_time(struct psrelay_decoder_private *p, uint64_t pts)
+{
+	double t = now_ms(), queued = 0.0, arrived = 0.0;
+	chiaki_mutex_lock(&p->mutex);
+	FrameMeta *m = &p->meta[pts % META_SLOTS];
+	if(m->valid && m->pts == pts)
+	{
+		queued = m->queued_ms;
+		arrived = m->arrived_ms;
+	}
+	chiaki_mutex_unlock(&p->mutex);
+	if(queued <= 0.0 || t < queued || t - queued > 5000.0)
+		return; // no stamp, or a clock step: never skew the figures
+	double dec = t - queued, pipe = arrived > 0.0 && t >= arrived ? t - arrived : dec;
+	p->dec_sum += dec;
+	p->pipe_sum += pipe;
+	if(dec > p->dec_max)
+		p->dec_max = dec;
+	if(pipe > p->pipe_max)
+		p->pipe_max = pipe;
+	p->dec_n++;
 }
 
 static void *android_chiaki_video_decoder_output_thread_func(void *user)
@@ -729,6 +763,8 @@ static void *android_chiaki_video_decoder_output_thread_func(void *user)
 			bool render = info.size != 0;
 			if(render && decoder->p)
 				decoder->p->shown_at = now_ms(); // a decoded picture (shown or held back by recovery)
+			if(render && decoder->p)
+				psrelay_decode_time(decoder->p, (uint64_t)info.presentationTimeUs);
 			if(render && decoder->p && psrelay_hide(decoder, (uint64_t)info.presentationTimeUs))
 			{
 				render = false;
