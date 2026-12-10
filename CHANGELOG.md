@@ -7,6 +7,15 @@
 - Checked against `docs/ux-laws.md`: only wording changed, so the laws that apply are about text. Clarity and plain language (help reads on its own, without needing another app to make sense: "1080p is the most a PS5 streams, to any app"), Jakob (the familiar names Quality, Latency mode and Frame generation stay), and the help stays within its length. No layout, focus or motion changes.
 - A test (`tests/test_no_app_names.py`) keeps other apps' names out of the repo.
 
+## v1.97
+
+**Android TV logs show how long things take**
+- The first TV stream log to reach us (v1.96, 35 minutes, clean) had no times in its session log, so the connect time and when a hiccup happened couldn't be read from it. Each session log line now starts with the seconds since the stream screen opened, like the Windows engine log (`[I +12.34] ...`).
+- The uploaded summary now has `connect_s` (stream screen opened to stream connected), and the TV log says `Connected after X s`.
+- No change to streaming or to the screens.
+
+**Not tried on real hardware.**
+
 ## v1.96
 
 **Stream logs upload again**
