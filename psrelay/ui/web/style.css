@@ -170,7 +170,7 @@ body.streaming #ambient { display: none; }
 .card.add { background: rgba(255,255,255,0.035); border-style: dashed; align-items: center; justify-content: center; text-align: center; gap: 12px; }
 .card.add .plus { font-size: 54px; /* an icon, not text */ font-weight: 200; line-height: 1; color: var(--text-2); }
 
-.hero { margin-top: 8px; display: flex; flex-direction: column; gap: 16px; max-width: 760px; }
+.hero { margin-top: 8px; display: flex; flex-direction: column; gap: 16px; max-width: none; }
 .hero h1 { font-size: var(--fs-6); font-weight: 650; margin: 0; letter-spacing: -1px; line-height: 1.05; }
 .hero .meta { color: var(--text-2); font-size: var(--fs-2); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .hero .meta .chip { padding: 8px 12px; border-radius: 999px; background: var(--glass); border: 1px solid var(--glass-border); font-variant-numeric: tabular-nums; }
@@ -196,7 +196,7 @@ body.streaming #ambient { display: none; }
 /* ---------- Settings list ---------- */
 .list { display: flex; flex-direction: column; gap: 12px; max-width: 860px; }
 .row {
-  min-height: 70px; border-radius: var(--radius-sm); padding: 0 24px;
+  min-height: 70px; border-radius: var(--radius-sm); padding: 12px 24px;
   display: flex; align-items: center; justify-content: space-between; gap: 20px;
   background: var(--glass); border: 1px solid transparent;
   transition: background-color var(--t) var(--ease-out), transform var(--t) var(--ease-out);
@@ -235,10 +235,13 @@ body.streaming #ambient { display: none; }
 .set-cat.current { background: var(--glass); color: var(--text); }
 .set-cat.focused { background: var(--glass-strong); color: var(--text); }
 .set-ico { width: 26px; text-align: center; opacity: 0.85; }
-.set-panels { overflow-y: auto; scrollbar-width: none; padding: 8px 8px 40px 8px; }
+.set-panels { overflow-y: auto; scrollbar-width: none; padding: 8px 8px 40px 8px; scroll-padding: 16px 0; }
 .set-panel h2 { margin: 2px 0 8px; font-size: var(--fs-5); font-weight: 600; }
 .set-panel .lead { color: var(--text-3); margin: 0 0 20px; font-size: var(--fs-2); line-height: 1.5; }
 .set-panel .list { max-width: 920px; }
+/* A list that scrolls inside a dialog: room for the focus ring, so the
+   focused row isn't cut to a line at the list's edges. */
+.list.scroll-list { overflow-y: auto; scrollbar-width: none; padding: 8px; margin: -8px; scroll-padding: 8px 0; }
 .row .badge-pill { font-size: var(--fs-1); padding: 4px 12px; border-radius: 999px; background: rgba(79,209,165,0.16); color: var(--good); }
 .row .badge-pill.warn { background: rgba(255,200,87,0.16); color: var(--warn); }
 
@@ -292,6 +295,10 @@ body.streaming #ambient { display: none; }
 .modal h2 { margin: 0 0 8px; font-size: var(--fs-5); font-weight: 600; }
 .modal p { color: var(--text-2); line-height: 1.5; margin: 0 0 20px; }
 .modal .actions { display: flex; gap: 16px; margin-top: 24px; flex-wrap: wrap; }
+/* The dimmed layer behind a dialog (it had no style of its own, so dialogs
+   floated over a full-brightness home screen and a click beside one did nothing). */
+.scrim { position: fixed; inset: 0; background: rgba(2, 4, 10, 0.55); opacity: 0; pointer-events: none; transition: opacity var(--t) var(--ease); }
+.scrim.show { opacity: 1; pointer-events: auto; }
 .scrim.modal-scrim { z-index: 30; }
 
 .field { border-radius: var(--radius-sm); background: rgba(0,0,0,0.28); border: 1px solid var(--glass-border); padding: 16px 20px; margin-bottom: 8px; }
@@ -509,7 +516,11 @@ body.bg-still #ambient { display: none; }
 .row:not(.focused) .help { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
 .set-ico svg { width: 22px; height: 22px; display: block; margin: 0 auto; }
 .pcard-art.big svg { width: 44px; height: 44px; }
-.hero-hint { margin-top: 24px; color: var(--text-2); font-size: var(--fs-3); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+/* The Control Center hint and the last stream's grade share one row, so the
+   home screen fits a 1280 x 800 window and a TV without clipping either. */
+.hero-foot { margin-top: 24px; display: flex; align-items: center; gap: 24px; flex-wrap: nowrap; min-width: 0; }
+.hero-foot .hero-hint { flex: none; }
+.hero-hint { color: var(--text-2); font-size: var(--fs-3); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .hero-hint b { color: var(--text); }
 .chip .dot { display: inline-block; margin-right: 8px; vertical-align: 1px; }
 .pstep.alt-path { margin-left: auto; color: var(--text-3); font-size: var(--fs-2); }
@@ -529,9 +540,10 @@ body.bg-still #ambient { display: none; }
 .db-hint { margin: 12px 0 0; color: var(--text-3); font-size: var(--fs-2); display: flex; align-items: center; gap: 8px; }
 .db-hint .glyph { width: 20px; height: 20px; }
 .db-hint[hidden], .db-more[hidden] { display: none; }
-.hero-last { margin-top: 32px; display: inline-flex; gap: 16px; align-items: center; padding: 12px 20px; border-radius: 14px; background: var(--glass); border: 1px solid var(--glass-border); font-size: var(--fs-2); color: var(--text-2); }
+.hero-last { min-width: 0; white-space: nowrap; display: inline-flex; gap: 16px; align-items: center; padding: 12px 20px; border-radius: 14px; background: var(--glass); border: 1px solid var(--glass-border); font-size: var(--fs-2); color: var(--text-2); }
 .hero-last[hidden] { display: none; }
-.hero-last b { font-size: var(--fs-3); }
+.hero-last b { font-size: var(--fs-3); flex: none; }
+.hero-last span { overflow: hidden; text-overflow: ellipsis; }
 .hero-last b.g-excellent, .hero-last b.g-good { color: var(--good); }
 .hero-last b.g-fair { color: var(--warn); }
 .hero-last b.g-poor { color: var(--bad); }
