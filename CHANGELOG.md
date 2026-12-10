@@ -1,6 +1,6 @@
 # Changelog
 
-## v1.97
+## v1.99
 
 **Menu fixes from a full pass through every screen (Windows and Android TV)**
 Every menu, dialog and flow was opened in turn on a 1280 x 800 window and a 1080p TV layout, looking for anything drawn wrong or happening in the wrong order:
