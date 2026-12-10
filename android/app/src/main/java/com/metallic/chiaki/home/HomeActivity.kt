@@ -107,6 +107,7 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 			// v1.93: who ended it and the stream settings, not only the result code.
 			val by = d?.getStringExtra(StreamActivity.EXTRA_BY).orEmpty()
 			val summary = org.json.JSONObject().put("result", r.resultCode).put("ended_by", by.ifEmpty { org.json.JSONObject.NULL })
+				.put("connect_s", d?.getDoubleExtra(StreamActivity.EXTRA_CONNECT_S, -1.0)?.takeIf { it >= 0 } ?: org.json.JSONObject.NULL)
 				.put("end", end.toString()).put("settings", api.studySettings).toString(1)
 			worker.execute { com.metallic.chiaki.common.LogUpload.queueStream(this, logStart, logEnd, summary, com.metallic.chiaki.common.LogManager(this), api.consoleNames) }
 		}
