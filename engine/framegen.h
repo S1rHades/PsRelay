@@ -1,7 +1,6 @@
 // Frame generation (v1.94): an in-between picture between two of the PS5's
 // frames, so a 30 fps stream moves like 60 on a 60 Hz screen (and 60 like
-// 120 on a 120 Hz one). Asobi sells the same idea as "Linear" frame
-// generation. Here the in-between is a 50/50 blend of the previous and the
+// 120 on a 120 Hz one), often called linear frame generation. Here the in-between is a 50/50 blend of the previous and the
 // new frame, drawn by libplacebo's frame mixer (each frame upscaled once and
 // kept, then blended), so the cost is one extra blend per frame, not a
 // second upscale.

@@ -182,7 +182,7 @@ def test_a_missing_stream_ack_gets_a_clear_reason():
 
 def test_hdr_is_asked_for_only_when_the_screen_shows_it():
     # v1.86: 7 Dec, HEVC HDR asked on a laptop with Windows HDR off: tone
-    # mapped, duller than PXPlay. The engine asks for SDR then; Android too.
+    # mapped, duller than SDR. The engine asks for SDR then; Android too.
     engine = (ROOT / "engine/psrelay_engine.c").read_text(encoding="utf-8")
     i = engine.index("display_hdr_refresh(true);\n\tSetTimer(hwnd, HDR_TIMER")
     block = engine[i:i + 900]

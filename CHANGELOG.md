@@ -19,6 +19,13 @@ Checked against `docs/ux-laws.md`: aesthetic-usability, common region and figure
 
 **Checked in a browser with the built-in mock (Windows and TV layouts), not on a real PC, TV or PS5.**
 
+## v1.98
+
+**Neutral wording in the app and its notes**
+- Settings help, notices and stream tips no longer compare PSRelay with other Remote Play apps by name, and neither do the README, this changelog or the code's comments. Nothing else changes: same settings, same defaults, same behaviour.
+- Checked against `docs/ux-laws.md`: only wording changed, so the laws that apply are about text. Clarity and plain language (help reads on its own, without needing another app to make sense: "1080p is the most a PS5 streams, to any app"), Jakob (the familiar names Quality, Latency mode and Frame generation stay), and the help stays within its length. No layout, focus or motion changes.
+- A test (`tests/test_no_app_names.py`) keeps other apps' names out of the repo.
+
 ## v1.97
 
 **Android TV logs show how long things take**
@@ -37,20 +44,20 @@ Checked against `docs/ux-laws.md`: aesthetic-usability, common region and figure
 ## v1.95
 
 **Latency modes: Lowest lag, Balanced or Smoothest in one choice (Windows)**
-Asobi offers named latency modes; PSRelay had four separate rows for the same trade. **Settings → Streaming → Latency mode** now sets them together:
+PSRelay had four separate rows for the same trade. **Settings → Streaming → Latency mode** now sets them together:
 - **Lowest lag:** each frame the moment it's ready (about 20 ms sooner, fast motion can tear), no pacing buffer. For shooters and fighting games.
 - **Balanced** (the defaults, so nothing changes after updating): no tearing, adaptive frame pacing, glitches hidden.
 - **Smoothest:** frame generation (v1.94: 30 fps moves like 60) and Strong recovery, for slower games. About 17 ms more lag at 30 fps.
 - Each knob stays a row of its own under **Picture tuning** (Lowest lag moved there from the first page, so each setting has one row). A mix that matches no mode shows as **Custom**, and trying a mode keeps it: Custom brings it back.
 
-Checked against `docs/ux-laws.md`: Hick and choice overload (one choice of three in front, the knobs one step away), Tesler, Jakob (Asobi's latency modes), Occam (one row per setting: Lowest lag is no longer on two pages), error prevention and recovery (Custom kept), default effect (Balanced = today's defaults), cognitive load (each mode's one-line summary says its cost), information scent (Picture tuning's summary now mentions lag). Segmented control: 3 choices, 4 with Custom.
+Checked against `docs/ux-laws.md`: Hick and choice overload (one choice of three in front, the knobs one step away), Tesler, Jakob (named latency modes are familiar from other streaming apps), Occam (one row per setting: Lowest lag is no longer on two pages), error prevention and recovery (Custom kept), default effect (Balanced = today's defaults), cognitive load (each mode's one-line summary says its cost), information scent (Picture tuning's summary now mentions lag). Segmented control: 3 choices, 4 with Custom.
 
 **Not tried on real hardware.**
 
 ## v1.94
 
 **Frame generation: 30 fps that moves like 60 (Windows, off by default)**
-Asobi sells "Linear" frame generation; PXPlay has none. PSRelay now has the same idea, built on libplacebo's frame mixer.
+PSRelay now blends in-between frames, built on libplacebo's frame mixer.
 - **Settings → Streaming → Picture tuning → Frame generation.** On shows a blended picture between each two of the PS5's frames, so a 30 fps stream shows 60 pictures a second on a 60 Hz screen (and 60 fps shows 120 on a 120 Hz one).
 - **The cost, said where you choose it:** the blend needs the next frame, so each frame is shown half a frame later (about 17 ms at 30 fps, 8 ms at 60), and fast motion can look a little doubled. That's why it's off by default.
 - Each frame is upscaled (FSR and the rest) once and kept, so the in-between costs only a blend. If the graphics chip still can't keep up, frame generation turns itself off for that stream first, before upscaling steps down, and says so.
@@ -58,7 +65,7 @@ Asobi sells "Linear" frame generation; PXPlay has none. PSRelay now has the same
 - The log says whether it's on and why not ("frame generation: off (screen too slow) (screen 60 Hz, stream 60 fps)"); STATS lines count the in-between pictures (`generated=`), and the stream summary records the setting.
 - Not on Android TV yet: the TV's hardware decoder draws straight to the screen, with no step where a blend could go.
 
-Checked against `docs/ux-laws.md`: Kano and default effect (a delighter on a solid core, off by default), Jakob (Asobi's name for it), Tesler (the screen check and the slow-chip fallback are PSRelay's job), progressive disclosure (under Picture tuning, not the first page), similarity (Off then On), cognitive load (one short line unfocused, the cost when focused), dark patterns (the lag is stated, not hidden), flow (the only notice is the slow-chip one, as for upscaling).
+Checked against `docs/ux-laws.md`: Kano and default effect (a delighter on a solid core, off by default), Jakob (a familiar name for it), Tesler (the screen check and the slow-chip fallback are PSRelay's job), progressive disclosure (under Picture tuning, not the first page), similarity (Off then On), cognitive load (one short line unfocused, the cost when focused), dark patterns (the lag is stated, not hidden), flow (the only notice is the slow-chip one, as for upscaling).
 
 **Not tried on real hardware.** Checked in CI on software Vulkan (lavapipe): the in-between of a black and a white frame is grey, and the picture is still right with FSR.
 
@@ -101,15 +108,15 @@ Checked against `docs/ux-laws.md`: colour alone (WCAG 1.4.1), control contrast (
 
 ## v1.91
 
-**2K the way PXPlay does it: 1080p from the PS5, upscaled on your PC**
-On 9 Dec the PS5 refused a 1440p stream ("Nagare did not init! AvCap failed to initialize video: [InitResult:-6]") and the fall back to 1080p cost 38 s. A PS5 streams at most 1080p over Remote Play: another chiaki-based client gets the same refusal for 1440p and 4K, and chiaki-ng has no setting above 1080p. PXPlay's 2K and 4K are its "Super Resolution" upscaling of the PS5's 1080p, not a 1440p stream.
+**2K as 1080p from the PS5, upscaled on your PC**
+On 9 Dec the PS5 refused a 1440p stream ("Nagare did not init! AvCap failed to initialize video: [InitResult:-6]") and the fall back to 1080p cost 38 s. A PS5 streams at most 1080p over Remote Play: another chiaki-based client gets the same refusal for 1440p and 4K, and chiaki-ng has no setting above 1080p. A 2K or 4K picture from a PS5 is always the PS5's 1080p upscaled, not a 1440p stream.
 - **Stream resolution 1440p now means 1080p from the PS5, upscaled to 2K** with FSR on this PC, the same as the Control Center's "2K upscaled". A saved 1440p setting switches by itself. No refused connect, no 38 s wait, no note.
 - Stream resolution offers 720p and 1080p; 2K is under **Upscale to**.
 - **4K is gone** (your choice), from Settings and the Control Center on Windows and from the TV's Upscale to. A saved 4K (asked of the PS5 or upscaled) becomes 2K.
 - The v1.90 memory of a refused resolution is no longer used: the PS5 is never asked for more than 1080p.
 - On a screen smaller than 2K (such as a 1920×1200 laptop), Upscale to 2K builds the picture at the screen's size, the most it can show (as before).
 
-Checked against `docs/ux-laws.md`: Tesler (PSRelay absorbs the PS5's limit instead of the user), Postel (old 1440p/4K settings are accepted and converted), Hick (fewer choices: two that could only fail, and 4K), Jakob (2K/4K mean what they mean in PXPlay), Doherty (no 38 s failed connect).
+Checked against `docs/ux-laws.md`: Tesler (PSRelay absorbs the PS5's limit instead of the user), Postel (old 1440p/4K settings are accepted and converted), Hick (fewer choices: two that could only fail, and 4K), Jakob (2K/4K mean what they mean in other Remote Play apps), Doherty (no 38 s failed connect).
 
 **Not tried on real hardware.**
 
@@ -127,7 +134,7 @@ From the 9 Dec stream on v1.89 (Windows).
 **Sign in on the TV with your phone, and connect when PSRelay starts**
 The last part of the UX plan (phase 4). Checked against `docs/ux-laws.md`: Postel, Tesler, Fitts, goal-gradient, Doherty, feedback loops and Jakob.
 - **Android TV: sign in to PSN with your phone.** Sign-in now shows a QR code, like Sony's own TV app. Scan it, tap Sign In with PlayStation on the page that opens, sign in on Sony's page (passkeys and saved passwords work there), then copy the address Sony ends on and paste it back into the same page. The TV finishes by itself and the steps tick off on screen. Sony sends the sign-in only to its own page, so this paste is the one step Sony's app doesn't have. The page exists only on your home network, at a random address, while the sign-in screen is open (15 minutes at most); nothing goes through any other server. Pasting just the code works too. **Sign In on This TV Instead** opens the old page with the TV keyboard. Not yet tried on a TV.
-- **When PSRelay starts: Connect** (Settings → Consoles & Pairing, off by default), like Asobi's wake-and-connect on start. PSRelay counts down 5 seconds ("Connecting to Living Room PS5"), then connects to the console you played last and wakes it from rest mode on your home network, the same as pressing Connect. Circle or **Stay on Home** stops it. It never starts before the first-launch pages or while an update is waiting. Whether a PS5 in rest mode wakes through PSN (away from home) isn't tested yet.
+- **When PSRelay starts: Connect** (Settings → Consoles & Pairing, off by default). PSRelay counts down 5 seconds ("Connecting to Living Room PS5"), then connects to the console you played last and wakes it from rest mode on your home network, the same as pressing Connect. Circle or **Stay on Home** stops it. It never starts before the first-launch pages or while an update is waiting. Whether a PS5 in rest mode wakes through PSN (away from home) isn't tested yet.
 - Settings keeps the focus on the PlayStation account row when a sign-in finishes.
 
 **The stats overlay shows what the PS5 allows next to what arrives (Windows)**
@@ -139,7 +146,7 @@ From the 8 Dec stream (23:20 to 23:55, through PSN). The stats overlay showed 1.
 
 **Menus checked against 20 UX laws (Windows and Android TV)**
 From a review of every screen against the laws in `docs/ux-laws.md` (Hick's, Miller's, Fitts's, progressive disclosure, peak-end and the rest). Every menu and feature from now on is checked against the same list (CLAUDE.md). Nothing here runs while a stream plays.
-- **Settings → Streaming starts with Quality**: Balanced, High or Best, like PXPlay's Rendering Preset and Asobi's presets. Each sets resolution, the bitrate ceiling (25, 40 or 50 Mbps, auto bitrate on) and upscaling. Frame rate, codec, Picture fit and Lowest lag stay rows of their own and no preset changes them. Settings that match no preset show as **Custom**, so nothing changes after updating.
+- **Settings → Streaming starts with Quality**: Balanced, High or Best. Each sets resolution, the bitrate ceiling (25, 40 or 50 Mbps, auto bitrate on) and upscaling. Frame rate, codec, Picture fit and Lowest lag stay rows of their own and no preset changes them. Settings that match no preset show as **Custom**, so nothing changes after updating.
 - Everything else moved one step down, under **Picture tuning**: resolution, bitrate, auto bitrate, upscaling, FSR, colour, recovery, overlay, pacing, priority and the latency test. The page went from 19 rows to 8.
 - Help text is one line until its row has focus, then shows in full.
 - **Controller & Sound** (was Controls) now holds Volume, Microphone, DualSense features and Motion controls, which were under Streaming.
@@ -188,7 +195,7 @@ From the failed connects on 7 Dec, 20:00 to 20:15: the internet line on the PC's
 - The auto refresh reconnects to win back a bitrate the PS5 kept low. On 7 Dec at 21:24 it did that on a line losing packets, and the picture was gone for 36 s. It now runs the same internet check first; while the line is losing packets it doesn't refresh, and it watches a full window again before the next try.
 
 **SDR when the screen isn't showing HDR**
-- With HDR asked for (HEVC HDR) and Windows HDR off on the stream's screen, the PS5 sent HDR10 and PSRelay tone mapped it, which looked duller than PXPlay. The engine now asks the PS5 for SDR in that case, and HDR again whenever the screen has HDR on. On Android TV, HDR is asked for only when the TV supports HDR10.
+- With HDR asked for (HEVC HDR) and Windows HDR off on the stream's screen, the PS5 sent HDR10 and PSRelay tone mapped it, which looked duller than an SDR picture. The engine now asks the PS5 for SDR in that case, and HDR again whenever the screen has HDR on. On Android TV, HDR is asked for only when the TV supports HDR10.
 
 **Not tried on real hardware.** The internet check runs against a local test server in CI; the rest is checked by the replay and unit tests.
 
@@ -210,13 +217,13 @@ A correction to v1.83, found while checking what libchiaki really hands PSRelay'
 
 ## v1.84
 
-From the 7 Dec stream (19:28 to 19:55, through PSN, next to PXPlay on the same line). Picture quality first. Windows and Android TV both.
+From the 7 Dec stream (19:28 to 19:55, through PSN, next to another Remote Play app on the same line). Picture quality first. Windows and Android TV both.
 
 **A sharper picture: more bitrate**
-- PSRelay asked the PS5 for 20 Mbps and got 15-16. PXPlay asked for 40 and got 39-40 on the same line. That is most of the softer, blockier look.
+- PSRelay asked the PS5 for 20 Mbps and got 15-16. Another app asked for 40 and got 39-40 on the same line. That is most of the softer, blockier look.
 - Auto bitrate had learned 20: since v1.69, frames FEC couldn't repair stepped the rate down after each stream, and only 10 minutes with almost none stepped it back up. On a line that loses packets on its own, at any rate, it only ever went down.
 - Now those frames no longer lower the rate (the PS5 already lowers its own rate inside the asked one when PSRelay reports loss, and the floor keeps that from collapsing). A stream without a drop climbs one step (5 Mbps) for every 2 minutes played, so one 10-minute stream gets back to the top. A drop after loss built up still steps down at once, as before.
-- The Bitrate setting's default is 40 Mbps (was 30), like PXPlay. Once, on update: 30 becomes 40 (30 was the old default), and the learned rates start over from the setting. A rate you picked yourself is kept.
+- The Bitrate setting's default is 40 Mbps (was 30). Once, on update: 30 becomes 40 (30 was the old default), and the learned rates start over from the setting. A rate you picked yourself is kept.
 
 **A sharper picture: 1:1 on a slightly larger screen**
 - On a 1920x1200 laptop, Picture fit: Stretch drew 1080p 11% taller. That resamples every pixel, so the picture was softer and drawing went from 8 to 18 ms on the Radeon 820M.
@@ -224,10 +231,10 @@ From the 7 Dec stream (19:28 to 19:55, through PSN, next to PXPlay on the same l
 - Once, on update: Stretch becomes Fit. Stretch can still be picked again in Settings.
 
 **Fewer freezes after a lost packet**
-- 181 lost packets froze 765 frames (about 25 s) on the last good picture, and only 3 keyframes were asked for. PXPlay shows the damaged frames instead.
+- 181 lost packets froze 765 frames (about 25 s) on the last good picture, and only 3 keyframes were asked for. Showing the damaged frames instead looks better.
 - Recovery (On) now keeps the last good picture for about 3 frames (100 ms, was 250), then shows the frames as they come until a clean one. Strong keeps it 250 ms (was 500).
 - A keyframe is asked for once damage outlasts the round trip + 150 ms, or 700 ms while packets are still being lost (was 1 s). Retries stay 2.5 s, then 3 s apart.
-- In the replay, frozen time halves (Wi-Fi bursts: 9.0 to 4.3 s in 3 minutes; the 14:17 spiral: 7.1 to 3.2 s) and time to a clean picture drops (Wi-Fi bursts p95 970 to 790 ms). Short smears now show instead of freezing, as in PXPlay. With a PS5 that ignores corrupt-frame reports, damaged time grows (33 to 42 s); asking with no wait doubled it there, so the mid-loss wait is 700 ms, not 0.
+- In the replay, frozen time halves (Wi-Fi bursts: 9.0 to 4.3 s in 3 minutes; the 14:17 spiral: 7.1 to 3.2 s) and time to a clean picture drops (Wi-Fi bursts p95 970 to 790 ms). Short smears now show instead of freezing. With a PS5 that ignores corrupt-frame reports, damaged time grows (33 to 42 s); asking with no wait doubled it there, so the mid-loss wait is 700 ms, not 0.
 
 **Not tried on real hardware.** Bitrate, recovery and the 1:1 picture are checked in CI (replay, impairment matrix, a compiled test of the 1:1 rule), not yet on a PS5 stream.
 
@@ -396,7 +403,7 @@ Faster and steadier connects through PSN. From the 6 Dec tests, where reconnects
 **Blackouts during the connect are ridden out**
 - Each step of the PSN connection to the PS5 (opening it, the registration, the session request, the control connection's request) gave up after 3 s with no answer, so a blackout at the wrong moment failed the connect. They now keep asking (every 1 to 4 s) for up to 20 s, the length of blackout the stream itself rides out since v1.72. The registration gets 30 s in all (it was 10 s).
 
-**The data path is kept open until the stream starts (as PXPlay does)**
+**The data path is kept open until the stream starts**
 - Between the data connection's hole punch and the stream's handshake nothing was sent on that path, and a late check from the PS5 could sit in the socket where the handshake would read it as a broken answer. A small thread now answers the PS5's checks and, when the path has been quiet for a second, sends our last answer again, until the handshake starts. The log says how many it answered and refreshed.
 
 **Fewer round trips to Sony**
@@ -451,7 +458,7 @@ From the v1.71 test on 6 Dec. The keyframe asks, loss reports, the 15 s grace an
 
 **Fewer keyframe requests**
 - Between 15:16 and 15:25, v1.71 asked for 61 keyframes in 9.5 minutes, often several within a few seconds while loss was only 1 to 5%. On a link carrying about 12 Mbps each keyframe is a burst of data, which likely made the picture choppier.
-- Requests are now at least 2.5 s apart (they were 1 s apart). While damage lasts, retries come 2.5 s and then every 3 s after the first ask, instead of 1 s and then every 1.5 s. PXPlay asks about every 3 to 4 s.
+- Requests are now at least 2.5 s apart (they were 1 s apart). While damage lasts, retries come 2.5 s and then every 3 s after the first ask, instead of 1 s and then every 1.5 s. Other Remote Play apps ask about every 3 to 4 s.
 - On-and-off damage asks only when at least half of its frames were damaged (it was a third). Smears that the PS5 heals by itself no longer get a keyframe on top.
 - The cost shows in the replay: when only a keyframe can heal the picture and one gets lost, the damage lasts longer (up to about 5 s in an 8 s burst, from 3 s).
 
@@ -461,7 +468,7 @@ From the v1.71 test on 6 Dec. The keyframe asks, loss reports, the 15 s grace an
 - libchiaki: when a router on the route answers "unreachable", Windows made the next receive fail and that ended the session at once. Those errors are now waited out for up to 30 s. The PSN control channel now allows 30 s of receive errors (it was 10 s).
 - Through PSN, PSRelay's own "stream stalled" check now waits 25 s, so it doesn't step in before the engine does.
 - In the replay (5 blackouts of 7 to 16 s in 5 minutes): no reconnects, and a clean picture about 0.1 s after packets return. The v1.71 rule reconnected 5 times, with 150 s in all without a picture.
-- How long the PS5 itself keeps a silent session alive is unknown. PXPlay saw the console stop answering after about 30 s.
+- How long the PS5 itself keeps a silent session alive is unknown. Another Remote Play app saw the console stop answering after about 30 s.
 
 **Not tried on real hardware.**
 
@@ -475,7 +482,7 @@ Fixes for the first v1.70 test on a PS5 (6 Dec, through PSN at about 92 ms), whe
 
 **Keyframes, not a reconnect, when every frame fails**
 - When FEC can't rebuild a frame, or its reference is missing, it never reaches the decoder. At 14:17 (15% loss) and 14:19 (about 75%) every frame failed, so nothing asked for a keyframe, and the freeze check read "no video arriving" and reconnected after 6 s, while the PS5 was still sending a frame every 33 ms. A reconnect through PSN costs about a minute.
-- PSRelay now counts every frame the PS5 starts sending, whole or not. Once no frame has reached the decoder for 1 s while frames keep coming, it asks for a keyframe, then after 1 s, then every 1.5 s, without waiting for a frame to carry the request. While frames keep coming at 10 or more a second, the freeze check asks for keyframes for up to 15 s before it reconnects. A link that is down, or a stream that fades to a trickle (as PXPlay's did on the same PS5 at 14:34), still reconnects after 6 s.
+- PSRelay now counts every frame the PS5 starts sending, whole or not. Once no frame has reached the decoder for 1 s while frames keep coming, it asks for a keyframe, then after 1 s, then every 1.5 s, without waiting for a frame to carry the request. While frames keep coming at 10 or more a second, the freeze check asks for keyframes for up to 15 s before it reconnects. A link that is down, or a stream that fades to a trickle (as another app's did on the same PS5 at 14:34), still reconnects after 6 s.
 - STATS lines now show `idr_asked` (keyframe requests sent) and `frames_seen`.
 
 **Loss is reported a little sooner**
@@ -490,7 +497,7 @@ Fixes for the first v1.70 test on a PS5 (6 Dec, through PSN at about 92 ms), whe
 - After a drop, reconnect attempts that fail before the picture now have their own allowance (3, or your Auto-reconnect setting if higher), and through PSN they wait 15, 30, then 45 s. Drops still count against the usual limit.
 - A failed PSN registration is now tried twice more, 1 s apart, on the same connection before PSRelay gives up on it, so the whole PSN connect doesn't have to be redone. Why the PS5 sent an Ack there is still unknown.
 
-**8 MB network receive buffer**, as PXPlay uses, up from 2 MB.
+**8 MB network receive buffer**, up from 2 MB.
 
 **Android TV** gets the same keyframe rules (shared code), the same loss reporting (shared libchiaki patch), the measured-rate reconnect and the longer PSN waits.
 
@@ -551,7 +558,7 @@ Fixes for the first v1.70 test on a PS5 (6 Dec, through PSN at about 92 ms), whe
 
 **Sharper by default**
 - Windows: Sharpening & scaling now defaults to **FSR 1.0**, and existing "Sharp" settings are switched to it once.
-- Why: "Sharp" only sharpens when the picture is scaled, so at 1080p on a 1080p screen it did nothing. FSR's sharpening (RCAS) always works, and that's most of the crisper look you noticed in PXPlay. If you had deliberately picked Sharp, pick it again in Settings and it stays.
+- Why: "Sharp" only sharpens when the picture is scaled, so at 1080p on a 1080p screen it did nothing. FSR's sharpening (RCAS) always works, and that's most of the crisper look you noticed in other apps. If you had deliberately picked Sharp, pick it again in Settings and it stays.
 - Android TV keeps Standard as the default until FSR has been seen working on a Shield. You can already turn FSR 1.0 on in Settings.
 
 **Logs: detailed where it matters, small on disk**
@@ -641,7 +648,7 @@ From the 4 Dec 14:59 stream log (v1.61). Not yet tried on a stream.
 - Out of the box: 1080p, 60 fps, H.265 at 40 Mbps, as on Windows. The video decoder asks for low-latency mode and logs whether it got it.
 - **In a stream:** hold Options (0.6 s) or press Back for a menu: Back to game, Reconnect, End stream. End stream needs a second press. Back no longer ends the stream at once. A short Options press still goes to the PS5.
 - Menus show ✕/◯ for a PlayStation controller and A/B for others.
-- **Not in this version** (PXPlay has them; they come later): connecting through PSN away from home, the Control Center, smart frame recovery and stream reports. It's built from chiaki-ng's Android app, so its screens look like chiaki-ng's rather than PSRelay's Windows design for now.
+- **Not in this version** (they come later): connecting through PSN away from home, the Control Center, smart frame recovery and stream reports. It's built from chiaki-ng's Android app, so its screens look like chiaki-ng's rather than PSRelay's Windows design for now.
 - **Not tried on a Shield yet:** CI builds the APK, runs its tests and starts it on an emulator (no PS5 there). The first real stream will show the decoder, the controller mapping and the latency.
 
 ## v1.62
@@ -686,7 +693,7 @@ From tonight's v1.59 stream logs. Not yet tried on a stream.
 - It's now measured all the time, from how long the PS5 takes to acknowledge PSRelay's own messages (about once a second), and smoothed. The connect-time value is still in the stats, as `rtt_start_ms`.
 
 **Connecting through PSN while the PS5 is in rest mode**
-- A PS5 waking from rest took about 30 s to join the connection, then longer than libchiaki's next 30 s wait to send its connection details. The attempt failed, and each retry made a new connection that the waking console ignored. PXPlay, tried a few minutes later, waited it out and connected.
+- A PS5 waking from rest took about 30 s to join the connection, then longer than libchiaki's next 30 s wait to send its connection details. The attempt failed, and each retry made a new connection that the waking console ignored. Another Remote Play app, tried a few minutes later, waited it out and connected.
 - Each wait is now 50 s. The connecting screen says it can take a minute or two from rest mode.
 - The engine log now names each step the PS5 reaches ("PS5 joined", "PS5 connection data"; never their contents), so any future failure shows how far the console got.
 
@@ -695,7 +702,7 @@ From tonight's v1.59 stream logs. Not yet tried on a stream.
 
 ## v1.59
 
-Menu and navigation changes from a design review of the app and the in-stream Control Center. PXPlay's behaviour couldn't be checked for these (its manual and store pages weren't reachable), so they follow the PS5's own menus instead. Not yet tried on real hardware.
+Menu and navigation changes from a design review of the app and the in-stream Control Center. They follow the PS5's own menus instead. Not yet tried on real hardware.
 
 **Nothing ends by accident**
 - **End stream asks first.** The first Cross shows "Press again"; the second ends the stream. Anything else (Circle, moving, or 3 seconds) cancels it. The PS5's own Power button opens a menu rather than acting at once.
@@ -817,7 +824,7 @@ Fixes from a code audit, each one checked against the source. None of them has b
 - **The sound cushion starts at 80 ms** and holds there for the first minute, instead of starting at 40 ms and growing only after a drop.
 - **The cushion no longer shrinks below what the connection needs.** It never eases below 60% of the longest pause between sound packets in the last 2 minutes (40 to 80 ms). On 2 Dec a 40 ms cushion met 97 ms pauses, and the queue fell to 5 ms from empty.
 - **GPU time per drawing step** is logged (first at 10 s, then every 30 s). This shows which part of the upscaling costs the most, before a lighter picture path is built.
-- Settings: the help for 30 fps explains the trade-off (clearer in motion, less smooth). PXPlay's Standard quality uses 30.
+- Settings: the help for 30 fps explains the trade-off (clearer in motion, less smooth).
 
 ## v1.51
 
@@ -876,14 +883,14 @@ Fixes from a code audit, each one checked against the source. None of them has b
   - Router discovery (UPnP) now runs alongside the PSN session request instead of before it. It took 2.1–2.5 s on every connect and found nothing on most home routers, so this saves about 2 s.
   - The connection test before the stream sends 6 pings and waits at most 0.6 s for each, instead of 10 pings and 1 s each. Through PSN, 2 to 7 of the 10 pings went unanswered, and each one cost a full second.
 - The connection log now times every step, so slow steps can be found.
-- **2K and 4K now always mean 1080p from the PS5, upscaled on this PC**, like PXPlay. The PS5 is never asked for 2K or 4K through PSN.
+- **2K and 4K now always mean 1080p from the PS5, upscaled on this PC**. The PS5 is never asked for 2K or 4K through PSN.
   - A saved 1440p or 4K setting from an earlier version becomes Stream resolution 1080p plus Upscale to 2K or 4K. Before, it asked the PS5 for that resolution, got refused, and wasted a connect every time.
   - The Control Center's Picture choices now read "2K upscaled" and "4K upscaled", and work the same way.
 - The failing first attempt was the PS5 refusing 1440p through PSN on every connect. v1.46 already fixed the cause: Reconnect wiped PSRelay's memory of that refusal.
 
 ## v1.46
 
-- **Upscale to 2K or 4K, like PXPlay** (Settings → Streaming → Upscale to: Screen / 2K / 4K). The PS5 keeps sending 1080p, which works through PSN, while PSRelay builds the picture at 2560×1440 or 3840×2160 with AMD FSR 1.0 (its upscaler and sharpening).
+- **Upscale to 2K or 4K** (Settings → Streaming → Upscale to: Screen / 2K / 4K). The PS5 keeps sending 1080p, which works through PSN, while PSRelay builds the picture at 2560×1440 or 3840×2160 with AMD FSR 1.0 (its upscaler and sharpening).
   - On a 2K or 4K monitor or TV, FSR fills the screen at its own resolution.
   - On a smaller screen, such as a 1920×1200 laptop, the bigger picture is fitted back down (supersampling): edges and fine lines come out smoother and crisper. It can't add detail the PS5 didn't send.
   - If your graphics chip can't draw it fast enough, PSRelay steps down by itself (4K → 2K → your screen's size), says so in the picture, and the stream summary shows what was used.
@@ -918,7 +925,7 @@ Easier menus:
 - **Readable from the sofa.** On 1080p and larger screens the whole interface is about 20% bigger (50% on 1440p+, double on 4K TVs), and help text is larger and brighter. Small windows stay as they were
 - **A simpler Streaming page.** The rows have plain names and one-line help. "Recommended settings for this PC" (the hardware and Wi-Fi check) is at the top. The FSR rows only appear when FSR is on, and frame pacing and thread priority sit under "More streaming options". Some rows were renamed: Upscaling is now "Sharpening & scaling", Present mode is now "Lowest lag" (Off/On), and Smart frame recovery is now "Hide glitches"
 - **Finding the Control Center.** Your first three streams show "Hold OPTIONS for the Control Center" ("MENU" on Xbox controllers) at the bottom of the picture for 8 seconds, and the connecting screen shows the same tip with your controller's button
-- **PSN sign-in first.** If you aren't signed in, pairing now starts with "Sign in to PlayStation Network (recommended)", where you can sign in or skip, as PXPlay does. With PSN, PSRelay pairs by itself and you can also play away from home
+- **PSN sign-in first.** If you aren't signed in, pairing now starts with "Sign in to PlayStation Network (recommended)", where you can sign in or skip. With PSN, PSRelay pairs by itself and you can also play away from home
 - **The stream summary can fix what it points out.** When a tip suggests a setting, such as a lower bitrate after packet loss or HEVC instead of H.264, a button applies it in one press. Some captions are now in plain words
 - Choosing a console that's already paired asks whether to connect, pair again (e.g. after a PS5 reset) or cancel, instead of starting to pair again straight away
 - "Saved" appears once per visit to Settings, not on every press. A missing pairing helper is no longer called a missing "streaming engine". The Control Center's "Click outside the menu to close it" line only shows when no controller is connected
@@ -962,11 +969,11 @@ Stability fixes from a code review of PSRelay:
 
 - **Updating always installs the newest version.** Install used the version found by an earlier check, so if PSRelay had been open since before a new release, it installed the older one (v1.34 instead of v1.35). It now checks again just before installing
 - **The old Control Center window can no longer open over a stream.** Whatever asks for it gets the in-stream Control Center
-- **FSR 1.0 is now the full pair:** AMD's edge-aware upscaler (EASU) whenever the picture is drawn larger than it arrives, plus its sharpening (RCAS) on the result. On a screen bigger than the stream, or with Stretch below, that's what PXPlay uses
-- **Picture fit: Fit or Stretch** (Settings → Streaming). Stretch fills the whole screen like PXPlay, slightly taller than it should be on a 16:10 laptop. Fit keeps the true shape
+- **FSR 1.0 is now the full pair:** AMD's edge-aware upscaler (EASU) whenever the picture is drawn larger than it arrives, plus its sharpening (RCAS) on the result. On a screen bigger than the stream, or with Stretch below, that's the crispest way to draw it
+- **Picture fit: Fit or Stretch** (Settings → Streaming). Stretch fills the whole screen, slightly taller than it should be on a 16:10 laptop. Fit keeps the true shape
 - **Picture colour: Accurate or Vivid.** Vivid adds a little saturation (+15%) and contrast (+6%)
 - **FSR noise filter** (Settings → Streaming). On, as AMD intended, sharpens detail but not grain. Off sharpens everything, for a stronger, crisper look
-- **Hardware decoding:** if the graphics chip's video decoder isn't available (for example while PXPlay is open), PSRelay now says so during the stream, and the summary suggests closing the other app. The log also lists the graphics devices and present modes the engine finds
+- **Hardware decoding:** if the graphics chip's video decoder isn't available (for example while another streaming app is open), PSRelay now says so during the stream, and the summary suggests closing the other app. The log also lists the graphics devices and present modes the engine finds
 
 ## v1.35
 
@@ -1168,7 +1175,7 @@ A pass over every menu, dialog and screen, by controller and mouse, at 1920 x 12
 ## v1.18
 
 ### Playing through PSN: requests to Sony that hang are retried
-- A user's log (PS5 in another house, PXPlay working from the same laptop) showed requests to Sony's PSN servers hanging until the time limit at nearly every step, even with 30 seconds allowed. libchiaki keeps connections to Sony open and reuses them, and never retries, so one silently dead connection was enough to make a whole attempt fail
+- A user's log (PS5 in another house, another Remote Play app working from the same laptop) showed requests to Sony's PSN servers hanging until the time limit at nearly every step, even with 30 seconds allowed. libchiaki keeps connections to Sony open and reuses them, and never retries, so one silently dead connection was enough to make a whole attempt fail
 - PSRelay's engine now retries each request to Sony up to 3 times, always on a fresh connection, gives up on a stalled attempt after 12 seconds instead of waiting it out, connects over IPv4, and doesn't hang on certificate revocation checks Windows can't complete (the certificate is still fully verified). The engine log shows each retry
 - These are changes to the libchiaki that PSRelay builds (`scripts/patch_libchiaki.py`); chiaki-ng is unchanged
 
@@ -1249,7 +1256,7 @@ A pass over every menu, dialog and screen, by controller and mouse, at 1920 x 12
 ## v1.12
 
 ### PSRelay's own streaming engine (preview: picture only)
-- First stage of PSRelay's own engine, built the way PXPlay is: the PlayStation Remote Play protocol from **libchiaki** (the library inside chiaki-ng), with PSRelay's own decoding and display instead of chiaki-ng's app
+- First stage of PSRelay's own engine, built this way: the PlayStation Remote Play protocol from **libchiaki** (the library inside chiaki-ng), with PSRelay's own decoding and display instead of chiaki-ng's app
 - **Video:** decoded with **Vulkan Video** on the graphics card and drawn straight from the decoder's images (no copy) with a Vulkan swapchain in PSRelay's own window, using libplacebo, the renderer mpv uses. Mailbox presenting: the newest frame shows at the next refresh, never queued behind older ones. Software decoding is the fallback if your graphics card or driver can't decode with Vulkan
 - Turn it on in **Settings → Streaming → Streaming engine → PSRelay (preview)**. **There's no sound or controller input yet**: those are the next stages. chiaki-ng stays the default, and PSRelay switches back to it by itself for PSN (away) connections and for consoles added through PSN
 - Every release now builds the engine and has to pass a picture test before it can publish: a known test video (HEVC and H.264) is played through the engine on a software Vulkan driver, and the rendered frame is checked pixel by pixel
@@ -1258,7 +1265,7 @@ A pass over every menu, dialog and screen, by controller and mouse, at 1920 x 12
 ## v1.11
 
 ### The stream plays inside PSRelay
-- Connect no longer opens a second chiaki-ng window: **the stream plays inside PSRelay's own window**, the way PXPlay does. It moves, resizes and minimises with PSRelay and has no taskbar button of its own
+- Connect no longer opens a second chiaki-ng window: **the stream plays inside PSRelay's own window**. It moves, resizes and minimises with PSRelay and has no taskbar button of its own
 - It's still chiaki-ng's own **Vulkan** renderer drawing straight to the screen. PSRelay doesn't copy the video into its page (that would add delay to every frame): it frames chiaki-ng's borderless window exactly over its own. Nothing runs per frame, only when PSRelay's window moves
 - With **Full screen** on, the stream fills the whole monitor, the lowest-latency setup
 - **Settings → Streaming → Stream window**: **In PSRelay** (new default) or **Separate** (the old full-screen window)
@@ -1270,7 +1277,7 @@ A pass over every menu, dialog and screen, by controller and mouse, at 1920 x 12
 ## v1.10
 
 ### Add a PS5 from anywhere, through PSN
-- Signed in to PSN, **Pair a Console** lists the consoles on your account, and choosing one **adds it right away: no code, and no need to be on the same network as the PS5**. It connects through PSN, the way PXPlay does
+- Signed in to PSN, **Pair a Console** lists the consoles on your account, and choosing one **adds it right away: no code, and no need to be on the same network as the PS5**. It connects through PSN
 - How it works: chiaki-ng pairs with the console again over PSN every time it connects through PSN, using your account, so it never needs the keys from a pairing done at home. It only needs to know the console's name, which PSRelay now sets up for it
 - If a console you added this way turns out to be on your home network, Connect offers **Link Now**: pair it once with the code from the PS5 and it connects directly at home, the fastest way. chiaki-ng can't use the PSN route for a console it also sees at home
 - For a PS5 in rest mode, turn on **Stay Connected to the Internet** and **Enable Turning On PS5 from Network** (PS5: Settings → System → Power Saving → Features Available in Rest Mode)
@@ -1303,7 +1310,7 @@ A pass over every menu, dialog and screen, by controller and mouse, at 1920 x 12
 
 ### Controls
 - New **Settings → Controls** page
-- **Button mapping**, like PXPlay's: choose a button, then press the one you want for it. Whatever used that button takes over the old one, so nothing ends up unmapped. Saved per controller, with **Restore Default Layout** to undo
+- **Button mapping**: choose a button, then press the one you want for it. Whatever used that button takes over the old one, so nothing ends up unmapped. Saved per controller, with **Restore Default Layout** to undo
 - **Touchpad from D-pad** for controllers without a touchpad (Xbox and others): hold the combination (L1 + R1 + Up by default, or pick another), then the D-pad moves your finger on the touchpad, with adjustable speed
 - **Open the Control Center** with **Hold PS** or **Hold View + Menu**. Use the second on Xbox controllers, where Windows keeps the Xbox button for Game Bar
 - The streaming engine's own in-stream menu is now **off by default**, so it can't clash with the Control Center (turn it back on in Controls)
@@ -1312,7 +1319,7 @@ A pass over every menu, dialog and screen, by controller and mouse, at 1920 x 12
 ## v1.8
 
 ### Play away from home
-- When your PS5 isn't on the network you're on and you're signed in to PSN, **Connect goes through PSN automatically**, the way PXPlay connects over the internet. At home PSRelay still connects directly, which is the fastest path, so nothing changes there
+- When your PS5 isn't on the network you're on and you're signed in to PSN, **Connect goes through PSN automatically**. At home PSRelay still connects directly, which is the fastest path, so nothing changes there
 - Console cards show **Away · via PSN** when that's how they'll connect, and the Control Center shows the route while streaming
 - This uses chiaki-ng's own PSN connection: PSRelay sets chiaki-ng's auto-connect to your console (with fresh PSN sign-in tokens), starts it, then puts auto-connect back afterwards, so opening chiaki-ng yourself later doesn't auto-connect
 - Away streams allow up to 60 s to connect (PSN takes longer than home), and network pings to the home address are switched off away from home, since they would only show false packet loss
@@ -1350,7 +1357,7 @@ Built against chiaki-ng 1.10.1's actual source code, which turned up three bugs 
 ## v1.5
 
 ### Sign in to PlayStation Network inside PSRelay
-- **Settings → Consoles & Pairing → PlayStation account → Sign in** opens Sony's own sign-in page in a PSRelay window, the way PXPlay does it. Your email and password go only to Sony, never to PSRelay
+- **Settings → Consoles & Pairing → PlayStation account → Sign in** opens Sony's own sign-in page in a PSRelay window. Your email and password go only to Sony, never to PSRelay
 - PSRelay keeps your PSN name, your account ID and an encrypted sign-in for your Windows account, so you sign in once. **Sign Out** removes it
 - While pairing, **Copy Account ID** and **Copy Code** buttons fill in what the pairing window asks for
 - Sony's sign-in page needs a keyboard (or Windows' on-screen keyboard); everything else stays controller-only
@@ -1366,7 +1373,7 @@ Built against chiaki-ng 1.10.1's actual source code, which turned up three bugs 
 - **Consoles & Pairing** lists your paired consoles (with on / rest-mode status), **Pair a new console**, and the streaming engine
 
 ### Pairing, reworked
-- **Pair a console** is now a full-page, step-by-step flow, like PXPlay's: **Find your PS5** (scans your network by itself and shows each console as a card with on / rest-mode status, or enter an IP) → **Link code** (where to find the 8-digit code on the PS5, typed on screen) → **Pair** → **Done**, with **Connect Now**
+- **Pair a console** is now a full-page, step-by-step flow: **Find your PS5** (scans your network by itself and shows each console as a card with on / rest-mode status, or enter an IP) → **Link code** (where to find the 8-digit code on the PS5, typed on screen) → **Pair** → **Done**, with **Connect Now**
 - PSRelay finishes on its own once the console is paired, and adds it to your home screen. No Refresh button, no typing the console's name
 - One step still uses chiaki-ng's own pairing window: chiaki-ng doesn't offer pairing without it. PSRelay opens it with the code already copied and tells you exactly what to press
 

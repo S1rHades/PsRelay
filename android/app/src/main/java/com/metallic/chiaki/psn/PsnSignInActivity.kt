@@ -18,7 +18,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * PSRelay: signs in to PSN on Sony's own page, once, to get the account ID
- * that pairing needs (as PXPlay does). The password goes only to Sony; the
+ * that pairing needs. The password goes only to Sony; the
  * tokens for connecting through PSN are kept encrypted (PsnStore).
  */
 class PsnSignInActivity: AppCompatActivity()

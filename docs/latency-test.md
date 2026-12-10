@@ -97,7 +97,7 @@ A sheet to fill in:
 
 - **The PS5 on a TV directly** (no streaming): A → C there is the console and
   TV on their own. The difference to PSRelay's A → C is what streaming adds.
-- **PXPlay** on the same PC, network, screen and PS5 menu: A → C only (it has
+- **Another Remote Play app** on the same PC, network, screen and PS5 menu: A → C only (it has
   no marker). Same settings as far as they match.
 - PSRelay with **Lowest lag** on and off: the swap stage and A → C should
   drop by up to a refresh with it on.

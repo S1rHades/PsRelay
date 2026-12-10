@@ -60,7 +60,7 @@ The Android TV app started from chiaki-ng's Android app. It now has PSRelay's ow
 
 **Streaming**
 - PSRelay's own engine: libchiaki for the protocol, FFmpeg Vulkan Video decoding straight into the swapchain with no extra copy, and libplacebo for drawing. Video is decoded on its own thread, so a slow decode never blocks the packets arriving.
-- 720p or 1080p, at 30 or 60 fps, with H.264, HEVC or HEVC HDR. A PS5 streams at most 1080p; 2K is built on your PC by FSR (Upscale to), like PXPlay.
+- 720p or 1080p, at 30 or 60 fps, with H.264, HEVC or HEVC HDR. A PS5 streams at most 1080p; 2K is built on your PC by FSR (Upscale to).
 - **FSR 1.0** (AMD's EASU upscaler and RCAS sharpener) can upscale to your screen or 2K. It steps down by itself if the graphics chip can't keep up. "Picture fit: Stretch" uses Lanczos plus RCAS instead.
 - **Lowest lag** mode shows each frame the moment it's decoded, and may tear. Off, frames are paced to the display.
 - **HDR10 output (Windows).** An HEVC HDR stream goes out as true HDR10 when Windows has HDR on for that screen, tone mapped to its peak brightness. On an SDR screen, or with *HDR output* set to Off, it's tone mapped to SDR. Android TV tells the TV's decoder the stream is HDR10.
@@ -90,7 +90,7 @@ The Android TV app started from chiaki-ng's Android app. It now has PSRelay's ow
 **Tools**
 - **Recommended settings for this PC** checks your graphics chip, processor and link to the console (cable or Wi-Fi, band, signal, ping, jitter, loss). It suggests settings, and changes nothing until you choose to.
 - **Performance overlay** and an **end-of-stream summary** (Windows), with where each frame's time goes (network, decode, display).
-- **Frame generation (Windows, off by default, v1.94).** A blended picture between each two of the PS5's frames, so 30 fps moves like 60 on a 60 Hz screen, like Asobi's "Linear". Each frame shows half a frame later (about 17 ms at 30 fps). Not tried on real hardware yet.
+- **Frame generation (Windows, off by default, v1.94).** A blended picture between each two of the PS5's frames, so 30 fps moves like 60 on a 60 Hz screen. Each frame shows half a frame later (about 17 ms at 30 fps). Not tried on real hardware yet.
 - **Latency test (Windows, off by default).** A marker lights while you hold a button, PSRelay times each press until the PS5's answer is on screen, and per-frame timings are saved with the logs. See [docs/latency-test.md](docs/latency-test.md).
 - **Diagnostics report:** one text file with versions, PC and network details, settings, recent streams and logs. Keys, tokens and account IDs are removed.
 - **Built-in updates.** Updates are checked against a SHA-256 checksum and swapped in place, with automatic rollback if anything fails.
@@ -302,7 +302,7 @@ None of these replace a real PS5, and the changelog says when a change hasn't be
 
 ## Coming next
 
-See the [changelog](CHANGELOG.md) for what each release changed. Next up: real-PS5 testing of the v1.73 features, glass-to-glass latency numbers against PXPlay, and DualSense features on Android TV.
+See the [changelog](CHANGELOG.md) for what each release changed. Next up: real-PS5 testing of the v1.73 features, glass-to-glass latency numbers, and DualSense features on Android TV.
 
 ## Credits and licenses
 
