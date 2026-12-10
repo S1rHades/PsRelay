@@ -5,6 +5,7 @@ against the real chiaki-ng v1.10.1 headers (CHIAKI_SRC or build/chiaki-ng-src);
 skipped when the source or gcc is missing. The patch itself is also applied to
 a copy of holepunch.c to check it lands where it should."""
 
+import os
 import shutil
 import socket
 import struct
@@ -60,10 +61,16 @@ HARNESS = r"""
 #include <stdio.h>
 #include <stdarg.h>
 #include <time.h>
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <windows.h>
+#else
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <sys/select.h>
 #include <netdb.h>
+#endif
 #include <chiaki/log.h>
 #include <chiaki/time.h>
 #include "stun.h"
@@ -71,10 +78,18 @@ void chiaki_log(ChiakiLog *log, ChiakiLogLevel level, const char *fmt, ...)
 { va_list a; va_start(a, fmt); vprintf(fmt, a); va_end(a); printf("\n"); }
 uint32_t chiaki_random_32(void) { return (uint32_t)rand(); }
 ChiakiErrorCode chiaki_random_bytes_crypt(uint8_t *buf, size_t n) { for(size_t i = 0; i < n; i++) buf[i] = (uint8_t)rand(); return CHIAKI_ERR_SUCCESS; }
+#ifdef _WIN32
+uint64_t chiaki_time_now_monotonic_us(void) { LARGE_INTEGER f, c; QueryPerformanceFrequency(&f); QueryPerformanceCounter(&c); return (uint64_t)(c.QuadPart * 1000000.0 / f.QuadPart); }
+#else
 uint64_t chiaki_time_now_monotonic_us(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000 + t.tv_nsec / 1000; }
+#endif
 %(fn)s
 int main(int argc, char **argv)
 {
+#ifdef _WIN32
+	WSADATA wsa;
+	WSAStartup(MAKEWORD(2, 2), &wsa);
+#endif
 	srand((unsigned)time(NULL));
 	StunServer list[16];
 	size_t n = 0;
@@ -106,7 +121,8 @@ def race(tmp_path_factory):
     c = tmp / "race.c"
     c.write_text(HARNESS.replace("%(fn)s", m.STUN_RANK_FN), encoding="utf-8")
     exe = tmp / "race"
-    subprocess.run(["gcc", "-O1", "-w", f"-I{src}/lib/include", f"-I{src}/lib/src/remote", str(c), "-o", str(exe)], check=True)
+    libs = ["-lws2_32"] if os.name == "nt" else []  # the Windows CI job runs this with MSYS2's gcc
+    subprocess.run(["gcc", "-O1", "-w", f"-I{src}/lib/include", f"-I{src}/lib/src/remote", str(c), "-o", str(exe), *libs], check=True)
 
     def run(*servers):
         out = subprocess.run([str(exe), *servers], capture_output=True, text=True, timeout=20).stdout
