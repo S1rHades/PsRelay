@@ -242,7 +242,7 @@ body.streaming #ambient { display: none; }
 /* A list that scrolls inside a dialog: room for the focus ring, so the
    focused row isn't cut to a line at the list's edges. */
 .list.scroll-list { overflow-y: auto; scrollbar-width: none; padding: 8px; margin: -8px; scroll-padding: 8px 0; }
-.row .badge-pill { font-size: var(--fs-1); padding: 4px 12px; border-radius: 999px; background: rgba(79,209,165,0.16); color: var(--good); }
+.row .badge-pill { white-space: nowrap; font-size: var(--fs-1); padding: 4px 12px; border-radius: 999px; background: rgba(79,209,165,0.16); color: var(--good); }
 .row .badge-pill.warn { background: rgba(255,200,87,0.16); color: var(--warn); }
 
 /* ---------- Pairing page ---------- */
@@ -527,10 +527,11 @@ body.bg-still #ambient { display: none; }
 /* v1.88 stream summary: a grade ring and the verdict in words lead. */
 .db-head { justify-content: flex-start; align-items: center; }
 .db-title h2 { margin: 2px 0 8px; }
-.db-ring { --c: var(--text-2); flex: none; width: 112px; height: 112px; border-radius: 50%; display: grid; place-items: center;
+.db-ring { --c: var(--text-2); flex: none; width: 128px; height: 128px; border-radius: 50%; display: grid; place-items: center;
   background: conic-gradient(var(--c) calc(var(--p) * 360deg), rgba(255, 255, 255, 0.08) 0); }
-.db-ring > div { width: 90px; height: 90px; border-radius: 50%; background: #0d1322; display: grid; place-content: center; text-align: center; }
-.db-ring span { font-size: var(--fs-4); font-weight: 700; color: var(--c); }
+.db-ring > div { width: 104px; height: 104px; padding: 0 8px; box-sizing: border-box; border-radius: 50%; background: #0d1322; display: grid; place-content: center; text-align: center; }
+/* v2.1: "Excellent" at the value size ran past the ring; the body size fits every grade. */
+.db-ring span { font-size: var(--fs-3); font-weight: 700; color: var(--c); white-space: nowrap; }
 .db-ring small { font-size: var(--fs-1); color: var(--text-3); }
 .db-ring.g-excellent, .db-ring.g-good { --c: var(--good); }
 .db-ring.g-fair { --c: var(--warn); }
@@ -566,8 +567,10 @@ body.bg-still #ambient { display: none; }
 .consent.refused .must { color: var(--bad); }
 /* v1.88: the "Saved" tick on a changed row (feedback loops). */
 .row { position: relative; }
-.row::after { content: "\2713  Saved"; position: absolute; top: 8px; right: 18px; font-size: var(--fs-1); font-weight: 600; color: var(--good); opacity: 0; transition: opacity var(--t); pointer-events: none; }
-.row.saved::after { opacity: 1; }
+/* v2.1: beside the row's name, where nothing else is drawn. In the row's
+   top-right corner it sat over the choices' edge (Picture fit's Stretch). */
+.row .label::after { content: "\2713  Saved"; margin-left: 12px; font-size: var(--fs-1); font-weight: 600; color: var(--good); opacity: 0; transition: opacity var(--t); pointer-events: none; white-space: nowrap; }
+.row.saved .label::after { opacity: 1; }
 
 /* v1.89: wake-and-connect-on-start countdown */
 #modal-autostart { text-align: center; }

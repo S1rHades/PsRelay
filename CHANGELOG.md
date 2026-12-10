@@ -1,5 +1,17 @@
 # Changelog
 
+## v2.1
+
+**Nothing spills out of its shape any more**
+- **Stream summary:** "Excellent" ran past the edge of the grade ring. The ring is a little larger and the grade uses the body text size, so every grade (Excellent, Good, Fair, Poor) sits inside it, on the PC and the TV.
+- **"✓ Saved" no longer sits on the choices.** It was drawn in the row's top-right corner, over the edge of the segmented control (Picture fit's Stretch). It now appears beside the setting's name, where nothing else is drawn.
+- **PlayStation account row (signed in):** the "Signed in as" pill wrapped onto two lines and the help line was cut off mid-sentence on the TV. The pill stays on one line, and the unfocused help is a short whole sentence (the full one shows on focus).
+- Every other screen was swept with an automatic check for text that leaves its box or overlaps other text (home, Settings on every page, dialogs, pairing, connecting, reconnecting, stream summary with each grade, phone sign-in), on a 1280 x 800 window and the TV layout. It found nothing else. The in-stream Control Center was checked in its preview at 1280 x 800 and 1920 x 1080.
+
+Checked against `docs/ux-laws.md`: aesthetic-usability, feedback loops (the Saved tick is still where the change was made, now readable), proximity (the tick beside the setting it confirms), the type and layout chapter checks (text fits its container, no truncation mid-sentence), and the 10-foot check on the TV layout. Nothing knowingly broken.
+
+**Checked in a browser with the built-in mock, not on the laptop or TV yet.**
+
 ## v2.0
 
 **Faster PSN connects when a STUN server is down**
