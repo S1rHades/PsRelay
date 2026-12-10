@@ -360,7 +360,7 @@ static void cc_build(const CcState *s, int W, int H, CcList *l)
 			(6 - s->fsr) / 6.0f, L"sharp");
 	swprintf(b, 96, L"%d Mbps", s->bitrate);
 	cc_stepper_card(l, 3, CC_BITRATE, L"Bitrate \u00B7 next reconnect", b, false, s->apply_pending & CC_PENDING_BITRATE);
-	// 2K: 1080p from the PS5, upscaled on this PC (like PXPlay).
+	// 2K: 1080p from the PS5, upscaled on this PC.
 	if(cc_pictures[s->picture][0] == 1440)
 		swprintf(b, 96, L"2K upscaled \u00B7 %d", cc_pictures[s->picture][1]);
 	else

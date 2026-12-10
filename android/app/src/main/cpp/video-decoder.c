@@ -47,7 +47,7 @@ typedef struct
 	bool damaged;
 	bool keyframe;
 	double arrived_ms;
-	double queued_ms; // v1.98: handed to the decoder (decode time = picture out - this)
+	double queued_ms; // v2.0: handed to the decoder (decode time = picture out - this)
 } FrameMeta;
 
 struct psrelay_decoder_private
@@ -91,7 +91,7 @@ struct psrelay_decoder_private
 
 	// stats (approximate counters, logged every 5 s like the Windows STATS line)
 	volatile long frames_in, bytes_in, frames_shown, frames_hidden, net_lost, local_dropped, queue_flushes, fec_failures;
-	// v1.98 (output thread only): how long the decoder held each picture, and
+	// v2.0 (output thread only): how long the decoder held each picture, and
 	// frame complete -> picture out (the Windows LATENCY line's net..decode)
 	double dec_sum, dec_max, pipe_sum, pipe_max;
 	long dec_n;
@@ -570,7 +570,7 @@ static void *psrelay_input_thread_func(void *user)
 					input_drop_idr = true;
 					break;
 				}
-				if(buf == f.data) // v1.98: decode time counts from here, not from the wait for a free input buffer
+				if(buf == f.data) // v2.0: decode time counts from here, not from the wait for a free input buffer
 				{
 					chiaki_mutex_lock(&p->mutex);
 					if(p->meta[pts % META_SLOTS].pts == pts)
@@ -716,7 +716,7 @@ static void psrelay_stats(AndroidChiakiVideoDecoder *decoder)
 			p->frames_in / secs, p->frames_shown / secs, p->bytes_in * 8.0 / secs / 1e6, live_rtt_ms(decoder),
 			p->net_lost, p->fec_failures, p->frames_hidden, p->local_dropped, p->queue_flushes,
 			(unsigned)(tgt > 1000000u ? tgt / 1000u : tgt), resends, resends > 0 && ack && mono > ack ? (mono - ack) / 1000.0 : 0.0);
-	if(p->dec_n > 0) // v1.98: where the time goes on this TV (Windows: the LATENCY line)
+	if(p->dec_n > 0) // v2.0: where the time goes on this TV (Windows: the LATENCY line)
 		CHIAKI_LOGI(decoder->log, "PSRelay decode: %.1f ms average (worst %.1f ms), frame complete to picture %.1f ms (worst %.1f ms), %ld pictures",
 				p->dec_sum / p->dec_n, p->dec_max, p->pipe_sum / p->dec_n, p->pipe_max, p->dec_n);
 	p->dec_sum = p->dec_max = p->pipe_sum = p->pipe_max = 0.0;
@@ -731,7 +731,7 @@ static void psrelay_stats(AndroidChiakiVideoDecoder *decoder)
 	p->stats_since = t;
 }
 
-// v1.98: decode time per picture, for the stats line (output thread).
+// v2.0: decode time per picture, for the stats line (output thread).
 static void psrelay_decode_time(struct psrelay_decoder_private *p, uint64_t pts)
 {
 	double t = now_ms(), queued = 0.0, arrived = 0.0;

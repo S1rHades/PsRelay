@@ -1,4 +1,4 @@
-"""v1.98 STUN race (scripts/patch_libchiaki.py, patch_stun): every STUN server
+"""v2.0 STUN race (scripts/patch_libchiaki.py, patch_stun): every STUN server
 is asked at once, the list is reordered by who answered first and the silent
 ones are dropped. Checked with fake STUN servers on this machine, compiled
 against the real chiaki-ng v1.10.1 headers (CHIAKI_SRC or build/chiaki-ng-src);

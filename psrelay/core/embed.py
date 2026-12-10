@@ -1,4 +1,4 @@
-"""Show chiaki-ng's stream inside PSRelay's window, the way PXPlay plays in-app.
+"""Show chiaki-ng's stream inside PSRelay's window, so it plays in-app.
 
 chiaki-ng renders with Vulkan (or OpenGL) into its own swapchain. Drawing the
 video inside PSRelay's web page would add a copy and a compositing pass to

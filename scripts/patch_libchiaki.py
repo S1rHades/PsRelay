@@ -1,7 +1,7 @@
 """PSRelay's changes to libchiaki's PSN connection code (applied at engine build).
 
-Why (from a user's engine log, PS5 in another house, PXPlay working from the
-same laptop): requests to Sony's PSN servers kept hanging until libchiaki's
+Why (from a user's engine log, PS5 in another house, another Remote Play app
+working from the same laptop): requests to Sony's PSN servers kept hanging until libchiaki's
 limit ran out, at nearly every step, even with 30 s allowed. libchiaki keeps
 connections to Sony open and reuses them; a kept-open connection that has
 silently died (routers, mobile networks, some ISPs' filtering) makes the next
@@ -230,7 +230,7 @@ def patch_session(src: Path) -> None:
 
 
 RCVBUF_OLD = "const int rcvbuf_val = takion->a_rwnd;"
-# v1.71: 8 MB, as PXPlay 3.2.0 uses (seen on the same laptop and PS5, 6 Dec),
+# v1.71: 8 MB, as another Remote Play app uses (same laptop and PS5, 6 Dec),
 # up from 2 MB: room for a keyframe burst while the receive thread is busy.
 RCVBUF_NEW = "const int rcvbuf_val = 8 * 1024 * 1024; /* PSRelay: OS buffer, not the advertised a_rwnd */"
 
@@ -272,7 +272,7 @@ QUALITY_C_NEW = (QUALITY_C_OLD +
 
 # Two experiment switches (off unless the engine sets them; see the engine's
 # exp_launch_rtt_ms / exp_start_bitrate): what the PS5 is told at the start
-# may make it cap the rate lower than PXPlay gets (~30 vs ~38 Mbps at 40).
+# may make it cap the rate lower than another app gets (~30 vs ~38 Mbps at 40).
 LAUNCH_OLD = "	launch_spec.rtt = session->rtt_us / 1000;"
 LAUNCH_NEW = ("	psrelay_cc_asked_kbps = session->connect_info.video_profile.bitrate; /* PSRelay: the loss reports' floor */\n"
               "	psrelay_cc_target_kbps = 0;\n"
@@ -802,7 +802,7 @@ def patch_rtt(src: Path) -> None:
 # A PS5 waking from rest through PSN (3 Dec, 22:48): it joined the session
 # after about 30 s, then needed longer than libchiaki's second 30 s wait to
 # send its connection data, so the attempt failed; each retry then made a new
-# session the waking console ignored. PXPlay, at the same time, waited it out.
+# session the waking console ignored. Another app, at the same time, waited it out.
 # Each wait is 50 s now (the app allows 150 s for a PSN start), and every PSN
 # notification is logged by name (never its contents) so a failure shows how
 # far the console got.
@@ -1489,7 +1489,7 @@ SESSION_CTRL_WAIT_NEW = """	psrelay_ctrl_login_ok = false; /* PSRelay */
 """
 
 # 4. NAT keepalive between the data hole punch and the stream handshake, as
-# PXPlay 3.2.0 does. After the punch, libchiaki answered the PS5's follow-up
+# another Remote Play app does. After the punch, libchiaki answered the PS5's follow-up
 # checks for 1 s and then left the data socket alone until the stream's
 # handshake (up to 5 s for the session id, more if the PS5 is slow): nothing
 # kept the routers' mappings for that path fresh, and a check that came in
@@ -1703,7 +1703,7 @@ def patch_latency(src: Path) -> None:
 #    PS5 sees its checks answered on it, the same proof libchiaki asks of its
 #    own.
 #  - v1.77: the wait is about 20 s, not 6 s (40 rounds of checks 0.5 s apart).
-#    The 7 Dec 02:06-02:15 logs (PSRelay and PXPlay) show the outages are
+#    The 7 Dec 02:06-02:15 logs (PSRelay and another app) show the outages are
 #    one-way, this PC to the PS5, for 10-20 s, while the PS5's packets still
 #    arrive: the PS5 keeps checking because our answers don't reach it, so
 #    taking its route early (v1.76 did after 1.5 s) only moves the failure
@@ -2063,7 +2063,7 @@ def patch_quit_reasons(src: Path) -> None:
 
 
 
-# v1.98: STUN servers asked all at once, the silent ones skipped. libchiaki
+# v2.0: STUN servers asked all at once, the silent ones skipped. libchiaki
 # fetches a list of public STUN servers and asks them one after another, each
 # with a 5 s wait; on 9 Dec the first one on the list (stun.atagverwarming.nl)
 # never answered, on all 4 tries, so every hole punch lost about 4.5 s to it
@@ -2077,7 +2077,7 @@ def patch_quit_reasons(src: Path) -> None:
 # network) the list is left exactly as it was. The port-allocation test then
 # uses the four fastest servers, as it used the first four before.
 STUN_RANK_FN = r"""
-/* PSRelay (v1.98): ask every STUN server at once, keep the ones that answer,
+/* PSRelay (v2.0): ask every STUN server at once, keep the ones that answer,
  * fastest first. Returns the new count (servers dropped have their host freed). */
 #define PSRELAY_STUN_RACE_MS 1500        /* after the first request to every server went out */
 #define PSRELAY_STUN_LOOKUP_BUDGET_MS 500 /* name lookups; servers not looked up by then are kept, untried, at the end */

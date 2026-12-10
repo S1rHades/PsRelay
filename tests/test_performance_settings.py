@@ -70,7 +70,7 @@ def test_fsr_upscaling_and_sharpness_reach_the_engine():
 
 def test_1440p_and_4k_ask_the_ps5_for_1080p_and_upscale():
     # v1.91: a PS5 streams at most 1080p (it refused 1440p: "AvCap failed");
-    # 2K/4K are built on this PC, like PXPlay. A chosen Upscale to is kept.
+    # 2K/4K are built on this PC. A chosen Upscale to is kept.
     from psrelay.core.config import StreamSettings
     from psrelay.core import engine
     for res in (1440, 2160):  # 4K upscaling was removed in v1.91: 2K

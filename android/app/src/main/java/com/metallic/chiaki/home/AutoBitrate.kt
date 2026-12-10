@@ -8,7 +8,7 @@ package com.metallic.chiaki.home
  * learned per console and route. A drop mid-stream steps down 5 Mbps for the
  * reconnect; v1.84: a stream without a drop climbs a step per 2 minutes
  * played (unrepaired frames no longer step down: the line's own loss kept the
- * rate at 20 while PXPlay ran 40 on it, 7 Dec). Never below 15.
+ * rate at 20 while another app ran 40 on it, 7 Dec). Never below 15.
  */
 object AutoBitrate
 {

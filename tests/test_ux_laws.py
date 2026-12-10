@@ -75,7 +75,10 @@ def test_help_is_one_line_until_focused():
 def test_nothing_pops_over_full_pages():
     i = APP.index("function notify(")
     assert "fullPageUp()" in APP[i:i + 400]
-    assert 'if (el.classList.contains("launch")) holdNotify();' in APP
+    # v1.97: any dialog, not only full pages, holds a notice back.
+    i = APP.index("function openModal(")
+    assert "holdNotify();" in APP[i:i + 300]
+    assert 'const fullPageUp = () => !!document.querySelector(".modal.show, #pair.show");' in APP
 
 
 def test_home_status_first_hint_and_last_stream():

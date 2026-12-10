@@ -113,7 +113,7 @@ def test_on_and_off_loss_gets_keyframes(sim):
         assert r["episodes_open"] == 0 and r["reconnects"] == 0, r
 
 
-def test_keyframe_asks_are_spaced_like_pxplay(sim):
+def test_keyframe_asks_are_spaced_a_few_seconds_apart(sim):
     # 6 Dec 15:16-15:25 (v1.71): 61 keyframe requests in 9.5 minutes, several
     # within a few seconds at 1-5% loss. Now at most one every 2.5 s.
     for args in (["scenario=congested"], ["scenario=wifi_bursts", "reref=0"], ["scenario=cliff_1419"]):

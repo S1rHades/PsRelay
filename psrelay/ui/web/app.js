@@ -57,7 +57,7 @@
   // PS5-style notification card, top right. Never shown while streaming.
   // v1.88 (UX laws: Von Restorff): nothing pops up over a full-page screen
   // (first launch, pairing, connecting); the latest notice waits for it to close.
-  const fullPageUp = () => !!document.querySelector(".modal.launch.show, #pair.show");
+  const fullPageUp = () => !!document.querySelector(".modal.show, #pair.show");
   let notifyLater = null, notifyLast = null;
   // A full page opening takes down a notice that's showing; it comes back after.
   function holdNotify() {
@@ -161,7 +161,7 @@
     if (!L || !L.played_s || !L.grade || L.grade === "None") { el.hidden = true; return; }
     const when = L.started ? new Date(L.started.replace(" ", "T")) : null;
     const day = when && !isNaN(when) ? `${when.toDateString() === new Date().toDateString() ? "today" : when.toLocaleDateString([], { month: "short", day: "numeric" })} ${when.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "";
-    el.innerHTML = `<b class="g-${esc(L.grade.toLowerCase())}">${esc(L.grade)}</b><span>Last stream: ${fmtDur(L.played_s)} on ${esc(L.console || "your PS5")}${L.route === "away" ? " through PSN" : ""}${day ? `, ${day}` : ""}</span>`;
+    el.innerHTML = `<b class="g-${esc(L.grade.toLowerCase())}">${esc(L.grade)}</b><span>Last stream: ${fmtDur(L.played_s)}${day ? `, ${day}` : ""}, on ${esc(L.console || "your PS5")}</span>`;
     el.hidden = false;
   }
 
@@ -175,7 +175,7 @@
       $("#hero-meta").innerHTML = S.cfg.consoles.length
         ? "<span>Stream from another PS5 on your network.</span>"
         : "<span>Add your PS5 to start streaming: find it on your network, or sign in to PSN and pick it from your account.</span>";
-      $("#hero-actions").innerHTML = `<span class="btn primary" id="btn-connect" data-focus data-up="#card-add">Add Console</span>`;
+      $("#hero-actions").innerHTML = `<span class="btn primary" id="btn-connect" data-focus data-add data-up="#card-add">Add Console</span>`;
       $("#hero-hint").innerHTML = "";
       if ($("#hero-last")) $("#hero-last").hidden = true;
       $("#btn-connect").addEventListener("confirm", openAdd);
@@ -203,7 +203,9 @@
       const onConsole = el && el.classList.contains("card") && el.dataset.index !== "add";
       if (el && el.id === "gear-icon") return [["cross", "Open Settings"], ["circle", "Back"]];
       if (el && el.id === "fs-icon") return [["cross", S.cfg && S.cfg.fullscreen ? "Exit Full Screen" : "Full Screen"], ["circle", "Back"]];
-      return [["cross", el && el.dataset.index === "add" ? "Add" : "Connect"], ...(onConsole ? [["square", "Console Options"]] : []),
+      // The hero's button says what it does (Add Console under the Add card).
+      const adding = el && (el.dataset.index === "add" || el.dataset.add !== undefined);
+      return [["cross", adding ? "Add" : S.connecting ? "Resume Stream" : "Connect"], ...(onConsole ? [["square", "Console Options"]] : []),
         ...(S.platform === "androidtv" ? [] : [["options", S.cfg && S.cfg.fullscreen ? "Exit Full Screen" : "Full Screen"]]), ["triangle", "Settings"]];
     },
     onFocus: (el) => { if (el.classList.contains("card")) updateHero(el); },
@@ -227,8 +229,8 @@
   // The Streaming page (v1.42, v1.88): Quality first, the few rows players
   // change often, then Picture tuning (an expander) for everything else.
   const isFsr = () => S.cfg && S.cfg.stream.upscale === "fsr";
-  // Quality presets (v1.88), like PXPlay's Rendering Preset and Asobi's
-  // Basic..Ultra. They set resolution, bitrate and upscaling; frame rate,
+  // Quality presets (v1.88), as other streaming apps offer.
+  // They set resolution, bitrate and upscaling; frame rate,
   // codec and Lowest lag are rows of their own and no preset touches them.
   // Settings that match no preset show as Custom, so nothing changes by itself.
   const PRESET_KEYS = ["balanced", "high", "best"];
@@ -249,7 +251,7 @@
   // list to bring it back, so trying a preset is never a one-way step.
   const MIX_KEYS = ["resolution", "bitrate_mbps", "bitrate_auto", "upscale", "upscale_to"];
   const hasMix = () => !!(S.cfg && S.cfg.custom_mix && Object.keys(S.cfg.custom_mix).length);
-  // Latency modes (v1.95), like Asobi's Competition / Low modes: one choice
+  // Latency modes (v1.95), named modes as other streaming apps offer: one choice
   // for the knobs that trade lag for smoothness (Lowest lag, Frame pacing,
   // Recovery, Frame generation), which stay rows of their own under Picture
   // tuning. A mix that matches no mode is Custom and is kept while the
@@ -291,32 +293,32 @@
     // v1.88 (UX laws: Hick, Miller, progressive disclosure): one Quality choice up front,
     // the rest one step down under Picture tuning. Sound and controller rows live in Controller & Sound.
     { key: "preset", label: "Quality", get help() { return PRESET_HELP[presetOf()]; }, kind: "seg", get options() { return [...PRESET_KEYS.map((k) => [k, PRESET_NAMES[k]]), ...(presetOf() === "custom" || hasMix() ? [["custom", "Custom"]] : [])]; } },
-    { key: "fps", label: "Frame rate", help: "60 for smooth motion. 30 gives each frame twice the data at the same bitrate: clearer in motion, less smooth (PXPlay's Standard uses 30).", kind: "seg", options: [[30, "30"], [60, "60"]] },
+    { key: "fps", label: "Frame rate", help: "60 for smooth motion. 30 gives each frame twice the data at the same bitrate: clearer in motion, less smooth", kind: "seg", options: [[30, "30"], [60, "60"]] },
     { key: "codec", label: "Video codec", help: "HEVC looks sharper at the same bitrate. HDR needs an HDR screen.", kind: "seg", options: [["h264", "H.264"], ["h265", "HEVC"], ["h265_hdr", "HEVC HDR"]] },
     { pc: true, key: "hdr", label: "HDR output", help: "With HEVC HDR: Auto sends HDR to your screen when Windows' Use HDR is on for it, toned to its brightness. Off (or an SDR screen) converts HDR to SDR so it never looks washed out.", short: "Auto sends HDR when Windows' Use HDR is on.", kind: "seg", options: [["auto", "Auto"], ["off", "Off"]], when: () => S.cfg && S.cfg.stream.codec === "h265_hdr" },
     { key: "fit", label: "Picture fit", help: "Fit keeps the true shape, and shows 1080p pixel for pixel on a screen only a little larger (sharpest). Stretch fills the whole screen: a little too tall and softer on a 16:10 laptop.", short: "Fit keeps the true shape. Stretch fills the screen.", kind: "seg", options: [["fit", "Fit"], ["stretch", "Stretch"]] },
-    // v1.95 (UX laws: Hick, Tesler, Jakob: Asobi's latency modes; Occam: Lowest lag moved under Picture tuning, one row each).
+    // v1.95 (UX laws: Hick, Tesler, Jakob: named latency modes are familiar; Occam: Lowest lag moved under Picture tuning, one row each).
     { pc: true, key: "lag_mode", label: "Latency mode", get help() { return LAG_HELP[lagOf()]; }, get short() { return LAG_SHORT[lagOf()]; }, kind: "seg", get options() { return [...LAG_KEYS.map((k) => [k, LAG_NAMES[k]]), ...(lagOf() === "custom" || hasLagMix() ? [["custom", "Custom"]] : [])]; } },
     { pc: true, key: "hwcheck", label: "Recommended settings for this PC", help: "Tests your graphics chip and your connection to the PS5, then suggests settings. You choose whether to use them.", kind: "check" },
     { kind: "expander", key: "tune", label: "Picture tuning", help: "Resolution, bitrate, upscaling, sharpening, colour, recovery and lag, one by one." },
-    { key: "resolution", label: "Stream resolution", help: "What the PS5 sends. 1080p is the most a PS5 streams, to PXPlay too. For a 2K picture, use Upscale to.", kind: "seg", options: [[720, "720p"], [1080, "1080p"]], adv: "tune" },
+    { key: "resolution", label: "Stream resolution", help: "What the PS5 sends. 1080p is the most a PS5 streams, to any app. For a 2K picture, use Upscale to.", kind: "seg", options: [[720, "720p"], [1080, "1080p"]], adv: "tune" },
     { key: "bitrate_mbps", get label() { return S.cfg && S.cfg.stream.bitrate_auto ? "Bitrate (at most)" : "Bitrate"; }, get help() { return S.cfg && S.cfg.stream.bitrate_auto ? "Auto bitrate never asks for more than this. Higher is sharper." : "Higher is sharper. Lower it if the picture breaks up on Wi-Fi."; }, kind: "range", min: 15, max: 50, step: 5, fmt: (v) => `${v} Mbps`, adv: "tune" },
     { key: "bitrate_auto", label: "Auto bitrate", help: "Learns the highest bitrate your connection holds, per console, at home and through PSN: a drop steps it down 5 Mbps for the reconnect, long clean streams step it back up. Never above the Bitrate setting, never below 15.", short: "Learns the most your connection holds, per console.", kind: "seg", options: [[false, "Off"], [true, "On"]], adv: "tune" },
-    { pc: true, key: "upscale_to", label: "Upscale to", help: "Upscales the PS5's 1080p to 2K with FSR, like PXPlay, never larger than your screen: on a smaller screen it upscales to the screen's size, the most it can show. Steps down by itself if your graphics chip can't keep up.", short: "Upscales the PS5's 1080p with FSR, like PXPlay.", kind: "seg", options: [["screen", "Screen"], ["1440", "2K"]], adv: "tune" },
+    { pc: true, key: "upscale_to", label: "Upscale to", help: "Upscales the PS5's 1080p to 2K with FSR, never larger than your screen: on a smaller screen it upscales to the screen's size, the most it can show. Steps down by itself if your graphics chip can't keep up.", short: "Upscales the PS5's 1080p with FSR.", kind: "seg", options: [["screen", "Screen"], ["1440", "2K"]], adv: "tune" },
     { pc: true, key: "upscale", label: "Sharpening & scaling", help: "FSR 1.0 is AMD's upscaler and sharpener: the crispest. Steps down by itself on a slow graphics chip.", short: "FSR is AMD's upscaler and sharpener: the crispest.", kind: "seg", options: [["off", "Off"], ["sharp", "Sharp"], ["enhanced", "Enhanced"], ["fsr", "FSR 1.0"]], adv: "tune" },
     { pc: true, key: "fsr_sharpness", label: "FSR strength", help: "Stronger shows more detail, but also more compression blocks.", kind: "range", values: [0, 0.2, 0.5, 1, 1.5, 2], fmt: (v) => ({ 0: "Strongest", 0.2: "Strong (AMD default)", 0.5: "Medium", 1: "Light", 1.5: "Lighter", 2: "Lightest" })[v] ?? String(v), when: isFsr, adv: "tune" },
     { pc: true, key: "fsr_denoise", label: "FSR grain filter", help: "On keeps grain and compression noise soft. Off sharpens everything.", kind: "seg", options: [[false, "Off"], [true, "On"]], when: isFsr, adv: "tune" },
     { tv: true, key: "upscale", label: "Sharpening & scaling", help: "FSR 1.0, AMD's upscaler and sharpener as on Windows, upscales to your TV's resolution. Standard leaves it to the TV box.", short: "FSR is AMD's upscaler and sharpener: the crispest.", kind: "seg", get options() { const u = S.cfg && S.cfg.stream.upscale; return [[u === "fsr" ? "sharp" : u || "sharp", "Standard"], ["fsr", "FSR 1.0"]]; }, adv: "tune" },
-    { tv: true, key: "upscale_to", label: "Upscale to", help: "The size FSR builds the picture at, never larger than your TV.", short: "Upscales the PS5's 1080p with FSR, like PXPlay.", kind: "seg", options: [["screen", "Screen"], ["1440", "2K"]], when: isFsr, adv: "tune" },
+    { tv: true, key: "upscale_to", label: "Upscale to", help: "The size FSR builds the picture at, never larger than your TV.", short: "Upscales the PS5's 1080p with FSR.", kind: "seg", options: [["screen", "Screen"], ["1440", "2K"]], when: isFsr, adv: "tune" },
     { tv: true, key: "fsr_sharpness", label: "FSR strength", help: "Stronger shows more detail, but also more compression blocks.", kind: "range", values: [0, 0.2, 0.5, 1, 1.5, 2], fmt: (v) => ({ 0: "Strongest", 0.2: "Strong (AMD default)", 0.5: "Medium", 1: "Light", 1.5: "Lighter", 2: "Lightest" })[v] ?? String(v), when: isFsr, adv: "tune" },
     { tv: true, key: "fsr_denoise", label: "FSR grain filter", help: "On keeps grain and compression noise soft. Off sharpens everything.", kind: "seg", options: [[false, "Off"], [true, "On"]], when: isFsr, adv: "tune" },
     { pc: true, key: "color", label: "Picture colour", help: "Accurate is exactly what the PS5 sends. Vivid adds a little colour and contrast.", kind: "seg", options: [["accurate", "Accurate"], ["vivid", "Vivid"]], adv: "tune" },
     { pc: true, key: "recovery", label: "Recovery", help: "Hides glitches: keeps the last good picture while frames are damaged, instead of showing smears.", short: "Hides glitches by keeping the last good picture.", kind: "seg", options: [["off", "Off"], ["smart", "On"], ["strong", "Strong"]], adv: "tune" },
     { tv: true, key: "recovery", label: "Recovery", help: "Hides glitches: keeps the last good picture for a moment after a loss, instead of showing smears.", short: "Hides glitches by keeping the last good picture.", kind: "seg", options: [["off", "Off"], ["smart", "On"], ["strong", "Strong"]], adv: "tune" },
     { pc: true, key: "overlay", label: "Performance overlay", help: "Live numbers in the corner of the stream. Also in the Control Center.", kind: "seg", options: [["off", "Off"], ["top", "Top line"], ["side", "Side"]], adv: "tune" },
-    // v1.94 (UX laws: Kano and default effect: a delighter, off by default; Jakob: Asobi's name for it; the cost said up front).
+    // v1.94 (UX laws: Kano and default effect: a delighter, off by default; Jakob: a familiar name for it; the cost said up front).
     { pc: true, key: "present", label: "Lowest lag", help: "On shows each frame the moment it's ready (about 20 ms sooner here) but can tear in fast motion.", short: "About 20 ms sooner, but fast motion can tear.", kind: "seg", options: [["smooth", "Off"], ["immediate", "On"]], adv: "tune" },
-    { pc: true, key: "frame_gen", label: "Frame generation", help: "Shows a blended picture between the PS5's frames, so 30 fps moves like 60 on a 60 Hz screen (like Asobi's Linear). Each frame shows half a frame later (about 17 ms at 30 fps), and fast motion can look a little doubled. Needs a screen at least twice the frame rate.", short: "Blends in-between pictures: 30 fps moves like 60.", kind: "seg", options: [["off", "Off"], ["linear", "On"]], adv: "tune" },
+    { pc: true, key: "frame_gen", label: "Frame generation", help: "Shows a blended picture between the PS5's frames, so 30 fps moves like 60 on a 60 Hz screen. Each frame shows half a frame later (about 17 ms at 30 fps), and fast motion can look a little doubled. Needs a screen at least twice the frame rate.", short: "Blends in-between pictures: 30 fps moves like 60.", kind: "seg", options: [["off", "Off"], ["linear", "On"]], adv: "tune" },
     { pc: true, key: "pacing", label: "Frame pacing", help: "Adaptive evens out an uneven network with a little buffering. Only used in Smooth mode.", kind: "seg", options: [["adaptive", "Adaptive"], ["low_latency", "Off"]], adv: "tune" },
     { pc: true, key: "boost", label: "Priority boost", help: "Game priority for the stream's threads. Leave on unless another program misbehaves.", kind: "seg", options: [[false, "Off"], [true, "On"]], adv: "tune" },
     { pc: true, key: "latency_test", label: "Latency test", help: "For measuring lag: a square in the corner of the stream lights while you hold a button, PSRelay times each press until the PS5's answer is on screen, and saves per-frame timings with the logs. Leave off to play.", short: "Times each press until the PS5's answer is on screen.", kind: "seg", options: [[false, "Off"], [true, "On"]], adv: "tune" },
@@ -332,7 +334,7 @@
     { pc: true, kind: "expander", key: "netadv", label: "Timeouts and MTU", help: "Connection timeouts, reconnect attempts and MTU. The defaults suit most networks." },
     // Only when the built-in copy is missing (UX laws: Occam's razor).
     { pc: true, group: "root", key: "chiaki_path", label: "Pairing helper (chiaki-ng)", help: "", kind: "text", when: () => !S.chiakiBundled },
-    { group: "root", key: "accent", label: "Colour", help: "Highlights, buttons and the animated background's light.", kind: "swatch", options: Object.keys(THEME.ACCENTS).map((k) => [k, THEME.ACCENTS[k].name]) },
+    { group: "root", key: "accent", label: "Colour", help: "Highlights, buttons and the animated background's light.", short: "Highlights and buttons.", kind: "swatch", options: Object.keys(THEME.ACCENTS).map((k) => [k, THEME.ACCENTS[k].name]) },
     { group: "root", key: "background", label: "Background", help: "", kind: "link" },
     { group: "root", key: "on_start", label: "When PSRelay starts", help: "Connect: wakes the console you played last from rest mode and starts the stream, like pressing Connect yourself. You get 5 seconds to cancel with Circle.", short: "Connect wakes your last console and starts the stream.", kind: "seg", options: [["home", "Stay on Home"], ["connect", "Connect"]] },
     { group: "root", key: "reduce_motion", label: "Reduce motion", help: "On swaps slides and zooms for plain fades and keeps the background still. Off follows your system's setting.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
@@ -487,7 +489,7 @@
     { kind: "header", label: "Sound" },
     { pc: true, key: "volume", label: "Volume", help: "The stream's sound on this PC. Also in the Control Center, while you play.", kind: "range", min: 0, max: 100, step: 5, fmt: (v) => `${v}%` },
     { pc: true, key: "mic", label: "Microphone", help: "Talk in party and game chat. The stream starts with the mic muted: press the DualSense's mic button, or Mic in the Control Center, to talk. Uses a DualSense's own mic when one is plugged in by USB, else Windows' default microphone. A headset avoids the game's sound echoing back.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
-    { pc: true, key: "mic_start", label: "Start with the mic", help: "Muted is how a PS5 starts. On: the mic is live as soon as the stream connects.", kind: "seg", options: [[false, "Muted"], [true, "On"]] },
+    { pc: true, key: "mic_start", label: "Start with the mic", help: "Muted is how a PS5 starts. On: the mic is live as soon as the stream connects.", kind: "seg", options: [[false, "Muted"], [true, "On"]], when: () => S.cfg && S.cfg.stream.mic },
     { pc: true, kind: "header", label: "Controller" },
     { pc: true, key: "dualsense", label: "DualSense features", help: "With a DualSense connected when the stream starts: the game's haptics, adaptive triggers and light bar. Haptics play best over USB; over Bluetooth they become rumble. Other controllers always get plain rumble.", short: "Haptics, adaptive triggers and light bar from the game.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
     { pc: true, key: "motion", label: "Motion controls", help: "Sends the controller's gyro to the PS5, for games that aim or steer by tilting. Works with a DualSense, DualShock 4 or Switch Pro Controller.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
@@ -614,7 +616,10 @@
       initial: lastRow && $(`.set-panel[data-panel="${curCat}"] #${lastRow}`) ? `#${lastRow}` : `.set-cat[data-cat="${curCat}"]`,
       prompts: (el) => el && el.classList.contains("set-cat")
         ? [["cross", "Open"], ["circle", "Back"]]
-        : [["dpad", "Change"], ["cross", "Select"], ["l2r2", "Top / Bottom"], ["circle", "Back"]],
+        // Left / Right change only a row with choices; a row that opens
+        // something says so instead of offering a D-pad that does nothing.
+        : el && el.dataset.stepper !== undefined ? [["dpad", "Change"], ["cross", "Select"], ["l2r2", "Top / Bottom"], ["circle", "Back"]]
+        : [["cross", "Open"], ["l2r2", "Top / Bottom"], ["circle", "Back"]],
       onFocus: (el) => {
         if (el.classList.contains("set-cat")) { if (el.dataset.cat !== curCat) showCat(el.dataset.cat); }
         else if (el.id) lastRow = el.id;
@@ -660,7 +665,8 @@
   // ------------------------------------------------------------ modals
   function openModal(el, layer) {
     $("#modal-scrim").classList.add("show"); el.classList.add("show");
-    if (el.classList.contains("launch")) holdNotify();
+    // A notice never sits over a dialog (it covered the stream summary's corner).
+    holdNotify();
     NAV.push({ root: el, ...layer });
   }
   function closeModal(el) {
@@ -701,7 +707,7 @@
     });
   }
 
-  // v1.89: "When PSRelay starts: Connect" (Asobi's wake-and-connect on start).
+  // v1.89: "When PSRelay starts: Connect" (wake and connect on start).
   // A 5-second countdown first, so Circle can stop it (feedback loop, user
   // control); skipped when an update is waiting or there's nothing to connect to.
   function autoConnect() {
@@ -830,7 +836,7 @@
     } else {
       m.innerHTML = `<h2>Button mapping</h2>
         <p style="margin-bottom:10px">${esc(I.name)}${I.customised ? " · customised" : " · default layout"}</p>
-        <div class="list" style="max-height:360px;overflow-y:auto" data-scroll-col>${I.rows.map((r) => `<div class="row" data-focus id="mp-${r.key}" style="min-height:52px"><div class="label">${esc(r.label)}</div><div class="value"><span ${r.custom ? 'style="color:#9cc2ff;font-weight:600"' : ""}>${esc(r.now)}</span><span class="chev" style="opacity:.8">›</span></div></div>`).join("")}</div>
+        <div class="list scroll-list" style="max-height:360px" data-scroll-col>${I.rows.map((r) => `<div class="row" data-focus id="mp-${r.key}" style="min-height:52px"><div class="label">${esc(r.label)}</div><div class="value"><span ${r.custom ? 'style="color:#9cc2ff;font-weight:600"' : ""}>${esc(r.now)}</span><span class="chev" style="opacity:.8">›</span></div></div>`).join("")}</div>
         <div class="actions">${I.customised ? `<span class="btn" data-focus id="mp-reset">Restore Default Layout</span>` : ""}<span class="btn" data-focus id="mp-close">Done</span></div>`;
       I.rows.forEach((r) => $(`#mp-${r.key}`, m).addEventListener("confirm", () => listen(r.key)));
       const reset = $("#mp-reset", m);
@@ -934,12 +940,12 @@
     openModal(m, { prompts: [["cross", "Select"], ["circle", "Back"]], onBack: () => closeModal(m) });
   }
 
-  // ------------------------------------------------ pairing (PXPlay-style)
+  // ------------------------------------------------ pairing
   // A full-page, step-by-step flow: Find → Link → Pair → Done. Every step is
   // one decision, reachable with the D-pad, and the scan starts by itself.
   const P = { step: "find", scanning: false, found: [], host: "", name: "", pin: "", msg: "", watch: 0 };
   const STEPS = [["find", "Find your PS5"], ["link", "Link code"], ["pair", "Pair"], ["done", "Done"]];
-  // Not signed in to PSN: pairing starts with it, as in PXPlay (v1.42). With
+  // Not signed in to PSN: pairing starts with it (v1.42). With
   // PSN, PSRelay pairs by itself and the console can be played from anywhere.
   // v1.88 (UX laws: goal-gradient): the tracker shows the path actually
   // taken. A console added from the PSN account needs no code (Find → Done);
@@ -968,7 +974,9 @@
     renderConsoles(); if ($("#settings").classList.contains("show")) renderConsolesPanel();
   }
   function pairBack() {
-    const order = P.withPsn ? ["psn", "find", "link", "pair"] : ["find", "link", "pair"];
+    // Signed in by now: the sign-in step would only send you straight on
+    // again (and scan again), so Back from Find leaves pairing.
+    const order = P.withPsn && !S.psn.signed_in ? ["psn", "find", "link", "pair"] : ["find", "link", "pair"];
     const i = order.indexOf(P.step);
     if (i > 0 && P.step !== "pair") { P.step = order[i - 1]; P.msg = ""; renderPair(); }
     else closePair();
@@ -1000,7 +1008,7 @@
       html = `<h2>Sign in to PlayStation Network</h2>
         <p class="lead">Recommended. With your PSN account, PSRelay pairs your PS5 by itself and you can also play it away from home. You sign in once, on Sony's own page; PSRelay never sees your password.</p>
         <div class="actions"><span class="btn primary" data-focus id="pn-sign">${S.psn.busy ? "Waiting for Sony's page…" : "Sign In"}</span><span class="btn" data-focus id="pn-skip">Use a Link Code Instead</span></div>
-        ${S.psn.busy ? `<p class="lead" style="font-size:var(--fs-2)">Finish signing in on Sony's page. PSRelay carries on by itself.</p>` : ""}`;
+        ${S.psn.busy ? `<p class="lead" style="font-size:var(--fs-2);margin-top:20px">Finish signing in on Sony's page. PSRelay carries on by itself.</p>` : ""}`;
     } else if (P.step === "engine") {
       html = `<h2>The pairing helper is missing</h2>
         <p class="lead">PSRelay pairs consoles with its built-in chiaki-ng, which isn't in this copy. That usually means the zip was only partly extracted.</p>
@@ -1337,6 +1345,7 @@
     $("#conn-title").textContent = ending && ending.title ? ending.title : "Couldn't connect";
     const d = $("#conn-detail");
     d.className = "conn-detail bad";
+    $("#conn-tip").innerHTML = ""; // the Control Center hint means nothing on a failure
     d.innerHTML = ending ? `${esc(ending.detail || text)}${ending.tip ? `<div class="conn-tip">${esc(ending.tip)}</div>` : ""}` : esc(text);
     const lan = S.pairOnLan; S.pairOnLan = null;
     $("#conn-actions").innerHTML = lan
@@ -1368,7 +1377,10 @@
     $("#conn-title").textContent = `Reconnecting to ${c ? c.name : "your PS5"}`;
     const wait = e.state === "recovering" && e.retry_in ? ` · retrying in ${Math.ceil(e.retry_in)} s` : e.state === "starting" ? " · connecting…" : "";
     $("#conn-detail").className = "conn-detail";
-    $("#conn-detail").textContent = (e.reason || "The stream dropped") + wait;
+    // The "connecting" update carries no reason: keep saying why it dropped.
+    if (first) conn.dropReason = "";
+    if (e.reason) conn.dropReason = e.reason;
+    $("#conn-detail").textContent = (conn.dropReason || "The stream dropped") + wait;
     $("#conn-steps").innerHTML = `<li class="done"><span class="n">✓</span>Stream was running</li>
       <li class="${e.state === "recovering" ? "now" : "done"}"><span class="n">${e.state === "recovering" ? "2" : "✓"}</span>${e.manual ? "Closing the old session" : "Waiting to reconnect"}</li>
       <li class="${e.state === "starting" ? "now" : ""}"><span class="n">3</span>Connecting again${e.recoveries ? ` (attempt ${e.recoveries})` : ""}</li>`;
@@ -1578,7 +1590,10 @@
       case "update": {
         const { type, ...u } = e;
         S.update = u;
-        if (u.status === "available" && !S.updateToasted) {
+        // Not while the update dialog is open or Settings is on screen: the
+        // note covered the dialog's Install button and sent you to the page
+        // you were already on.
+        if (u.status === "available" && !S.updateToasted && !$("#modal-update").classList.contains("show") && !$("#settings").classList.contains("show")) {
           S.updateToasted = true;
           toast(`PSRelay v${u.release.version} is available. Open Settings → System → Software update.`);
         }
@@ -1634,9 +1649,10 @@
     // v1.88: the TV's only network row (looking for consoles) is under Consoles & Pairing now,
     // so the Network category would be empty; and there's no sound row on the TV.
     $('[data-cat="network"]').remove(); $('[data-panel="network"]').remove();
-    $('[data-cat="controls"]').lastChild.textContent = "Controller";
-    $('[data-panel="controls"] h2').textContent = "Controller";
-    lead("controls", "While streaming, hold <b>Options</b> for just over half a second, or press <b>Back</b>, to open the stream menu: Reconnect or End Stream. A short press of Options still reaches the game.");
+    // Every Controller & Sound row is a PC one, so on the TV that category
+    // was a page with nothing to select (a dead end). The stream menu hint
+    // it held is on the home screen, under Connect.
+    $('[data-cat="controls"]').remove(); $('[data-panel="controls"]').remove();
     lead("consoles", "Your consoles and pairing a new one. Pairing is built into PSRelay.");
     const help = (key, text) => { const r = STREAM_ROWS.find((x) => x.key === key && !x.pc); if (r) r.help = text; };
     help("resolution", "What the PS5 sends. 1080p is the most this TV app asks for.");
