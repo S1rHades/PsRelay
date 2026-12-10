@@ -58,6 +58,7 @@ class StreamActivity : AppCompatActivity()
 		// home screen, which shows the reconnecting screen and connects again.
 		const val RESULT_RECONNECT = RESULT_FIRST_USER + 1
 		const val EXTRA_PLAYED_S = "played_s"
+		const val EXTRA_CONNECT_S = "connect_s" // v1.97: screen opened -> stream connected
 		const val EXTRA_UNREPAIRED = "unrepaired"
 		const val EXTRA_DROP = "drop"
 		const val EXTRA_MEASURED_KBPS = "measured_kbps"
@@ -83,6 +84,7 @@ class StreamActivity : AppCompatActivity()
 	override fun onCreate(savedInstanceState: Bundle?)
 	{
 		super.onCreate(savedInstanceState)
+		createdAt = android.os.SystemClock.elapsedRealtime()
 		com.metallic.chiaki.common.LogUpload.streams++ // v1.87: no logs upload while a stream runs
 		countedStream = true
 
@@ -308,6 +310,7 @@ class StreamActivity : AppCompatActivity()
 	private var endReason: String? = null
 	private var endRefresh = false
 	private var playStart = 0L
+	private var createdAt = 0L
 	// v1.93: who ended the stream, for the log and the uploaded summary (as the
 	// Windows app's "Stream stopped: ..." and the engine's END line).
 	private var endBy = ""
@@ -333,6 +336,7 @@ class StreamActivity : AppCompatActivity()
 			val playedS = (android.os.SystemClock.elapsedRealtime() - playStart) / 1000.0
 			setResult(if(endReconnect) RESULT_RECONNECT else RESULT_OK, Intent()
 				.putExtra(EXTRA_PLAYED, true).putExtra(EXTRA_PLAYED_S, playedS).putExtra(EXTRA_UNREPAIRED, c[0])
+				.putExtra(EXTRA_CONNECT_S, (playStart - createdAt) / 1000.0)
 				.putExtra(EXTRA_MEASURED_KBPS, if(c.size > 3) c[3] else 0L)
 				.putExtra(EXTRA_GRADUAL, c.size <= 5 || AutoBitrate.gradualLoss(c[4].toInt(), c[5].toInt()))
 				.putExtra(EXTRA_DROP, endDrop).putExtra(EXTRA_REASON, endReason).putExtra(EXTRA_REFRESH, endRefresh)
@@ -415,6 +419,7 @@ class StreamActivity : AppCompatActivity()
 		{
 			played = true
 			playStart = android.os.SystemClock.elapsedRealtime()
+			android.util.Log.i("PSRelay", "Connected after %.1f s".format((playStart - createdAt) / 1000.0))
 			setResult(RESULT_OK, Intent().putExtra(EXTRA_PLAYED, true))
 		}
 		if(state == StreamStateConnected)

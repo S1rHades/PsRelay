@@ -19,6 +19,15 @@ Checked against `docs/ux-laws.md`: aesthetic-usability, common region and figure
 
 **Checked in a browser with the built-in mock (Windows and TV layouts), not on a real PC, TV or PS5.**
 
+## v1.97
+
+**Android TV logs show how long things take**
+- The first TV stream log to reach us (v1.96, 35 minutes, clean) had no times in its session log, so the connect time and when a hiccup happened couldn't be read from it. Each session log line now starts with the seconds since the stream screen opened, like the Windows engine log (`[I +12.34] ...`).
+- The uploaded summary now has `connect_s` (stream screen opened to stream connected), and the TV log says `Connected after X s`.
+- No change to streaming or to the screens.
+
+**Not tried on real hardware.**
+
 ## v1.96
 
 **Stream logs upload again**
