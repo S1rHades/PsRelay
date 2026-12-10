@@ -22,8 +22,9 @@ COOKIE = 0x2112A442
 class FakeStun:
     """A STUN server on 127.0.0.1 that answers after `delay` s, or never."""
 
-    def __init__(self, delay, ignore_first=0):
+    def __init__(self, delay, ignore_first=0, empty=False):
         self.delay = delay
+        self.empty = empty
         self.ignore_first = ignore_first
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.sock.bind(("127.0.0.1", 0))
@@ -46,7 +47,7 @@ class FakeStun:
             tid = data[8:20]
             time.sleep(self.delay)
             ip = struct.unpack("!I", socket.inet_aton(addr[0]))[0]
-            attr = struct.pack("!HHBBHI", 0x0020, 8, 0, 1, addr[1] ^ (COOKIE >> 16), ip ^ COOKIE)
+            attr = b"" if self.empty else struct.pack("!HHBBHI", 0x0020, 8, 0, 1, addr[1] ^ (COOKIE >> 16), ip ^ COOKIE)
             self.sock.sendto(struct.pack("!HHI", 0x0101, len(attr), COOKIE) + tid + attr, addr)
 
     def close(self):
@@ -180,3 +181,19 @@ def test_patch_lands_in_holepunch(tmp_path):
     assert text.index("get_stun_servers(session);", text.index("static bool get_client_addr_remote_stun(Session *session, char *address, uint16_t *port, chiaki_socket_t *sock, bool ipv4)\n{")) < call
     m.patch_stun(tmp_path)  # running it twice changes nothing
     assert (tmp_path / "lib" / "src" / "remote" / "holepunch.c").read_text(encoding="utf-8") == text
+
+
+def test_an_answer_with_no_address_does_not_count(race):
+    empty, ok = FakeStun(0, empty=True), FakeStun(0.05)
+    try:
+        n, ms, kept, out = race(f"127.0.0.1:{empty.port}", f"127.0.0.1:{ok.port}")
+    finally:
+        empty.close()
+        ok.close()
+    assert n == 1 and kept == [f"127.0.0.1:{ok.port}"], out
+
+
+def test_nothing_sendable_returns_at_once(race):
+    n, ms, kept, out = race("no-such-stun.invalid:3478", "also-not.invalid:3478")
+    assert n == 2 and kept == ["no-such-stun.invalid:3478", "also-not.invalid:3478"], out
+    assert ms < 1000, out  # no 1.5 s wait when no request went out (here: the name lookups failing)
