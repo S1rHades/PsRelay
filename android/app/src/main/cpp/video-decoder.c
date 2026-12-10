@@ -539,7 +539,7 @@ static void *psrelay_input_thread_func(void *user)
 		{
 			uint64_t pts = decoder->timestamp_cur++; // raised by 1 for maximum realtime
 			chiaki_mutex_lock(&p->mutex);
-			p->meta[pts % META_SLOTS] = (FrameMeta){ pts, true, f.damaged, f.keyframe, f.arrived_ms, now_ms() };
+			p->meta[pts % META_SLOTS] = (FrameMeta){ pts, true, f.damaged, f.keyframe, f.arrived_ms, 0.0 };
 			chiaki_mutex_unlock(&p->mutex);
 			uint8_t *buf = f.data;
 			size_t buf_size = f.size;
@@ -569,6 +569,13 @@ static void *psrelay_input_thread_func(void *user)
 					chiaki_mutex_unlock(&p->mutex);
 					input_drop_idr = true;
 					break;
+				}
+				if(buf == f.data) // v1.98: decode time counts from here, not from the wait for a free input buffer
+				{
+					chiaki_mutex_lock(&p->mutex);
+					if(p->meta[pts % META_SLOTS].pts == pts)
+						p->meta[pts % META_SLOTS].queued_ms = now_ms();
+					chiaki_mutex_unlock(&p->mutex);
 				}
 				size_t codec_buf_size;
 				uint8_t *codec_buf = AMediaCodec_getInputBuffer(decoder->codec, (size_t)codec_buf_index, &codec_buf_size);

@@ -2068,30 +2068,68 @@ def patch_quit_reasons(src: Path) -> None:
 # with a 5 s wait; on 9 Dec the first one on the list (stun.atagverwarming.nl)
 # never answered, on all 4 tries, so every hole punch lost about 4.5 s to it
 # (the connection offer took 6.0 s instead of 2.6 s), twice per connect (the
-# control and the data connections). Now one binding request goes to every
-# server on the list at the same moment, from a throwaway socket (so the hole
-# punch socket and its port-allocation test see no extra traffic), and the list
-# is reordered by who answered first; servers that didn't answer within 1.5 s
+# control and the data connections). Now every server is looked up, then one
+# binding request goes to each at the same moment, from a throwaway socket (so
+# the hole punch socket and its port-allocation test see no extra traffic),
+# resent every 500 ms to those that haven't answered, and the list is
+# reordered by who answered first; servers that didn't answer within 1.5 s
 # are dropped, as long as at least one did. If none answers (UDP blocked, no
 # network) the list is left exactly as it was. The port-allocation test then
 # uses the four fastest servers, as it used the first four before.
 STUN_RANK_FN = r"""
 /* PSRelay (v1.98): ask every STUN server at once, keep the ones that answer,
  * fastest first. Returns the new count (servers dropped have their host freed). */
-#define PSRELAY_STUN_RACE_MS 1500
-#define PSRELAY_STUN_RACE_SETTLE_MS 250
+#define PSRELAY_STUN_RACE_MS 1500        /* from the last request sent */
+#define PSRELAY_STUN_RACE_RESEND_MS 500  /* resend to the silent ones (STUN's own first retransmit) */
+#define PSRELAY_STUN_RACE_SETTLE_MS 250  /* after the 4th answer */
 #define PSRELAY_STUN_RACE_MAX 16
+#ifndef _WIN32
+#include <poll.h>
+#include <errno.h>
+#endif
+static void psrelay_stun_send(chiaki_socket_t s, const struct sockaddr_storage *to, socklen_t to_len, const uint8_t *id)
+{
+	uint8_t req[STUN_HEADER_SIZE];
+	memset(req, 0, sizeof(req));
+	*(uint16_t *)(&req[0]) = htons(STUN_MSG_TYPE_BINDING_REQUEST);
+	*(uint32_t *)(&req[4]) = htonl(STUN_MAGIC_COOKIE);
+	memcpy(&req[8], id, STUN_TRANSACTION_ID_LENGTH);
+	sendto(s, (CHIAKI_SOCKET_BUF_TYPE)req, sizeof(req), 0, (const struct sockaddr *)to, to_len);
+}
+/* 1: readable, 0: timed out, -1: error. An interrupted wait counts as timed out. */
+static int psrelay_stun_wait(chiaki_socket_t s, uint64_t ms)
+{
+#ifdef _WIN32
+	fd_set fds;
+	FD_ZERO(&fds);
+	FD_SET(s, &fds);
+	struct timeval tv;
+	tv.tv_sec = (long)(ms / 1000);
+	tv.tv_usec = (long)((ms % 1000) * 1000);
+	int r = select(0, &fds, NULL, NULL, &tv);
+	return r > 0 ? 1 : r == 0 ? 0 : -1;
+#else
+	struct pollfd pfd;
+	pfd.fd = s;
+	pfd.events = POLLIN;
+	pfd.revents = 0;
+	int r = poll(&pfd, 1, (int)ms);
+	if(r < 0)
+		return errno == EINTR ? 0 : -1;
+	return r > 0 ? 1 : 0;
+#endif
+}
 static size_t psrelay_stun_rank(ChiakiLog *log, StunServer *servers, size_t n)
 {
 	if(n < 2 || n > PSRELAY_STUN_RACE_MAX)
 		return n;
-	chiaki_socket_t s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-	if(CHIAKI_SOCKET_IS_INVALID(s))
-		return n;
+	/* Look every server up first, so a slow DNS doesn't eat into the wait. */
+	struct sockaddr_storage addr[PSRELAY_STUN_RACE_MAX];
+	socklen_t addr_len[PSRELAY_STUN_RACE_MAX];
 	uint8_t ids[PSRELAY_STUN_RACE_MAX][STUN_TRANSACTION_ID_LENGTH];
 	bool asked[PSRELAY_STUN_RACE_MAX], got[PSRELAY_STUN_RACE_MAX];
 	size_t order[PSRELAY_STUN_RACE_MAX], answered = 0, num_asked = 0;
-	uint64_t t0 = chiaki_time_now_monotonic_ms();
+	uint64_t t_lookup = chiaki_time_now_monotonic_ms();
 	for(size_t i = 0; i < n; i++)
 	{
 		asked[i] = got[i] = false;
@@ -2105,23 +2143,37 @@ static size_t psrelay_stun_rank(ChiakiLog *log, StunServer *servers, size_t n)
 		snprintf(service, sizeof(service), "%u", (unsigned)servers[i].port);
 		if(getaddrinfo(servers[i].host, service, &hints, &res) != 0 || !res)
 			continue;
-		uint8_t req[STUN_HEADER_SIZE];
-		memset(req, 0, sizeof(req));
-		*(uint16_t *)(&req[0]) = htons(STUN_MSG_TYPE_BINDING_REQUEST);
-		*(uint32_t *)(&req[4]) = htonl(STUN_MAGIC_COOKIE);
-		chiaki_random_bytes_crypt(&req[8], STUN_TRANSACTION_ID_LENGTH);
-		memcpy(ids[i], &req[8], STUN_TRANSACTION_ID_LENGTH);
-		if(sendto(s, (CHIAKI_SOCKET_BUF_TYPE)req, sizeof(req), 0, res->ai_addr, (socklen_t)res->ai_addrlen) == (CHIAKI_SSIZET_TYPE)sizeof(req))
+		if(res->ai_addrlen <= sizeof(addr[i]))
 		{
+			memcpy(&addr[i], res->ai_addr, res->ai_addrlen);
+			addr_len[i] = (socklen_t)res->ai_addrlen;
+			chiaki_random_bytes_crypt(ids[i], STUN_TRANSACTION_ID_LENGTH);
 			asked[i] = true;
 			num_asked++;
 		}
 		freeaddrinfo(res);
 	}
-	uint64_t settle_from = 0;
+	if(num_asked == 0)
+		return n;
+	chiaki_socket_t s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+	if(CHIAKI_SOCKET_IS_INVALID(s))
+		return n;
+	uint64_t t0 = chiaki_time_now_monotonic_ms(), lookup_ms = t0 - t_lookup;
+	for(size_t i = 0; i < n; i++)
+		if(asked[i])
+			psrelay_stun_send(s, &addr[i], addr_len[i], ids[i]);
+	uint64_t settle_from = 0, last_send = t0;
 	while(answered < num_asked)
 	{
 		uint64_t now = chiaki_time_now_monotonic_ms();
+		if(now - last_send >= PSRELAY_STUN_RACE_RESEND_MS && now - t0 < PSRELAY_STUN_RACE_MS - PSRELAY_STUN_RACE_RESEND_MS / 2)
+		{
+			/* a lost request or answer shouldn't drop a working server */
+			for(size_t i = 0; i < n; i++)
+				if(asked[i] && !got[i])
+					psrelay_stun_send(s, &addr[i], addr_len[i], ids[i]);
+			last_send = now;
+		}
 		uint64_t left = now - t0 >= PSRELAY_STUN_RACE_MS ? 0 : PSRELAY_STUN_RACE_MS - (now - t0);
 		if(settle_from)
 		{
@@ -2129,20 +2181,15 @@ static size_t psrelay_stun_rank(ChiakiLog *log, StunServer *servers, size_t n)
 			if(settle_left < left)
 				left = settle_left;
 		}
-		if(left == 0)
+		uint64_t to_resend = now - last_send >= PSRELAY_STUN_RACE_RESEND_MS ? 1 : PSRELAY_STUN_RACE_RESEND_MS - (now - last_send);
+		int r = psrelay_stun_wait(s, left == 0 ? 0 : (to_resend < left ? to_resend : left));
+		if(r < 0)
 			break;
-		fd_set fds;
-		FD_ZERO(&fds);
-		FD_SET(s, &fds);
-		struct timeval tv;
-		tv.tv_sec = (long)(left / 1000);
-		tv.tv_usec = (long)((left % 1000) * 1000);
-		int r = select((int)s + 1, &fds, NULL, NULL, &tv);
-		if(r <= 0)
+		if(r == 0)
 		{
-			if(r < 0)
-				break;
-			continue; /* timed out: the checks above end the loop */
+			if(left == 0)
+				break; /* (a zero wait still read whatever had already arrived) */
+			continue;
 		}
 		uint8_t resp[256];
 		CHIAKI_SSIZET_TYPE got_n = recvfrom(s, (CHIAKI_SOCKET_BUF_TYPE)resp, sizeof(resp), 0, NULL, NULL);
@@ -2184,8 +2231,8 @@ static size_t psrelay_stun_rank(ChiakiLog *log, StunServer *servers, size_t n)
 		servers[k] = ranked[k];
 	for(size_t i = answered; i < n; i++)
 		servers[i].host = NULL;
-	CHIAKI_LOGI(log, "PSRelay STUN: %zu of %zu servers answered in %" PRIu64 " ms, fastest %s:%u", answered, n, took,
-			servers[0].host, (unsigned)servers[0].port);
+	CHIAKI_LOGI(log, "PSRelay STUN: %zu of %zu servers answered in %" PRIu64 " ms (names looked up in %" PRIu64 " ms), fastest %s:%u",
+			answered, n, took, lookup_ms, servers[0].host, (unsigned)servers[0].port);
 	return answered;
 }
 """

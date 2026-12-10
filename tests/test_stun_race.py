@@ -22,8 +22,9 @@ COOKIE = 0x2112A442
 class FakeStun:
     """A STUN server on 127.0.0.1 that answers after `delay` s, or never."""
 
-    def __init__(self, delay):
+    def __init__(self, delay, ignore_first=0):
         self.delay = delay
+        self.ignore_first = ignore_first
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.sock.bind(("127.0.0.1", 0))
         self.sock.settimeout(0.2)
@@ -40,7 +41,7 @@ class FakeStun:
             except OSError:
                 continue
             self.asked += 1
-            if self.delay is None or len(data) < 20:
+            if self.delay is None or len(data) < 20 or self.asked <= self.ignore_first:
                 continue
             tid = data[8:20]
             time.sleep(self.delay)
@@ -61,6 +62,7 @@ HARNESS = r"""
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <sys/select.h>
+#include <netdb.h>
 #include <chiaki/log.h>
 #include <chiaki/time.h>
 #include "stun.h"
@@ -126,7 +128,19 @@ def test_fastest_first_and_silent_servers_dropped(race):
     assert kept == [f"127.0.0.1:{s.port}" for s in (fast, mid, slow)], out
     assert 1400 <= ms <= 2500, out  # fewer than 4 answered: waits the whole 1.5 s, never the old 5 s per dead server
     assert "skipping 127.0.0.1:%d (no answer)" % dead1.port in out
-    assert all(s.asked == 1 for s in (fast, slow, mid, dead1, dead2))  # one request each, no resends
+    assert all(s.asked == 1 for s in (fast, slow, mid))  # answered: asked once
+    assert all(s.asked == 3 for s in (dead1, dead2))  # silent: resent at 0.5 s and 1 s, then given up
+
+
+def test_a_lost_request_does_not_drop_a_working_server(race):
+    lossy, ok = FakeStun(0, ignore_first=1), FakeStun(0)
+    try:
+        n, ms, kept, out = race(f"127.0.0.1:{lossy.port}", f"127.0.0.1:{ok.port}")
+    finally:
+        lossy.close()
+        ok.close()
+    assert n == 2 and kept == [f"127.0.0.1:{ok.port}", f"127.0.0.1:{lossy.port}"], out
+    assert 450 <= ms < 1000, out  # answered after the 0.5 s resend; all answered, so no full wait
 
 
 def test_four_answers_end_the_wait_early(race):
