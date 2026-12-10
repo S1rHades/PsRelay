@@ -84,6 +84,7 @@ void log_cb_android(ChiakiLogLevel level, const char *msg, void *user)
 typedef struct { uint32_t hash; double since; int lines; int suppressed; char example[160]; } LogShape;
 static LogShape log_shapes[LOG_SHAPES];
 static long log_bytes;
+static double log_t0; // v1.97: lines carry seconds since the log opened, as Windows' [chiaki +s]
 static bool log_full;
 static pthread_mutex_t log_file_mutex = PTHREAD_MUTEX_INITIALIZER;
 
@@ -174,28 +175,18 @@ static void log_cb_android_file(ChiakiLogLevel level, const char *msg, void *use
 		pthread_mutex_unlock(&log_file_mutex);
 		return;
 	}
-	log_bytes += 5 + (long)strlen(msg);
+	char tag = '?';
 	switch(level)
 	{
-		case CHIAKI_LOG_DEBUG:
-			fwrite("[D] ", 4, 1, f);
-			break;
-		case CHIAKI_LOG_VERBOSE:
-			fwrite("[V] ", 4, 1, f);
-			break;
-		case CHIAKI_LOG_INFO:
-			fwrite("[I] ", 4, 1, f);
-			break;
-		case CHIAKI_LOG_WARNING:
-			fwrite("[W] ", 4, 1, f);
-			break;
-		case CHIAKI_LOG_ERROR:
-			fwrite("[E] ", 4, 1, f);
-			break;
-		default:
-			fwrite("[?] ", 4, 1, f);
-			break;
+		case CHIAKI_LOG_DEBUG: tag = 'D'; break;
+		case CHIAKI_LOG_VERBOSE: tag = 'V'; break;
+		case CHIAKI_LOG_INFO: tag = 'I'; break;
+		case CHIAKI_LOG_WARNING: tag = 'W'; break;
+		case CHIAKI_LOG_ERROR: tag = 'E'; break;
+		default: break;
 	}
+	int n = fprintf(f, "[%c +%.2f] ", tag, log_now_s() - log_t0);
+	log_bytes += (n > 0 ? n : 0) + 1 + (long)strlen(msg);
 	fwrite(msg, strlen(msg), 1, f);
 	fwrite("\n", 1, 1, f);
 	pthread_mutex_unlock(&log_file_mutex);
@@ -218,6 +209,7 @@ ChiakiErrorCode android_chiaki_file_log_init(ChiakiLog *log, uint32_t level, con
 			memset(log_shapes, 0, sizeof(log_shapes));
 			log_bytes = 0;
 			log_full = false;
+			log_t0 = log_now_s();
 			pthread_mutex_unlock(&log_file_mutex);
 			log->user = f;
 			log->cb = log_cb_android_file;
