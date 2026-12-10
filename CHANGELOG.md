@@ -1,5 +1,24 @@
 # Changelog
 
+## v1.99
+
+**Menu fixes from a full pass through every screen (Windows and Android TV)**
+Every menu, dialog and flow was opened in turn on a 1280 x 800 window and a 1080p TV layout, looking for anything drawn wrong or happening in the wrong order:
+- **Dialogs now dim what's behind them.** The dim layer behind a dialog had no style at all, so Console Options, confirmations and the stream summary floated over a full-bright home screen, and a click beside a dialog did nothing (it now closes it, like Circle).
+- **Settings rows with longer help no longer touch their edges.** A focused row that opens its help to several lines (Wi-Fi mode, Diagnostics report, DualSense features) had no padding above and below, so the text ran into the focus ring. Focus also no longer gets cut off at the top or bottom of a scrolled Settings page or the Button mapping list.
+- **The home screen fits.** The "In rest mode: PSRelay wakes it" note took a line of its own, which pushed the Options hint off the bottom of the TV screen; it now sits with the other notes. The last stream's grade sits on the hint's row instead of under it, where it was cut off on a 1280 x 800 window and on the TV (only a thin line showed).
+- **Button hints say what Cross does.** Rows that open something (Button mapping, PlayStation account, Diagnostics report) showed "D-pad Change", which did nothing there; they now show "Open". The Add Console button under the Add card showed "Connect".
+- **Pairing: Circle leaves once you're signed in.** After signing in to PSN, Circle on "Choose your PS5" went back to the sign-in step, which jumped straight forward again and searched again, so there was no way out with the controller.
+- **Android TV: no empty Controller page.** Every row there is a PC one, so the TV's Controller category was a page with nothing to select. Its stream-menu hint is on the home screen already.
+- **"Start with the mic" shows only with the Microphone on.**
+- **The update note doesn't cover the update dialog.** "PSRelay v1.x is available, open Settings → System" popped up over the Software update dialog's Install button; it isn't shown while Settings or that dialog is open. Controller notices also wait until a dialog closes.
+- **Connecting:** a failed connect no longer shows the Control Center tip, and the reconnect screen keeps saying why the stream dropped while it connects again (it fell back to "The stream dropped").
+- Smaller: the Colour row's short help is a whole sentence, and "Finish signing in on Sony's page" has room under its buttons.
+
+Checked against `docs/ux-laws.md`: aesthetic-usability, common region and figure-ground (the dim layer), recognition over recall and similarity (prompts that match the row), feedback, no dead ends and user control (pairing Back, the TV Controller page), progressive disclosure (mic row), Von Restorff (nothing over dialogs), and the 10-foot and layout chapter checks (nothing clipped on a TV or a 1280 x 800 window, focus never cut off, 4 px spacing steps). Nothing knowingly broken. The last stream line ellipsises its console name on a 1024-wide window rather than wrapping off screen.
+
+**Checked in a browser with the built-in mock (Windows and TV layouts), not on a real PC, TV or PS5.**
+
 ## v1.98
 
 **Neutral wording in the app and its notes**

@@ -57,7 +57,7 @@
   // PS5-style notification card, top right. Never shown while streaming.
   // v1.88 (UX laws: Von Restorff): nothing pops up over a full-page screen
   // (first launch, pairing, connecting); the latest notice waits for it to close.
-  const fullPageUp = () => !!document.querySelector(".modal.launch.show, #pair.show");
+  const fullPageUp = () => !!document.querySelector(".modal.show, #pair.show");
   let notifyLater = null, notifyLast = null;
   // A full page opening takes down a notice that's showing; it comes back after.
   function holdNotify() {
@@ -161,7 +161,7 @@
     if (!L || !L.played_s || !L.grade || L.grade === "None") { el.hidden = true; return; }
     const when = L.started ? new Date(L.started.replace(" ", "T")) : null;
     const day = when && !isNaN(when) ? `${when.toDateString() === new Date().toDateString() ? "today" : when.toLocaleDateString([], { month: "short", day: "numeric" })} ${when.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "";
-    el.innerHTML = `<b class="g-${esc(L.grade.toLowerCase())}">${esc(L.grade)}</b><span>Last stream: ${fmtDur(L.played_s)} on ${esc(L.console || "your PS5")}${L.route === "away" ? " through PSN" : ""}${day ? `, ${day}` : ""}</span>`;
+    el.innerHTML = `<b class="g-${esc(L.grade.toLowerCase())}">${esc(L.grade)}</b><span>Last stream: ${fmtDur(L.played_s)}${day ? `, ${day}` : ""}, on ${esc(L.console || "your PS5")}</span>`;
     el.hidden = false;
   }
 
@@ -175,7 +175,7 @@
       $("#hero-meta").innerHTML = S.cfg.consoles.length
         ? "<span>Stream from another PS5 on your network.</span>"
         : "<span>Add your PS5 to start streaming: find it on your network, or sign in to PSN and pick it from your account.</span>";
-      $("#hero-actions").innerHTML = `<span class="btn primary" id="btn-connect" data-focus data-up="#card-add">Add Console</span>`;
+      $("#hero-actions").innerHTML = `<span class="btn primary" id="btn-connect" data-focus data-add data-up="#card-add">Add Console</span>`;
       $("#hero-hint").innerHTML = "";
       if ($("#hero-last")) $("#hero-last").hidden = true;
       $("#btn-connect").addEventListener("confirm", openAdd);
@@ -203,7 +203,9 @@
       const onConsole = el && el.classList.contains("card") && el.dataset.index !== "add";
       if (el && el.id === "gear-icon") return [["cross", "Open Settings"], ["circle", "Back"]];
       if (el && el.id === "fs-icon") return [["cross", S.cfg && S.cfg.fullscreen ? "Exit Full Screen" : "Full Screen"], ["circle", "Back"]];
-      return [["cross", el && el.dataset.index === "add" ? "Add" : "Connect"], ...(onConsole ? [["square", "Console Options"]] : []),
+      // The hero's button says what it does (Add Console under the Add card).
+      const adding = el && (el.dataset.index === "add" || el.dataset.add !== undefined);
+      return [["cross", adding ? "Add" : S.connecting ? "Resume Stream" : "Connect"], ...(onConsole ? [["square", "Console Options"]] : []),
         ...(S.platform === "androidtv" ? [] : [["options", S.cfg && S.cfg.fullscreen ? "Exit Full Screen" : "Full Screen"]]), ["triangle", "Settings"]];
     },
     onFocus: (el) => { if (el.classList.contains("card")) updateHero(el); },
@@ -332,7 +334,7 @@
     { pc: true, kind: "expander", key: "netadv", label: "Timeouts and MTU", help: "Connection timeouts, reconnect attempts and MTU. The defaults suit most networks." },
     // Only when the built-in copy is missing (UX laws: Occam's razor).
     { pc: true, group: "root", key: "chiaki_path", label: "Pairing helper (chiaki-ng)", help: "", kind: "text", when: () => !S.chiakiBundled },
-    { group: "root", key: "accent", label: "Colour", help: "Highlights, buttons and the animated background's light.", kind: "swatch", options: Object.keys(THEME.ACCENTS).map((k) => [k, THEME.ACCENTS[k].name]) },
+    { group: "root", key: "accent", label: "Colour", help: "Highlights, buttons and the animated background's light.", short: "Highlights and buttons.", kind: "swatch", options: Object.keys(THEME.ACCENTS).map((k) => [k, THEME.ACCENTS[k].name]) },
     { group: "root", key: "background", label: "Background", help: "", kind: "link" },
     { group: "root", key: "on_start", label: "When PSRelay starts", help: "Connect: wakes the console you played last from rest mode and starts the stream, like pressing Connect yourself. You get 5 seconds to cancel with Circle.", short: "Connect wakes your last console and starts the stream.", kind: "seg", options: [["home", "Stay on Home"], ["connect", "Connect"]] },
     { group: "root", key: "reduce_motion", label: "Reduce motion", help: "On swaps slides and zooms for plain fades and keeps the background still. Off follows your system's setting.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
@@ -487,7 +489,7 @@
     { kind: "header", label: "Sound" },
     { pc: true, key: "volume", label: "Volume", help: "The stream's sound on this PC. Also in the Control Center, while you play.", kind: "range", min: 0, max: 100, step: 5, fmt: (v) => `${v}%` },
     { pc: true, key: "mic", label: "Microphone", help: "Talk in party and game chat. The stream starts with the mic muted: press the DualSense's mic button, or Mic in the Control Center, to talk. Uses a DualSense's own mic when one is plugged in by USB, else Windows' default microphone. A headset avoids the game's sound echoing back.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
-    { pc: true, key: "mic_start", label: "Start with the mic", help: "Muted is how a PS5 starts. On: the mic is live as soon as the stream connects.", kind: "seg", options: [[false, "Muted"], [true, "On"]] },
+    { pc: true, key: "mic_start", label: "Start with the mic", help: "Muted is how a PS5 starts. On: the mic is live as soon as the stream connects.", kind: "seg", options: [[false, "Muted"], [true, "On"]], when: () => S.cfg && S.cfg.stream.mic },
     { pc: true, kind: "header", label: "Controller" },
     { pc: true, key: "dualsense", label: "DualSense features", help: "With a DualSense connected when the stream starts: the game's haptics, adaptive triggers and light bar. Haptics play best over USB; over Bluetooth they become rumble. Other controllers always get plain rumble.", short: "Haptics, adaptive triggers and light bar from the game.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
     { pc: true, key: "motion", label: "Motion controls", help: "Sends the controller's gyro to the PS5, for games that aim or steer by tilting. Works with a DualSense, DualShock 4 or Switch Pro Controller.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
@@ -614,7 +616,10 @@
       initial: lastRow && $(`.set-panel[data-panel="${curCat}"] #${lastRow}`) ? `#${lastRow}` : `.set-cat[data-cat="${curCat}"]`,
       prompts: (el) => el && el.classList.contains("set-cat")
         ? [["cross", "Open"], ["circle", "Back"]]
-        : [["dpad", "Change"], ["cross", "Select"], ["l2r2", "Top / Bottom"], ["circle", "Back"]],
+        // Left / Right change only a row with choices; a row that opens
+        // something says so instead of offering a D-pad that does nothing.
+        : el && el.dataset.stepper !== undefined ? [["dpad", "Change"], ["cross", "Select"], ["l2r2", "Top / Bottom"], ["circle", "Back"]]
+        : [["cross", "Open"], ["l2r2", "Top / Bottom"], ["circle", "Back"]],
       onFocus: (el) => {
         if (el.classList.contains("set-cat")) { if (el.dataset.cat !== curCat) showCat(el.dataset.cat); }
         else if (el.id) lastRow = el.id;
@@ -660,7 +665,8 @@
   // ------------------------------------------------------------ modals
   function openModal(el, layer) {
     $("#modal-scrim").classList.add("show"); el.classList.add("show");
-    if (el.classList.contains("launch")) holdNotify();
+    // A notice never sits over a dialog (it covered the stream summary's corner).
+    holdNotify();
     NAV.push({ root: el, ...layer });
   }
   function closeModal(el) {
@@ -830,7 +836,7 @@
     } else {
       m.innerHTML = `<h2>Button mapping</h2>
         <p style="margin-bottom:10px">${esc(I.name)}${I.customised ? " · customised" : " · default layout"}</p>
-        <div class="list" style="max-height:360px;overflow-y:auto" data-scroll-col>${I.rows.map((r) => `<div class="row" data-focus id="mp-${r.key}" style="min-height:52px"><div class="label">${esc(r.label)}</div><div class="value"><span ${r.custom ? 'style="color:#9cc2ff;font-weight:600"' : ""}>${esc(r.now)}</span><span class="chev" style="opacity:.8">›</span></div></div>`).join("")}</div>
+        <div class="list scroll-list" style="max-height:360px" data-scroll-col>${I.rows.map((r) => `<div class="row" data-focus id="mp-${r.key}" style="min-height:52px"><div class="label">${esc(r.label)}</div><div class="value"><span ${r.custom ? 'style="color:#9cc2ff;font-weight:600"' : ""}>${esc(r.now)}</span><span class="chev" style="opacity:.8">›</span></div></div>`).join("")}</div>
         <div class="actions">${I.customised ? `<span class="btn" data-focus id="mp-reset">Restore Default Layout</span>` : ""}<span class="btn" data-focus id="mp-close">Done</span></div>`;
       I.rows.forEach((r) => $(`#mp-${r.key}`, m).addEventListener("confirm", () => listen(r.key)));
       const reset = $("#mp-reset", m);
@@ -968,7 +974,9 @@
     renderConsoles(); if ($("#settings").classList.contains("show")) renderConsolesPanel();
   }
   function pairBack() {
-    const order = P.withPsn ? ["psn", "find", "link", "pair"] : ["find", "link", "pair"];
+    // Signed in by now: the sign-in step would only send you straight on
+    // again (and scan again), so Back from Find leaves pairing.
+    const order = P.withPsn && !S.psn.signed_in ? ["psn", "find", "link", "pair"] : ["find", "link", "pair"];
     const i = order.indexOf(P.step);
     if (i > 0 && P.step !== "pair") { P.step = order[i - 1]; P.msg = ""; renderPair(); }
     else closePair();
@@ -1000,7 +1008,7 @@
       html = `<h2>Sign in to PlayStation Network</h2>
         <p class="lead">Recommended. With your PSN account, PSRelay pairs your PS5 by itself and you can also play it away from home. You sign in once, on Sony's own page; PSRelay never sees your password.</p>
         <div class="actions"><span class="btn primary" data-focus id="pn-sign">${S.psn.busy ? "Waiting for Sony's page…" : "Sign In"}</span><span class="btn" data-focus id="pn-skip">Use a Link Code Instead</span></div>
-        ${S.psn.busy ? `<p class="lead" style="font-size:var(--fs-2)">Finish signing in on Sony's page. PSRelay carries on by itself.</p>` : ""}`;
+        ${S.psn.busy ? `<p class="lead" style="font-size:var(--fs-2);margin-top:20px">Finish signing in on Sony's page. PSRelay carries on by itself.</p>` : ""}`;
     } else if (P.step === "engine") {
       html = `<h2>The pairing helper is missing</h2>
         <p class="lead">PSRelay pairs consoles with its built-in chiaki-ng, which isn't in this copy. That usually means the zip was only partly extracted.</p>
@@ -1337,6 +1345,7 @@
     $("#conn-title").textContent = ending && ending.title ? ending.title : "Couldn't connect";
     const d = $("#conn-detail");
     d.className = "conn-detail bad";
+    $("#conn-tip").innerHTML = ""; // the Control Center hint means nothing on a failure
     d.innerHTML = ending ? `${esc(ending.detail || text)}${ending.tip ? `<div class="conn-tip">${esc(ending.tip)}</div>` : ""}` : esc(text);
     const lan = S.pairOnLan; S.pairOnLan = null;
     $("#conn-actions").innerHTML = lan
@@ -1368,7 +1377,10 @@
     $("#conn-title").textContent = `Reconnecting to ${c ? c.name : "your PS5"}`;
     const wait = e.state === "recovering" && e.retry_in ? ` · retrying in ${Math.ceil(e.retry_in)} s` : e.state === "starting" ? " · connecting…" : "";
     $("#conn-detail").className = "conn-detail";
-    $("#conn-detail").textContent = (e.reason || "The stream dropped") + wait;
+    // The "connecting" update carries no reason: keep saying why it dropped.
+    if (first) conn.dropReason = "";
+    if (e.reason) conn.dropReason = e.reason;
+    $("#conn-detail").textContent = (conn.dropReason || "The stream dropped") + wait;
     $("#conn-steps").innerHTML = `<li class="done"><span class="n">✓</span>Stream was running</li>
       <li class="${e.state === "recovering" ? "now" : "done"}"><span class="n">${e.state === "recovering" ? "2" : "✓"}</span>${e.manual ? "Closing the old session" : "Waiting to reconnect"}</li>
       <li class="${e.state === "starting" ? "now" : ""}"><span class="n">3</span>Connecting again${e.recoveries ? ` (attempt ${e.recoveries})` : ""}</li>`;
@@ -1578,7 +1590,10 @@
       case "update": {
         const { type, ...u } = e;
         S.update = u;
-        if (u.status === "available" && !S.updateToasted) {
+        // Not while the update dialog is open or Settings is on screen: the
+        // note covered the dialog's Install button and sent you to the page
+        // you were already on.
+        if (u.status === "available" && !S.updateToasted && !$("#modal-update").classList.contains("show") && !$("#settings").classList.contains("show")) {
           S.updateToasted = true;
           toast(`PSRelay v${u.release.version} is available. Open Settings → System → Software update.`);
         }
@@ -1634,9 +1649,10 @@
     // v1.88: the TV's only network row (looking for consoles) is under Consoles & Pairing now,
     // so the Network category would be empty; and there's no sound row on the TV.
     $('[data-cat="network"]').remove(); $('[data-panel="network"]').remove();
-    $('[data-cat="controls"]').lastChild.textContent = "Controller";
-    $('[data-panel="controls"] h2').textContent = "Controller";
-    lead("controls", "While streaming, hold <b>Options</b> for just over half a second, or press <b>Back</b>, to open the stream menu: Reconnect or End Stream. A short press of Options still reaches the game.");
+    // Every Controller & Sound row is a PC one, so on the TV that category
+    // was a page with nothing to select (a dead end). The stream menu hint
+    // it held is on the home screen, under Connect.
+    $('[data-cat="controls"]').remove(); $('[data-panel="controls"]').remove();
     lead("consoles", "Your consoles and pairing a new one. Pairing is built into PSRelay.");
     const help = (key, text) => { const r = STREAM_ROWS.find((x) => x.key === key && !x.pc); if (r) r.help = text; };
     help("resolution", "What the PS5 sends. 1080p is the most this TV app asks for.");
