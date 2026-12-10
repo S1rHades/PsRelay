@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.96
+
+**Stream logs upload again**
+- The logs upload token was renewed on GitHub, so the one inside v1.87 to v1.95 no longer works (GitHub answered 401, and before the renewal 404). This build carries the new token. Logs waiting in the queue on the PC and the TV are sent at the first start after updating.
+- The log now says why GitHub refused the token: 401 means the token was renewed or expired (a new build is needed), 404 means it can't see the logs repository (its repository access on GitHub).
+
 ## v1.95
 
 **Latency modes: Lowest lag, Balanced or Smoothest in one choice (Windows)**

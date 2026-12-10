@@ -341,7 +341,10 @@ def put(rel: str, data: bytes, tok: str, opener=None, timeout: float = 60) -> No
         if e.code == 422:  # "sha wasn't supplied": it's already there
             return
         if e.code in (401, 403, 404):
-            raise UploadError(f"GitHub refused the logs token ({e.code})", retry=False) from e
+            why = {401: "renewed or expired: this build needs the new one",
+                   404: "it can't see the logs repository: check its repository access",
+                   403: "it lacks Contents write access"}[e.code]
+            raise UploadError(f"GitHub refused the logs token ({e.code}: {why})", retry=False) from e
         raise UploadError(f"GitHub answered {e.code} {e.reason}") from e
     except (urllib.error.URLError, TimeoutError, OSError) as e:
         raise UploadError(f"couldn't reach GitHub: {getattr(e, 'reason', None) or e}") from e
