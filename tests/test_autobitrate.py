@@ -22,7 +22,7 @@ def test_a_drop_steps_down_to_the_floor():
 
 def test_end_of_stream_rules():
     # v1.84: unrepaired frames no longer step down (7 Dec: the line's own loss
-    # held the rate at 20 while PXPlay ran 40 on it); a stream without a drop
+    # held the rate at 20 while another app ran 40 on it); a stream without a drop
     # climbs a step per 2 minutes played.
     assert ab.after_stream(40, 40, 600, 60, 0) == (40, "")  # damage, already at the setting
     assert ab.after_stream(20, 40, 600, 60, 0)[0] == 40  # 10 min, damage or not: 5 steps, capped
@@ -157,7 +157,7 @@ def test_sharp_becomes_fsr_once(tmp_path):
 
 def test_v184_moves_to_40_mbps_relearns_and_fits_once(tmp_path):
     # 7 Dec: bitrate 30 (the old default), learned 20 away, Stretch on a
-    # 1920x1200 laptop. PXPlay ran 39-40 Mbps on the same line.
+    # 1920x1200 laptop. Another app ran 39-40 Mbps on the same line.
     import json
 
     from psrelay.core.config import AppConfig

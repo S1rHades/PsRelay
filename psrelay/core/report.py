@@ -732,7 +732,7 @@ def grade(s: dict) -> tuple[str, list[str]]:
                     "sound cushion after each one; a steadier connection (cable or 5 GHz) helps most.")
     if s.get("decode") == "sw":
         score -= 10
-        tips.append("Video was decoded in software, not on the graphics chip. Close any other streaming app (like PXPlay) "
+        tips.append("Video was decoded in software, not on the graphics chip. Close any other streaming app "
                     "that may be holding the video decoder; if that isn't it, updating the graphics driver usually helps.")
     rtt = s.get("rtt_ms")
     if rtt is not None and rtt > 40:

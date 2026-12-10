@@ -82,7 +82,7 @@ class PsrApi(private val home: HomeActivity)
 			val st = out.getJSONObject("stream")
 			// v1.84, as on Windows (config.py, version 5): the old default of
 			// 30 Mbps becomes 40, and learned auto rates start over (v1.69-v1.83
-			// stepped them down for the line's own loss: 20 while PXPlay ran 40).
+			// stepped them down for the line's own loss: 20 while another app ran 40).
 			val version = saved.optInt("config_version", 1)
 			if(version < 5)
 			{

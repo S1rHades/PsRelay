@@ -42,7 +42,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 # v1.84: Smart holds the last good picture ~100 ms (was 250) and then shows
-# the damaged frames, as PXPlay does: frozen time (freeze_s) halves and smear
+# the damaged frames: frozen time (freeze_s) halves and smear
 # time grows, so the bursts row limits both.
 # (label, sim arguments). Recovery 1 is Smart (the default), 2 is Strong;
 # reref=0 is the pessimistic PS5 that ignores corrupt-frame reports, so only a

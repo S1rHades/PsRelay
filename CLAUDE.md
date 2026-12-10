@@ -1,11 +1,15 @@
 # PSRelay: working conventions
 
-## Benchmark: "how would PXPlay do it?"
+## Benchmark: "how would the leading Remote Play app do it?"
 Before designing or changing any user-facing flow (pairing, sign-in, settings,
-navigation, connecting, updating), first ask how PXPlay handles it, and match
+navigation, connecting, updating), first ask how the benchmark app handles it
+(named in project memory, not here), and match
 that experience unless there's a concrete reason not to. If PSRelay has to
 differ (a missing chiaki-ng capability, a permission, a legal limit), say so
 to the user explicitly rather than quietly shipping something different.
+Never name other Remote Play apps anywhere in this repo (app text, README,
+CHANGELOG, comments, tests): say "another Remote Play app".
+`tests/test_no_app_names.py` checks it.
 
 ## UI rules (PS5 system-menu conventions)
 - Everything is controller-navigable; never require a mouse or keyboard.

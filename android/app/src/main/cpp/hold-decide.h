@@ -36,13 +36,13 @@
 // v1.72: retries 2.5 s, then 3 s apart (were 1 s, then 1.5 s). 6 Dec 15:16-15:25
 // v1.71 asked for 61 keyframes in 9.5 minutes, often several within a few
 // seconds at only 1-5% loss: on a ~12 Mbps link each keyframe's burst made
-// the picture choppier. PXPlay asks about every 3-4 s.
+// the picture choppier. Other apps ask about every 3-4 s.
 // v1.84: the hold is ~3 frames (HOLD_CAP_SMART 100 ms, Strong 250 ms; were
 // 250 and 500), and the first keyframe ask comes once damage has outlasted
 // the round trip + 150 ms, or 700 ms in while packets are still being lost
 // (was 1 s). 7 Dec 19:28-19:55 (v1.81, PSN, ~15% ping loss): 181 lost
 // packets froze 765 frames (~25 s) on the last good picture and asked for
-// only 3 keyframes, while PXPlay on the same line shows the damaged frames
+// only 3 keyframes, while another app on the same line shows the damaged frames
 // instead. A short smear the PS5 heals by re-referencing is over
 // within about a round trip, so asking after it doesn't spend a keyframe on
 // it. The replay (scripts/loss_replay.py) found the short hold is most of the

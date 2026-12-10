@@ -20,7 +20,7 @@ from .validation import clamp, parse_host, parse_mtu
 BITRATE_MIN, BITRATE_MAX = 15, 50
 RESOLUTIONS = (720, 1080)  # what the PS5 is asked for: a PS5 streams at most 1080p (Sony's limit)
 # v1.91: a 1440p/4K request (older "Ask the PS5 for") becomes 1080p + Upscale to
-# 2K/4K, which is what PXPlay's 2K/4K is. The PS5 refuses more than 1080p at
+# 2K/4K, which is what any PS5 Remote Play 2K/4K is. The PS5 refuses more than 1080p at
 # home and through PSN ("Nagare did not init! AvCap failed to initialize video:
 # [InitResult:-6]", 9 Dec), so asking only cost a failed connect.
 ASK_TO_UPSCALE = {1440: "1440", 2160: "1440"}  # 4K upscaling was removed in v1.91 (user's choice): 2K
@@ -49,7 +49,7 @@ def app_dir() -> Path:
 
 OVERLAY_MODES = ("off", "top", "side")
 RECOVERY_MODES = ("off", "smart", "strong")
-FRAME_GEN_MODES = ("off", "linear")  # v1.94 (Windows): Asobi's "Linear"; no optical flow ("Flow") yet
+FRAME_GEN_MODES = ("off", "linear")  # v1.94 (Windows): linear blending; no optical flow ("Flow") yet
 
 
 UPSCALE_MODES = ("off", "sharp", "enhanced", "fsr")
@@ -59,7 +59,7 @@ FSR_SHARPNESS = (0.0, 0.2, 0.5, 1.0, 1.5, 2.0)  # stops, strongest first
 
 @dataclass
 class StreamSettings:
-    bitrate_mbps: int = 40  # with bitrate_auto: the most PSRelay asks for (v1.84: 40, was 30; PXPlay asks 40)
+    bitrate_mbps: int = 40  # with bitrate_auto: the most PSRelay asks for (v1.84: 40, was 30)
     bitrate_auto: bool = True  # v1.69: learn the highest rate that holds (core/autobitrate.py)
     resolution: int = 1080
     fps: int = 60
@@ -71,10 +71,10 @@ class StreamSettings:
     engine: str = "psrelay"  # always PSRelay's engine now; chiaki-ng only pairs consoles (kept for old configs)
     # PSRelay's engine only:
     pacing: str = "adaptive"  # "adaptive" (steady rhythm when the network is jittery) or "low_latency"
-    upscale: str = "fsr"  # v1.69 default: RCAS sharpens even at 1:1 (PXPlay's crisper look). "off" (bilinear), "sharp" (EWA Lanczos sharp), "enhanced" (+ debanding), "fsr" (sharp + FSR 1.0 RCAS)
+    upscale: str = "fsr"  # v1.69 default: RCAS sharpens even at 1:1 (the crisper look). "off" (bilinear), "sharp" (EWA Lanczos sharp), "enhanced" (+ debanding), "fsr" (sharp + FSR 1.0 RCAS)
     fsr_sharpness: float = 0.2  # FSR 1.0 RCAS in AMD's stops: 0 strongest ... 2 light (AMD's default 0.2)
     fsr_denoise: bool = True  # FSR's noise filter (off: sharper, compression noise sharpened too)
-    upscale_to: str = "screen"  # "screen" or "1440": build the picture at 2K (FSR), like PXPlay
+    upscale_to: str = "screen"  # "screen" or "1440": build the picture at 2K (FSR)
     fit: str = "fit"  # picture fit: "fit" (keep 16:9, bars if needed) or "stretch" (fill the screen)
     color: str = "accurate"  # "accurate" (as the PS5 sends it) or "vivid" (a bit more saturation and contrast)
     hdr: str = "auto"  # HEVC HDR on a screen with Windows HDR on: "auto" sends HDR10 to it, "off" tone maps to SDR
@@ -126,7 +126,7 @@ class StreamSettings:
         up = "1440" if str(self.upscale_to) == "2160" else str(self.upscale_to)  # v1.91: 4K became 2K
         s.upscale_to = up if up in UPSCALE_TO else "screen"
         if self.resolution in ASK_TO_UPSCALE and s.upscale_to == "screen":
-            s.upscale_to = ASK_TO_UPSCALE[self.resolution]  # 1440p/4K asked: 1080p upscaled, like PXPlay
+            s.upscale_to = ASK_TO_UPSCALE[self.resolution]  # 1440p/4K asked: 1080p upscaled
         s.color = self.color if self.color in ("accurate", "vivid") else "accurate"
         s.hdr = self.hdr if self.hdr in ("auto", "off") else "auto"
         s.hide_broken = bool(self.hide_broken)
@@ -364,23 +364,23 @@ class AppConfig:
         if version < 3 and cfg.stream.resolution > 1080:
             # Before v1.47, 1440p and 4K asked the PS5 for that resolution, which
             # it refuses through PSN (a failed connect every time). What was
-            # meant is PXPlay's 2K/4K: 1080p from the PS5, upscaled on this PC.
+            # meant is a 2K/4K picture: 1080p from the PS5, upscaled on this PC.
             if cfg.stream.upscale_to == "screen":
                 cfg.stream.upscale_to = str(cfg.stream.resolution)
             cfg.stream.resolution = 1080
         if version < 4 and cfg.stream.upscale == "sharp":
             # Sharp (Lanczos) does no sharpening when the picture isn't scaled
             # (1080p on a 1080p screen); FSR's RCAS does, which is most of the
-            # crispness people see in PXPlay. Switched once; "Sharp" can still
+            # crispness people see in other apps. Switched once; "Sharp" can still
             # be picked again in Settings.
             cfg.stream.upscale = "fsr"
         migrate_v5 = version < 5
         if migrate_v5:
-            # v1.84 (7 Dec stream next to PXPlay on the same line): the old
+            # v1.84 (7 Dec stream next to another app on the same line): the old
             # default of 30 Mbps, and an auto rate learned down to 20 under
             # v1.69-v1.83's rules (lasting damage stepped it down, though the
             # damage was the line's loss at any rate), kept the PS5 at 15-16
-            # Mbps while PXPlay ran 39-40. 30 was the default, not a choice.
+            # Mbps while another app ran 39-40. 30 was the default, not a choice.
             if cfg.stream.bitrate_mbps == 30:
                 cfg.stream.bitrate_mbps = 40
             # Stretch enlarged 1080p 1.11x on a 16:10 laptop: softer, and

@@ -1,4 +1,4 @@
-"""PSN sign-in, the way PXPlay and chiaki-ng do it.
+"""PSN sign-in, the way chiaki-ng does it.
 
 The user signs in on Sony's own page (in a PSRelay window); PSRelay never sees
 the password. Sony then redirects to the Remote Play redirect URL with a
@@ -28,7 +28,7 @@ from pathlib import Path
 
 from .config import app_dir
 
-# Sony's PS Remote Play OAuth client, as used by chiaki-ng and PXPlay.
+# Sony's PS Remote Play OAuth client, as used by chiaki-ng.
 CLIENT_ID = "ba495a24-818c-472b-b12d-ff231c1b5745"
 CLIENT_SECRET = "mvaiZkRsAsI1IBkY"
 REDIRECT_URI = "https://remoteplay.dl.playstation.net/remoteplay/redirect"

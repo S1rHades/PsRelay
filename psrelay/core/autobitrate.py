@@ -19,11 +19,11 @@ rate that streams without dropping, and asks for that instead:
 * a stream without a drop climbs back towards the Bitrate setting, one step
   (5 Mbps) for every 2 minutes it played, at the end of the stream (v1.84).
 
-v1.84 (7 Dec, the same line as PXPlay): before, frames FEC couldn't repair
+v1.84 (7 Dec, the same line as another app): before, frames FEC couldn't repair
 (6 or more per 10 minutes) stepped the rate down at the end of a stream, and
 only 10 minutes with at most one such frame stepped it back up. On a line
 with ~15% loss on its own (at any rate) that only ever went down: PSRelay
-asked for 20 and the PS5 sent 15-16 Mbps, while PXPlay asked for 40 and got
+asked for 20 and the PS5 sent 15-16 Mbps, while another app asked for 40 and got
 39-40 on the same line, with a visibly sharper picture. The PS5 already
 lowers its own rate inside the asked one when loss reports say so (the hard
 floor keeps that from collapsing), so unrepaired frames no longer lower the
