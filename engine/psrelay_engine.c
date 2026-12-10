@@ -344,13 +344,13 @@ static double hold_since;
 // v1.72: retries 2.5 s, then 3 s apart (were 1 s, then 1.5 s). 6 Dec 15:16-15:25
 // v1.71 asked for 61 keyframes in 9.5 minutes, often several within a few
 // seconds at only 1-5% loss: on a ~12 Mbps link each keyframe's burst made
-// the picture choppier. PXPlay asks about every 3-4 s.
+// the picture choppier. Other apps ask about every 3-4 s.
 // v1.84: the hold is ~3 frames (HOLD_CAP_SMART 100 ms, Strong 250 ms; were
 // 250 and 500), and the first keyframe ask comes once damage has outlasted
 // the round trip + 150 ms, or 700 ms in while packets are still being lost
 // (was 1 s). 7 Dec 19:28-19:55 (v1.81, PSN, ~15% ping loss): 181 lost
 // packets froze 765 frames (~25 s) on the last good picture and asked for
-// only 3 keyframes, while PXPlay on the same line shows the damaged frames
+// only 3 keyframes, while another app on the same line shows the damaged frames
 // instead. A short smear the PS5 heals by re-referencing is over
 // within about a round trip, so asking after it doesn't spend a keyframe on
 // it. The replay (scripts/loss_replay.py) found the short hold is most of the
@@ -1434,10 +1434,10 @@ static bool init_decoder(ChiakiCodec codec)
 			return true;
 		}
 		fprintf(stderr, "Vulkan hardware decode unavailable, using software decode\n");
-		// Seen when another streaming app (e.g. PXPlay) is open and holding the
+		// Seen when another streaming app is open and holding the
 		// graphics chip's video decoder: tell the user, it costs smoothness.
 		say("NOTICE Hardware video decoding isn't available right now, so this PC's processor is decoding instead. "
-				"If another streaming app (like PXPlay) is open, close it fully and reconnect.");
+				"If another streaming app is open, close it fully and reconnect.");
 	}
 	hw_decode = false;
 	return chiaki_ffmpeg_decoder_init(&decoder, &engine_log, codec, cfg.fps, NULL, NULL,
@@ -1838,7 +1838,7 @@ static double last_gpu_ms = -1; // -1: this GPU/driver gives no timings
 // Per-pass GPU time (v1.52): which libplacebo pass the drawing time goes to
 // (chroma/colour conversion, FSR EASU, RCAS, dithering, a copy...), totalled
 // by the pass's description and logged as the top 5 every 30 s. On a Radeon
-// 820M drawing took 12-24 ms against PXPlay's ~3% GPU (2 Dec).
+// 820M drawing took 12-24 ms against ~3% GPU for another app (2 Dec).
 #define PASS_SLOTS 24
 static struct { char desc[64]; uint64_t ns; uint32_t n; } pass_t[PASS_SLOTS];
 static uint32_t pass_frames;
@@ -2191,7 +2191,7 @@ static bool render_blurred(const struct pl_frame *img, struct pl_frame *target)
 	return pl_render_image(renderer, &tiny, target, &up); // dithered by default: smooth dark gradients
 }
 
-// "Upscale to" 2K/4K (v1.46), like PXPlay: the PS5 still sends 1080p and
+// "Upscale to" 2K/4K (v1.46): the PS5 still sends 1080p and
 // FSR (EASU + RCAS) upscales it here. Since v1.51 it upscales to the window,
 // never past it: on a 2K/4K screen that's 2K/4K; on a smaller one, building
 // a bigger picture and shrinking it back cost far more than it showed.
@@ -2212,7 +2212,7 @@ static bool fsr_enlarges(int src_w, int src_h, int dst_w, int dst_h)
 // has to resample every pixel, which softens the picture more than the few
 // extra pixels add, and costs GPU time: 7 Dec, 1080p enlarged 1.11x on a
 // 1920x1200 Radeon 820M laptop took present time from 8 to 18 ms and looked
-// softer than PXPlay. A 2K or 4K screen (1.33x, 2x) is still upscaled.
+// softer than other apps. A 2K or 4K screen (1.33x, 2x) is still upscaled.
 #define FIT_ONE_TO_ONE_BELOW 1.25
 static bool fit_one_to_one(int src_w, int src_h, int dst_w, int dst_h)
 {
@@ -3030,7 +3030,7 @@ static bool present_ex(AVFrame *prev, uint64_t prev_sig, AVFrame *f, uint64_t si
 	pl_frame_from_swapchain(&target, &swf);
 	hdr_target(&target, stream_hdr);
 	// Letterbox to the stream's aspect ratio (black around it), or fill the
-	// window when Picture fit is Stretch (like PXPlay: 16:9 on a 16:10 screen
+	// window when Picture fit is Stretch (16:9 on a 16:10 screen
 	// is stretched about 11% taller).
 	if(!cfg.stretch)
 	{
@@ -3423,8 +3423,8 @@ static DWORD WINAPI render_thread(LPVOID arg)
 		double frozen_ms = shown_at ? now_ms() - (double)shown_at : 0;
 		// Frames the PS5 is still sending, whole or not (see picture_watch),
 		// counted only while they come at a healthy rate: at least 10 a
-		// second over the last second. A stream that fades away (PXPlay on
-		// the same PS5, 6 Dec 14:34: 36 Mbps down to a trickle, then nothing
+		// second over the last second. A stream that fades away (another app
+		// on the same PS5, 6 Dec 14:34: 36 Mbps down to a trickle, then nothing
 		// after ~30 s) gets no grace and reconnects after FREEZE_LIMIT_MS
 		// (v1.72: once nothing at all arrives, after up to SILENCE_RIDE_OUT_MS).
 		static long seen_count, seen_ring[10];
@@ -6313,7 +6313,7 @@ int main(int argc, char **argv)
 	SetTimer(hwnd, HDR_TIMER, 5000, NULL);
 	// v1.86: HDR asked for, but Windows HDR is off on this screen: ask the PS5
 	// for SDR instead. An HDR10 stream tone mapped to an SDR screen looked
-	// duller than PXPlay's SDR picture (7 Dec, a 270-nit laptop with HDR off).
+	// duller than an SDR picture (7 Dec, a 270-nit laptop with HDR off).
 	// HDR is asked for again the next time the screen has it on.
 	if(!test && cfg.codec == CHIAKI_CODEC_H265_HDR && !disp_hdr && test_display_hdr_nits < 0)
 	{

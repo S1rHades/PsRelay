@@ -53,8 +53,8 @@ class RegistActivity: AppCompatActivity(), RevealActivity
 
 		binding.registButton.setOnClickListener { doRegist() }
 
-		// PSRelay: the account ID comes from a one-time PSN sign-in (as in
-		// PXPlay); typing it by hand still works.
+		// PSRelay: the account ID comes from a one-time PSN sign-in;
+		// typing it by hand still works.
 		binding.psnSignInButton.setOnClickListener {
 			startActivityForResult(Intent(this, PsnSignInActivity::class.java), REQUEST_PSN_SIGN_IN)
 		}

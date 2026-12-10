@@ -1,5 +1,5 @@
 """Latency modes (v1.95): one choice for the knobs that trade lag for
-smoothness, like Asobi's latency modes, with the player's own mix kept."""
+smoothness, with the player's own mix kept."""
 
 import json
 import re

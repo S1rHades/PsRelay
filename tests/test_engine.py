@@ -395,10 +395,10 @@ def test_sound_backup_copies_are_used_before_a_frame_is_invented(tmp_path):
     assert r["concealed"] == 1 and r["late"] == 1  # came 60 ms late: invented, counted
 
 
-def test_1440p_asked_streams_1080p_upscaled_to_2k_like_pxplay(monkeypatch):
+def test_1440p_asked_streams_1080p_upscaled_to_2k(monkeypatch):
     # v1.91 (9 Dec): the PS5 refused 1440p ("AvCap failed to initialize video:
     # [InitResult:-6]") and the fallback cost 38 s. A PS5 streams at most 1080p;
-    # PXPlay's 2K is 1080p upscaled. A remembered v1.90 refusal changes nothing.
+    # A PS5's 2K is 1080p upscaled. A remembered v1.90 refusal changes nothing.
     from psrelay.core import runner, engine
     from psrelay.core.config import AppConfig, Console
     for res, up in ((1440, "1440"), (2160, "1440")):  # v1.91: 4K upscaling removed
