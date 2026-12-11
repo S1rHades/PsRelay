@@ -41,7 +41,19 @@ class StreamInput(val context: Context, val preferences: Preferences)
 		if(motionControllerState.r2State > 0U)
 			controllerState.r2State = motionControllerState.r2State
 
-		return controllerState or touchControllerState
+		return controllerState or touchControllerState or assistControllerState
+	}
+
+	// PSRelay v2.3: buttons PSRelay presses to open a game (stream/LaunchAssist.kt),
+	// and the first real button meanwhile, which hands control back.
+	private val assistControllerState = ControllerState()
+	@Volatile var assistWatch = false
+	var onTakeover: (() -> Unit)? = null
+
+	fun assistPress(mask: UInt, down: Boolean)
+	{
+		assistControllerState.buttons = if(down) mask else 0U
+		controllerStateUpdated()
 	}
 
 	private val sensorControllerState = ControllerState() // from Motion Sensors
@@ -148,6 +160,11 @@ class StreamInput(val context: Context, val preferences: Preferences)
 		//Log.i("StreamSession", "key event $event")
 		if(event.action != KeyEvent.ACTION_DOWN && event.action != KeyEvent.ACTION_UP)
 			return false
+		if(assistWatch && event.action == KeyEvent.ACTION_DOWN && event.source and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD)
+		{
+			assistWatch = false
+			onTakeover?.invoke()
+		}
 
 		when(event.keyCode)
 		{

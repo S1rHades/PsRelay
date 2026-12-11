@@ -13,6 +13,8 @@
 </head>
 <body>
 <canvas id="ambient"></canvas>
+<!-- v2.3: the focused game's art, blurred (a tiny canvas the page stretches). -->
+<canvas id="game-bg" aria-hidden="true"></canvas>
 
 <div class="app">
   <header class="topbar">
@@ -135,6 +137,8 @@
 <!-- v2.2: one stream's details (from Recent streams or the history), and every stream. -->
 <div class="modal sheet" id="modal-stream" role="dialog" aria-label="Stream details"></div>
 <div class="modal page history" id="modal-history" role="dialog" aria-label="Stream history"></div>
+<div class="modal" id="modal-game" role="dialog" aria-label="Game options"></div>
+<div class="modal page history" id="modal-games" role="dialog" aria-label="All games"></div>
 <div class="modal confirm" id="modal-confirm" role="alertdialog" aria-label="Are you sure?"></div>
 
 <!-- On-screen keyboard -->

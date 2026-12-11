@@ -211,7 +211,18 @@ class Api:
         if cfg.lan_search != "yes":
             return []
         hosts = [c.host for c in cfg.consoles if c.host]
-        return [d.as_dict() for d in discover(hosts, sweep=bool(full))]
+        found = discover(hosts, sweep=bool(full))
+        # v2.3: remember the game each console was running (the game row's
+        # fallback without PSN, and "is it already running?" before a launch).
+        for d in found:
+            if d.app_id and d.app_name:
+                for c in cfg.consoles:
+                    if c.host == d.host:
+                        try:
+                            self._shell.library().note_running(c.name, d.app_id, d.app_name)
+                        except Exception:
+                            pass
+        return [d.as_dict() for d in found]
 
     def set_lan_search(self, allowed):
         cfg = self._shell.cfg
@@ -411,9 +422,38 @@ class Api:
     def get_update_state(self):
         return self._shell.update_state()
 
+    # ---- v2.3: the game row ---------------------------------------------------
+    def games(self, index):
+        """The focused console's row, from the cache at once; a refresh runs
+        behind it and the page gets a "games" event when it's done."""
+        return self._shell.games(index)
+
+    def games_refresh(self):
+        self._shell.refresh_games(force=True)
+        return True
+
+    def game_detail(self, game_id):
+        """The latest trophy's name for the focused game (one or two calls to
+        PSN the first time, cached after that)."""
+        return self._shell.game_detail(str(game_id))
+
+    def game_pin(self, game_id):
+        self._shell.library().pin(str(game_id))
+        return True
+
+    def game_hide(self, game_id):
+        self._shell.library().hide(str(game_id))
+        return True
+
+    def games_unhide(self):
+        self._shell.library().unhide_all()
+        return True
+
     # ---- streaming ---------------------------------------------------------
-    def connect(self, index):
-        return self._shell.connect(index)
+    def connect(self, index, game=None):
+        """game: {id, name, home_pos} to open a game after the picture is up
+        (v2.3), or None for the console's home screen (what Connect always did)."""
+        return self._shell.connect(index, game if isinstance(game, dict) else None)
 
     def disconnect(self, why: str = ""):
         # v1.93: the page says which button ("stream menu", "cancel connecting" ...).
@@ -563,6 +603,7 @@ UI_ACTIONS = {
     "check_update": (), "install_update": (), "psn_sign_in": (), "psn_sign_out": (),
     "start_remap": ("ps_button",), "cancel_remap": (), "reset_mapping": (), "diagnostics_save": (),
     "close_overlay": (), "quit": (), "open_chiaki_for_registration": (), "clear_token": (),
+    "games_refresh": (), "game_pin": (), "game_hide": (), "games_unhide": (),
 }
 
 
@@ -616,6 +657,7 @@ class Shell:
         self.cc_open = False  # the in-stream Control Center (drawn by the engine)
         self._psn_account = None  # loaded on first use; False = signed out
         self._psn_busy = False
+        self._library = None  # v2.3: the game row's cache (core/library.py), loaded on first use
         self.update: dict = {"status": "idle", "release": None, "error": ""}
         self._update_lock = threading.Lock()
         self.log_uploader = None  # v1.87: stream logs to GitHub, between streams
@@ -831,7 +873,7 @@ class Shell:
             pass
 
     # ---- streaming ---------------------------------------------------------
-    def connect(self, index: int):
+    def connect(self, index: int, game: dict | None = None):
         if self.session and self.session.active:
             return {"ok": False, "error": "A stream is already running."}
         if not self.cfg.logs_answered:
@@ -842,7 +884,8 @@ class Shell:
         self.cfg.last_console = index
         self.cfg.save()
         self.psn_state()  # make sure the saved account is loaded
-        self.session = StreamSession(self.cfg, console, self._on_stream_event, psn_account=self._psn_account or None)
+        self.session = StreamSession(self.cfg, console, self._on_stream_event, psn_account=self._psn_account or None,
+                                     launch=self._launch_plan(console, game))
         # No ping to the console during the stream: its result only showed in
         # the home screen's status bar, which isn't on screen while streaming
         # (and the engine measures the connection itself).
@@ -853,6 +896,78 @@ class Shell:
         self.session.start()
         self._embed_stream()
         return {"ok": True}
+
+    # ---- v2.3: the game row ---------------------------------------------------
+    def library(self):
+        if self._library is None:
+            from ..core.library import Library
+
+            self._library = Library()
+        return self._library
+
+    def games(self, index) -> dict:
+        try:
+            c = self.cfg.consoles[int(index)]
+        except (ValueError, IndexError, TypeError):
+            return {"source": "none", "games": []}
+        acc = self.psn_state()
+        row = self.library().row(c.name, bool(acc.get("signed_in")), with_art=False)
+        self.refresh_games()
+        return row
+
+    def refresh_games(self, force: bool = False) -> None:
+        """PSN's list and the row's art, in the background; never during a stream."""
+        if self.session and self.session.active:
+            return
+        lib = self.library()
+        acc = self._psn_account if self._psn_account is not None else None
+        if acc is None:
+            self.psn_state()
+            acc = self._psn_account
+        need_art = any(g.get("icon_url") and not lib._art_path(g["icon_url"]).is_file() for g in (lib.data.get("games") or [])[:12])
+        if not acc or not (force or lib.stale() or need_art):
+            return
+        if getattr(self, "_games_busy", False):
+            return
+        self._games_busy = True
+
+        def work():
+            from ..core import psn
+            from ..core.applog import log
+
+            try:
+                if force or lib.stale():
+                    token = psn.ensure_fresh(acc).auth_token
+                    lib.refresh(token)
+                    log.info("Games: %d from PSN%s", len(lib.data.get("games") or []), f" ({lib.data['error']})" if lib.data.get("error") else "")
+                if not (self.session and self.session.active):
+                    lib.row("", True, with_art=True)  # downloads the row's art once
+            except Exception as e:
+                log.warning("Games: refresh failed: %s", e)
+            finally:
+                self._games_busy = False
+                self._push(self.main, {"type": "games"})
+
+        threading.Thread(target=work, name="games", daemon=True).start()
+
+    def game_detail(self, game_id: str) -> dict:
+        from ..core import psn
+
+        acc = self._psn_account
+        if not acc or (self.session and self.session.active):
+            return {"latest": ""}
+        try:
+            return self.library().trophy_detail(game_id, psn.ensure_fresh(acc).auth_token)
+        except Exception:
+            return {"latest": ""}
+
+    def _launch_plan(self, console, game: dict | None) -> dict | None:
+        """What the stream does after the picture is up (runner.LaunchAssist)."""
+        if not game or not game.get("name"):
+            return None
+        pos = game.get("home_pos")
+        return {"id": str(game.get("id") or ""), "name": str(game["name"])[:80],
+                "home_pos": int(pos) if isinstance(pos, int) and 0 <= pos < 8 else None}
 
     def _on_stream_event(self, evt: dict):
         if evt.get("type") == "menu":

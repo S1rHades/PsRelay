@@ -82,7 +82,8 @@ def test_nothing_pops_over_full_pages():
 
 
 def test_home_status_first_hint_and_last_stream():
-    i = APP.index("function updateHero(")
+    # v2.3: the console's lines moved to paintConsoleHero (the game row repaints them)
+    i = APP.index("function paintConsoleHero(")
     hero = APP[i:APP.index("const base = {", i)]
     assert "consoleStatus(c)" in hero and "esc(c.host)" not in hero
     assert "ccTip()" in hero and "lastStreamLine()" in hero

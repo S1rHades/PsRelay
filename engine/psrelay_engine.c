@@ -4968,6 +4968,34 @@ static bool options_gesture(uint32_t *buttons)
 
 static bool options_polling;
 
+// v2.3: PSRelay opening a game for the user ("PRESS <button> <ms>" on
+// stdin): a button held down for a moment, on top of the real controller.
+// "ASSIST 1" watches for the user's own buttons meanwhile: the first one
+// prints TAKEOVER, and PSRelay stops pressing.
+static atomic_uint inject_mask;
+static atomic_llong inject_until; // now_ms() it ends at
+static atomic_bool assist_watch;
+
+static uint32_t inject_now(void)
+{
+	uint32_t m = atomic_load(&inject_mask);
+	return m && (long long)now_ms() < atomic_load(&inject_until) ? m : 0;
+}
+
+static uint32_t button_by_name(const char *n)
+{
+	static const struct { const char *name; uint32_t ps; } names[] = {
+		{ "CROSS", CHIAKI_CONTROLLER_BUTTON_CROSS }, { "CIRCLE", CHIAKI_CONTROLLER_BUTTON_MOON },
+		{ "SQUARE", CHIAKI_CONTROLLER_BUTTON_BOX }, { "TRIANGLE", CHIAKI_CONTROLLER_BUTTON_PYRAMID },
+		{ "LEFT", CHIAKI_CONTROLLER_BUTTON_DPAD_LEFT }, { "RIGHT", CHIAKI_CONTROLLER_BUTTON_DPAD_RIGHT },
+		{ "UP", CHIAKI_CONTROLLER_BUTTON_DPAD_UP }, { "DOWN", CHIAKI_CONTROLLER_BUTTON_DPAD_DOWN },
+	}; // never PS or Options: nothing PSRelay presses may leave a game or open a menu
+	for(size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++)
+		if(!strcmp(n, names[i].name))
+			return names[i].ps;
+	return 0;
+}
+
 static void rebuild_pad_state(void)
 {
 	static const struct { SDL_GameControllerButton sdl; uint32_t ps; } map[] = {
@@ -5008,8 +5036,15 @@ static void rebuild_pad_state(void)
 		rx = bigger(rx, SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_RIGHTX));
 		ry = bigger(ry, SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_RIGHTY));
 	}
+	static uint32_t real_before;
+	if(atomic_load(&assist_watch) && (buttons & ~real_before))
+	{
+		atomic_store(&assist_watch, false);
+		say("TAKEOVER");
+	}
+	real_before = buttons;
 	options_polling = options_gesture(&buttons);
-	pad_state.buttons = buttons;
+	pad_state.buttons = buttons | inject_now();
 	pad_state.l2_state = (uint8_t)(l2 > 255 ? 255 : l2);
 	pad_state.r2_state = (uint8_t)(r2 > 255 ? 255 : r2);
 	pad_state.left_x = lx;
@@ -5199,6 +5234,14 @@ static DWORD WINAPI input_thread(LPVOID arg)
 		nav_sent = nav_mode;
 		if(nav_flip)
 			changed = true;
+		// v2.3: a press from PSRelay starting or ending
+		static uint32_t inject_sent;
+		uint32_t inj = inject_now();
+		if(inj != inject_sent)
+		{
+			inject_sent = inj;
+			changed = true;
+		}
 		if(changed || options_polling)
 		{
 			uint32_t before = pad_state.buttons;
@@ -6161,6 +6204,23 @@ static DWORD WINAPI command_thread(LPVOID arg)
 			note_new = true;
 			fprintf(stderr, "[psrelay] note shown: %s\n", line + 5);
 		}
+		else if(!strncmp(line, "PRESS ", 6)) // v2.3: opening a game for the user
+		{
+			char b[16] = {0};
+			int ms = 120;
+			if(sscanf(line + 6, "%15s %d", b, &ms) >= 1)
+			{
+				uint32_t m = button_by_name(b);
+				if(m)
+				{
+					atomic_store(&inject_until, (long long)now_ms() + (ms < 40 ? 40 : ms > 1000 ? 1000 : ms));
+					atomic_store(&inject_mask, m);
+					fprintf(stderr, "[psrelay] pressed %s for the user (opening a game)\n", b);
+				}
+			}
+		}
+		else if(sscanf(line, "ASSIST %d", &v) == 1)
+			atomic_store(&assist_watch, v != 0);
 		else if(!strcmp(line, "CC TOGGLE"))
 			cc_set_open(!cc_is_open());
 		else if(!strcmp(line, "CC OPEN"))

@@ -1,5 +1,39 @@
 # Changelog
 
+## v2.3
+
+**Your games on the home screen: pick one and PSRelay takes you there**
+
+- **The game row.** Focus a console and a row of your games sits under it, most recent first. The focused game's art fills the background, blurred, and its name, when you last played it, trophy progress and latest trophy replace the console's lines.
+  - **Console home** is always the first tile. It does what Connect always did: it wakes the console and stops at its own home screen. Square on it still opens the console's options.
+  - Up to 8 games show, then **All games** opens every game as a grid.
+  - **Square on a game:** Play, Open Console Home Instead, Pin to the Front of the Row, Hide From This Row, Show Hidden Games and Refresh Games List. A note says PSRelay can't see which games are installed.
+  - L1 and R1 switch consoles from anywhere on the row.
+- **Where the games come from.** PSRelay reads your PSN account's trophy list: every game you've played, with its art and trophy progress. A test on a real account showed Sony lets PSRelay's sign-in read trophies but not the play-history list, so there's no "time played" yet. The list is account-wide and is cached, so the row shows at once. If PSN fails, the last good list stays.
+  - **Not signed in:** the row lists games PSRelay saw running on that console. The console names its running game when PSRelay looks for it on your network. A tile offers PSN sign-in for the full list.
+- **Play.** Remote Play has no "start this game" command, so PSRelay does what you would: once the picture is up, it presses buttons on the console's home screen, where you can see them.
+  - It only presses buttons when it woke the console from rest mode itself, because then the console's home screen is in a known state.
+  - **Your last-played game:** PSRelay presses Cross for you.
+  - **Any other game:** PSRelay presses Right to reach it, then stops so you can press Cross yourself.
+  - **The console was already on, or you're connecting through PSN:** PSRelay presses nothing and shows a note saying what to do.
+  - **A game is already running:** if it's the one you picked, you're straight in. If it's a different game, PSRelay never closes it. A note says to close it first.
+  - Any button on your controller hands control back at once. PSRelay never presses PS or Options. On your home network, PSRelay checks afterwards that the right game started.
+  - The launch screen says "Opening <game>".
+- **Android TV:** the same row and the same rules for Play (GameLibrary.kt, LaunchAssist.kt). Notes show as short messages.
+- **Cost:** the background is the game's small icon drawn into a 64 × 36 canvas, then stretched by the page. There's no live full-screen blur. Art downloads only on the home screen, never while streaming, and the cache is capped at 50 MB. Uploaded logs record why PSRelay pressed a button, never the game's name.
+
+Checked against `docs/ux-laws.md`:
+- Jakob's law: a row of square tiles with the focused one bigger is the layout console players already know. PSRelay borrows only the layout, not any console's look.
+- Hick's law and choice overload: 8 games, then All games. The rarer actions are behind Square.
+- Doherty threshold: the cached row draws at once and refreshes behind it. Placeholders hold the row's shape the first time only.
+- Visibility of system status: the launch screen and the notes say what PSRelay is pressing.
+- User control and freedom: any button takes over, and a running game is never closed.
+- Honest design, no dark patterns: "can't see what's installed" is said plainly, and PSN sign-in is an offer tile, not a nag.
+- WCAG 2.2: the focus ring is white with a halo, not size alone (2.4.7). A dark scrim keeps text at 4.5:1 over any art (1.4.3). Each tile has a name for screen readers.
+- Reduce motion: no tile or background transitions.
+- 10-foot TV: the row slides up on a short screen so it and its hint stay in view, inside the TV safe area.
+- Known gap: no time played. Sony's play-history list needs a sign-in PSRelay doesn't have.
+
 ## v2.2
 
 **A new look for the Control Center, launching, reconnecting and your streams**
