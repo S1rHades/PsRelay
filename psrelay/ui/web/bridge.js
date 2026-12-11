@@ -27,6 +27,17 @@
     for (let k = 0; k < 6; k++) out.push(mk(80 + k * 30, 20 + k * 9, k % 2 ? "home" : "away", ["Excellent", "Good", "Fair"][k % 3], k % 3 === 2 ? [4, 7] : null, []));
     return out;
   }
+  // v2.3: made-up games with generated art for the game row (?nogames: none, ?nopsn: seen only).
+  function mockGames() {
+    const art = (a, b, c) => "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><rect width="64" height="64" fill="url(#g)"/><circle cx="22" cy="26" r="10" fill="${c}" opacity=".85"/><path d="M0 44 L14 36 L26 42 L40 32 L64 40 V64 H0Z" fill="#0b0716" opacity=".8"/></svg>`);
+    const day = (d) => new Date(Date.now() - d * 864e5).toISOString();
+    const G = [["Ember Coast", "#ff8a3d", "#2a0f3a", "#ffd28a", 46, "Lighthouse Keeper"], ["Neon Drift", "#2de0ff", "#1b0d4a", "#ff5ad1", 18, "Clean Lap"], ["Hollow Pines", "#9fd6b0", "#16352e", "#e9f5d0", 81, ""],
+      ["Starfall Tactics", "#b9c6ff", "#1a1f5e", "#fff", 9, ""], ["Tide Runner", "#7fe7d6", "#0d3b5c", "#fff4c2", 63, ""], ["Iron Bloom", "#ffcf6b", "#4a1d12", "#fff0b8", 4, ""],
+      ["Quiet Orbit", "#d7b8ff", "#2b1a55", "#ffe0f5", 52, ""], ["Lantern Knights", "#ffb36b", "#3a1730", "#ffe2a8", 70, ""], ["Glass Harbour", "#a8e0ff", "#123049", "#fff", 33, ""], ["Moss & Iron", "#c6e08a", "#26330f", "#fff", 12, ""]];
+    if (/[?&]nogames\b/.test(location.search)) return { source: "none", signed_in: false, games: [], updated: 0, hidden: 0 };
+    if (/[?&]nopsn\b/.test(location.search)) return { source: "seen", signed_in: false, updated: 0, hidden: 0, games: G.slice(0, 3).map((g, i) => ({ id: "PPSA0" + i, name: g[0], platform: "PS5", last_played: day(i + 1), seen_here: true, progress: null, latest: "", home_pos: i, icon: "" })) };
+    return { source: "psn", signed_in: true, updated: Date.now() / 1000 - 240, hidden: 0, games: G.map((g, i) => ({ id: "NPWR0" + i, name: g[0], platform: "PS5", last_played: day(i * 2 + 1), seen_here: i < 2, progress: g[4], latest: g[5], home_pos: i < 8 ? i : null, pinned: false, icon: art(g[1], g[2], g[3]) })) };
+  }
   window.PSR = window.PSR || { onEvent() {} };
 
   function mock() {
@@ -69,6 +80,8 @@
         psn_phone_stop: async () => { ph = "stopped"; return true; },
       }; })() : {}),
       retry_now: async () => true,
+      games: async () => mockGames(), games_refresh: async () => true, game_detail: async () => ({ latest: "" }),
+      game_pin: async () => true, game_hide: async () => true, games_unhide: async () => true,
       controller_info: async () => mapInfo,
       start_remap: async (key) => { setTimeout(() => { const r = mapInfo.rows.find((x) => x.key === key); r.now = "Circle"; r.custom = true; mapInfo.customised = true; emit({ type: "remap", ok: true, button: key, info: mapInfo }); }, 900); return { ok: true }; },
       cancel_remap: async () => true,

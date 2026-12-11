@@ -208,9 +208,10 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 
 	fun openPsnSignIn() = psnLauncher.launch(Intent(this, PsnSignInActivity::class.java))
 
-	fun startStream(info: ConnectInfo, picture: com.metallic.chiaki.stream.PictureSettings, refreshNotBefore: Long = 0L) = com.metallic.chiaki.common.LogUpload.markStream().let { streamLauncher.launch(Intent(this, StreamActivity::class.java)
+	fun startStream(info: ConnectInfo, picture: com.metallic.chiaki.stream.PictureSettings, refreshNotBefore: Long = 0L, launchGame: String? = null) = com.metallic.chiaki.common.LogUpload.markStream().let { streamLauncher.launch(Intent(this, StreamActivity::class.java)
 		.putExtra(StreamActivity.EXTRA_CONNECT_INFO, info).putExtra(StreamActivity.EXTRA_FIT, picture.fit)
-		.putExtra(StreamActivity.EXTRA_PICTURE, picture).putExtra(StreamActivity.EXTRA_REFRESH_NOT_BEFORE, refreshNotBefore)) }
+		.putExtra(StreamActivity.EXTRA_PICTURE, picture).putExtra(StreamActivity.EXTRA_REFRESH_NOT_BEFORE, refreshNotBefore)
+		.putExtra(StreamActivity.EXTRA_LAUNCH_GAME, launchGame)) }
 
 	// ---- the controller ----------------------------------------------------
 	private fun nav(action: String) = emit(JSONObject().put("type", "nav").put("action", action))

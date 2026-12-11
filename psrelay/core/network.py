@@ -25,9 +25,13 @@ class Discovered:
     name: str
     awake: bool
     host_type: str
+    # v2.3: the game running on the console, when it says (awake only)
+    app_id: str = ""
+    app_name: str = ""
 
     def as_dict(self):
-        return {"host": self.host, "name": self.name, "awake": self.awake, "type": self.host_type}
+        return {"host": self.host, "name": self.name, "awake": self.awake, "type": self.host_type,
+                "app_id": self.app_id, "app_name": self.app_name}
 
 
 def parse_discovery_reply(data: bytes, addr: str) -> Discovered | None:
@@ -52,6 +56,8 @@ def parse_discovery_reply(data: bytes, addr: str) -> Discovered | None:
         name=fields.get("host-name", addr),
         awake=code == "200",
         host_type=fields.get("host-type", "PS5"),
+        app_id=fields.get("running-app-titleid", "") if code == "200" else "",
+        app_name=fields.get("running-app-name", "") if code == "200" else "",
     )
 
 
@@ -79,6 +85,12 @@ def send_wakeup(host: str, credential: int) -> None:
 
 def console_awake(host: str, timeout: float = 0.5) -> bool | None:
     """True = on, False = rest mode, None = no answer. Returns on the first reply."""
+    d = console_info(host, timeout)
+    return d.awake if d else None
+
+
+def console_info(host: str, timeout: float = 0.5) -> Discovered | None:
+    """The console's discovery reply (awake, and the running game), or None."""
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
         s.settimeout(timeout)
@@ -91,7 +103,7 @@ def console_awake(host: str, timeout: float = 0.5) -> bool | None:
                 return None
             d = parse_discovery_reply(data, addr)
             if d and addr == host:
-                return d.awake
+                return d
         return None
     except OSError:
         return None

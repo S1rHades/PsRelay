@@ -47,7 +47,7 @@ class PsrApi(private val home: HomeActivity)
 			"pair_console" to listOf(), "discover" to listOf(), "set_lan_search" to listOf(0), "set_logs_consent" to listOf(0),
 			"save_settings" to listOf(), "apply_settings" to listOf(), "restore_defaults" to listOf(), "check_update" to listOf(),
 			"install_update" to listOf(), "psn_sign_in" to listOf(), "psn_phone_start" to listOf(), "psn_sign_out" to listOf(),
-			"quit" to listOf())
+			"quit" to listOf(), "games_refresh" to listOf(), "game_pin" to listOf(), "game_hide" to listOf(), "games_unhide" to listOf())
 		// Settings whose values never go in the log (names).
 		private val PRIVATE_KEYS = setOf("mic_device")
 		val STEPS = listOf("Starting the streaming engine", "Loading your settings", "Checking your network", "Waking your PS5", "Connecting to console", "Streaming")
@@ -286,7 +286,7 @@ class PsrApi(private val home: HomeActivity)
 		}
 		"quit" -> { home.runOnUiThread { home.finishAffinity() }; true }
 		"set_lan_search" -> synchronized(lock) { cfg.put("lan_search", if(args.optBoolean(0)) "yes" else "no"); save(); configForUi() }
-		"discover" -> if(cfg.optString("lan_search") != "yes") JSONArray() else JSONArray(discover(null, 2500).map { hostJson(it) })
+		"discover" -> if(cfg.optString("lan_search") != "yes") JSONArray() else JSONArray(discover(null, 2500).also { noteRunning(it) }.map { hostJson(it) })
 		"refresh_registered" -> JSONObject().put("registered", JSONArray(registered().mapNotNull { it.serverNickname })).put("chiaki_found", "built-in")
 		"pair_console" -> pair(args.optString(0), args.optString(1))
 		"save_settings" -> saveSettings(args.optJSONObject(0) ?: JSONObject())
@@ -306,7 +306,14 @@ class PsrApi(private val home: HomeActivity)
 		"get_update_state" -> updateState()
 		"check_update" -> checkUpdate()
 		"install_update" -> installUpdate()
-		"connect" -> connect(args.optInt(0, -1))
+		"connect" -> connect(args.optInt(0, -1), args.optJSONObject(1))
+		// v2.3: the game row (GameLibrary.kt; psrelay/core/library.py on Windows)
+		"games" -> games(args.optInt(0, -1))
+		"games_refresh" -> { refreshGames(true); true }
+		"game_detail" -> gameDetail(args.optString(0))
+		"game_pin" -> { library.pin(args.optString(0)); true }
+		"game_hide" -> { library.hide(args.optString(0)); true }
+		"games_unhide" -> { library.unhideAll(); true }
 		"disconnect" -> { cancelled = true; true }
 		"retry_now" -> { retryNow = true; true }
 		"reconnect", "cancel_remap", "close_overlay" -> true
@@ -353,6 +360,56 @@ class PsrApi(private val home: HomeActivity)
 			save()
 		}
 		ok("nickname" to n, "config" to configForUi())
+	}
+
+	// ---- v2.3: the game row ----------------------------------------------------
+	val library by lazy { GameLibrary(ctx) }
+	@Volatile private var gamesBusy = false
+
+	private fun consoleName(index: Int): String? = synchronized(lock) { if(index in 0 until consoles.length()) consoles.getJSONObject(index).optString("name") else null }
+
+	private fun games(index: Int): JSONObject
+	{
+		val name = consoleName(index) ?: return JSONObject().put("source", "none").put("games", JSONArray())
+		val row = library.row(name, PsnStore.load(ctx) != null)
+		refreshGames(false)
+		return row
+	}
+
+	/** PSN's list and the row's art, in the background; never during a stream. */
+	private fun refreshGames(force: Boolean)
+	{
+		if(streaming || connecting || gamesBusy || PsnStore.load(ctx) == null)
+			return
+		if(!force && !library.stale() && !library.needsArt())
+			return
+		gamesBusy = true
+		Thread({
+			try
+			{
+				val acc = PsnStore.fresh(ctx)
+				if(acc != null && !streaming) library.refresh(acc.accessToken)
+			}
+			catch(e: Exception) { Log.w(TAG, "Games: refresh failed: $e") }
+			finally { gamesBusy = false; home.emit(JSONObject().put("type", "games")) }
+		}, "psrelay-games").start()
+	}
+
+	private fun gameDetail(id: String): JSONObject = try
+	{
+		val acc = if(streaming) null else PsnStore.fresh(ctx)
+		if(acc == null) JSONObject().put("latest", "") else library.trophyDetail(id, acc.accessToken)
+	}
+	catch(e: Exception) { JSONObject().put("latest", "") }
+
+	/** The game each console was running (the row without PSN, and a launch's "already running?"). */
+	private fun noteRunning(hosts: List<DiscoveryHost>)
+	{
+		val list = synchronized(lock) { (0 until consoles.length()).map { consoles.getJSONObject(it) } }
+		hosts.forEach { h ->
+			if(h.runningAppTitleid.isNullOrEmpty()) return@forEach
+			list.filter { it.optString("host") == h.hostAddr }.forEach { library.noteRunning(it.optString("name"), h.runningAppTitleid, h.runningAppName) }
+		}
 	}
 
 	private fun hostJson(h: DiscoveryHost) = JSONObject().put("host", h.hostAddr).put("name", h.hostName ?: "PS5")
@@ -815,7 +872,10 @@ class PsrApi(private val home: HomeActivity)
 	}
 	catch(e: Exception) { true } // can't tell: keep what was asked
 
-	private fun connect(index: Int): JSONObject
+	/** v2.3: the game picked on the row ({id, name, home_pos}), opened after the picture is up. */
+	@Volatile private var launchGame: JSONObject? = null
+
+	private fun connect(index: Int, game: JSONObject? = null): JSONObject
 	{
 		if(connecting || streaming)
 			return err("A stream is already running.")
@@ -830,6 +890,7 @@ class PsrApi(private val home: HomeActivity)
 		}
 		connecting = true
 		cancelled = false
+		launchGame = game?.takeIf { it.optString("name").isNotEmpty() }
 		sessIndex = index
 		sessActive = false
 		sessEverPlayed = false
@@ -868,6 +929,11 @@ class PsrApi(private val home: HomeActivity)
 				home_ = false
 		}
 		if(cancelled) return
+		// v2.3: what the console was doing decides what may be pressed (stream/LaunchAssist.kt)
+		launchGame?.let { g ->
+			g.put("woke", if(home_) answer?.state == DiscoveryHost.State.STANDBY else JSONObject.NULL)
+			g.put("running", if(home_ && answer?.state == DiscoveryHost.State.READY) answer?.runningAppName ?: "" else "")
+		}
 		if(home_)
 		{
 			progress(3, STEPS)
@@ -924,7 +990,9 @@ class PsrApi(private val home: HomeActivity)
 		if(sessActive)
 			watchdog("streaming", "Streaming") // the reconnecting screen closes; the stream covers it
 		val refreshNotBefore = com.metallic.chiaki.stream.TargetRecovery.notBefore(refreshTimes)
-		home.runOnUiThread { home.startStream(info, picture, refreshNotBefore) }
+		// v2.3: the game to open goes with the first session only (a reconnect never presses again)
+		val game = launchGame?.toString(); launchGame = null
+		home.runOnUiThread { home.startStream(info, picture, refreshNotBefore, game) }
 	}
 
 	/** HomeActivity: the stream screen closed. */

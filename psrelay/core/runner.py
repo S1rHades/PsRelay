@@ -266,7 +266,7 @@ class StreamSession:
     AWAY_HANDSHAKE_S = 150.0
     PSN_JOIN_WAIT_S = 20  # v1.82: the PS5's time to join a PSN session (the try after a no-answer: 50 s)
 
-    def __init__(self, cfg: AppConfig, console: Console, on_event: Callable[[dict], None], psn_account=None):
+    def __init__(self, cfg: AppConfig, console: Console, on_event: Callable[[dict], None], psn_account=None, launch: dict | None = None):
         self.cfg = cfg
         self.console = console
         self.on_event = on_event
@@ -303,6 +303,13 @@ class StreamSession:
         self._recovery = TargetRecoveryWatch(int(s.bitrate_mbps) * 1000)
         self._auto_refreshes: list[float] = []  # when PSRelay refreshed the stream itself (monotonic)
         self._lifecycle = threading.Lock()  # launch vs stop: one at a time
+        # v2.3: a game picked on the home screen's row: opened after the picture is up
+        self.assist = None
+        if launch and launch.get("name"):
+            from .applog import log as _log
+            from .launch import LaunchAssist
+
+            self.assist = LaunchAssist(launch, self.send, log=_log.info)
         self._connecting = False
         self._auto_mbps: dict[str, int] = {}  # auto bitrate: the rate asked for, per route, this stream
         self._last_state = None
@@ -567,6 +574,13 @@ class StreamSession:
             self.on_event({"type": "notice", "level": "info" if ok else "warn", "text": msg})
         self.on_event({"type": "route", "mode": "home"})
 
+        if self.assist:  # v2.3: what the console was doing decides what may be pressed
+            host_now = self.console.host
+            self.assist.woke = lan is False
+            info = network.console_info(host_now) if lan else None  # the game it's running, if any
+            self.assist.running = info.app_name if info else ""
+            self.assist.at_home = True
+            self.assist.probe = lambda: (lambda d: d.app_name if d and d.awake else None)(network.console_info(host_now))
         self._step(3)
         if lan is False:
             self._wake(network)
@@ -866,6 +880,10 @@ class StreamSession:
         if line.startswith("NAVKEY "):  # the controller, while the Control Center is open
             self.on_event({"type": "navkey", "action": line[7:].strip()})
             return
+        if line.strip() == "TAKEOVER":  # v2.3: a real button while PSRelay was opening a game
+            if self.assist:
+                self.assist.taken_over.set()
+            return
         if line.strip() == "MENU":  # Options or PS held (or Esc/F1): PSRelay's Control Center
             from .applog import log
 
@@ -878,6 +896,8 @@ class StreamSession:
             self._log_timing(line.strip()[:120])
             if line.startswith("FIRST_FRAME"):
                 self._t0 = None  # connected: stop timing
+                if self.assist:
+                    self.assist.on_first_frame()
                 if self.cfg.cc_hints_shown < self.CC_HINT_STREAMS:  # this stream showed the hint
                     self.cfg.cc_hints_shown += 1
                     # Not on this thread: it drains the engine's output, and a
