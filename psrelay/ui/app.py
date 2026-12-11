@@ -333,8 +333,11 @@ class Api:
             cfg.controls = ControlsSettings(**{**asdict(cfg.controls), **{k: v for k, v in data["controls"].items() if k in asdict(cfg.controls)}}).normalised()
             if self._shell.gamepad:
                 self._shell.gamepad.control_center = cfg.controls.control_center
-        from ..core.config import ACCENTS, BACKGROUNDS
+        from ..core.config import ACCENTS, APP_ICONS, BACKGROUNDS
 
+        if data.get("app_icon") in APP_ICONS and data["app_icon"] != cfg.app_icon:
+            cfg.app_icon = data["app_icon"]
+            set_window_icon(cfg.app_icon)
         if data.get("accent") in ACCENTS:
             cfg.accent = data["accent"]
         if data.get("background") in BACKGROUNDS:
@@ -594,6 +597,43 @@ class Api:
 # Disconnect, a console added). Name -> which arguments may be logged: only
 # plain choices (an index, on/off, a mode), never a name, address, PIN or
 # token. Polling calls (get_state, psn_state ...) aren't logged.
+def icon_file(finish: str) -> Path:
+    """The window icon for Settings > Appearance > App icon (v2.5). The exe's
+    own icon (Explorer, pinned shortcuts) stays Blueprint: Windows reads that
+    from the file, so it can't follow the setting."""
+    f = WEB / f"psrelay-{finish}.ico"
+    return f if f.is_file() else WEB / "psrelay.ico"
+
+
+def set_window_icon(finish: str) -> bool:
+    """Swaps the open window's title-bar and taskbar icon (WM_SETICON) so a
+    change in Settings shows at once. Windows only; never while streaming
+    matters, as Settings can't be open then."""
+    if not _is_windows():
+        return False
+    try:
+        import ctypes
+        import os
+
+        from ..core.embed import _find_window
+
+        hwnd = _find_window(os.getpid(), "PSRelay")
+        if not hwnd:
+            return False
+        u = ctypes.WinDLL("user32", use_last_error=True)
+        u.LoadImageW.restype = ctypes.c_void_p
+        u.LoadImageW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_uint, ctypes.c_int, ctypes.c_int, ctypes.c_uint]
+        u.SendMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_void_p, ctypes.c_void_p]
+        path = str(icon_file(finish))
+        for which, size in ((0, 16), (1, 32)):  # ICON_SMALL, ICON_BIG
+            h = u.LoadImageW(None, path, 1, size, size, 0x10)  # IMAGE_ICON, LR_LOADFROMFILE
+            if h:
+                u.SendMessageW(hwnd, 0x0080, which, h)  # WM_SETICON
+        return True
+    except Exception:  # cosmetic: never let an icon break saving settings
+        return False
+
+
 UI_ACTIONS = {
     "connect": ("index",), "disconnect": ("why",), "reconnect": ("why",), "retry_now": (),
     "set_fullscreen": ("on",), "set_overlay": ("mode",), "set_console_route": ("index", "route"),
@@ -1434,7 +1474,7 @@ def run(debug: bool = False):
     applog.setup()
     Shell()
     # EdgeChromium = WebView2 on Windows: GPU-composited, no bundled Chromium.
-    icon = WEB / "psrelay.ico"
+    icon = icon_file(AppConfig.load().app_icon)
     opts = dict(gui="edgechromium" if _is_windows() else None, debug=debug, private_mode=True)
     try:
         # The window and taskbar icon (pywebview 6 sets it on WinForms too;

@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/logo.png" width="112" alt="PSRelay logo"></p>
+<p align="center"><img src="docs/logo.png" width="112" alt="PSRelay's icon: the relay symbol from circuit diagrams, white lines on a blueprint-blue rounded square, with an amber contact where the switch closes"></p>
 
 <h1 align="center">PSRelay</h1>
 
@@ -30,6 +30,7 @@
 - [Building from source](#building-from-source)
 - [How releases are checked](#how-releases-are-checked)
 - [Coming next](#coming-next)
+- [About the icon](#about-the-icon)
 - [Credits and licenses](#credits-and-licenses)
 
 ## What it is
@@ -168,7 +169,7 @@ Settings is a full page, with categories on the left:
 | **Network & Recovery** | Looking for consoles on the network, Wi-Fi mode, video decoder, network MTU, stall detection, connection timeout, auto-reconnect attempts |
 | **Controls** | Button mapping |
 | **Consoles & Pairing** | Your consoles, your PlayStation account, the pairing helper |
-| **Appearance** | Accent colour and background |
+| **Appearance** | Accent colour, background, app icon (Blueprint, Midnight or Paper), Reduce motion and menu sounds |
 | **System** | Diagnostics report, software update, restore defaults |
 
 The defaults are 1080p, 60 fps, HEVC, 30 Mbps, auto bitrate on, and FSR 1.0 on Windows. The Android TV app shows only the settings that apply there.
@@ -303,6 +304,24 @@ None of these replace a real PS5, and the changelog says when a change hasn't be
 ## Coming next
 
 See the [changelog](CHANGELOG.md) for what each release changed. Next up: real-PS5 testing of the v1.73 features, glass-to-glass latency numbers, and DualSense features on Android TV.
+
+## About the icon
+
+<p align="center"><img src="docs/icon.png" width="90%" alt="The three icon finishes side by side, Blueprint (blue, the default), Midnight (near black with cyan lines) and Paper (white with blue lines), and below them six frames of the Draw-on animation: the circuit drawing itself, the switch arm swinging shut and the contact lighting amber"></p>
+
+PSRelay's icon is the **relay**: the symbol electricians draw for a switch that one circuit closes for another. It reads as the name:
+
+- **The coil** (the box with the diagonal, on the left) is the PS side: your console.
+- **The switch arm** (on the right) is the R side: PSRelay. The dashed line between them is the link that throws it.
+- **The contact** lights amber when the arm closes, which is the moment you're connected.
+
+It comes in three finishes. **Blueprint** is the default; **Midnight** and **Paper** are in Settings › Appearance › App icon. The choice changes the mark in the top bar, in Settings and on the launch screen, and on Windows the window and taskbar icon too. The PSRelay.exe file icon and the Android TV launcher icon stay Blueprint, because Windows and Android read those from the app itself.
+
+At 16 to 48 px the whole symbol is still drawn, with thicker lines and solid terminals instead of the grid, so it stays readable on a taskbar.
+
+**Draw-on** is its animation: the circuit draws itself, the arm snaps shut and the contact lights, in 1.4 s. It plays once on the top-bar mark when PSRelay starts and on the launch screen when a connection starts, never while you stream. With Reduce motion on (in PSRelay or in your system), the finished mark shows instead.
+
+The icon files are made by `scripts/make_icons.py` (SVG and .ico) and `scripts/render_icons.js` (PNG).
 
 ## Credits and licenses
 

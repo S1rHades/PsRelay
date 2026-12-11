@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.5
+
+**A new icon: the relay switch**
+
+- **New app icon.** PSRelay's icon is now the relay symbol from circuit diagrams. The coil on the left is the PS side, the switch arm on the right is the R side, and the contact lights amber when the arm closes, the moment you're connected. It's drawn as original artwork, with no console-maker logos or controller-button shapes. It's on PSRelay.exe, the window and taskbar, the Android TV launcher (square and round) and the TV banner. The README has [a short section on it](README.md#about-the-icon).
+- **Settings › Appearance › App icon.** Blueprint (blue, the default), Midnight (near black with cyan lines) or Paper (white with blue lines). It changes the mark in the top bar, Settings and the launch screen at once, and on Windows the window and taskbar icon too. The PSRelay.exe file icon and the TV launcher icon stay Blueprint: Windows and Android read those from the app's files, so they can't follow a setting.
+- **The whole symbol at small sizes.** At 16, 24, 32 and 48 px the full symbol is kept, with heavier lines, solid terminals and no grid, so the taskbar icon still reads as the same mark.
+- **Draw-on.** The circuit draws itself, the arm snaps shut and the contact lights, in 1.4 s. It plays on the top-bar mark once when PSRelay starts and on the launch screen when a connection starts. It's a few SVG strokes shown before any stream, never during one. With Reduce motion on, in PSRelay or in your system, the finished mark shows instead.
+- **Field guide checks.** WCAG 2.3.3 and the motion chapter (Draw-on is short, plays once, and is off with Reduce motion); 1.4.1 (connected is shown by the closed arm as well as the amber colour); 1.4.11 (lines are 3:1 or more on every finish); Jakob's law (a setting row like Colour and Background, in the same category); Doherty threshold (nothing waits for the animation); 10-foot UI (the launch mark is 56 px). The app icon row is a 3-way segment, like the other Appearance choices.
+- **Untested on real hardware.** The icons were checked in screenshots and the tests only. The live taskbar icon swap has not been tried on Windows yet.
+
 ## v2.4
 
 **Recent streams are back under the game row**
