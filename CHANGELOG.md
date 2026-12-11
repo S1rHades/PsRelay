@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.6
+
+**The README, brought up to date**
+
+- **New screenshots of the current app**, each in the section it shows: home, Android TV, Recent streams, Stream history, the launch screen, the Control Center, the stream summary, pairing and Settings. They come from the app's demo mode with placeholder game art; the Control Center one is rendered from the engine's own layout code.
+- **Everything checked against the app as it is now:** the game row and Recent streams on the home screen, the v2.2 launch, reconnect and summary screens, Latency mode, L1 and R1, the Settings categories as they're named today (Network, Controller & Sound), the v2.X download names, and stream logs as an opt-in choice (the old text still said they were required).
+- **Lighter on internals.** The file tree, the diagram and the patch details are gone; building from source is a short pointer to the build scripts.
+- **A Disclaimer section:** not affiliated with Sony Interactive Entertainment, trademarks, no Sony software or artwork included, your own account under Sony's terms, no warranty, use at your own risk. Credits and licences now also list Inter.
+- The screenshots are JPEGs and about a quarter of the old size, so the page loads faster.
+- No change to the app itself.
+
 ## v2.5
 
 **A new icon: the relay switch**
