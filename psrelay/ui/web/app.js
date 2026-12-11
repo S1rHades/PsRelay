@@ -146,6 +146,18 @@
       : c.route === "home" ? ["", "Not found yet"]
       : S.psn.signed_in ? ["away", c.host ? "Away · via PSN" : "Via PSN"] : ["", c.host ? "Not found yet" : "Sign in to PSN"];
   }
+  // v2.4: the PSN sign-in state arrives after the cards are drawn; repaint
+  // each card's status word (and the console's chips) without redrawing the
+  // row, so a signed-in PSN console no longer reads "Sign in to PSN".
+  function paintStatuses() {
+    if (!S.cfg) return;
+    S.cfg.consoles.forEach((c, i) => {
+      const sub = $(`#card-${i} .sub`); if (!sub) return;
+      const st = consoleStatus(c); sub.innerHTML = `<span class="dot ${st[0]}"></span>${esc(st[1])}`;
+    });
+    const c = S.cfg.consoles[S.focusIndex];
+    if (c && !$("#hero").classList.contains("on-game") && $(`#card-${S.focusIndex}`)) paintConsoleHero(c);
+  }
   // How to reach the Control Center once the game is up (v1.42); on the home
   // screen too since v1.88 (UX laws: recognition over recall).
   function ccTip() {
@@ -181,9 +193,14 @@
   function homeDown(on, el) {
     const scr = $("#screen-consoles"), last = el || $("#hero-last");
     let lift = 0;
+    const absTop = (x) => { let t = 0; for (let e = x; e && e !== scr; e = e.offsetParent) t += e.offsetTop; return t; };
     if (on && last && !last.hidden) {
-      let top = 0; for (let e = last; e && e !== scr; e = e.offsetParent) top += e.offsetTop;
-      const extra = el ? ($("#hero-hint") ? $("#hero-hint").offsetHeight + 40 : 40) : 24;
+      const top = absTop(last);
+      let extra = el ? ($("#hero-hint") ? $("#hero-hint").offsetHeight + 40 : 40) : 24;
+      // v2.4: from the game row, Recent streams' heading and first stream
+      // show under it too (they had gone below the screen's edge in v2.3).
+      const rec = el && $("#hero-last"), first = rec && !rec.hidden && rec.querySelector("[data-stream]");
+      if (first) extra = absTop(first) + first.offsetHeight + 24 - (top + last.offsetHeight);
       lift = Math.min(top + last.offsetHeight + extra - scr.clientHeight, $("#carousel").offsetTop + $("#carousel").offsetHeight);
     }
     scr.style.transform = lift > 0 ? `translateY(${-Math.round(lift)}px)` : "";
@@ -1279,7 +1296,7 @@
       $("#ps-copy", m).addEventListener("confirm", async () => { try { await navigator.clipboard.writeText(P0.account_id); toast("Account ID copied"); } catch { toast("Couldn't copy. Select the ID above instead.", "warn"); } });
       $("#ps-out", m).addEventListener("confirm", async () => {
         if (!(await askConfirm({ title: "Sign out of PlayStation Network?", body: "To play through PSN or pair a console again, you'll sign in again on Sony's page.", yes: "Sign Out" }))) return;
-        S.psn = await api.psn_sign_out(); closeModal(m); renderConsolesPanel(); toast("Signed out of PlayStation Network"); });
+        S.psn = await api.psn_sign_out(); closeModal(m); renderConsolesPanel(); paintStatuses(); toast("Signed out of PlayStation Network"); });
     } else {
       m.innerHTML = `<h2>${P0.signed_in ? "Sign in once more" : "Sign in to PlayStation Network"}</h2>
         ${P0.signed_in ? `<p>To play through PSN, away from home, PSN needs a sign-in tied to ${here()}. Your earlier sign-in doesn't have that. This is needed once.</p>` : ""}
@@ -1982,6 +1999,7 @@
       case "psn":
         if (e.status === "signed_in") { S.psn = { signed_in: true, online_id: e.online_id, account_id: e.account_id }; toast(`Signed in as ${e.online_id}`); }
         else { S.psn = { ...S.psn, busy: false }; if (e.status === "error") toast(e.error, "warn", 7000); }
+        paintStatuses();
         if ($("#settings").classList.contains("show")) renderConsolesPanel();
         if ($("#pair").classList.contains("show")) renderPair();
         // Closed after the redraw, so focus comes back to the redrawn row (by id).
@@ -2022,7 +2040,7 @@
         dot.className = `dot ${f.awake ? "good" : "warn"}`;
         $("#net-text").textContent = f.awake ? "Console on" : "Rest mode";
       } else {
-        dot.className = "dot"; $("#net-text").textContent = !c ? "No console" : c.host ? "Searching" : "Via PSN";
+        dot.className = "dot"; $("#net-text").textContent = !c ? "No console" : c.host ? "Searching" : S.psn.signed_in ? "Via PSN" : "Not signed in";
       }
     } catch {}
     setTimeout(pollTelemetry, 2000);
@@ -2079,7 +2097,7 @@
     S.focusIndex = Math.min(S.cfg.last_console || 0, Math.max(0, S.cfg.consoles.length - 1));
     renderConsoles();
     if (st.controller) setController(st.controller);
-    if (api.psn_state) { try { S.psn = await api.psn_state(); } catch {} }
+    if (api.psn_state) { try { S.psn = await api.psn_state(); } catch {} paintStatuses(); }
     NAV.renderPrompts();
     if (!logsAnswered() && api.set_logs_consent) {
       await askLogsConsent();
