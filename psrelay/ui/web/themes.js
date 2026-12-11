@@ -42,6 +42,24 @@
     // motion, for TVs and PCs whose system setting isn't reachable or isn't set.
     b.classList.toggle("reduce-motion", !!(cfg && cfg.reduce_motion));
     if (window.AMBIENT) { AMBIENT.stop(); if (!BACKGROUNDS[bgKey].still) AMBIENT.start(); }
+    icon = APP_ICONS.includes(cfg && cfg.app_icon) ? cfg.app_icon : "blueprint";
+    document.querySelectorAll("img.mark").forEach((img) => { if (!img.dataset.drawing) img.src = `logo-${icon}.svg`; });
   }
-  window.THEME = { ACCENTS, BACKGROUNDS, apply, rgb: () => rgb };
+
+  // v2.5: the relay-switch mark. Settings > Appearance > App icon picks the
+  // finish; Draw-on (1.4 s: the circuit draws, the switch snaps shut, the
+  // contact lights) plays on the top-bar mark once at start and on the launch
+  // screen when connecting starts. It's a few SVG strokes in an <img>, done
+  // before any stream; Reduce motion shows the finished mark instead.
+  const APP_ICONS = ["blueprint", "midnight", "paper"];
+  let icon = "blueprint";
+  function drawOn(img) {
+    if (!img) return;
+    const still = document.body.classList.contains("reduce-motion") || (window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches);
+    if (still) { img.src = `logo-${icon}.svg`; return; }
+    img.dataset.drawing = "1";
+    img.src = `logo-${icon}-draw.svg?t=${Date.now()}`; // a new URL restarts it
+    setTimeout(() => { delete img.dataset.drawing; img.src = `logo-${icon}.svg`; }, 1600);
+  }
+  window.THEME = { ACCENTS, BACKGROUNDS, APP_ICONS, apply, drawOn, icon: () => icon, rgb: () => rgb };
 })();

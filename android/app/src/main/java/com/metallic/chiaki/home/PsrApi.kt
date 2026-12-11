@@ -474,7 +474,7 @@ class PsrApi(private val home: HomeActivity)
 			val cur = cfg.getJSONObject(section)
 			for(k in given.keys()) if(cur.has(k)) cur.put(k, given.opt(k))
 		}
-		for(k in listOf("accent", "background"))
+		for(k in listOf("accent", "background", "app_icon"))
 			if(data.has(k)) cfg.put(k, data.optString(k))
 		if(data.optString("lan_search") in setOf("yes", "no"))
 			cfg.put("lan_search", data.optString("lan_search"))

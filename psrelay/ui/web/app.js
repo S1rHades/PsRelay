@@ -712,6 +712,7 @@
     { pc: true, group: "root", key: "chiaki_path", label: "Pairing helper (chiaki-ng)", help: "", kind: "text", when: () => !S.chiakiBundled },
     { group: "root", key: "accent", label: "Colour", help: "Highlights, buttons and the animated background's light.", short: "Highlights and buttons.", kind: "swatch", options: Object.keys(THEME.ACCENTS).map((k) => [k, THEME.ACCENTS[k].name]) },
     { group: "root", key: "background", label: "Background", help: "", kind: "link" },
+    { group: "root", key: "app_icon", label: "App icon", help: "The relay-switch mark in PSRelay's top bar, Settings and launch screen, and on Windows the window and taskbar icon. The PSRelay.exe file icon and the TV launcher icon stay Blueprint.", short: "The mark in the app and on the taskbar.", kind: "seg", options: [["blueprint", "Blueprint"], ["midnight", "Midnight"], ["paper", "Paper"]] },
     { group: "root", key: "on_start", label: "When PSRelay starts", help: "Connect: wakes the console you played last from rest mode and starts the stream, like pressing Connect yourself. You get 5 seconds to cancel with Circle.", short: "Connect wakes your last console and starts the stream.", kind: "seg", options: [["home", "Stay on Home"], ["connect", "Connect"]] },
     { group: "root", key: "reduce_motion", label: "Reduce motion", help: "On swaps slides and zooms for plain fades and keeps the background still. Off follows your system's setting.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
     { group: "root", key: "menu_sounds", label: "Menu sounds", help: "A soft click when you move or choose in menus. Never during a stream.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
@@ -747,7 +748,7 @@
       if (presetOf() === "custom") { S.cfg.custom_mix = Object.fromEntries(MIX_KEYS.map((k) => [k, S.cfg.stream[k]])); extra = { custom_mix: S.cfg.custom_mix }; }
       Object.assign(S.cfg.stream, presetValues(v)); save(extra); return;
     }
-    if (row.key === "accent" || row.key === "background") { S.cfg[row.key] = v; THEME.apply(S.cfg); return save({ [row.key]: v }); }
+    if (row.key === "accent" || row.key === "background" || row.key === "app_icon") { S.cfg[row.key] = v; THEME.apply(S.cfg); return save({ [row.key]: v }); }
     if (row.group === "controls") { S.cfg.controls = { ...(S.cfg.controls || {}), [row.key]: v }; return save({ controls: S.cfg.controls }); }
     if (row.group === "watchdog") S.cfg.watchdog[row.key] = v;
     else if (row.key === "logs_consent") { S.cfg.logs_consent = v; api.set_logs_consent(v).then((c) => { if (c) S.cfg = c; toast(v ? "Stream logs will be shared after each stream." : "Stream logs won't be shared, and any still waiting were deleted."); }); return; }
@@ -873,7 +874,7 @@
   const pick = (keys) => keys.map((k) => ADV_ROWS.find((r) => r.key === k));
   const NET_ROWS = pick(["wifi_mode", "hw_decoder", "netadv", "mtu", "stall_timeout_s", "handshake_timeout_s", "max_recoveries"]);
   NAV.soundsOn = () => !!(S.cfg && S.cfg.menu_sounds);
-  const LOOK_ROWS = pick(["accent", "background", "reduce_motion", "menu_sounds"]);
+  const LOOK_ROWS = pick(["accent", "background", "app_icon", "reduce_motion", "menu_sounds"]);
   const SYS_ROWS = pick(["diagnostics", "logs_consent", "software_update", "update_access", "reset"]);
   const ENG_ROWS = pick(["on_start", "lan_search", "chiaki_path"]);
   const LISTS = { ctrl: ["#ctrl-list", CTRL_ROWS], st: ["#stream-list", STREAM_ROWS], net: ["#net-list", NET_ROWS], sys: ["#sys-list", SYS_ROWS], look: ["#look-list", LOOK_ROWS], eng: ["#eng-list", ENG_ROWS] };
@@ -906,7 +907,7 @@
       const fr = NAV.top() && NAV.top().focused;
       if (fr && fr.classList.contains("row")) { fr.classList.remove("saved"); void fr.offsetWidth; fr.classList.add("saved"); clearTimeout(fr._savedT); fr._savedT = setTimeout(() => fr.classList.remove("saved"), 1600); }
       // Once per visit to Settings, not on every D-pad step.
-      if (!S.savedNoted) { S.savedNoted = true; toast(extra && ("accent" in extra || "background" in extra) ? "Saved" : "Changes are saved and apply to your next stream."); }
+      if (!S.savedNoted) { S.savedNoted = true; toast(extra && ("accent" in extra || "background" in extra || "app_icon" in extra) ? "Saved" : "Changes are saved and apply to your next stream."); }
       updateHero($(`#card-${S.focusIndex}`) || $("#card-add"));
     }, 350);
   }
@@ -1696,6 +1697,7 @@
     $("#conn-title").textContent = game ? `Opening ${game.name}` : `Connecting to ${kc.name}`;
     $("#conn-kicker").textContent = game ? `${kc.name} · ${game.home_pos === 0 ? "starts it once the picture is up" : "takes you to it on the console's home screen"}` : !kc.host || kc.route === "psn" ? "Remote Play · through PSN" : "Remote Play";
     gameBackdrop(game && game.icon ? game.icon : "");
+    THEME.drawOn($("#conn-mark"));
     const t0 = Date.now();
     clearInterval(conn.timer);
     // v1.92 (field guide: perceived waiting time): an explained wait feels
@@ -2090,7 +2092,7 @@
     S.platform = st.platform || "windows"; document.body.classList.toggle("androidtv", S.platform === "androidtv");
     if (S.platform === "androidtv") tvWording();
     if (S.platform === "androidtv") { const fs = $("#fs-icon"); fs.style.display = "none"; fs.removeAttribute("data-focus"); } // a TV app is always full screen
-    S.cfg = st.config; THEME.apply(S.cfg); paintFs(); S.registered = st.registered; S.chiakiFound = st.chiaki_found; S.chiakiBundled = !!st.chiaki_bundled;
+    S.cfg = st.config; THEME.apply(S.cfg); if (!S.markDrawn) { S.markDrawn = true; THEME.drawOn($("#brand-mark")); } paintFs(); S.registered = st.registered; S.chiakiFound = st.chiaki_found; S.chiakiBundled = !!st.chiaki_bundled;
     $("#app-version").textContent = `v${st.version}`;
     if (st.notice) setTimeout(() => toast(st.notice, "warn", 9000, false), 1200);
     if (api.get_update_state) { try { S.update = await api.get_update_state(); } catch {} }
