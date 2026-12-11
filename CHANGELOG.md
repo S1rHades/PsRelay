@@ -12,7 +12,7 @@
 - **Launching:** the six steps are capsules in a row, with the current one filling. A large clock shows the elapsed time next to how long this console usually takes. Tiles show your network, picture settings, controller battery and how your last stream went.
 - **Reconnecting:** the screen is now called "Holding your game". It says your game keeps running on the PS5, shows three steps, and shows a countdown ring before the next try. A chart shows the bitrate in the minute before the drop, and a line explains that Circle won't end the stream here.
 - **Stream summary:** a full page. It has a minute-by-minute bitrate chart with the PS5's aim, rough patches and reconnect markers, a coloured strip with one cell per minute, and four tiles: frame rate, round trip, freezes and bitrate. Square shows the rest and Save Report.
-- **Home: Recent streams.** Under Connect, three tiles show your last streams: grade, when, how long, a small bitrate chart and the key numbers. Going down slides the home screen up, the way a console's home moves to its second row.
+- **Home: Recent streams.** Under Connect, your last three streams sit one under another, each a full-width tile with grade, when, how long, a small bitrate chart and the key numbers. Going down slides the home screen up, the way a console's home moves to its second row.
   - Cross on a tile opens its details, with the same chart and tiles. Left and right move between streams.
   - "See all N streams" opens **Stream history**: the last 30 days (time played, grades, round trip stream by stream, reconnects per hour), then every stream by day. L1 and R1 filter between All, Through PSN and Home network.
   - PSRelay now keeps up to 200 streams (it was 50).

@@ -273,10 +273,11 @@
     const nums = [[sm.fps_avg ?? "—", "fps"], [sm.rtt_ms != null ? Math.round(sm.rtt_ms) : "—", "ms"], [sm.reconnects || 0, sm.reconnects === 1 ? "reconnect" : "reconnects"]];
     return `<div class="${row ? "s-row" : "s-tile"}" data-focus data-stream="${i}" role="button" aria-label="${esc(`${sm.grade || ""} stream, ${whenText(sm)}, ${verdict(sm, true)}`)}">
       ${gradeRing(sm.grade, row ? 52 : 64)}
-      <div class="s-txt"><div class="s-when"><b class="${gradeCls(sm.grade)}">${esc(sm.grade || "Stream")}</b> · ${esc(row ? whenText(sm).split(", ").pop() : whenText(sm))}</div><div class="s-title">${esc(row ? fmtDur(sm.played_s) : verdict(sm, true))}</div></div>
+      <div class="s-txt"><div class="s-when"><b class="${gradeCls(sm.grade)}">${esc(sm.grade || "Stream")}</b> · ${esc(row ? whenText(sm).split(", ").pop() : whenText(sm))}</div><div class="s-title">${esc(row ? fmtDur(sm.played_s) : verdict(sm, true))}</div>${row ? "" : `<div class="s-route">${routeText(sm)}</div>`}</div>
       ${row ? `<div class="s-route">${routeText(sm)}</div>` : ""}
       <div class="s-spark">${sessionChart(sm, row ? 40 : 44, true)}</div>
       <div class="s-nums">${nums.map(([v, u]) => `<span><b>${esc(String(v))}</b><small>${row && u.startsWith("reconnect") ? "rec." : u}</small></span>`).join("")}</div>
+      ${row ? "" : `<div class="s-more" aria-hidden="true">Details \u2304</div>`}
     </div>`;
   }
 

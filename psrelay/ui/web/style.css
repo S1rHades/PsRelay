@@ -740,21 +740,24 @@ body.reduce-motion .steps.caps .cap { transition: none; }
 .recent-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 12px; }
 .recent-head .section-title { margin: 0; }
 .recent-sum { font-size: var(--fs-2); color: var(--text-3); }
-.recent-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.recent-row { display: flex; flex-direction: column; gap: 12px; }
 .s-tile, .s-row { position: relative; border-radius: 20px; background: rgba(14, 19, 32, 0.72); border: 1px solid rgba(255, 255, 255, 0.12); outline: none;
   transition: transform var(--t-fast) var(--ease-out), box-shadow var(--t-fast) var(--ease-out); }
-.s-tile { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; gap: 8px 16px; padding: 16px 16px; align-items: center; }
-.s-tile .s-spark { grid-column: 1 / 2; grid-row: 2; width: 100%; }
-.s-tile .s-spark { grid-column: 1 / -1; display: flex; } .s-tile .s-spark .chart { flex: 1; }
-.s-tile .s-nums { position: absolute; right: 18px; bottom: 14px; }
-.s-tile .s-spark { padding-right: 232px; }
+/* One stream per row, one after the other (the user's mockup, 11 Dec):
+   ring, words, the bitrate line, the numbers, then "Details". */
+.s-tile { display: grid; grid-template-columns: auto minmax(240px, 360px) minmax(0, 1fr) auto auto; align-items: center; gap: 24px; padding: 12px 24px; }
+.s-tile .s-spark { min-width: 0; }
+.s-tile .s-route { margin-top: 2px; }
+.s-more { font-size: var(--fs-2); font-weight: 600; color: var(--text-2); white-space: nowrap; }
+.s-tile.focused .s-more { color: var(--text); }
+.sheet-head .s-more { visibility: hidden; }
 .s-when { font-size: var(--fs-2); color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .s-title { font-size: var(--fs-4); font-weight: 600; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .s-nums { display: flex; gap: 16px; }
 .s-nums span { display: flex; flex-direction: column; align-items: flex-end; min-width: 40px; }
 .s-nums b { font-size: var(--fs-4); font-weight: 600; font-variant-numeric: tabular-nums; }
 .s-nums small { font-size: var(--fs-1); color: var(--text-3); }
-.s-tile.focused, .s-row.focused { box-shadow: 0 0 0 4px #fff, 0 0 0 12px rgba(91, 140, 255, 0.22); transform: scale(1.015); }
+.s-tile.focused, .s-row.focused { box-shadow: 0 0 0 4px #fff, 0 0 0 12px rgba(91, 140, 255, 0.22); transform: scale(1.008); }
 .recent-all { display: flex; justify-content: center; margin-top: 16px; }
 /* One stream's details: a sheet that opens from its tile. */
 .modal.sheet { width: min(1720px, calc(94vw / var(--z))); padding: 0; background: rgba(10, 14, 24, 0.96); border-radius: 24px; max-height: calc(calc(100vh / var(--z)) - 120px); overflow-y: auto; scrollbar-width: none; }
