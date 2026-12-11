@@ -2330,6 +2330,7 @@ static void cc_init(void)
 {
 	memset(&cc, 0, sizeof(cc));
 	cc.focus = CC_RESUME;
+	cc.fps_target = cfg.fps > 0 ? cfg.fps : 60;
 	cc.volume = cfg.cc_volume;
 	cc.fsr_on = cfg.upscale == 3;
 	cc.fsr = 1;
@@ -2686,9 +2687,17 @@ static void bitrate_nudge_tick(int target)
 
 static void cc_live(double fps, double mbps, double rtt, int lost, int target_kbps)
 {
-	if(!cc_is_open())
-		return;
+	// v2.2: the last minute is kept whether the menu is open or not (a few
+	// hundred bytes, once a second), so its tiles have history when it opens.
 	AcquireSRWLockExclusive(&cc_lock);
+	cc_history_push(&cc, fps, mbps, lost);
+	if(!cc_is_open())
+	{
+		ReleaseSRWLockExclusive(&cc_lock);
+		return;
+	}
+	cc.pc_ms = pc_ms_avg;
+	cc.fps_target = cfg.fps > 0 ? cfg.fps : 60;
 	cc.fps = fps;
 	cc.mbps = mbps;
 	cc.rtt = rtt;

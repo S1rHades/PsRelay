@@ -7,11 +7,12 @@
 // this file on its own to check navigation, fitting and hit-testing, and to
 // render previews.
 //
-// Layout (approved mockup, design units on a 1920 x 1200 screen, scaled to
-// fit): a PS5-style header, a row of cards (live numbers, Volume, FSR
-// sharpness, Bitrate and Picture for the next reconnect), a row of round
-// controls (Resume, Reconnect | Stats, Wi-Fi mode, Recovery, Full screen,
-// Mic | End stream), button hints bottom right.
+// Layout (v2.2, the user's approved glass-dashboard plan; design units on a
+// 1920 x 1200 screen, scaled to fit): a header, five live tiles (score ring,
+// frame-rate bars, bitrate line with the PS5's aim, latency bands, lost-frame
+// dots), four settings tiles (Volume, Sharpness, Bitrate and Picture for the
+// next reconnect), a dock of round controls (Resume, Reconnect | Overlay,
+// Wi-Fi mode, Recovery, Full screen, Mic | End stream), button hints.
 #ifndef PSRELAY_CC_LAYOUT_H
 #define PSRELAY_CC_LAYOUT_H
 
@@ -80,6 +81,13 @@ typedef struct
 	int lost;
 	double ps_target; // Mbps the PS5 says it's aiming for (0: not reported yet)
 	int asked;        // Mbps this stream asked for
+	double pc_ms;     // this PC's share of the latency (0: not measured)
+	int fps_target;   // the stream's frame rate (30 or 60)
+	// v2.2: the last minute, one sample a second, oldest first (cc_history_push).
+	float h_fps[60], h_mbps[60];
+	uint8_t h_lost[60]; // frames lost in that second
+	int hist_n;         // samples so far (up to 60)
+	int lost_prev;
 	// Header.
 	wchar_t console[64], route[96], pad[40], band[16], clock[8];
 	int pad_family; // 0 PlayStation, 1 Xbox, 2 other, 3 Nintendo Switch (button hints)
@@ -127,8 +135,8 @@ typedef struct
 	float x, y, w, h;
 } CcHit;
 
-#define CC_MAX_DRAW 192
-#define CC_MAX_HITS 32
+#define CC_MAX_DRAW 520
+#define CC_MAX_HITS 40
 typedef struct
 {
 	CcDraw d[CC_MAX_DRAW];
@@ -136,18 +144,87 @@ typedef struct
 	CcHit hit[CC_MAX_HITS];
 	int nhit;
 	float scale, ox, oy; // design -> screen
-	float panel_y0;      // top of the cards row (the menu slides from just below)
+	float panel_y0;      // top of the live tiles (the menu slides from just below)
 } CcList;
 
-// Design-space positions (1920 x 1200).
-static const float cc_card_x[5] = {120, 562, 870, 1178, 1500};
-static const float cc_card_w[5] = {420, 286, 286, 300, 300};
-#define CC_CARD_Y 636.0f
-#define CC_CARD_H 250.0f
+// Design-space positions (1920 x 1200). v2.2 (the user's glass-dashboard
+// redesign, 11 Dec): three tiers read top to bottom. "Right now": five live
+// tiles, read only, so focus never visits them (Hick's law: still 12 stops).
+// "Adjust": the four settings tiles. Then the dock of round controls.
+#define CC_LIVE_Y 380.0f
+#define CC_LIVE_H 250.0f
+static const float cc_live_x[5] = {120, 470, 850, 1270, 1610};
+static const float cc_live_w[5] = {330, 360, 400, 320, 190};
+#define CC_ADJ_Y 694.0f
+#define CC_ADJ_H 168.0f
+static const float cc_adj_x[4] = {120, 540, 960, 1400};
+static const float cc_adj_w[4] = {400, 400, 420, 400};
 #define CC_CONTROLS 8
-static const float cc_ctrl_cx[CC_CONTROLS] = {180, 326, 510, 656, 802, 948, 1094, 1279};
-#define CC_CTRL_Y 920.0f
-#define CC_CTRL_D 96.0f
+static const float cc_ctrl_cx[CC_CONTROLS] = {216, 362, 535, 681, 827, 973, 1119, 1292};
+#define CC_DOCK_Y 916.0f
+#define CC_DOCK_H 196.0f
+#define CC_CTRL_Y 938.0f
+#define CC_CTRL_D 92.0f
+#define CC_HIST 60
+
+// The score ring: 36 dots on a 270-degree arc open at the bottom (unit
+// vectors, so this file needs no maths library).
+static const float cc_arc[36][2] = {{-0.7071f, 0.7071f}, {-0.7956f, 0.6058f}, {-0.8697f, 0.4935f}, {-0.9281f, 0.3723f},
+	{-0.9697f, 0.2443f}, {-0.9937f, 0.1120f}, {-0.9997f, -0.0224f}, {-0.9877f, -0.1564f}, {-0.9578f, -0.2876f},
+	{-0.9105f, -0.4136f}, {-0.8467f, -0.5320f}, {-0.7676f, -0.6409f}, {-0.6747f, -0.7381f}, {-0.5695f, -0.8220f},
+	{-0.4540f, -0.8910f}, {-0.3303f, -0.9439f}, {-0.2006f, -0.9797f}, {-0.0673f, -0.9977f}, {0.0673f, -0.9977f},
+	{0.2006f, -0.9797f}, {0.3303f, -0.9439f}, {0.4540f, -0.8910f}, {0.5695f, -0.8220f}, {0.6747f, -0.7381f},
+	{0.7676f, -0.6409f}, {0.8467f, -0.5320f}, {0.9105f, -0.4136f}, {0.9578f, -0.2876f}, {0.9877f, -0.1564f},
+	{0.9997f, -0.0224f}, {0.9937f, 0.1120f}, {0.9697f, 0.2443f}, {0.9281f, 0.3723f}, {0.8697f, 0.4935f},
+	{0.7956f, 0.6058f}, {0.7071f, 0.7071f}};
+
+// One second of live numbers into the last-minute history (oldest first).
+// `lost` is the stream's running total; the history keeps each second's share.
+__attribute__((unused)) static void cc_history_push(CcState *s, double fps, double mbps, int lost)
+{
+	if(s->hist_n == CC_HIST)
+	{
+		memmove(s->h_fps, s->h_fps + 1, sizeof(float) * (CC_HIST - 1));
+		memmove(s->h_mbps, s->h_mbps + 1, sizeof(float) * (CC_HIST - 1));
+		memmove(s->h_lost, s->h_lost + 1, CC_HIST - 1);
+		s->hist_n--;
+	}
+	int d = s->hist_n || s->lost_prev ? lost - s->lost_prev : 0;
+	s->h_fps[s->hist_n] = (float)fps;
+	s->h_mbps[s->hist_n] = (float)mbps;
+	s->h_lost[s->hist_n] = (uint8_t)(d < 0 ? 0 : d > 255 ? 255 : d);
+	s->hist_n++;
+	s->lost_prev = lost;
+}
+
+// The live score, 0..100 (-1 before 5 s of numbers), with the same rules as
+// the stream summary's grade (psrelay/core/report.py grade()) over the last
+// minute: frame rate against the target, seconds that lost frames (each is a
+// repair or a freeze), and the round trip.
+static int cc_score(const CcState *s)
+{
+	if(s->hist_n < 5)
+		return -1;
+	double fsum = 0;
+	int lossy = 0;
+	for(int i = 0; i < s->hist_n; i++)
+		fsum += s->h_fps[i], lossy += s->h_lost[i] > 0;
+	double tgt = s->fps_target > 0 ? s->fps_target : 60, ratio = fsum / s->hist_n / tgt;
+	double score = 100;
+	if(ratio < 0.98)
+		score -= (0.98 - ratio) * 150;
+	double per_min = lossy * 60.0 / s->hist_n;
+	if(per_min > 0.2)
+		score -= per_min * 20 > 25 ? 25 : per_min * 20;
+	if(s->rtt > 40)
+		score -= 10;
+	return score < 0 ? 0 : score > 100 ? (int)100 : (int)(score + 0.5);
+}
+
+static const wchar_t *cc_grade(int score)
+{
+	return score < 0 ? L"Measuring" : score >= 90 ? L"Excellent" : score >= 75 ? L"Good" : score >= 55 ? L"Fair" : L"Poor";
+}
 
 static void cc_add(CcList *l, CcDraw d)
 {
@@ -247,46 +324,6 @@ static void cc_focus_ring(CcList *l, float x, float y, float w, float h, float r
 #define CC_CAPTION 20 // card captions and round-button labels (design px; v1.92: 18 -> 20, at least 15 px on a 1080p screen)
 #define CC_STATE 18   // a toggle's state under its label
 
-static void cc_card_caption_c(CcList *l, int i, const wchar_t *text, uint32_t rgba)
-{
-	cc_text(l, cc_card_x[i] + 30, CC_CARD_Y + 28, CC_CAPTION, false, CC_LEFT, rgba, text);
-}
-
-static void cc_card_caption(CcList *l, int i, const wchar_t *text)
-{
-	cc_card_caption_c(l, i, text, CC_TEXT2);
-}
-
-static void cc_slider_card(CcList *l, const CcState *s, int i, int item, const wchar_t *caption, const wchar_t *value,
-		float frac, const wchar_t *icon)
-{
-	float x = cc_card_x[i], w = cc_card_w[i];
-	cc_card_caption(l, i, caption);
-	cc_text(l, x + 32, CC_CARD_Y + 88, 30, true, CC_LEFT, CC_WHITE, value);
-	float bx = x + 32, by = CC_CARD_Y + 164, bw = w - 64, bh = 58;
-	cc_fill(l, bx, by, bw, bh, 29, CC_KNOB);
-	if(frac > 0)
-		cc_fill(l, bx, by, bh + (bw - bh) * frac, bh, 29, 0xFFFFFFEBu);
-	cc_icon(l, bx + 29, by + 29, 22, frac > 0 ? 0x1A1D26FFu : CC_WHITE, icon);
-	cc_hit(l, item, 2, bx, by, bw, bh);
-	(void)s;
-}
-
-static void cc_stepper_card(CcList *l, int i, int item, const wchar_t *caption, const wchar_t *value, bool arrows,
-		bool pending)
-{
-	float x = cc_card_x[i];
-	cc_card_caption_c(l, i, pending ? L"Reconnect to apply" : caption, pending ? CC_ACCENT : CC_TEXT2);
-	cc_text(l, x + 30, CC_CARD_Y + 88, 32, true, CC_LEFT, CC_WHITE, value);
-	for(int k = 0; k < 2; k++)
-	{
-		float bx = x + 30 + k * 64, by = CC_CARD_Y + 166;
-		cc_fill(l, bx, by, 52, 52, 26, CC_KNOB);
-		cc_icon(l, bx + 26, by + 26, 20, CC_WHITE, arrows ? (k ? L"next" : L"prev") : (k ? L"plus" : L"minus"));
-		cc_hit(l, item, k ? 1 : -1, bx, by, 52, 52);
-	}
-}
-
 static void cc_hint(CcList *l, float x, const wchar_t *glyph, const wchar_t *label, bool icon_glyph)
 {
 	cc_ring(l, x + 2, 1114, 28, 28, 14, 2, 0xC9D0DEFFu);
@@ -295,6 +332,267 @@ static void cc_hint(CcList *l, float x, const wchar_t *glyph, const wchar_t *lab
 	else
 		cc_text(l, x + 16, 1117, 15, true, CC_CENTER, 0xC9D0DEFFu, glyph);
 	cc_text(l, x + 42, 1116, 18, false, CC_LEFT, 0xC9D0DEFFu, label);
+}
+
+#define CC_GOOD 0x4FD1A5FFu   // = --good
+#define CC_BAD 0xFF6B6BFFu    // = --bad
+#define CC_DIM 0xFFFFFF1Fu    // an empty meter step or dot
+#define CC_TILE 0x12162099u   // a glass tile over the blurred game
+#define CC_EDGE 0xFFFFFF1Fu   // its 1 px edge (3:1 against the blurred game, WCAG 1.4.11)
+
+// A rough width for text, to put a unit after a number (Segoe UI, digits).
+static float cc_text_w(const wchar_t *t, float size, bool bold)
+{
+	return (float)wcslen(t) * size * (bold ? 0.6f : 0.52f);
+}
+
+static void cc_tile(CcList *l, float x, float y, float w, float h)
+{
+	cc_fill(l, x, y, w, h, 28, CC_TILE);
+	cc_ring(l, x, y, w, h, 28, 1, CC_EDGE);
+}
+
+static void cc_dot(CcList *l, float cx, float cy, float d, uint32_t rgba)
+{
+	cc_fill(l, cx - d / 2, cy - d / 2, d, d, d / 2, rgba);
+}
+
+// A big number with its unit after it.
+static void cc_number(CcList *l, float x, float y, float size, const wchar_t *value, const wchar_t *unit)
+{
+	cc_text(l, x, y, size, true, CC_LEFT, CC_WHITE, value);
+	if(unit && unit[0])
+		cc_text(l, x + cc_text_w(value, size, true) + 10, y + size * 0.42f, 22, false, CC_LEFT, CC_TEXT2, unit);
+}
+
+static uint32_t cc_grade_color(int score)
+{
+	return score < 0 ? CC_TEXT2 : score >= 75 ? CC_GOOD : score >= 55 ? CC_WARN : CC_BAD;
+}
+
+// Round trip bands (the summary's own words; Great/Good/OK/Slow).
+static int cc_rtt_band(double rtt)
+{
+	return rtt < 40 ? 0 : rtt < 80 ? 1 : rtt < 120 ? 2 : 3;
+}
+
+static void cc_live_tiles(CcList *l, const CcState *s)
+{
+	wchar_t b[96];
+	cc_text(l, 120, CC_LIVE_Y - 46, 17, true, CC_LEFT, CC_TEXT2, L"RIGHT NOW  ·  UPDATES EVERY SECOND");
+	for(int i = 0; i < 5; i++)
+		cc_tile(l, cc_live_x[i], CC_LIVE_Y, cc_live_w[i], CC_LIVE_H);
+	float y = CC_LIVE_Y;
+
+	// 1. Score: one dot ring, the number inside, the word under it (never
+	// inside: v2.1's overflow lesson).
+	int score = cc_score(s);
+	uint32_t gc = cc_grade_color(score);
+	float cx = cc_live_x[0] + cc_live_w[0] / 2, cy = y + 108, r = 74;
+	int lit = score < 0 ? 0 : (score * 36 + 50) / 100;
+	for(int k = 0; k < 36; k++)
+		cc_dot(l, cx + cc_arc[k][0] * r, cy + cc_arc[k][1] * r, 10, k < lit ? gc : CC_DIM);
+	if(score >= 0)
+		swprintf(b, 96, L"%d", score);
+	else
+		swprintf(b, 96, L"–");
+	cc_text(l, cx, cy - 34, 46, true, CC_CENTER, CC_WHITE, b);
+	cc_text(l, cx, cy + 18, 15, false, CC_CENTER, CC_TEXT2, L"of 100");
+	cc_text(l, cx, y + 196, 20, true, CC_CENTER, gc, cc_grade(score));
+
+	// 2. Frame rate: the number, and one bar a second for the last minute.
+	float x = cc_live_x[1], w = cc_live_w[1];
+	double tgt = s->fps_target > 0 ? s->fps_target : 60;
+	cc_text(l, x + 30, y + 26, CC_CAPTION, false, CC_LEFT, CC_TEXT3, L"Frame rate");
+	swprintf(b, 96, L"%.1f", s->fps);
+	cc_number(l, x + 30, y + 58, 56, b, L"fps");
+	float bw = (w - 60) / CC_HIST;
+	for(int i = 0; i < s->hist_n; i++)
+	{
+		double v = s->h_fps[i], f = (v - tgt * 0.5) / (tgt * 0.5);
+		f = f < 0.08 ? 0.08 : f > 1 ? 1 : f;
+		float bh = (float)(60 * f), bx = x + 30 + (CC_HIST - s->hist_n + i) * bw;
+		cc_fill(l, bx, y + 212 - bh, bw * 0.66f, bh, 1, v < tgt * 0.9 ? CC_WARN : (CC_GOOD & 0xFFFFFF00u) | 0xD9);
+	}
+	cc_text(l, x + 30, y + 220, 15, false, CC_LEFT, CC_TEXT2, L"1 min ago");
+	cc_text(l, x + w - 30, y + 220, 15, false, CC_RIGHT, CC_TEXT2, L"now");
+
+	// 3. Bitrate: the number against what was asked, a filled line of the last
+	// minute and a dashed line where the PS5 is aiming.
+	x = cc_live_x[2], w = cc_live_w[2];
+	cc_text(l, x + 30, y + 26, CC_CAPTION, false, CC_LEFT, CC_TEXT3, L"Bitrate");
+	bool aim = s->ps_target > 0 && s->asked > 0;
+	if(aim)
+	{
+		swprintf(b, 96, L"PS5 aims for %.0f", s->ps_target);
+		cc_text(l, x + w - 30, y + 28, 17, false, CC_RIGHT, s->ps_target < s->asked * 0.55 ? CC_WARN : CC_TEXT2, b);
+		float tw = cc_text_w(b, 17, false);
+		for(int k = 0; k < 3; k++)
+			cc_fill(l, x + w - 30 - tw - 38 + k * 9, y + 39, 6, 2, 0, 0xFFFFFF99u);
+	}
+	swprintf(b, 96, L"%.1f", s->mbps);
+	wchar_t unit[32];
+	if(s->asked > 0)
+		swprintf(unit, 32, L"of %d Mbps", s->asked);
+	else
+		swprintf(unit, 32, L"Mbps");
+	cc_number(l, x + 30, y + 58, 56, b, unit);
+	// Scaled to the line itself (and the PS5's aim), so its shape shows.
+	double top = 5;
+	for(int i = 0; i < s->hist_n; i++)
+		if(s->h_mbps[i] > top)
+			top = s->h_mbps[i];
+	if(s->ps_target > top)
+		top = s->ps_target;
+	top *= 1.25;
+	float ch = 84, cb = y + 226;
+	bw = (w - 60) / CC_HIST;
+	for(int i = 0; i < s->hist_n; i++)
+	{
+		float vh = (float)(s->h_mbps[i] / top * ch), bx = x + 30 + (CC_HIST - s->hist_n + i) * bw;
+		if(vh < 2)
+			vh = 2;
+		cc_fill(l, bx, cb - vh, bw + 0.5f, vh, 0, 0x5B8CFF47u);
+		cc_fill(l, bx, cb - vh, bw + 0.5f, 3, 0, 0x8FB0FFFFu);
+	}
+	if(aim)
+	{
+		float ty = cb - (float)(s->ps_target / top * ch);
+		for(float dx = 0; dx < w - 60; dx += 14)
+			cc_fill(l, x + 30 + dx, ty, 8, 2, 0, 0xFFFFFF8Cu);
+	}
+
+	// 4. Latency: the round trip, its band in words, this PC's share, and a
+	// four-band meter with a marker.
+	x = cc_live_x[3], w = cc_live_w[3];
+	cc_text(l, x + 30, y + 26, CC_CAPTION, false, CC_LEFT, CC_TEXT3, L"Latency");
+	swprintf(b, 96, L"%.0f", s->rtt);
+	cc_number(l, x + 30, y + 58, 56, b, L"ms");
+	static const wchar_t *const bands[4] = {L"Great", L"Good", L"OK", L"Slow"};
+	static const uint32_t band_c[4] = {0x4FD1A5FFu, 0x9BE37AFFu, 0xFFC857FFu, 0xFF6B6BFFu};
+	int band = cc_rtt_band(s->rtt);
+	if(s->pc_ms > 0)
+		swprintf(b, 96, L"%ls · network, plus %.0f on this PC", bands[band], s->pc_ms);
+	else
+		swprintf(b, 96, L"%ls · to your PS5 and back", bands[band]);
+	cc_text(l, x + 30, y + 132, 16, true, CC_LEFT, band_c[band], b);
+	float mx = x + 30, mw = w - 60, sw = (mw - 18) / 4;
+	for(int k = 0; k < 4; k++)
+	{
+		cc_fill(l, mx + k * (sw + 6), y + 176, sw, 12, 6, (band_c[k] & 0xFFFFFF00u) | 0xD9);
+		cc_text(l, mx + k * (sw + 6) + sw / 2, y + 198, 15, false, CC_CENTER, CC_TEXT2, bands[k]);
+	}
+	static const double edges[5] = {0, 40, 80, 120, 200};
+	double v = s->rtt < 199 ? s->rtt : 199, frac = (v - edges[band]) / (edges[band + 1] - edges[band]);
+	float px = mx + band * (sw + 6) + (float)frac * sw;
+	cc_fill(l, px - 5, y + 166, 10, 32, 5, 0x000000B3u);
+	cc_fill(l, px - 3, y + 168, 6, 28, 3, CC_WHITE);
+
+	// 5. Lost: frames lost in the last 30 s, one dot a second.
+	x = cc_live_x[4], w = cc_live_w[4];
+	cc_text(l, x + 22, y + 26, CC_CAPTION, false, CC_LEFT, CC_TEXT3, L"Lost");
+	int n30 = 0;
+	for(int i = s->hist_n > 30 ? s->hist_n - 30 : 0; i < s->hist_n; i++)
+		n30 += s->h_lost[i];
+	swprintf(b, 96, L"%d", n30);
+	cc_text(l, x + 22, y + 58, 56, true, CC_LEFT, n30 ? CC_WARN : CC_WHITE, b);
+	cc_text(l, x + 22, y + 128, 15, false, CC_LEFT, CC_TEXT2, L"frames, last 30 s");
+	for(int k = 0; k < 30; k++)
+	{
+		int i = s->hist_n - 30 + k; // oldest of the 30 first
+		uint32_t c = i < 0 ? CC_DIM : s->h_lost[i] ? CC_WARN : (CC_GOOD & 0xFFFFFF00u) | 0xD9;
+		cc_dot(l, x + 27 + (k % 10) * 14.6f, y + 172 + (k / 10) * 18, 10, c);
+	}
+}
+
+// A row of steps (Sharpness, Bitrate, Picture); `on` is how many are filled,
+// `cur` the one ringed. Gaps after `pair` steps group them (Picture).
+static void cc_steps(CcList *l, float x, float y, float w, int n, int on, int cur, int pair, uint32_t fill)
+{
+	float gap = 8, extra = pair ? 10 : 0, groups = pair ? (float)(n / pair - 1) : 0;
+	float sw = (w - gap * (n - 1) - extra * groups) / n, sx = x;
+	for(int k = 0; k < n; k++)
+	{
+		cc_fill(l, sx, y, sw, 20, 10, k < on ? fill : CC_DIM);
+		if(k == cur)
+			cc_ring(l, sx, y, sw, 20, 10, 3, CC_WHITE);
+		sx += sw + gap + (pair && k % pair == pair - 1 ? extra : 0);
+	}
+}
+
+static void cc_adjust_tiles(CcList *l, const CcState *s)
+{
+	wchar_t b[96];
+	cc_text(l, 120, CC_ADJ_Y - 46, 17, true, CC_LEFT, CC_TEXT2, L"ADJUST");
+	for(int i = 0; i < 4; i++)
+	{
+		float x = cc_adj_x[i], w = cc_adj_w[i], y = CC_ADJ_Y;
+		cc_tile(l, x, y, w, CC_ADJ_H);
+		cc_hit(l, CC_VOLUME + i, 0, x, y, w, CC_ADJ_H);
+		const wchar_t *cap = L"";
+		float mx = x + 28, mw = w - 56, my = y + 70;
+		bool pending = false;
+		switch(CC_VOLUME + i)
+		{
+			case CC_VOLUME:
+				cap = L"Volume";
+				swprintf(b, 96, L"%d%%", s->volume);
+				cc_fill(l, mx, my, mw, 64, 32, CC_KNOB);
+				if(s->volume > 0)
+					cc_fill(l, mx, my, 64 + (mw - 64) * s->volume / 100.0f, 64, 32, 0xEEF2FFFFu);
+				cc_icon(l, mx + 32, my + 32, 22, s->volume ? 0x1A1D26FFu : CC_WHITE, s->volume ? L"volume" : L"mute");
+				cc_hit(l, CC_VOLUME, 2, mx, my, mw, 64);
+				break;
+			case CC_FSR:
+				cap = L"Sharpness";
+				swprintf(b, 96, L"%ls", s->fsr_on ? cc_fsr_names[s->fsr] : L"Off in Settings");
+				cc_steps(l, mx, my, mw, 6, s->fsr_on ? 6 - s->fsr : 0, s->fsr_on ? 5 - s->fsr : -1, 0, 0xEEF2FFFFu);
+				cc_text(l, mx, my + 34, 15, false, CC_LEFT, CC_TEXT2, L"Lightest");
+				cc_text(l, mx + mw, my + 34, 15, false, CC_RIGHT, CC_TEXT2, L"Strongest");
+				cc_hit(l, CC_FSR, 2, mx, my - 10, mw, 40);
+				break;
+			case CC_BITRATE:
+				cap = L"Bitrate";
+				swprintf(b, 96, L"%d Mbps", s->bitrate);
+				cc_steps(l, mx, my, mw, 8, (s->bitrate - 15) / 5 + 1, (s->bitrate - 15) / 5, 0, 0x5B8CFFFFu);
+				cc_text(l, mx, my + 34, 15, false, CC_LEFT, CC_TEXT2, L"15");
+				cc_text(l, mx + mw * 3.5f / 8, my + 34, 15, false, CC_CENTER, CC_TEXT2, L"30");
+				cc_text(l, mx + mw, my + 34, 15, false, CC_RIGHT, CC_TEXT2, L"50");
+				cc_hit(l, CC_BITRATE, 2, mx, my - 10, mw, 40);
+				pending = s->apply_pending & CC_PENDING_BITRATE;
+				break;
+			case CC_PICTURE:
+				cap = L"Picture";
+				// 2K: 1080p from the PS5, upscaled on this PC.
+				if(cc_pictures[s->picture][0] == 1440)
+					swprintf(b, 96, L"2K upscaled · %d", cc_pictures[s->picture][1]);
+				else
+					swprintf(b, 96, L"%dp · %d", cc_pictures[s->picture][0], cc_pictures[s->picture][1]);
+				cc_steps(l, mx, my, mw, 6, 0, s->picture, 2, 0xEEF2FFFFu);
+				{
+					static const wchar_t *const names[3] = {L"720p", L"1080p", L"2K"};
+					for(int k = 0; k < 3; k++)
+						cc_text(l, mx + mw * (k * 2 + 1) / 6.0f, my + 34, 15, false, CC_CENTER, CC_TEXT2, names[k]);
+				}
+				cc_hit(l, CC_PICTURE, 2, mx, my - 10, mw, 40);
+				pending = s->apply_pending & CC_PENDING_PICTURE;
+				break;
+		}
+		cc_text(l, x + 28, y + 24, CC_CAPTION, false, CC_LEFT, CC_TEXT3, cap);
+		cc_text(l, x + w - 28, y + 24, CC_CAPTION, true, CC_RIGHT, CC_WHITE, b);
+		if(i >= 2)
+			cc_text(l, x + 28, y + 130, 16, pending, CC_LEFT, pending ? CC_ACCENT : CC_TEXT2,
+					pending ? L"Reconnect to apply" : L"Next reconnect");
+	}
+	// Picture's selected step is white: fill it on top (cc_steps fills from the left).
+	{
+		float x = cc_adj_x[3] + 28, mw = cc_adj_w[3] - 56, gap = 8, extra = 10;
+		float sw = (mw - gap * 5 - extra * 2) / 6, sx = x;
+		for(int k = 0; k < s->picture; k++)
+			sx += sw + gap + (k % 2 == 1 ? extra : 0);
+		cc_fill(l, sx, CC_ADJ_Y + 70, sw, 20, 10, 0xEEF2FFFFu);
+		cc_ring(l, sx, CC_ADJ_Y + 70, sw, 20, 10, 3, CC_WHITE);
+	}
 }
 
 // Lays the menu out for a W x H window (pixels). Everything stays on screen:
@@ -307,71 +605,29 @@ static void cc_build(const CcState *s, int W, int H, CcList *l)
 	l->scale = sx < sy ? sx : sy;
 	l->ox = (W - 1920.0f * l->scale) / 2;
 	l->oy = (H - 1200.0f * l->scale) / 2;
-	l->panel_y0 = l->oy + CC_CARD_Y * l->scale;
+	l->panel_y0 = l->oy + CC_LIVE_Y * l->scale;
 	wchar_t b[96];
 
 	// Header: the console on the left; controller, Wi-Fi band and the time on the right.
-	cc_fill(l, 120, 100, 44, 44, 22, CC_KNOB);
-	cc_icon(l, 142, 122, 18, CC_WHITE, L"play");
-	cc_text(l, 180, 92, 24, true, CC_LEFT, CC_WHITE, s->console[0] ? s->console : L"PS5");
-	cc_text(l, 180, 126, 18, false, CC_LEFT, CC_TEXT2, s->route);
-	cc_text(l, 1800, 106, 24, true, CC_RIGHT, CC_WHITE, s->clock);
+	cc_fill(l, 120, 90, 60, 60, 18, CC_BLUE);
+	cc_icon(l, 150, 120, 22, CC_WHITE, L"play");
+	cc_text(l, 200, 84, 30, true, CC_LEFT, CC_WHITE, s->console[0] ? s->console : L"PS5");
+	cc_text(l, 200, 124, 19, false, CC_LEFT, CC_TEXT3, s->route);
+	cc_text(l, 1800, 100, 32, true, CC_RIGHT, CC_WHITE, s->clock);
 	if(s->pad[0] && s->band[0])
-		swprintf(b, 96, L"%ls   \u00B7   %ls", s->pad, s->band);
+		swprintf(b, 96, L"%ls   ·   %ls", s->pad, s->band);
 	else
 		swprintf(b, 96, L"%ls", s->pad[0] ? s->pad : s->band);
-	cc_text(l, 1716, 110, 20, false, CC_RIGHT, CC_TEXT3, b);
+	cc_text(l, 1690, 108, 20, false, CC_RIGHT, CC_TEXT3, b);
 
-	// Cards.
-	for(int i = 0; i < 5; i++)
-	{
-		cc_fill(l, cc_card_x[i], CC_CARD_Y, cc_card_w[i], CC_CARD_H, 30, CC_CARD);
-		cc_ring(l, cc_card_x[i], CC_CARD_Y, cc_card_w[i], CC_CARD_H, 30, 1, 0xFFFFFF0Fu);
-	}
-	// Live numbers.
-	cc_card_caption(l, 0, L"Right now");
-	const float vx[3] = {150, 307, 457};
-	const wchar_t *units[3] = {L"fps", L"Mbps", L"ms"};
-	double vals[3] = {s->fps, s->mbps, s->rtt};
-	for(int k = 0; k < 3; k++)
-	{
-		swprintf(b, 96, k == 1 ? L"%.1f" : k == 0 ? L"%.1f" : L"%.0f", vals[k]);
-		cc_text(l, vx[k], CC_CARD_Y + 88, 40, true, CC_LEFT, CC_WHITE, b);
-		cc_text(l, vx[k], CC_CARD_Y + 140, CC_CAPTION, false, CC_LEFT, CC_TEXT2, units[k]);
-	}
-	// What the PS5 is aiming for: low after a network hiccup (it can stay
-	// there; Reconnect resets it), which explains a soft picture.
-	if(s->ps_target > 0 && s->asked > 0)
-	{
-		swprintf(b, 96, L"PS5 aiming for %.0f of %d Mbps", s->ps_target, s->asked);
-		cc_text(l, 150, CC_CARD_Y + 186, 17, false, CC_LEFT,
-				s->ps_target < s->asked * 0.55 ? CC_WARN : CC_TEXT2, b);
-	}
-	if(s->lost > 0)
-		swprintf(b, 96, L"%d frame%ls lost so far", s->lost, s->lost == 1 ? L"" : L"s");
-	else
-		swprintf(b, 96, L"No frames lost so far");
-	cc_text(l, 150, CC_CARD_Y + (s->ps_target > 0 && s->asked > 0 ? 212 : 202), 18, false, CC_LEFT, CC_TEXT2, b);
+	cc_live_tiles(l, s);
+	cc_adjust_tiles(l, s);
 
-	swprintf(b, 96, L"%d%%", s->volume);
-	cc_slider_card(l, s, 1, CC_VOLUME, L"Volume", b, s->volume / 100.0f, s->volume ? L"volume" : L"mute");
-	swprintf(b, 96, L"%ls", s->fsr_on ? cc_fsr_names[s->fsr] : L"FSR is off");
-	cc_slider_card(l, s, 2, CC_FSR, s->fsr_on ? L"FSR sharpness" : L"FSR sharpness \u00B7 Settings", b,
-			(6 - s->fsr) / 6.0f, L"sharp");
-	swprintf(b, 96, L"%d Mbps", s->bitrate);
-	cc_stepper_card(l, 3, CC_BITRATE, L"Bitrate \u00B7 next reconnect", b, false, s->apply_pending & CC_PENDING_BITRATE);
-	// 2K: 1080p from the PS5, upscaled on this PC.
-	if(cc_pictures[s->picture][0] == 1440)
-		swprintf(b, 96, L"2K upscaled \u00B7 %d", cc_pictures[s->picture][1]);
-	else
-		swprintf(b, 96, L"%dp \u00B7 %d", cc_pictures[s->picture][0], cc_pictures[s->picture][1]);
-	cc_stepper_card(l, 4, CC_PICTURE, L"Picture \u00B7 next reconnect", b, true, s->apply_pending & CC_PENDING_PICTURE);
-	for(int i = 1; i < 5; i++)
-		cc_hit(l, CC_VOLUME + i - 1, 0, cc_card_x[i], CC_CARD_Y, cc_card_w[i], CC_CARD_H);
-
-	// Controls row, PS5-style: round buttons, the focused one a little bigger.
-	cc_fill(l, 418, CC_CTRL_Y, 1, CC_CTRL_D, 0, 0xFFFFFF2Eu);
-	cc_fill(l, 1187, CC_CTRL_Y, 1, CC_CTRL_D, 0, 0xFFFFFF2Eu);
+	// The dock: the round controls in one glass pill, PS5-style.
+	cc_fill(l, 120, CC_DOCK_Y, 1270, CC_DOCK_H, CC_DOCK_H / 2, CC_TILE);
+	cc_ring(l, 120, CC_DOCK_Y, 1270, CC_DOCK_H, CC_DOCK_H / 2, 1, CC_EDGE);
+	cc_fill(l, 448, CC_CTRL_Y, 1, CC_CTRL_D, 0, 0xFFFFFF2Eu);
+	cc_fill(l, 1205, CC_CTRL_Y, 1, CC_CTRL_D, 0, 0xFFFFFF2Eu);
 	// v1.92 (field guide: WCAG 1.4.1 colour alone, similarity, information
 	// scent): every toggle says its state in words on a second line, and "on"
 	// is one colour (blue) for all of them; the label is only the name.
@@ -401,27 +657,27 @@ static void cc_build(const CcState *s, int W, int H, CcList *l)
 			case CC_END: icon = L"power"; label = s->end_armed ? L"Press again" : L"End stream"; bg = CC_RED; break;
 		}
 		if(on)
-			bg = CC_BLUE;
+			bg = 0x2F6BFF59u; // "on": a blue glass fill with a blue edge
 		cc_fill(l, cx - d / 2, cy - d / 2, d, d, d / 2, bg);
-		cc_ring(l, cx - d / 2, cy - d / 2, d, d, d / 2, 1, 0xFFFFFF14u);
+		cc_ring(l, cx - d / 2, cy - d / 2, d, d, d / 2, on ? 2 : 1, on ? 0x5B8CFFFFu : 0xFFFFFF1Fu);
 		if(sel)
 			cc_focus_ring(l, cx - d / 2, cy - d / 2, d, d, d / 2, false);
-		cc_icon(l, cx, cy, sel ? 38 : 34, CC_WHITE, icon);
+		cc_icon(l, cx, cy, sel ? 36 : 32, CC_WHITE, icon);
 		if(sel && item == CC_END && s->end_armed)
 			cc_ring(l, cx - d / 2 - 8, cy - d / 2 - 8, d + 16, d + 16, d / 2 + 8, 3, CC_RED | 0xFFu);
-		cc_text(l, cx, CC_CTRL_Y + CC_CTRL_D + 20, CC_CAPTION, sel, CC_CENTER, sel ? CC_WHITE : CC_TEXT3, label);
+		cc_text(l, cx, CC_CTRL_Y + CC_CTRL_D + 14, CC_CAPTION, sel, CC_CENTER, sel ? CC_WHITE : CC_TEXT3, label);
 		if(state)
-			cc_text(l, cx, CC_CTRL_Y + CC_CTRL_D + 48, CC_STATE, true, CC_CENTER, on ? CC_ACCENT : CC_TEXT2, state);
-		cc_hit(l, item, 0, cx - 73, CC_CTRL_Y - 6, 146, CC_CTRL_D + 54);
+			cc_text(l, cx, CC_CTRL_Y + CC_CTRL_D + 42, CC_STATE, true, CC_CENTER, on ? CC_ACCENT : CC_TEXT2, state);
+		cc_hit(l, item, 0, cx - 73, CC_CTRL_Y - 6, 146, CC_CTRL_D + 70);
 	}
 
-	// Focus on a card.
+	// Focus on a settings tile.
 	if(s->focus < CC_FIRST_CONTROL)
 	{
-		int i = s->focus + 1;
-		cc_focus_ring(l, cc_card_x[i], CC_CARD_Y, cc_card_w[i], CC_CARD_H, 30, s->adjusting);
+		int i = s->focus;
+		cc_focus_ring(l, cc_adj_x[i], CC_ADJ_Y, cc_adj_w[i], CC_ADJ_H, 28, s->adjusting);
 		if(s->adjusting)
-			cc_text(l, cc_card_x[i] + cc_card_w[i] - 26, CC_CARD_Y + 28, CC_CAPTION, true, CC_RIGHT, CC_ACCENT, L"\u25C0 \u25B6");
+			cc_text(l, cc_adj_x[i] + cc_adj_w[i] - 28, CC_ADJ_Y + 130, 16, true, CC_RIGHT, CC_ACCENT, L"◀ ▶ change");
 	}
 
 	// Button hints, matching the controller in use. A Switch pad's confirm
@@ -435,8 +691,8 @@ static void cc_build(const CcState *s, int W, int H, CcList *l)
 	}
 	else if(s->end_armed && s->focus == CC_END)
 	{
-		cc_hint(l, 1400, ok, L"End stream", ps);
-		cc_hint(l, 1600, back, L"Cancel", ps);
+		cc_hint(l, 1440, ok, L"End stream", ps);
+		cc_hint(l, 1640, back, L"Cancel", ps);
 	}
 	else
 	{
@@ -445,7 +701,7 @@ static void cc_build(const CcState *s, int W, int H, CcList *l)
 		cc_hint(l, 1708, L"menu", L"Close", true);
 	}
 	if(!s->pad[0]) // mouse and keyboard only: controller players have the button hints
-		cc_text(l, 120, 1118, 18, false, CC_LEFT, 0x9AA3B5FFu, L"Click outside the menu to close it");
+		cc_text(l, 120, 1148, 18, false, CC_LEFT, 0x9AA3B5FFu, L"Click outside the menu to close it");
 }
 
 // ---------------------------------------------------------------------------
@@ -524,34 +780,35 @@ static CcAction cc_activate(CcState *s, int item)
 	return a;
 }
 
-// The item in the other row. Up from a button: the nearest card. Down from a
-// card: the nearest button under that card, never End stream; with none
-// (Bitrate, Picture), Reconnect, which is what applies their changes.
+// The item in the other row. Up from a button: the nearest settings tile.
+// Down from a tile: the nearest button under it, never End stream; Bitrate
+// and Picture go to Reconnect, which is what applies their changes.
 static int cc_other_row(int item)
 {
-	float x;
-	if(item < CC_FIRST_CONTROL)
-		x = cc_card_x[item + 1] + cc_card_w[item + 1] / 2;
-	else
-		x = cc_ctrl_cx[item - CC_FIRST_CONTROL];
 	int best = CC_RECONNECT;
 	float bd = 1e9f;
 	if(item < CC_FIRST_CONTROL)
+	{
+		if(item == CC_BITRATE || item == CC_PICTURE)
+			return CC_RECONNECT;
+		float x0 = cc_adj_x[item], x1 = x0 + cc_adj_w[item], x = (x0 + x1) / 2;
 		for(int k = 0; k < CC_CONTROLS; k++)
 		{
-			float c = cc_ctrl_cx[k], x0 = cc_card_x[item + 1], x1 = x0 + cc_card_w[item + 1];
-			float d = c > x ? c - x : x - c;
+			float c = cc_ctrl_cx[k], d = c > x ? c - x : x - c;
 			if(CC_FIRST_CONTROL + k != CC_END && c >= x0 && c <= x1 && d < bd)
 				bd = d, best = CC_FIRST_CONTROL + k;
 		}
+	}
 	else
+	{
+		float x = cc_ctrl_cx[item - CC_FIRST_CONTROL];
 		for(int k = 0; k < 4; k++)
 		{
-			float c = cc_card_x[k + 1] + cc_card_w[k + 1] / 2;
-			float d = c > x ? c - x : x - c;
+			float c = cc_adj_x[k] + cc_adj_w[k] / 2, d = c > x ? c - x : x - c;
 			if(d < bd)
 				bd = d, best = k;
 		}
+	}
 	return best;
 }
 
@@ -632,7 +889,9 @@ static CcAction cc_click(CcState *s, const CcList *l, float x, float y)
 	if(!t)
 	{
 		// The header is part of the menu too; everything else is "outside".
-		if(y < l->oy + 170 * l->scale && y > l->oy + 70 * l->scale)
+		if((y < l->oy + 170 * l->scale && y > l->oy + 70 * l->scale)
+				|| (y > l->oy + (CC_LIVE_Y - 56) * l->scale && y < l->oy + (CC_DOCK_Y + CC_DOCK_H) * l->scale
+					&& x > l->ox + 110 * l->scale && x < l->ox + 1810 * l->scale))
 			return (CcAction){CC_DO_NOTHING, s->focus};
 		return (CcAction){CC_DO_CLOSE, s->focus};
 	}
@@ -655,6 +914,24 @@ static CcAction cc_click(CcState *s, const CcList *l, float x, float y)
 			{
 				s->volume = v;
 				return (CcAction){CC_DO_SET, CC_VOLUME};
+			}
+		}
+		else if(t->item == CC_BITRATE || t->item == CC_PICTURE)
+		{
+			bool br = t->item == CC_BITRATE;
+			int n = br ? 8 : CC_PICTURES, i = (int)(f * n);
+			i = i < 0 ? 0 : i > n - 1 ? n - 1 : i;
+			if(br && 15 + i * 5 != s->bitrate)
+			{
+				s->bitrate = 15 + i * 5;
+				s->apply_pending |= CC_PENDING_BITRATE;
+				return (CcAction){CC_DO_SET, CC_BITRATE};
+			}
+			if(!br && i != s->picture)
+			{
+				s->picture = i;
+				s->apply_pending |= CC_PENDING_PICTURE;
+				return (CcAction){CC_DO_SET, CC_PICTURE};
 			}
 		}
 		else if(t->item == CC_FSR)

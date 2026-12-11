@@ -87,6 +87,7 @@
   }
   function setController(info) {
     if (!info) return;
+    S.pad = info;
     const fam = info.family || "generic";
     // No controller: the prompt bar turns into mouse buttons (Back on the left).
     GLYPH.setFamily(info.connected ? fam : "keyboard");
@@ -154,15 +155,203 @@
       : `During the stream, hold ${GLYPH.options} <b>${name}</b> for the Control Center.`;
   }
 
-  // v1.88 (UX laws: peak-end): the last stream's grade carries into the next start.
+  // ------------------------------------------- v2.2: streams, minute by minute
+  // The user's glass-dashboard redesign (11 Dec): one dot ring for a verdict,
+  // a filled line for "how has it been", a strip with one cell a minute, and
+  // the last three streams on Home with every stream behind See all.
+  const GRADE_PCT = { Excellent: 0.95, Good: 0.8, Fair: 0.55, Poor: 0.3 };
+  const gradeCls = (g) => `g-${String(g || "none").toLowerCase()}`;
+  function dotRing(size, frac, cls, inner = "", dots = 36) {
+    const c = size / 2, r = size / 2 - Math.max(5, size / 22), d = Math.min(6.5, Math.max(2.2, size / 34));
+    let s = "";
+    for (let i = 0; i < dots; i++) {
+      const a = (135 + (i * 270) / (dots - 1)) * Math.PI / 180;
+      s += `<circle cx="${(c + r * Math.cos(a)).toFixed(1)}" cy="${(c + r * Math.sin(a)).toFixed(1)}" r="${d.toFixed(1)}"${frac > 0 && i / (dots - 1) <= frac + 1e-6 ? ' class="on"' : ""}/>`;
+    }
+    return `<span class="ring ${cls}" style="width:${size}px;height:${size}px"><svg viewBox="0 0 ${size} ${size}" aria-hidden="true">${s}</svg>${inner ? `<span class="ring-in">${inner}</span>` : ""}</span>`;
+  }
+  // A small ring for a list: a tick when it went well, "!" when it didn't
+  // (v2.1's lesson: no words inside small rings; the word sits beside it).
+  const gradeRing = (g, size) => dotRing(size, GRADE_PCT[g] || 0, gradeCls(g), `<b aria-hidden="true">${g === "Fair" || g === "Poor" ? "!" : "✓"}</b>`, size > 70 ? 28 : 20);
+  // The verdict in words, shared by the summary and the tiles.
+  // Going down to Recent streams slides the home screen up, the way a
+  // console's home screen moves to its second row; up again slides it back.
+  function homeDown(on) {
+    const scr = $("#screen-consoles"), last = $("#hero-last");
+    let lift = 0;
+    if (on && !last.hidden) {
+      let top = 0; for (let e = last; e && e !== scr; e = e.offsetParent) top += e.offsetTop;
+      lift = Math.min(top + last.offsetHeight + 24 - scr.clientHeight, $("#carousel").offsetTop + $("#carousel").offsetHeight);
+    }
+    scr.style.transform = lift > 0 ? `translateY(${-Math.round(lift)}px)` : "";
+  }
+  function verdict(sm, short) {
+    const dur = fmtDur(sm.played_s), g = sm.grade;
+    if (short) return g === "Excellent" || g === "Good" ? `${dur}, smooth` : g === "Fair" ? `${dur}, rough patches` : g === "Poor" ? `${dur}, rough connection` : dur;
+    return g === "Excellent" || g === "Good" ? `${dur} of smooth play` : g === "Fair" ? `${dur} played, with some rough patches` : g === "Poor" ? `${dur} played on a rough connection` : `${dur} played`;
+  }
+  function startedAt(sm) {
+    const d = sm && sm.started ? new Date(sm.started.replace(" ", "T")) : null;
+    return d && !isNaN(d) ? d : null;
+  }
+  function whenText(sm, withTime = true) {
+    const d = startedAt(sm);
+    if (!d) return "";
+    const today = d.toDateString() === new Date().toDateString();
+    const day = today ? "Today" : d.toLocaleDateString([], { day: "numeric", month: "short" });
+    return withTime ? `${day}, ${d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : day;
+  }
+  const routeText = (sm) => (sm.route === "away" ? "Through PSN" : "Home network");
+  // Each minute's cell: red when it reconnected, amber when frames were lost
+  // or the frame rate fell under 90% of the target, green otherwise.
+  function minuteCells(sm) {
+    const tl = sm.timeline; if (!tl || !tl.mbps) return [];
+    const step = (tl.step_min || 1) * 60, tgt = sm.fps_target || 60;
+    const bad = new Set((tl.drops || []).map((d) => Math.floor(d.at_s / step)));
+    return tl.mbps.map((m, i) => {
+      if (bad.has(i)) return "bad";
+      if (m == null && tl.fps[i] == null) return "none";
+      return (tl.lost[i] || 0) > 0 || (tl.fps[i] != null && tl.fps[i] < tgt * 0.9) ? "warn" : "good";
+    });
+  }
+  // The filled line (Mbps), the dashed PS5 aim, amber rough patches and red
+  // reconnect marks. Drawn in a 1000 x H box stretched to the width.
+  function sessionChart(sm, h, mini) {
+    const tl = sm.timeline; if (!tl || !tl.mbps || tl.mbps.length < 2) return "";
+    const v = tl.mbps.map((x) => x || 0), n = v.length, W = 1000;
+    const top = Math.max(5, ...v, ...(tl.aim || []).map((x) => x || 0)) * 1.2;
+    const X = (i) => (i / (n - 1)) * W, Y = (x) => h - (x / top) * h;
+    const line = v.map((x, i) => `${X(i).toFixed(1)},${Y(x).toFixed(1)}`).join(" ");
+    const cells = minuteCells(sm);
+    let o = `<svg class="chart" viewBox="0 0 ${W} ${h}" preserveAspectRatio="none" style="height:${h}px" aria-hidden="true">`;
+    o += `<polygon points="0,${h} ${line} ${W},${h}" class="area"/>`;
+    cells.forEach((c, i) => { if (c === "warn" && !mini) o += `<rect x="${(X(i) - W / n / 2).toFixed(1)}" y="0" width="${(W / n).toFixed(1)}" height="${h}" class="rough"/>`; });
+    o += `<polyline points="${line}" class="line" vector-effect="non-scaling-stroke"/>`;
+    const aim = (tl.aim || []).map((x, i) => (x ? `${X(i).toFixed(1)},${Y(x).toFixed(1)}` : null)).filter(Boolean);
+    if (aim.length > 1) o += `<polyline points="${aim.join(" ")}" class="aim" vector-effect="non-scaling-stroke"/>`;
+    const step = (tl.step_min || 1) * 60;
+    (tl.drops || []).forEach((d) => { const x = X(Math.min(n - 1, d.at_s / step)).toFixed(1); o += `<line x1="${x}" x2="${x}" y1="0" y2="${h}" class="drop" vector-effect="non-scaling-stroke"/>`; });
+    return o + "</svg>";
+  }
+  function chartAxis(sm) {
+    const d = startedAt(sm), tl = sm.timeline; if (!d || !tl) return "";
+    const total = (tl.mbps.length - 1) * (tl.step_min || 1) * 60;
+    const t = (k) => new Date(d.getTime() + (sm.connect_s || 0) * 1000 + (total * k) / 4 * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    return `<div class="axis">${[0, 1, 2, 3, 4].map((k) => `<span>${t(k)}</span>`).join("")}</div>`;
+  }
+  function dropNotes(sm) {
+    const tl = sm.timeline, d = startedAt(sm); if (!tl || !(tl.drops || []).length) return "";
+    return `<div class="drops">${tl.drops.slice(0, 4).map((x) => `<span><i class="mark bad"></i>Reconnected${d ? ` at ${new Date(d.getTime() + ((sm.connect_s || 0) + x.at_s) * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}, ${fmtDur(x.len_s)}</span>`).join("")}</div>`;
+  }
+  const stripHtml = (sm) => { const c = minuteCells(sm); return c.length ? `<div class="strip" aria-hidden="true">${c.map((x) => `<i class="${x}"></i>`).join("")}</div>` : ""; };
+  // The minute-by-minute box (summary, details sheet).
+  function timelineBox(sm) {
+    if (!sm.timeline || !sm.timeline.mbps || sm.timeline.mbps.length < 2)
+      return `<div class="tl-box empty"><span>No minute-by-minute record for this stream (streams before v2.2, or under a minute).</span></div>`;
+    return `<div class="tl-box"><div class="tl-head"><span>Bitrate, minute by minute · Mbps</span><span class="legend"><i class="k-aim"></i>PS5 aimed for<i class="k-rough"></i>rough patch<i class="k-drop"></i>reconnect</span></div>
+      ${sessionChart(sm, 170)}${chartAxis(sm)}<div class="tl-strip"><span>Each minute</span>${stripHtml(sm)}</div>${dropNotes(sm)}</div>`;
+  }
+  // The numbers, with their band word beside amber/red (WCAG 1.4.1).
+  function statTiles(sm) {
+    const tgt = sm.fps_target || 60;
+    const fpsW = sm.fps_avg == null ? "" : sm.fps_avg >= tgt * 0.95 ? ["good", "Smooth"] : sm.fps_avg >= tgt * 0.8 ? ["warn", "A little low"] : ["bad", "Low"];
+    const rttW = sm.rtt_ms == null ? "" : sm.rtt_ms < 40 ? ["good", "Great"] : sm.rtt_ms < 80 ? ["good", "Good"] : sm.rtt_ms < 120 ? ["warn", "OK"] : ["bad", "Slow"];
+    const upm = sm.unrepaired_per_min;
+    const frW = upm == null ? "" : upm <= 0.2 ? ["good", "Rare"] : upm <= 1 ? ["warn", "Some"] : ["bad", "Many"];
+    const t = (label, value, unit, sub, w) => `<div class="st-tile"><div class="db-label">${label}</div><div class="st-val">${value ?? "—"}${value != null && unit ? `<small>${unit}</small>` : ""}</div><div class="db-sub">${w ? `<b class="${w[0]}">${w[0] === "good" ? "●" : "▲"} ${w[1]}</b> · ` : ""}${sub}</div></div>`;
+    return `<div class="st-grid">${t("Frame rate", sm.fps_avg, "fps", `target ${tgt}${sm.fps_min != null ? ` · lowest ${sm.fps_min}` : ""}`, fpsW)}${t("Round trip", sm.rtt_ms != null ? Math.round(sm.rtt_ms) : null, "ms", "to your PS5 and back", rttW)}${upm != null ? t("Freezes", upm, "/ min", "short pauses while repaired", frW) : t("Frames lost", sm.frames_lost, "", "in the whole stream", "")}${t("Bitrate", sm.mbps_avg, "Mbps", `${sm.settings && sm.settings.bitrate_mbps ? `set to ${sm.settings.bitrate_mbps}` : ""}${sm.ps_target_mbps ? ` · PS5 aimed for ${sm.ps_target_mbps}` : ""}`, "")}</div>`;
+  }
+  function morePills(sm) {
+    const st = sm.settings || {}, loss = sm.loss_avg_pct ?? sm.loss_max_pct;
+    const p = [loss != null ? `Packet loss ${loss}%` : "", `Reconnects ${sm.reconnects || 0}${sm.reconnects ? ", automatic" : ""}`, sm.pc_ms != null ? `PC latency ${sm.pc_ms} ms` : "",
+      sm.connect_s != null ? `Connected in ${Math.round(sm.connect_s)} s` : "", [sm.resolution ? sm.resolution.replace("x", " × ") : "", st.codec ? codecLabel(st.codec) : "", sm.decode ? `${sm.decode === "hw" ? "hardware" : "software"} decode` : ""].filter(Boolean).join(" · ")].filter(Boolean);
+    return `<div class="pills">${p.map((x) => `<span class="pill">${esc(x)}</span>`).join("")}</div>`;
+  }
+  // A stream as a tile (Home) or a row (history): ring, grade word, when,
+  // the verdict, a small chart and three numbers.
+  function streamTile(sm, i, row) {
+    const nums = [[sm.fps_avg ?? "—", "fps"], [sm.rtt_ms != null ? Math.round(sm.rtt_ms) : "—", "ms"], [sm.reconnects || 0, sm.reconnects === 1 ? "reconnect" : "reconnects"]];
+    return `<div class="${row ? "s-row" : "s-tile"}" data-focus data-stream="${i}" role="button" aria-label="${esc(`${sm.grade || ""} stream, ${whenText(sm)}, ${verdict(sm, true)}`)}">
+      ${gradeRing(sm.grade, row ? 52 : 64)}
+      <div class="s-txt"><div class="s-when"><b class="${gradeCls(sm.grade)}">${esc(sm.grade || "Stream")}</b> · ${esc(row ? whenText(sm).split(", ").pop() : whenText(sm))}</div><div class="s-title">${esc(row ? fmtDur(sm.played_s) : verdict(sm, true))}</div>${row ? "" : `<div class="s-route">${routeText(sm)}</div>`}</div>
+      ${row ? `<div class="s-route">${routeText(sm)}</div>` : ""}
+      <div class="s-spark">${sessionChart(sm, row ? 40 : 44, true)}</div>
+      <div class="s-nums">${nums.map(([v, u]) => `<span><b>${esc(String(v))}</b><small>${row && u.startsWith("reconnect") ? "rec." : u}</small></span>`).join("")}</div>
+      ${row ? "" : `<div class="s-more" aria-hidden="true">Details \u2304</div>`}
+    </div>`;
+  }
+
+  // Home: the last three streams, then See all.
   function lastStreamLine() {
-    const L = S.lastSession, el = $("#hero-last");
+    const el = $("#hero-last");
     if (!el) return;
-    if (!L || !L.played_s || !L.grade || L.grade === "None") { el.hidden = true; return; }
-    const when = L.started ? new Date(L.started.replace(" ", "T")) : null;
-    const day = when && !isNaN(when) ? `${when.toDateString() === new Date().toDateString() ? "today" : when.toLocaleDateString([], { month: "short", day: "numeric" })} ${when.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "";
-    el.innerHTML = `<b class="g-${esc(L.grade.toLowerCase())}">${esc(L.grade)}</b><span>Last stream: ${fmtDur(L.played_s)}${day ? `, ${day}` : ""}, on ${esc(L.console || "your PS5")}</span>`;
+    const all = (S.recent || []).filter((x) => x.played_s);
+    if (!all.length && S.lastSession && S.lastSession.played_s) all.push(S.lastSession);
+    if (!all.length) { el.hidden = true; el.innerHTML = ""; return; }
+    const total = all.reduce((a, x) => a + (x.played_s || 0), 0);
+    el.innerHTML = `<div class="recent-head"><span class="section-title">Recent streams</span><span class="recent-sum">${all.length} stream${all.length === 1 ? "" : "s"} · ${fmtDur(total)} played</span></div>
+      <div class="recent-row">${all.slice(0, 3).map((x, i) => streamTile(x, i)).join("")}</div>
+      ${all.length > 3 ? `<div class="recent-all"><span class="btn" data-focus id="recent-all">See all ${all.length} streams</span></div>` : ""}`;
     el.hidden = false;
+    el.querySelectorAll("[data-stream]").forEach((t) => t.addEventListener("confirm", () => openStream(all, +t.dataset.stream)));
+    const sa = $("#recent-all", el); if (sa) sa.addEventListener("confirm", openHistory);
+  }
+
+  // One stream's details: a sheet that opens from its tile. Left and right
+  // move to the next or previous stream.
+  function openStream(list, i) {
+    const m = $("#modal-stream");
+    const draw = () => {
+      const sm = list[i];
+      m.innerHTML = `<div class="sheet-head">${streamTile(sm, i).replace('data-focus', 'data-focus id="sheet-tile"')}<span class="sheet-hide">Hide ⌃</span></div>
+        <div class="sheet-body">${timelineBox(sm)}${statTiles(sm)}${morePills(sm)}</div>
+        <div class="sheet-foot">${list.length > 1 ? `${i + 1} of ${list.length} · left and right for ${i === 0 ? "older" : "newer or older"} streams` : ""}</div>`;
+      const t = $("#sheet-tile", m); t.addEventListener("confirm", () => closeModal(m));
+      NAV.setFocus(t, { instant: true });
+    };
+    const was = document.activeElement;
+    openModal(m, { prompts: [["cross", "Hide"], ...(list.length > 1 ? [["dpad", "Other Streams"]] : []), ["circle", "Back"]], onBack: () => closeModal(m),
+      onAction: (a) => {
+        if ((a === "left" || a === "right") && list.length > 1) { const j = i + (a === "right" ? 1 : -1); if (j >= 0 && j < list.length) { i = j; draw(); } return true; }
+        if (a === "up" || a === "down") return true; // nothing else to focus
+        return false;
+      } });
+    draw();
+    void was;
+  }
+
+  // Every stream: a full page, the last 30 days on the left, the streams by
+  // day on the right. L1 / R1 change the filter (the PS5's tab buttons).
+  function openHistory() {
+    const m = $("#modal-history");
+    const FILTERS = [["all", "All"], ["away", "Through PSN"], ["home", "Home network"]];
+    let f = 0;
+    const draw = () => {
+      const all = (S.recent || []).filter((x) => x.played_s);
+      const list = all.filter((x) => FILTERS[f][0] === "all" || (x.route === "away") === (FILTERS[f][0] === "away"));
+      const since = Date.now() - 30 * 864e5, month = all.filter((x) => { const d = startedAt(x); return d && d.getTime() >= since; });
+      const played = month.reduce((a, x) => a + (x.played_s || 0), 0), longest = month.reduce((a, x) => Math.max(a, x.played_s || 0), 0);
+      const grades = ["Excellent", "Good", "Fair", "Poor"].map((g) => [g, month.filter((x) => x.grade === g).length]);
+      const hours = played / 3600, rec = month.reduce((a, x) => a + (x.reconnects || 0), 0);
+      const rtts = month.slice().reverse().map((x) => x.rtt_ms).filter((x) => x != null);
+      const rttLine = rtts.length > 1 ? sessionChart({ timeline: { mbps: rtts, aim: [], fps: [], lost: [], drops: [] } }, 80, true) : "";
+      let day = "", rows = "";
+      list.forEach((x) => { const d = whenText(x, false); if (d !== day) { rows += `<div class="h-day">${esc(d)}</div>`; day = d; } rows += streamTile(x, all.indexOf(x), true); });
+      m.innerHTML = `<div class="h-head"><div><div class="launch-kicker">${esc(S.cfg && S.cfg.consoles[S.focusIndex] ? S.cfg.consoles[S.focusIndex].name : "PSRelay")}</div><h2>Stream history</h2></div>
+          <div class="h-filter">${GLYPH.l1}${FILTERS.map(([, n], k) => `<span class="pill${k === f ? " sel" : ""}">${n}</span>`).join("")}${GLYPH.r1}</div></div>
+        <div class="h-body"><aside class="h-sum"><div class="db-label">Last 30 days</div><div class="h-big">${fmtDur(played)}</div><div class="db-sub">${month.length} stream${month.length === 1 ? "" : "s"}${longest ? ` · longest ${fmtDur(longest)}` : ""}</div>
+          <div class="db-label h-gap">Grades</div><div class="h-mix">${grades.filter(([, c]) => c).map(([g, c]) => `<i class="${gradeCls(g)}" style="flex:${c}"></i>`).join("")}</div>
+          <div class="h-mix-key">${grades.map(([g, c]) => `<span><b class="${gradeCls(g)}">${c}</b> ${g}</span>`).join("")}</div>
+          ${rttLine ? `<div class="db-label h-gap">Round trip, stream by stream</div>${rttLine}<div class="db-sub">average ${Math.round(rtts.reduce((a, b) => a + b, 0) / rtts.length)} ms</div>` : ""}
+          <div class="db-label h-gap">Reconnects</div><div class="h-rec"><b>${hours > 0 ? (rec / hours).toFixed(1) : "0"}</b> per hour of play</div></aside>
+          <div class="h-list" data-scroll-col>${rows || `<div class="h-empty">No streams ${FILTERS[f][0] === "away" ? "through PSN" : "on the home network"} yet.</div>`}</div></div>`;
+      m.querySelectorAll("[data-stream]").forEach((t) => t.addEventListener("confirm", () => openStream(all, +t.dataset.stream)));
+      const first = m.querySelector("[data-stream]");
+      NAV.setFocus(first || m, { instant: true });
+    };
+    openModal(m, { prompts: [["cross", "Details"], ["l1", "Filter"], ["circle", "Back"]], onBack: () => closeModal(m),
+      onAction: (a) => { if (a === "l1" || a === "r1") { f = (f + (a === "r1" ? 1 : FILTERS.length - 1)) % FILTERS.length; draw(); return true; } return false; } });
+    draw();
   }
 
   function updateHero(card) {
@@ -203,14 +392,18 @@
       const onConsole = el && el.classList.contains("card") && el.dataset.index !== "add";
       if (el && el.id === "gear-icon") return [["cross", "Open Settings"], ["circle", "Back"]];
       if (el && el.id === "fs-icon") return [["cross", S.cfg && S.cfg.fullscreen ? "Exit Full Screen" : "Full Screen"], ["circle", "Back"]];
+      // v2.2: a recent stream opens its details; See all opens the history.
+      if (el && el.dataset.stream !== undefined) return [["cross", "Details"], ["circle", "Back"], ["triangle", "Settings"]];
+      if (el && el.id === "recent-all") return [["cross", "See All"], ["circle", "Back"], ["triangle", "Settings"]];
       // The hero's button says what it does (Add Console under the Add card).
       const adding = el && (el.dataset.index === "add" || el.dataset.add !== undefined);
       return [["cross", adding ? "Add" : S.connecting ? "Resume Stream" : "Connect"], ...(onConsole ? [["square", "Console Options"]] : []),
         ...(S.platform === "androidtv" ? [] : [["options", S.cfg && S.cfg.fullscreen ? "Exit Full Screen" : "Full Screen"]]), ["triangle", "Settings"]];
     },
-    onFocus: (el) => { if (el.classList.contains("card")) updateHero(el); },
+    onFocus: (el) => { if (el.classList.contains("card")) updateHero(el); homeDown(!!el.closest("#hero-last")); },
     // Circle on the gear returns to the console you were on.
-    onBack: () => { const f = NAV.top().focused; if (f && (f.id === "gear-icon" || f.id === "fs-icon")) NAV.setFocus($(`#card-${S.focusIndex}`) || $("#card-add")); },
+    onBack: () => { const f = NAV.top().focused; if (f && (f.id === "gear-icon" || f.id === "fs-icon")) NAV.setFocus($(`#card-${S.focusIndex}`) || $("#card-add"));
+      else if (f && (f.dataset.stream !== undefined || f.id === "recent-all")) NAV.setFocus($("#btn-connect") || $(`#card-${S.focusIndex}`)); },
     onAction: (a, el) => {
       // PS5: Triangle jumps focus to the Settings gear; Cross then opens it.
       if (a === "triangle") { NAV.setFocus($("#gear-icon")); return true; }
@@ -1323,7 +1516,10 @@
     // v1.92 (field guide: perceived waiting time): an explained wait feels
     // shorter, so the timer says how long this console usually takes.
     const usual = S.connectTimes && S.connectTimes[kc.name];
-    const tick = () => { if (!S.connecting && !conn.el.classList.contains("show")) return clearInterval(conn.timer); const s = Math.floor((Date.now() - t0) / 1000); $("#conn-elapsed").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}${usual ? ` · usually about ${usual} s` : ""}`; };
+    const tick = () => { if (!S.connecting && !conn.el.classList.contains("show")) return clearInterval(conn.timer); if (document.body.classList.contains("reconnecting")) return; const s = Math.floor((Date.now() - t0) / 1000); $("#conn-elapsed").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; $("#conn-usual").textContent = usual ? `usually about ${usual} s` : ""; };
+    $("#conn-clock-cap").textContent = "elapsed";
+    conn.el.classList.remove("rc");
+    $("#conn-tiles").innerHTML = connTiles(kc);
     tick(); conn.timer = setInterval(tick, 1000);
     $("#conn-detail").textContent = ""; $("#conn-detail").className = "conn-detail";
     $("#conn-actions").innerHTML = `<span class="btn" data-focus id="conn-cancel">Cancel</span>`;
@@ -1333,10 +1529,30 @@
     openModal(conn.el, { prompts: [["circle", "Cancel"]], onBack: cancelConnect });
     api.connect(index).then((r) => { if (!r.ok) failConnect(r.error); });
   }
+  // v2.2: the steps as capsules (done: a tick; now: filling), the current
+  // step in words above them, and the clock ring filling as they finish.
+  const STEP_ICON = ["\u2699", "\u2630", "\u2248", "\u23FB", "\u21C4", "\u25B6"];
   function renderSteps(steps, current) {
     conn.steps = steps; conn.step = current;
-    $("#conn-steps").innerHTML = steps.map((s, i) => `<li class="${i < current ? "done" : i === current ? "now" : ""}"><span class="n">${i < current ? "✓" : i + 1}</span>${s}</li>`).join("");
-    $("#conn-bar").style.transform = `scaleX(${Math.min(1, (current + (current < steps.length - 1 ? 0.5 : 1)) / steps.length)})`;
+    const short = (t) => t.replace(/^Starting the streaming engine$/i, "Engine").replace(/^(Starting the |Loading your |Checking your |Waking your |Connecting to |Connecting )/i, "").replace(/^\w/, (c) => c.toUpperCase());
+    $("#conn-steps").innerHTML = steps.map((t, i) => `<li class="${i < current ? "done" : i === current ? "now" : ""}"><span class="cap" aria-hidden="true">${i < current ? "\u2713" : STEP_ICON[i] || i + 1}</span><span class="cap-l">${esc(short(t))}</span></li>`).join("");
+    $("#conn-now").innerHTML = steps[current] ? `<b>${esc(steps[current])}</b><span>Step ${current + 1} of ${steps.length}</span>` : "";
+    const frac = Math.min(1, (current + (current < steps.length - 1 ? 0.5 : 1)) / steps.length);
+    $("#conn-bar").style.transform = `scaleX(${frac})`;
+    $("#conn-ring").innerHTML = dotRing(420, frac, "g-accent", "", 48);
+  }
+  // What's already known while it connects: network, picture, controller,
+  // and how the last stream went (peak-end: start from a good memory).
+  function connTiles(c) {
+    const s = S.cfg.stream, L = (S.recent || [])[0] || S.lastSession;
+    const ping = S.ping;
+    const tile = (label, value, sub) => `<div class="c-tile"><div class="db-label">${label}</div><div class="c-val">${value}</div><div class="db-sub">${sub}</div></div>`;
+    return [
+      ping != null ? tile("Network", `${ping}<small>ms</small>`, `<b class="${ping > 20 ? "warn" : "good"}">\u25CF ${ping > 20 ? "OK" : "Good"}</b> \u00B7 to your PS5`) : tile("Network", !c.host || c.route === "psn" ? "Through PSN" : "Home", "found when connecting"),
+      tile("Picture", `${s.resolution}p \u00B7 ${s.fps}`, `${s.bitrate_auto !== false ? "up to " : ""}${s.bitrate_mbps} Mbps \u00B7 ${codecLabel(s.codec)}`),
+      S.pad && S.pad.connected ? tile("Controller", esc(FAMILY_LABEL[S.pad.family] || "Controller"), S.pad.pct != null ? `<span class="c-bat"><i style="width:${S.pad.pct}%"></i></span>battery ${S.pad.pct}%` : "ready") : tile("Controller", "None", "mouse and keyboard work too"),
+      L && L.played_s ? `<div class="c-tile c-last">${gradeRing(L.grade, 48)}<div><div class="db-label"><b class="${gradeCls(L.grade)}">${esc(L.grade || "")}</b> last time</div><div class="c-val sm">${fmtDur(L.played_s)}</div><div class="db-sub">${esc(whenText(L, false))}${L.connect_s != null ? ` \u00B7 connected in ${Math.round(L.connect_s)} s` : ""}</div></div></div>` : "",
+    ].join("");
   }
   function cancelConnect() { api.disconnect("cancelled while connecting"); S.connecting = false; clearInterval(conn.timer); closeModal(conn.el); }
   function failConnect(text, ending) {
@@ -1346,6 +1562,8 @@
     const d = $("#conn-detail");
     d.className = "conn-detail bad";
     $("#conn-tip").innerHTML = ""; // the Control Center hint means nothing on a failure
+    $("#conn-tiles").innerHTML = ""; $("#conn-now").innerHTML = "";
+    $("#conn-ring").innerHTML = dotRing(420, 1, "g-poor", "", 48); $("#conn-clock-cap").textContent = "stopped after"; $("#conn-usual").textContent = "";
     d.innerHTML = ending ? `${esc(ending.detail || text)}${ending.tip ? `<div class="conn-tip">${esc(ending.tip)}</div>` : ""}` : esc(text);
     const lan = S.pairOnLan; S.pairOnLan = null;
     $("#conn-actions").innerHTML = lan
@@ -1373,18 +1591,31 @@
     const c = S.cfg && S.cfg.consoles[S.focusIndex];
     const first = !document.body.classList.contains("reconnecting");
     document.body.classList.add("reconnecting");
-    $("#conn-kicker").textContent = S.route === "away" ? "Reconnecting · through PSN" : "Reconnecting";
-    $("#conn-title").textContent = `Reconnecting to ${c ? c.name : "your PS5"}`;
-    const wait = e.state === "recovering" && e.retry_in ? ` · retrying in ${Math.ceil(e.retry_in)} s` : e.state === "starting" ? " · connecting…" : "";
-    $("#conn-detail").className = "conn-detail";
-    // The "connecting" update carries no reason: keep saying why it dropped.
-    if (first) conn.dropReason = "";
+    conn.el.classList.add("rc");
+    $("#conn-kicker").textContent = S.route === "away" ? "Reconnecting \u00B7 through PSN" : "Reconnecting";
+    // v2.2: what matters first: the game is held; then why it dropped.
+    $("#conn-title").textContent = "Holding your game";
+    if (first) { conn.dropReason = ""; conn.wait0 = 0; conn.recent = null; conn.played = 0; }
     if (e.reason) conn.dropReason = e.reason;
-    $("#conn-detail").textContent = (conn.dropReason || "The stream dropped") + wait;
-    $("#conn-steps").innerHTML = `<li class="done"><span class="n">✓</span>Stream was running</li>
-      <li class="${e.state === "recovering" ? "now" : "done"}"><span class="n">${e.state === "recovering" ? "2" : "✓"}</span>${e.manual ? "Closing the old session" : "Waiting to reconnect"}</li>
-      <li class="${e.state === "starting" ? "now" : ""}"><span class="n">3</span>Connecting again${e.recoveries ? ` (attempt ${e.recoveries})` : ""}</li>`;
+    if (e.recent_mbps && e.recent_mbps.length) conn.recent = e.recent_mbps;
+    if (e.played_s) conn.played = e.played_s;
+    $("#conn-now").innerHTML = `<span>${esc(conn.dropReason || "The stream dropped")}. Your game keeps running on ${esc(c ? c.name : "your PS5")}.</span>`;
+    $("#conn-detail").className = "conn-detail";
+    $("#conn-detail").textContent = "";
+    const st = e.state === "recovering" ? 1 : 2;
+    $("#conn-steps").innerHTML = ["Stream was running", e.manual ? "Closing the old session" : "Waiting", `Connecting again${e.recoveries ? ` (attempt ${e.recoveries})` : ""}`]
+      .map((t, i) => `<li class="${i < st ? "done" : i === st ? "now" : ""}"><span class="cap" aria-hidden="true">${i < st ? "\u2713" : i + 1}</span><span class="cap-l">${esc(t)}</span></li>`).join("");
+    // The clock: a countdown to the next try (skippable: Retry Now, WCAG 2.2.1).
+    const wait = e.state === "recovering" && e.retry_in ? Math.ceil(e.retry_in) : 0;
+    if (wait > conn.wait0) conn.wait0 = wait;
+    $("#conn-clock-cap").textContent = wait ? "retrying in" : "connecting";
+    $("#conn-elapsed").textContent = wait ? `${wait} s` : "\u2026";
+    $("#conn-usual").textContent = e.recoveries ? `attempt ${e.recoveries}` : "";
+    $("#conn-ring").innerHTML = dotRing(420, wait && conn.wait0 ? wait / conn.wait0 : 1, wait ? "g-fair" : "g-accent", "", 48);
     $("#conn-bar").style.transform = `scaleX(${e.state === "starting" ? 0.66 : 0.33})`;
+    // The minute before the drop (Mbps, every 5 s), when the app has it.
+    const r = conn.recent;
+    $("#conn-tiles").innerHTML = r && r.length > 1 ? `<div class="c-tile c-wide"><div class="db-label">The minute before the drop \u00B7 Mbps${conn.played ? `<span>${fmtDur(conn.played)} played</span>` : ""}</div>${sessionChart({ timeline: { mbps: r, aim: [], fps: [], lost: [], drops: [] } }, 90, true)}<div class="axis"><span>1 min ago</span><span>the drop</span></div></div>` : "";
     // (Also when the first connection was still on screen: swap its Cancel
     // for the reconnect choices.)
     if (first || !conn.el.classList.contains("show")) {
@@ -1395,6 +1626,7 @@
       // A reconnect PSRelay or you started (v1.69) has no wait to skip.
       $("#conn-actions").innerHTML = e.manual ? `<span class="btn primary" data-focus id="rc-end">End Stream</span>`
         : `<span class="btn primary" data-focus id="rc-now">Retry Now</span><span class="btn" data-focus id="rc-end">End Stream</span>`;
+      $("#conn-tip").innerHTML = "Circle won't end the stream here, so a stray press can't lose your game.";
       if ($("#rc-now")) $("#rc-now").addEventListener("confirm", () => api.retry_now());
       $("#rc-end").addEventListener("confirm", () => { api.disconnect("reconnecting screen: End"); endReconnecting(); });
       // Circle doesn't end the stream here: a Back press mid-reconnect is too
@@ -1423,12 +1655,9 @@
       const w = (cls === "warn" || cls === "bad") && WORDS[label] ? `<b class="db-word">${mark(cls)}${WORDS[label][cls === "warn" ? 0 : 1]}</b>` : "";
       return `<div class="db-tile ${cls}"><div class="db-label">${label}</div><div class="db-value">${value ?? "—"}</div>${sub || w ? `<div class="db-sub">${w}${w && sub ? " · " : ""}${sub || ""}</div>` : ""}</div>`;
     };
-    const fpsCls = sm.fps_avg == null ? "" : sm.fps_avg >= sm.fps_target * 0.95 ? "good" : sm.fps_avg >= sm.fps_target * 0.8 ? "warn" : "bad";
     const loss = sm.loss_avg_pct ?? sm.loss_max_pct;
     const lossCls = loss == null ? "" : loss <= 0.5 ? "good" : loss <= 2 ? "warn" : "bad";
     const upm = sm.unrepaired_per_min;
-    const upmCls = upm == null ? "" : upm <= 0.2 ? "good" : upm <= 1 ? "warn" : "bad";
-    const lostSub = sm.net_lost != null ? `${sm.net_lost} network · ${sm.local_dropped} on this PC` : "recovered by the engine";
     const st = sm.settings || {};
     // v1.88 (UX laws: peak-end, visual hierarchy, Miller, progressive
     // disclosure): the verdict in words first, four numbers, the other four
@@ -1444,29 +1673,29 @@
     const story = [problem ? "" : e.title + ".",
       nrc ? `PSRelay reconnected ${nrc === 1 ? "once" : `${nrc} times`} by itself.` : "",
       sm.connect_s != null ? `Connected in ${Math.round(sm.connect_s)} s.` : ""].filter(Boolean).join(" ");
-    const pct = { Excellent: 0.95, Good: 0.8, Fair: 0.55, Poor: 0.3 }[grade] || 0;
+    // v2.2 (the user's redesign): a full page. The verdict in a dot ring,
+    // the stream minute by minute, four tiles; the rest behind Square.
+    sm.settings = sm.settings || st;
     m.innerHTML = `
       <div class="db-head">
-        ${grade ? `<div class="db-ring g-${grade.toLowerCase()}" style="--p:${pct}"><div><span>${grade}</span><small>stream</small></div></div>` : ""}
+        ${grade ? dotRing(176, GRADE_PCT[grade] || 0, gradeCls(grade), `<span class="db-word">${grade}</span><small>stream</small>`) : ""}
         <div class="db-title"><div class="db-kicker">${esc(sm.console)} · ${sm.route === "away" ? "through PSN" : "home network"}${sm.engine && sm.engine !== "psrelay" ? " · chiaki-ng" : ""}</div>
           <h2>${headline}</h2><div class="db-meta">${esc(story)}</div></div>
       </div>
       ${problem ? `<div class="db-end k-${e.kind}"><div class="db-end-ico">${ENDING_ICON[e.kind] || "!"}</div>
         <div><div class="db-end-title">${esc(e.title)}</div>${e.detail ? `<div class="db-end-detail">${esc(e.detail)}</div>` : ""}${e.tip ? `<div class="db-end-tip">${esc(e.tip)}</div>` : ""}</div></div>` : ""}
-      <div class="db-grid">
-        ${tile("Frame rate", sm.fps_avg != null ? `${sm.fps_avg} fps` : null, sm.fps_avg != null ? `target ${sm.fps_target} · lowest ${sm.fps_min}` : "not measured", fpsCls)}
+      ${sm.played_s ? timelineBox(sm) : ""}
+      ${statTiles(sm)}
+      <div class="db-more" id="db-more" hidden>
+        <div class="db-grid">
         ${tile("Picture", sm.resolution ? sm.resolution.replace("x", " × ") : `${st.resolution || "?"}p`, `${codecLabel(st.codec || "")}${sm.decode ? ` · ${sm.decode === "hw" ? "hardware" : "software"} decode` : ""}${sm.upscaled_to ? ` · upscaled to ${sm.upscaled_to === 2160 ? "4K" : "2K"}` : ""}${st.upscale_to && st.upscale_to !== "screen" && sm.upscaled_to != null && String(sm.upscaled_to) !== st.upscale_to ? ` (stepped down from ${st.upscale_to === "2160" ? "4K" : "2K"})` : ""}`)}
-        ${tile("Round trip", sm.rtt_ms != null ? `${sm.rtt_ms} ms` : null, "to your PS5 and back")}
-        ${upm != null ? tile("Freezes", `${upm} / min`, "short pauses while the picture was repaired", upmCls) : tile("Frames lost", sm.frames_lost, lostSub)}
-      </div>
-      <div class="db-grid db-more" id="db-more" hidden>
-        ${tile("Bitrate", sm.mbps_avg != null ? `${sm.mbps_avg} Mbps` : null, `set to ${st.bitrate_mbps || "?"} Mbps${sm.ps_target_mbps ? ` · PS5 aimed for ${sm.ps_target_mbps}${sm.ps_target_min_mbps != null && sm.ps_target_min_mbps < sm.ps_target_mbps * 0.6 ? ` (as low as ${sm.ps_target_min_mbps})` : ""}` : ""}`)}
         ${tile("Packet loss", loss != null ? `${loss}%` : null, sm.loss_avg_pct != null ? "average" : "highest", lossCls)}
         ${tile("Reconnects", sm.reconnects ?? 0, sm.reconnects ? "automatic" : "none needed", sm.reconnects ? "warn" : "good")}
         ${sm.pc_ms != null ? tile("PC latency", `${sm.pc_ms} ms`, sm.decode === "sw" && sm.decode_ms != null ? `decode ${sm.decode_ms} ms · after the network` : "from the network to your screen") : tile("Connect time", sm.connect_s != null ? `${sm.connect_s} s` : null, "until the first frame")}
+        </div>
       </div>
       <div class="actions db-more-actions" id="db-more-actions" hidden><span class="btn small" data-focus id="db-report">Save Report</span></div>
-      <div class="db-hint" id="db-hint">${GLYPH.square}<span>All numbers (bitrate, packet loss, reconnects, ${sm.pc_ms != null ? "PC latency" : "connect time"}) and Save Report</span></div>
+      <div class="db-hint" id="db-hint">${GLYPH.square}<span>All numbers (picture, packet loss, reconnects, ${sm.pc_ms != null ? "PC latency" : "connect time"}) and Save Report</span></div>
       ${(sm.tips || []).length ? `<ul class="db-tips">${sm.tips.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>` : ""}
       <div class="actions"><span class="btn primary" data-focus id="db-again">Play Again</span><span class="btn" data-focus id="db-done">Done</span>${sm.fix ? `<span class="btn" data-focus id="db-fix">${esc(sm.fix.label)}</span>` : ""}</div>`;
     $("#db-done", m).addEventListener("confirm", () => closeModal(m));
@@ -1552,7 +1781,9 @@
         if (e.state === "stopped") { S.connecting = false; setStreaming(false); if (conn.el.classList.contains("show")) closeModal(conn.el); }
         updateHero($(`#card-${S.focusIndex}`) || $("#card-add"));
         break;
-      case "debrief": endReconnecting(); showDebrief(e.summary); S.lastSession = e.summary; lastStreamLine();
+      case "debrief": endReconnecting(); showDebrief(e.summary); S.lastSession = e.summary;
+        if (e.summary && e.summary.played_s) S.recent = [e.summary, ...(S.recent || [])];
+        lastStreamLine();
         if (e.summary && e.summary.connect_s > 0) { S.connectTimes = S.connectTimes || {}; const was = S.connectTimes[e.summary.console]; S.connectTimes[e.summary.console] = Math.max(1, Math.round(was ? (was * 2 + e.summary.connect_s) / 3 : e.summary.connect_s)); }
         break;
       case "stream_mode":
@@ -1614,6 +1845,7 @@
       const c = S.cfg && S.cfg.consoles[S.focusIndex];
       const f = c && S.found[c.host];
       const dot = $("#net-badge .dot");
+      S.ping = t.ping_ms;
       if (t.ping_ms != null) {
         dot.className = `dot ${t.loss_pct > 2 || t.ping_ms > 20 ? "warn" : "good"}`;
         $("#net-text").textContent = `${t.ping_ms} ms`;
@@ -1666,6 +1898,7 @@
     api = a;
     const st = await api.get_state();
     S.lastSession = st.last_session || null;
+    S.recent = st.recent_sessions || [];
     S.connectTimes = st.connect_times || {};
     S.platform = st.platform || "windows"; document.body.classList.toggle("androidtv", S.platform === "androidtv");
     if (S.platform === "androidtv") tvWording();

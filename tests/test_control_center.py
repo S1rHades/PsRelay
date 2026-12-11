@@ -83,7 +83,8 @@ def test_anything_else_cancels_end_stream(harness):
 
 def test_down_from_a_card_never_lands_on_end_stream(harness):
     # Cards: 0 Volume, 1 FSR, 2 Bitrate, 3 Picture. Buttons: 4 Resume, 5 Reconnect, 7 Wi-Fi, 9 Full screen.
-    downs = {"": "7", "right ": "9", "right right ": "5", "right right right ": "5"}
+    # v2.2: Volume -> Reconnect, Sharpness -> Wi-Fi mode; Bitrate and Picture -> Reconnect (it applies them).
+    downs = {"": "5", "right ": "7", "right right ": "5", "right right right ": "5"}
     for path, want in downs.items():
         s = keys(harness, "up " + path + "down")
         assert s[-1]["focus"] == want, (path, s[-1])
@@ -105,7 +106,7 @@ def texts(items):
 
 def test_captions_say_what_to_do(harness):
     t = texts(layout(harness, 1920, 1200, focus=2, pending=1))
-    assert t.count("Reconnect to apply") == 1 and "Picture \u00b7 next reconnect" in t
+    assert t.count("Reconnect to apply") == 1 and "Next reconnect" in t   # Bitrate waits, Picture says when it applies
     assert "Apply now" in t and "Reconnect" not in t                     # v1.88: the button says it too
     assert "Apply now" not in texts(layout(harness, 1920, 1200, focus=2))
     t = texts(layout(harness, 1920, 1200, focus=11, end_armed=1))
@@ -126,7 +127,7 @@ def test_bigger_text_doesnt_collide(harness):
     """Round-button labels at their widest (focused, bold) stay clear of their
     neighbours, estimating 0.56 em per character."""
     items = layout(harness, 1920, 1200, focus=8)
-    labels = [d for d in items if d.get("kind") == 2 and abs(d["y"] - 1036) < 4]
+    labels = [d for d in items if d.get("kind") == 2 and abs(d["y"] - 1044) < 4]
     assert len(labels) == 8
     spans = sorted((d["x"] - len(d["text"]) * d["size"] * 0.28, d["x"] + len(d["text"]) * d["size"] * 0.28) for d in labels)
     for a, b in zip(spans, spans[1:]):
@@ -140,10 +141,10 @@ def test_mic_button_sits_before_end_stream(harness):
     assert s[5]["focus"] == "10" and s[6]["what"] == "5" and s[6]["item"] == "10"
     t = texts(layout(harness, 1920, 1200, focus=10))
     assert "Mic" in t and "Muted" in t
-    assert click(harness, 1920, 1200, 1094, 968)["what"] == "5"
-    # Up from Mic: the nearest card (FSR); down from FSR stays on Full screen.
+    assert click(harness, 1920, 1200, 1119, 984)["what"] == "5"
+    # Up from Mic: the nearest settings tile (Bitrate); down from Bitrate goes to Reconnect.
     s = keys(harness, "right right right right right right up down")
-    assert s[-2]["focus"] == "1" and s[-1]["focus"] == "9"
+    assert s[-2]["focus"] == "2" and s[-1]["focus"] == "5"
 
 
 def test_values_stay_in_range(harness):
@@ -161,15 +162,16 @@ def click(h, w, ht, x, y):
 
 
 def test_mouse_click_outside_closes_inside_acts(harness):
-    assert click(harness, 1920, 1200, 960, 400)["what"] == "2"      # the dimmed game area
+    assert click(harness, 1920, 1200, 960, 250)["what"] == "2"      # the dimmed game area
     assert click(harness, 1920, 1200, 960, 120)["what"] == "0"      # the header is part of the menu
-    plus = click(harness, 1920, 1200, 1298, 832)                    # Bitrate's +
-    assert plus["what"] == "5" and plus["bitrate"] == "35"
-    vol = click(harness, 1920, 1200, 594 + 222 * 0.8, 829)          # 80% along the volume bar
+    assert click(harness, 1920, 1200, 960, 500)["what"] == "0"      # v2.2: so are the live tiles
+    step = click(harness, 1920, 1200, 988 + 364 * 4.5 / 8, 780)     # Bitrate's 5th step: 35 Mbps
+    assert step["what"] == "5" and step["bitrate"] == "35"
+    vol = click(harness, 1920, 1200, 148 + 344 * 0.8, 800)          # 80% along the volume bar
     assert vol["volume"] == "80"
-    end = click(harness, 1920, 1200, 1279, 968)                     # End stream: asks first
+    end = click(harness, 1920, 1200, 1292, 984)                     # End stream: asks first
     assert end["what"] == "1" and end["end_armed"] == "1"
-    assert subprocess.run([harness, "click", "1920", "1200", "1279", "968", "twice"], capture_output=True,
+    assert subprocess.run([harness, "click", "1920", "1200", "1292", "984", "twice"], capture_output=True,
                           text=True, check=True).stdout.startswith("what=4")
 
 
@@ -184,3 +186,23 @@ def test_preview_renders(harness, tmp_path):
     out = tmp_path / "cc.png"
     m.render(harness, 1366, 768, out, focus=1)
     assert out.stat().st_size > 10000
+
+
+def test_live_tiles_show_the_last_minute(harness):
+    """v2.2: the score ring (number inside, grade word under it), one fps bar
+    a second, the latency band in words, lost frames in the last 30 s."""
+    t = texts(layout(harness, 1920, 1200, focus=4))
+    assert "of 100" in t and any(g in t for g in ("Excellent", "Good", "Fair", "Poor"))
+    assert any(x.startswith("OK \u00b7") for x in t) and "Great" in t and "Slow" in t
+    assert "frames, last 30 s" in t and "1 min ago" in t
+    # The grade word sits under the ring, not inside it (v2.1's overflow lesson).
+    items = layout(harness, 1920, 1200, focus=4)
+    word = next(d for d in items if d.get("kind") == 2 and d["text"] in ("Excellent", "Good", "Fair", "Poor"))
+    ring_dots = [d for d in items if d.get("kind") == 0 and abs(d["w"] - 10) < 0.5 and d["x"] < 450 and d["y"] < 600]
+    assert len(ring_dots) == 36 and word["y"] > max(d["y"] for d in ring_dots) - 30
+
+
+def test_live_tiles_are_not_focus_stops(harness):
+    # Up from the settings tiles stays on them: there are still 12 stops.
+    s = keys(harness, "up up up")
+    assert all(x["focus"] == "0" for x in s)

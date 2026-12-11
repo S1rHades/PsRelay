@@ -14,6 +14,10 @@ static void init(CcState *s)
 	s->stats = 1; s->wifi = true; s->recovery = 1; s->fps = 59.8; s->mbps = 10.8; s->rtt = 94; s->ps_target = 11; s->asked = 40;
 	wcscpy(s->console, L"Living Room PS5"); wcscpy(s->route, L"Streaming through PSN · 1080p 60 · HEVC");
 	wcscpy(s->pad, L"DualSense"); wcscpy(s->band, L"5 GHz"); wcscpy(s->clock, L"21:47");
+	// v2.2: a minute of history, with a short dip and one lossy second.
+	s->fps_target = 60; s->pc_ms = 32;
+	for(int i = 0; i < 60; i++)
+		cc_history_push(s, i == 41 ? 51.0 : 59.6 + (i % 3) * 0.1, 9.0 + (i % 7) * 0.6 - (i > 38 && i < 42 ? 5.0 : 0.0), i >= 47 ? 2 : 0);
 }
 
 static void json_text(const wchar_t *t)

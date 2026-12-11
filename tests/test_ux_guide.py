@@ -45,7 +45,7 @@ def test_control_center_colours_are_the_web_tokens():
 
 
 def test_control_center_toggles_say_their_state_in_words():
-    assert "cc_text(l, cx, CC_CTRL_Y + CC_CTRL_D + 48, CC_STATE" in CC
+    assert "cc_text(l, cx, CC_CTRL_Y + CC_CTRL_D + 42, CC_STATE" in CC
     assert "#define CC_CAPTION 20" in CC
     for st in ('L"Off", L"Top", L"Side"', 'L"Off", L"On", L"Strong"', 'L"Muted", L"On"'):
         assert st in CC

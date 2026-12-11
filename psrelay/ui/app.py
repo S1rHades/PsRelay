@@ -55,6 +55,7 @@ class Api:
             # Once: the settings file couldn't be read in full (a copy was kept).
             "notice": self._take_load_problem(),
             "last_session": self._last_session(),
+            "recent_sessions": self._recent_sessions(),
             "connect_times": self._connect_times(),
         }
 
@@ -82,6 +83,29 @@ class Api:
         except Exception:
             pass
         return None
+
+    # v2.2: what the home screen's Recent streams row, the stream details and
+    # the history page show (newest first; every stream the history keeps).
+    SESSION_KEYS = ("console", "grade", "played_s", "route", "started", "connect_s", "fps_avg", "fps_min", "fps_target",
+                    "mbps_avg", "ps_target_mbps", "rtt_ms", "loss_avg_pct", "loss_max_pct", "unrepaired_per_min",
+                    "frames_lost", "reconnects", "pc_ms", "decode", "decode_ms", "resolution", "timeline")
+
+    @classmethod
+    def _recent_sessions(cls):
+        from ..core import report
+
+        try:
+            out = []
+            for sm in reversed(report.recent(report.KEEP_SESSIONS)):
+                if not sm.get("played_s"):
+                    continue
+                d = {k: sm.get(k) for k in cls.SESSION_KEYS}
+                st = sm.get("settings") or {}
+                d["settings"] = {k: st.get(k) for k in ("codec", "bitrate_mbps", "resolution", "fps")}
+                out.append(d)
+            return out
+        except Exception:
+            return []
 
     def _take_load_problem(self) -> str:
         cfg = self._shell.cfg

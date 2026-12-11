@@ -910,6 +910,16 @@ class StreamSession:
             self._stop_wifi()
             self._auto_after_stream()
         evt = {"type": "watchdog", **st.as_dict()}
+        if st.state == State.RECOVERING:
+            # v2.2: the reconnecting screen's "last minute before the drop"
+            # (Mbps of the last 12 five-second samples, oldest first) and how
+            # long the stream had been playing.
+            try:
+                evt["recent_mbps"] = [round(x.get("mbps") or 0.0, 1) for x in self.report.stats[-12:]]
+                ff = self.report.first_frame
+                evt["played_s"] = round(time.time() - ff) if ff else 0
+            except Exception:
+                pass
         if st.state in (State.STOPPED, State.FAILED):
             evt["ending"] = self.report.ending().as_dict()
         self.on_event(evt)
