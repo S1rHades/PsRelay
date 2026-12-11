@@ -53,8 +53,11 @@ def check_control_center(path):
 
     header = area(180, 560, 90, 125)    # console name
     cards = area(120, 1800, 636, 886)   # card text and slider fills
-    middle = area(120, 1800, 300, 560)  # empty: the game shows through here
-    print(f"control center {w}x{h}: header {header:.3f} cards {cards:.3f} middle {middle:.3f}")
+    # v2.2: the live tiles sit at 380-630; the band between the header and
+    # them is left empty, so the game shows through there.
+    live = area(120, 1800, 380, 630)    # the "Right now" tiles' words and numbers
+    middle = area(120, 1800, 160, 320)  # empty: the game shows through here
+    print(f"control center {w}x{h}: header {header:.3f} cards {cards:.3f} live {live:.3f} middle {middle:.3f}")
     # The picture itself, small and compressed, so it can be looked at from the log.
     import base64, zlib
     sw, sh = w // 2, h // 2
@@ -70,7 +73,8 @@ def check_control_center(path):
     print("CC_PICTURE_END")
     assert header > 0.01, "the header text wasn't drawn (fonts?)"
     assert cards > 0.02, "the cards weren't drawn"
-    assert middle < 0.001, "the middle of the screen should be left clear"
+    assert live > 0.002, "the live tiles weren't drawn"
+    assert middle < 0.001, "the band under the header should be left clear"
 
 
 def main():
