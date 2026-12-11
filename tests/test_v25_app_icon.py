@@ -22,11 +22,14 @@ def test_every_finish_has_its_files():
 
 
 def test_ico_holds_the_small_sizes():
-    from PIL import Image
+    import struct
 
-    sizes = Image.open(ROOT / "assets" / "psrelay.ico").info["sizes"]
+    data = (ROOT / "assets" / "psrelay.ico").read_bytes()
+    _, kind, n = struct.unpack_from("<HHH", data)
+    assert kind == 1
+    sizes = {(data[6 + 16 * i] or 256) for i in range(n)}  # ICONDIRENTRY width, 0 = 256
     for z in (16, 24, 32, 48, 256):
-        assert (z, z) in sizes
+        assert z in sizes
 
 
 def test_blueprint_is_the_default_and_bad_values_fall_back(tmp_path):
