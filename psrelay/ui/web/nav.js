@@ -126,8 +126,11 @@
     // Up/Down stay inside a [data-nav-group] (e.g. a Settings list): going
     // past its end stops there instead of jumping to another column.
     const group = (dir === "up" || dir === "down") && cur.closest("[data-nav-group]");
+    // Up/Down leave a [data-scroll-row] (the game row): never sideways to a
+    // tile of the same row because the focused one is drawn bigger (v2.4).
+    const row = (dir === "up" || dir === "down") && cur.closest("[data-scroll-row]");
     for (const el of group ? all.filter((e) => group.contains(e)) : all) {
-      if (el === cur) continue;
+      if (el === cur || (row && row.contains(el))) continue;
       const rb = el.getBoundingClientRect();
       // Left/Right stay on the same row: the target must overlap vertically.
       if ((dir === "left" || dir === "right") && (rb.bottom <= ra.top + 4 || rb.top >= ra.bottom - 4)) continue;

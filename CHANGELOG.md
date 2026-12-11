@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.4
+
+**Recent streams are back under the game row**
+
+- **Recent streams show again.** v2.3's game row is taller than the old Connect button, so on a 1920 x 1200 screen the Recent streams tiles had slipped below the bottom edge. Now, when you go down to the game row, the screen slides up just enough to show the row, the line under it, the Recent streams heading and your last stream. The console cards slide partly off the top, the way a console's home screen moves to its next row.
+- **Down from the game row goes to Recent streams.** The focused game tile is drawn bigger, so pressing Down used to jump sideways to Console home. Down now always leaves the row.
+- **A PSN console's card says "Via PSN" when you're signed in.** The cards were drawn before PSRelay had checked your PSN sign-in, so the card said "Sign in to PSN" while the top bar said "Via PSN". The cards now repaint once the sign-in state is known, and the top bar says "Not signed in" when you aren't.
+
 ## v2.3
 
 **Your games on the home screen: pick one and PSRelay takes you there**
