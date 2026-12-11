@@ -34,11 +34,12 @@
       <div class="hero" id="hero">
         <h1 id="hero-name">&nbsp;</h1>
         <div class="meta" id="hero-meta"></div>
-        <div class="actions" id="hero-actions"></div>
-        <div class="hero-foot">
+        <div class="hero-row">
+          <div class="actions" id="hero-actions"></div>
           <div class="hero-hint" id="hero-hint"></div>
-          <div class="hero-last" id="hero-last" hidden></div>
         </div>
+        <!-- v2.2: the last three streams, then See all (the history page). -->
+        <div class="recent" id="hero-last" hidden></div>
       </div>
     </section>
 
@@ -107,15 +108,18 @@
   <div class="launch-body">
     <div class="launch-kicker" id="conn-kicker">Remote Play</div>
     <h2 id="conn-title">Connecting</h2>
-    <ol class="steps" id="conn-steps" aria-live="polite"></ol>
+    <div class="conn-now" id="conn-now" aria-live="polite"></div>
+    <ol class="steps caps" id="conn-steps"></ol>
     <div class="conn-detail" id="conn-detail"></div>
-    <div class="actions" id="conn-actions"></div>
-    <div class="launch-tip" id="conn-tip"></div>
+    <div class="conn-tiles" id="conn-tiles"></div>
+    <div class="conn-foot"><div class="actions" id="conn-actions"></div><div class="launch-tip" id="conn-tip"></div></div>
   </div>
-  <div class="launch-foot">
-    <div class="progress"><i id="conn-bar"></i></div>
-    <div class="launch-time" id="conn-elapsed"></div>
+  <!-- v2.2: one big clock (elapsed, or the reconnect countdown) in a dot ring. -->
+  <div class="conn-clock" id="conn-clock" aria-hidden="true">
+    <div class="conn-ring" id="conn-ring"></div>
+    <div class="conn-clock-in"><small id="conn-clock-cap">elapsed</small><b id="conn-elapsed">0:00</b><span id="conn-usual"></span></div>
   </div>
+  <div class="launch-foot"><div class="progress"><i id="conn-bar"></i></div></div>
 </div>
 <!-- v1.87: first launch only. Sharing stream logs, agreed once; no way past it otherwise. -->
 <div class="modal launch consent" id="modal-consent" role="dialog" aria-label="Stream logs"></div>
@@ -127,7 +131,10 @@
 <div class="modal launch phone" id="modal-phone" role="dialog" aria-label="Sign in with your phone"></div>
 <div class="modal" id="modal-autostart" role="dialog" aria-label="Connecting on start"></div>
 <div class="modal" id="modal-map" role="dialog" aria-label="Button mapping"></div>
-<div class="modal debrief" id="modal-debrief" role="dialog" aria-label="Stream summary"></div>
+<div class="modal debrief page" id="modal-debrief" role="dialog" aria-label="Stream summary"></div>
+<!-- v2.2: one stream's details (from Recent streams or the history), and every stream. -->
+<div class="modal sheet" id="modal-stream" role="dialog" aria-label="Stream details"></div>
+<div class="modal page history" id="modal-history" role="dialog" aria-label="Stream history"></div>
 <div class="modal confirm" id="modal-confirm" role="alertdialog" aria-label="Are you sure?"></div>
 
 <!-- On-screen keyboard -->

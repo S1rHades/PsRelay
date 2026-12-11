@@ -1,5 +1,37 @@
 # Changelog
 
+## v2.2
+
+**A new look for the Control Center, launching, reconnecting and your streams**
+
+- **Control Center (Windows):** three rows now.
+  - **Right now** has five read-only tiles: a score for the last minute (a number, with its grade under it), frame rate bars, bitrate with a dashed line where the PS5 aims, a latency meter (Great, Good, OK, Slow) that splits the network from this PC, and the frames lost in the last 30 s.
+  - **Adjust** has Volume plus step meters for Sharpness, Bitrate and Picture. Bitrate and Picture say "Next reconnect" or "Reconnect to apply".
+  - **The dock** keeps the same eight buttons, and each shows its state in words.
+  - The tiles are painted once a second into the same single texture as before, so the stream gets no new GPU work. The tiles aren't focus stops, so the D-pad goes from the dock straight to the controls.
+- **Launching:** the six steps are capsules in a row, with the current one filling. A large clock shows the elapsed time next to how long this console usually takes. Tiles show your network, picture settings, controller battery and how your last stream went.
+- **Reconnecting:** the screen is now called "Holding your game". It says your game keeps running on the PS5, shows three steps, and shows a countdown ring before the next try. A chart shows the bitrate in the minute before the drop, and a line explains that Circle won't end the stream here.
+- **Stream summary:** a full page. It has a minute-by-minute bitrate chart with the PS5's aim, rough patches and reconnect markers, a coloured strip with one cell per minute, and four tiles: frame rate, round trip, freezes and bitrate. Square shows the rest and Save Report.
+- **Home: Recent streams.** Under Connect, three tiles show your last streams: grade, when, how long, a small bitrate chart and the key numbers. Going down slides the home screen up, the way a console's home moves to its second row.
+  - Cross on a tile opens its details, with the same chart and tiles. Left and right move between streams.
+  - "See all N streams" opens **Stream history**: the last 30 days (time played, grades, round trip stream by stream, reconnects per hour), then every stream by day. L1 and R1 filter between All, Through PSN and Home network.
+  - PSRelay now keeps up to 200 streams (it was 50).
+- **Android TV stream menu:** three read-only tiles above Resume, Reconnect and End stream: bitrate over the last minute with the PS5's aim, round trip as a word and a four-band meter, and picture repairs in the last minute. They use the numbers the TV already reads every 5 s.
+
+Checked against `docs/ux-laws.md`:
+- Common region and proximity: each number sits in its own tile, with its label.
+- Similarity: the same rings, tiles and band words on the PC, in the Control Center and on the TV.
+- Hick's law: the home screen shows three recent streams, and the rest are one press away.
+- Doherty threshold and labor illusion: the launch steps and the clock show progress every second.
+- Peak-end rule: the summary leads with one verdict.
+- Colour is never the only signal: every coloured value also has a word.
+- 10-foot checks: no new text smaller than the body size.
+- Reduce motion: it turns off the new transitions.
+
+Knowingly left out: the optional stream overlay tiles, and a blurred last frame behind the reconnect screen. Neither was needed to ship this.
+
+**Checked in a browser with the built-in mock and in the Control Center preview, not on the laptop or TV yet.**
+
 ## v2.1
 
 **Nothing spills out of its shape any more**

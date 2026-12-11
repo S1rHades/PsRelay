@@ -216,6 +216,7 @@ class StreamActivity : AppCompatActivity()
 	// PSRelay v1.71: the auto refresh. Every 5 s while the stream plays (a few
 	// numbers read from libchiaki, nothing else), as Windows reads STATS.
 	private var recovery: TargetRecovery? = null
+	private val liveHistory = StreamHistory()
 	private var refreshWaitLogged = false
 	private var refreshCheck: java.util.concurrent.FutureTask<Double?>? = null // v1.86: the internet check before a refresh
 	private val recoveryTick: Runnable = object: Runnable {
@@ -223,6 +224,7 @@ class StreamActivity : AppCompatActivity()
 		{
 			val r = recovery ?: return
 			val b = viewModel.session.bitrate()
+			liveHistory.push(b[0], b[1], b[2], b[3]) // v2.2: the stream menu's tiles
 			// v1.86, as on Windows: the refresh only on a clean internet line (7 Dec
 			// 21:24 a refresh on a line losing packets cost 36 s without a picture).
 			refreshCheck?.let { c ->
@@ -266,6 +268,7 @@ class StreamActivity : AppCompatActivity()
 	{
 		val asked = viewModel.session.connectInfo.videoProfile.bitrate
 		recovery = TargetRecovery(asked) // a fresh session starts at the asked rate again
+		liveHistory.clear()
 		uiVisibilityHandler.removeCallbacks(recoveryTick)
 		uiVisibilityHandler.postDelayed(recoveryTick, RECOVERY_TICK_MS)
 	}
@@ -566,8 +569,9 @@ class StreamActivity : AppCompatActivity()
 			return
 		val menu = StreamMenu(this, menuPrompts)
 		val dialog = MaterialAlertDialogBuilder(this)
-			.setTitle(viewModel.input.lastControllerName?.let { getString(R.string.psrelay_stream_menu_title_controller, it) }
-				?: getString(R.string.psrelay_stream_menu_title))
+			// v2.2: the title, then the last minute in three read-only tiles.
+			.setCustomTitle(StreamMenuStats.header(this, viewModel.input.lastControllerName?.let { getString(R.string.psrelay_stream_menu_title_controller, it) }
+				?: getString(R.string.psrelay_stream_menu_title), liveHistory))
 			.setAdapter(menu.adapter, null)
 			.setOnDismissListener { streamMenu = null }
 			.create()
@@ -583,6 +587,8 @@ class StreamActivity : AppCompatActivity()
 		}
 		// v1.88: the Windows Control Center's look (dark glass, white focus outline).
 		dialog.window?.setBackgroundDrawableResource(R.drawable.psr_menu_panel)
+		// v2.2: wide enough for the three tiles side by side.
+		dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.6).toInt(), WindowManager.LayoutParams.WRAP_CONTENT)
 		dialog.listView.selector = androidx.core.content.ContextCompat.getDrawable(this, R.drawable.psr_menu_item_bg)
 		dialog.listView.divider = null
 		dialog.listView.setPadding(16, 8, 16, 16)

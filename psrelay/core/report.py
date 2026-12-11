@@ -20,7 +20,7 @@ from pathlib import Path
 from .config import app_dir
 
 SESSIONS_FILE = "sessions.jsonl"
-KEEP_SESSIONS = 50
+KEEP_SESSIONS = 200  # v2.2: the history page (was 50)
 
 
 @dataclass
@@ -425,6 +425,8 @@ class StreamReport:
     stopped_by: str = ""  # v1.93: what in PSRelay ended the stream (Disconnect, Control Center, quit ...)
     network: dict = field(default_factory=dict)  # v1.93: {"kind": "wired"|"wifi"|"other", "link_mbps": ...}
     uplink_stalls: int = 0  # v1.93: times nothing sent from here was acknowledged for 2+ s
+    stat_times: list[float] = field(default_factory=list)  # v2.2: when each STATS sample came (for the timeline)
+    drops: list[list] = field(default_factory=list)  # v2.2: [start, end or None] of each reconnect
 
     # ---- feeding -----------------------------------------------------------
     # Counters the engine keeps from the start of its run. A reconnect starts
@@ -472,7 +474,9 @@ class StreamReport:
                     self._last[k] = st[k]
                     st[k] += self._base.get(k, 0)
             self.stats.append(st)
+            self.stat_times.append(time.time())
             del self.stats[:-8640]  # 12 hours of 5 s samples (an hour cut long streams short)
+            del self.stat_times[:-8640]
         elif line.startswith("FIRST_FRAME") and self.first_frame is None:
             self.first_frame = time.time()
         elif line.startswith("QUIT "):
@@ -512,12 +516,63 @@ class StreamReport:
             del self.kbps[:-3600]
         if state == "recovering":
             self.faults.append(reason)
+            if not self.drops or self.drops[-1][1] is not None:
+                self.drops.append([time.time(), None])
+                del self.drops[:-100]
+        if state == "streaming" and self.drops and self.drops[-1][1] is None:
+            self.drops[-1][1] = time.time()
         self.recoveries = max(self.recoveries, recoveries)
         if state in ("stopped", "failed"):
             self.final_state, self.final_reason = state, reason
             self.ended = self.ended or time.time()
 
     # ---- results -----------------------------------------------------------
+    def timeline(self, cap: int = 720) -> dict | None:
+        """v2.2: one value a minute from the first picture: Mbps received, the
+        PS5's aim (Mbps), fps, round trip (ms) and frames lost in that minute,
+        plus each reconnect (seconds in, and how long it took). None before a
+        picture. Long streams merge minutes so it stays at most `cap` long."""
+        if not self.first_frame or not self.stats or len(self.stat_times) != len(self.stats):
+            return None
+        t0 = self.first_frame
+        end = self.ended or time.time()
+        n = max(1, int((end - t0) // 60) + 1)
+        step = max(1, -(-n // cap))  # minutes per point
+        n = -(-n // step)
+        acc = [{"mbps": [], "aim": [], "fps": [], "rtt": [], "lost": None, "lost0": None} for _ in range(n)]
+        for st, t in zip(self.stats, self.stat_times):
+            i = int((t - t0) // (60 * step))
+            if i < 0 or i >= n:
+                continue
+            a = acc[i]
+            if st.get("mbps") is not None:
+                a["mbps"].append(st["mbps"])
+            if st.get("ps_target", 0) > 0:
+                a["aim"].append(st["ps_target"] / 1000.0)
+            if st.get("fps", 0) > 0:
+                a["fps"].append(st["fps"])
+            if st.get("rtt_ms"):
+                a["rtt"].append(st["rtt_ms"])
+            if "lost" in st:
+                a["lost0"] = st["lost"] if a["lost0"] is None else a["lost0"]
+                a["lost"] = st["lost"]
+
+        def avg(v: list) -> float | None:
+            return round(sum(v) / len(v), 1) if v else None
+
+        out = {"step_min": step, "mbps": [], "aim": [], "fps": [], "rtt": [], "lost": []}
+        prev = 0
+        for a in acc:
+            for k in ("mbps", "aim", "fps", "rtt"):
+                out[k].append(avg(a[k]))
+            if a["lost"] is None:
+                out["lost"].append(None)
+            else:
+                out["lost"].append(max(0, int(a["lost"] - min(prev, a["lost0"]))))
+                prev = a["lost"]
+        out["drops"] = [{"at_s": round(d[0] - t0), "len_s": round((d[1] or end) - d[0])} for d in self.drops if d[0] >= t0]
+        return out
+
     @property
     def played(self) -> bool:
         return self.first_frame is not None
@@ -645,6 +700,8 @@ class StreamReport:
             "final": {"state": self.final_state, "reason": self.final_reason},
             "played": self.played,
             "ending": self.ending().as_dict(),
+            # v2.2: the stream minute by minute (summary chart, home tiles).
+            "timeline": self.timeline(),
         }
         s["grade"], s["tips"] = grade(s)
         s["fix"] = suggested_fix(s)

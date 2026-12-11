@@ -2,6 +2,31 @@
 // (UI development, screenshots, tests) it falls back to an in-page mock so the
 // whole interface can be driven without Windows, chiaki-ng or a console.
 (function () {
+
+  // v2.2: sample played sessions for the Recent streams row and history page.
+  window.__mockSessions = () => mockSessions();
+  function mockSessions() {
+    const now = Date.now() / 1000, out = [];
+    const mk = (agoH, min, route, grade, dip, drops) => {
+      const mb = [], fp = [], lo = [];
+      for (let i = 0; i < min; i++) {
+        const rough = dip && i >= dip[0] && i < dip[1];
+        mb.push(+(rough ? 9 + (i % 3) : 24 + 4 * Math.sin(i / 3)).toFixed(1));
+        fp.push(rough ? 52 : 60); lo.push(rough ? 6 : (i % 17 === 0 ? 1 : 0));
+      }
+      const t0 = new Date((now - agoH * 3600) * 1000), z = (n) => String(n).padStart(2, "0");
+      return { started: `${t0.getFullYear()}-${z(t0.getMonth() + 1)}-${z(t0.getDate())} ${z(t0.getHours())}:${z(t0.getMinutes())}:00`, played_s: min * 60, console: "Living Room PS5", route, grade,
+        fps_avg: grade === "Excellent" ? 59.8 : 57.1, fps_min: 48, rtt_ms: route === "away" ? 62 : 14, mbps_avg: 23.4,
+        ps_target_mbps: 30, unrepaired_per_min: grade === "Excellent" ? 0.1 : 0.9, frames_lost: 41, reconnects: drops.length,
+        settings: { codec: "hevc", bitrate_mbps: 30, resolution: "1080p", fps: 60 },
+        timeline: { step_min: 1, mbps: mb, aim: mb.map(() => 30), fps: fp, rtt: mb.map(() => (route === "away" ? 62 : 14)), lost: lo, drops } };
+    };
+    out.push(mk(2, 48, "away", "Good", [21, 25], [{ at_s: 1380, len_s: 9 }]));
+    out.push(mk(26, 95, "home", "Excellent", null, []));
+    out.push(mk(50, 33, "away", "Fair", [8, 16], [{ at_s: 600, len_s: 14 }, { at_s: 900, len_s: 7 }]));
+    for (let k = 0; k < 6; k++) out.push(mk(80 + k * 30, 20 + k * 9, k % 2 ? "home" : "away", ["Excellent", "Good", "Fair"][k % 3], k % 3 === 2 ? [4, 7] : null, []));
+    return out;
+  }
   window.PSR = window.PSR || { onEvent() {} };
 
   function mock() {
@@ -22,7 +47,7 @@
     const mapInfo = { connected: true, name: "DualSense Wireless Controller", vidpid: "0x054c:0x0ce6", customised: false, rows: ["Cross", "Circle", "Square", "Triangle", "L1", "R1", "L2", "R2", "L3", "R3", "Options", "Create", "Touchpad"].map((l) => ({ key: l.toLowerCase(), label: l, now: l, custom: false })) };
     let upd = { current: "1.0", from_source: false, has_token: false, status: "idle", release: null, error: "" };
     return {
-      get_state: async () => ({ version: "dev", config: cfg, connect_times: { "Living Room PS5": 6 }, chiaki_found: location.search.includes("nochiaki") ? "" : "C:\\Program Files\\chiaki-ng\\chiaki.exe", registered: location.search.includes("nochiaki") ? [] : ["PS5-123", "PS5-456"], streaming: false, platform: /[?&]tv\b/.test(location.search) ? "androidtv" : "windows", controller: { connected: !location.search.includes("nopad"), name: (location.search.match(/pad=([^&]+)/) || [])[1] || "DualSense Wireless Controller", family: (location.search.match(/fam=(\w+)/) || [])[1] || "ps5", pct: 55 } }),
+      get_state: async () => ({ version: "dev", config: cfg, recent_sessions: location.search.includes("nohist") ? [] : mockSessions(), connect_times: { "Living Room PS5": 6 }, chiaki_found: location.search.includes("nochiaki") ? "" : "C:\\Program Files\\chiaki-ng\\chiaki.exe", registered: location.search.includes("nochiaki") ? [] : ["PS5-123", "PS5-456"], streaming: false, platform: /[?&]tv\b/.test(location.search) ? "androidtv" : "windows", controller: { connected: !location.search.includes("nopad"), name: (location.search.match(/pad=([^&]+)/) || [])[1] || "DualSense Wireless Controller", family: (location.search.match(/fam=(\w+)/) || [])[1] || "ps5", pct: 55 } }),
       get_telemetry: async () => ({ battery: { connected: true, pct: 55, wired: false }, ping_ms: 3.1, jitter_ms: 1.2, loss_pct: 0, watchdog: { state: "streaming", inbound_kbps: 29800, recoveries: 0, reason: "Streaming" } }),
       validate_host: async (s) => (ipOk(s) ? { value: s.trim(), error: null } : { value: null, error: "An IP address has four numbers, like 192.168.1.20." }),
       validate_pin: async (s) => { const d = s.replace(/\D/g, ""); return d.length === 8 ? { value: d, error: null } : { value: null, error: `The PIN has 8 digits; you entered ${d.length}.` }; },
