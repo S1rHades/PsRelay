@@ -59,3 +59,13 @@ def test_draw_on_respects_reduce_motion_and_plays_before_streams():
 def test_android_saves_the_choice():
     kt = (ROOT / "android/app/src/main/java/com/metallic/chiaki/home/PsrApi.kt").read_text(encoding="utf-8")
     assert '"app_icon"' in kt
+
+
+def test_window_icon_follows_display_scale_and_draw_on_restarts():
+    app_py = (ROOT / "psrelay" / "ui" / "app.py").read_text(encoding="utf-8")
+    body = app_py[app_py.index("def set_window_icon("):]
+    body = body[: body.index("\ndef ")]
+    assert "GetSystemMetrics(49)" in body and "GetSystemMetrics(11)" in body
+    assert "(0, 16), (1, 32)" not in body
+    draw = THEMES[THEMES.index("function drawOn("):]
+    assert "clearTimeout(img._drawT)" in draw[:700]

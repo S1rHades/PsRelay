@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.7
+
+**Two small App icon fixes**
+
+- **A sharp window icon on scaled screens.** When you change Settings › Appearance › App icon, the new title-bar and taskbar icon now uses the size Windows asks for at your display scale (for example 24 px at 150 %), not a stretched 16 px one.
+- **Draw-on isn't cut short any more.** If a launch starts again within 1.6 s (cancel, then Connect), the logo animation now plays in full instead of snapping to the finished mark partway through.
+- For people working on PSRelay with Claude Code: the three community plugins in `.claude/settings.json` are now pinned to the exact versions that were reviewed, so a new upstream commit can't run here unreviewed.
+
 ## v2.6
 
 **The README, brought up to date**
