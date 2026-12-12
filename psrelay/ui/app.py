@@ -625,7 +625,10 @@ def set_window_icon(finish: str) -> bool:
         u.LoadImageW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_uint, ctypes.c_int, ctypes.c_int, ctypes.c_uint]
         u.SendMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_void_p, ctypes.c_void_p]
         path = str(icon_file(finish))
-        for which, size in ((0, 16), (1, 32)):  # ICON_SMALL, ICON_BIG
+        # The sizes Windows wants at the current display scale (SM_CXSMICON,
+        # SM_CXICON): 20/24 px small icons at 125/150 %, not a stretched 16.
+        small, big = u.GetSystemMetrics(49) or 16, u.GetSystemMetrics(11) or 32
+        for which, size in ((0, small), (1, big)):  # ICON_SMALL, ICON_BIG
             h = u.LoadImageW(None, path, 1, size, size, 0x10)  # IMAGE_ICON, LR_LOADFROMFILE
             if h:
                 u.SendMessageW(hwnd, 0x0080, which, h)  # WM_SETICON

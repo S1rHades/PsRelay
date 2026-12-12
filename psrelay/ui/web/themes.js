@@ -59,7 +59,8 @@
     if (still) { img.src = `logo-${icon}.svg`; return; }
     img.dataset.drawing = "1";
     img.src = `logo-${icon}-draw.svg?t=${Date.now()}`; // a new URL restarts it
-    setTimeout(() => { delete img.dataset.drawing; img.src = `logo-${icon}.svg`; }, 1600);
+    clearTimeout(img._drawT); // a second Draw-on within 1.6 s restarts the clock instead of being cut short
+    img._drawT = setTimeout(() => { delete img.dataset.drawing; img.src = `logo-${icon}.svg`; }, 1600);
   }
   window.THEME = { ACCENTS, BACKGROUNDS, APP_ICONS, apply, drawOn, icon: () => icon, rgb: () => rgb };
 })();
