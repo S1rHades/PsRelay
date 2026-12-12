@@ -26,12 +26,20 @@
         "source": "github",
         "repo": "anthropics/claude-plugins-official"
       }
+    },
+    "hallmark": {
+      "source": {
+        "source": "github",
+        "repo": "Nutlope/hallmark",
+        "ref": "04977e15f3dfd6ee4b74c887dac3eb52665d6c92"
+      }
     }
   },
   "enabledPlugins": {
     "ponytail@ponytail": true,
     "unslop@heydamir": true,
     "egm@egm": true,
-    "claude-code-setup@claude-plugins-official": true
+    "claude-code-setup@claude-plugins-official": true,
+    "hallmark@hallmark": true
   }
 }
