@@ -17,11 +17,18 @@
         "source": "github",
         "repo": "google/elephant-goldfish-model"
       }
+    },
+    "claude-plugins-official": {
+      "source": {
+        "source": "github",
+        "repo": "anthropics/claude-plugins-official"
+      }
     }
   },
   "enabledPlugins": {
     "ponytail@ponytail": true,
     "unslop@heydamir": true,
-    "egm@egm": true
+    "egm@egm": true,
+    "claude-code-setup@claude-plugins-official": true
   }
 }
