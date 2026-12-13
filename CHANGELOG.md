@@ -1,5 +1,21 @@
 # Changelog
 
+## v2.13
+
+**Night relay, part 1: one set of colours everywhere**
+
+The first step of the full redesign. Every colour on every screen now comes from one short list, shared by the menus, the Control Center and the Android TV app.
+
+- **Calmer backdrop:** the page is a deep, near-grey ink. The blue glow behind everything and the dark vignette at the edges are gone, so the game art and your stream numbers stand out instead.
+- **One blue:** buttons and highlights use the blue of the PSRelay icon. Lighter blue is kept for chart lines and progress rings.
+- **Orange means “worth a look”:** warnings (Some, Fair, OK) are orange now, not amber. Amber is kept for one thing only: the relay contact that lights up when a stream is live.
+- **Easier to read:** grey text is a little brighter, and every grey has at least 6:1 contrast on the page.
+- **Cards are solid,** not see-through glass, and corners are slightly tighter (10 and 16 px).
+- **Backgrounds:** Aurora, Nebula and Dusk are retired, and if you'd picked one you'll now see Midnight. The Purple and Pink highlight colours are retired too, and those choices become Blue. Animated, Midnight, Ocean, Carbon and Black remain.
+- **Control Center** uses the same colours: the same blue, orange warnings and ink tiles.
+- For developers: the colour-literal ceiling dropped from 193 to 1, and a test now checks that the Android colours match the web ones.
+- Untested on hardware.
+
 ## v2.12
 
 **Control Center words and the last menu polish**

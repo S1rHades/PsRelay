@@ -9,7 +9,7 @@ CC = (ROOT / "engine" / "cc_layout.h").read_text(encoding="utf-8")
 
 # Colours written outside the :root tokens. The count may only go down:
 # lower this number when you move one into a token.
-COLOUR_LITERALS_MAX = 193
+COLOUR_LITERALS_MAX = 1  # v2.13: the one left is the focused button's white (pinned by test_v210_focus)
 
 
 def test_colour_literals_only_go_down():

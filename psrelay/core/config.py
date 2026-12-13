@@ -31,9 +31,11 @@ CODECS = ("h264", "h265", "h265_hdr")
 RENDERERS = ("vulkan", "opengl")  # chiaki-ng's settings/render_backend values
 STREAM_WINDOWS = ("app", "fullscreen")
 ENGINES = ("chiaki", "psrelay")
-ACCENTS = ("blue", "purple", "teal", "green", "orange", "red", "pink", "silver")
+ACCENTS = ("blue", "teal", "green", "orange", "red", "silver")
 APP_ICONS = ("blueprint", "midnight", "paper")  # v2.5 relay-switch icon finishes
-BACKGROUNDS = ("animated", "midnight", "aurora", "nebula", "dusk", "ocean", "carbon", "black")
+BACKGROUNDS = ("animated", "midnight", "ocean", "carbon", "black")
+# v2.13: retired with the "Night relay" look; saved choices move to these.
+RETIRED_THEMES = {"purple": "blue", "pink": "blue", "aurora": "midnight", "nebula": "midnight", "dusk": "midnight"}
 DECODERS = ("auto", "vulkan", "d3d11va", "cuda", "none")
 CONFIG_VERSION = 5  # 5: v1.84 bitrate 30 -> 40, learned rates relearned, Stretch -> Fit (1:1 on 16:10)
 # 4: Upscaling "Sharp" became "FSR 1.0" (v1.69 default, sharper at 1:1)
@@ -349,8 +351,10 @@ class AppConfig:
         cfg.raise_stream_priority = bool(raw.get("raise_stream_priority", True))
         cfg.dualsense_haptics = bool(raw.get("dualsense_haptics", False))
         cfg.fullscreen = bool(raw.get("fullscreen", False))
-        cfg.accent = raw.get("accent") if raw.get("accent") in ACCENTS else "blue"
-        cfg.background = raw.get("background") if raw.get("background") in BACKGROUNDS else "animated"
+        acc = RETIRED_THEMES.get(raw.get("accent"), raw.get("accent"))
+        cfg.accent = acc if acc in ACCENTS else "blue"
+        bg = RETIRED_THEMES.get(raw.get("background"), raw.get("background"))
+        cfg.background = bg if bg in BACKGROUNDS else "animated"
         cfg.app_icon = raw.get("app_icon") if raw.get("app_icon") in APP_ICONS else "blueprint"
         cfg.menu_sounds = raw.get("menu_sounds") is True
         cfg.on_start = "connect" if raw.get("on_start") == "connect" else "home"
