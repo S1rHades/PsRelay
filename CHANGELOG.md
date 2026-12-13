@@ -1,5 +1,14 @@
 # Changelog
 
+## v2.8
+
+**Groundwork for the menu fixes**
+
+- **Less work while you stream.** The old web Control Center window, which stays hidden while PSRelay's own engine streams, was still sent every stream event (stats, progress and the rest) several times a second. It now gets only the four kinds it reads: controller moves, open, reconnecting and route.
+- **A screen test in CI.** A new check opens the app's demo mode at laptop and Android TV size, walks to home, the game row, console options, Settings, pairing and the first-run page with the same keys a controller sends, and fails if the focused item is off screen or under the prompt bar, or if a page's buttons fall outside the screen (on TV, outside the safe area). The TV first-run page is listed as a known failure until v2.9 fixes it; the test fails if it starts passing while still listed.
+- **The demo mode matches the real settings.** Its config now has every setting the app has, with the real defaults (Auto bitrate and Frame generation rows used to show nothing selected), sample streams use the real report fields (the summary no longer prints “1080pp”), and it reports the bundled pairing helper like the real app does. A test fails if a new setting is missing from it.
+- No visible change to the app itself.
+
 ## v2.7
 
 **Two small App icon fixes**
