@@ -43,16 +43,26 @@ def check_control_center(path):
                 b += px[i] > 200 and px[i + 1] > 200 and px[i + 2] > 200
         return b / max(1, n)
 
+    def drawn(x0, x1, y0, y1):  # near-white text, or the blue slider fills (v2.13: blue = selected)
+        n = b = 0
+        for y in range(int(y0 * h), int(y1 * h)):
+            for x in range(int(x0 * w), int(x1 * w)):
+                i = (y * w + x) * 3
+                r, g, bl = px[i], px[i + 1], px[i + 2]
+                n += 1
+                b += (r > 200 and g > 200 and bl > 200) or (r < 70 and 80 < g < 150 and bl > 170)
+        return b / max(1, n)
+
     # Where things are: the 1920 x 1200 design, scaled to fit and centred
     # (as cc_layout.h does; the runner's window may be smaller than asked).
     sc = min(w / 1920, h / 1200)
     ox, oy = (w - 1920 * sc) / 2, (h - 1200 * sc) / 2
 
-    def area(x0, x1, y0, y1):
-        return bright((ox + x0 * sc) / w, (ox + x1 * sc) / w, (oy + y0 * sc) / h, (oy + y1 * sc) / h)
+    def area(x0, x1, y0, y1, f=bright):
+        return f((ox + x0 * sc) / w, (ox + x1 * sc) / w, (oy + y0 * sc) / h, (oy + y1 * sc) / h)
 
     header = area(180, 560, 90, 125)    # console name
-    cards = area(120, 1800, 636, 886)   # card text and slider fills
+    cards = area(120, 1800, 636, 886, drawn)   # card text and slider fills
     # v2.2: the live tiles sit at 380-630; the band between the header and
     # them is left empty, so the game shows through there.
     live = area(120, 1800, 380, 630)    # the "Right now" tiles' words and numbers
