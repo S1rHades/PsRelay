@@ -839,3 +839,25 @@ body:has(#game-bg.show) .app::before { content: ""; position: fixed; inset: 0; z
 .g-grid .g-tile:not(.focused) img ~ .g-name, .g-grid .g-tile .g-name { opacity: 1; }
 body.reduce-motion #game-bg, body.reduce-motion .g-tile { transition: none; }
 body.androidtv .games { padding-left: var(--safe-x); padding-right: var(--safe-x); margin: 0 calc(-1 * var(--safe-x)); }
+
+/* v2.9 (menu review C1, R1, D1, W1): full pages keep their actions on screen.
+   Summary and first run: the action row is pinned to the bottom of the page
+   while the rest scrolls (Square's "all numbers" used to push it off). */
+.modal.debrief .actions:last-child { position: sticky; bottom: -28px; z-index: 2; margin-bottom: -28px; padding: 16px 0 28px; background: linear-gradient(to bottom, transparent, var(--bg-2, #0b1020) 30%); }
+.modal.launch.consent .actions { position: sticky; bottom: -7vh; z-index: 2; padding: 16px 0 calc(7vh + 8px); margin-bottom: -7vh; background: linear-gradient(to bottom, transparent, #05080f 30%); }
+/* Android TV (1.4x zoom): one layout for launch, reconnect and first run:
+   content from the safe area's top, a smaller clock, one-line title. */
+body.androidtv .modal.launch { justify-content: flex-start; padding-top: calc(var(--safe-y) + 8px); }
+body.androidtv .modal.launch .launch-body { width: calc(58vw / var(--z)); margin-left: var(--safe-x); }
+body.androidtv .modal.launch.consent .launch-body { width: calc(100vw / var(--z) - 2 * var(--safe-x)); }
+body.androidtv .launch-mark { width: 40px; height: 40px; margin-bottom: 8px; }
+body.androidtv .modal.launch h2#conn-title { font-size: var(--fs-5); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.androidtv .modal.launch.consent h2 { font-size: var(--fs-5); margin: 8px 0; }
+body.androidtv .conn-clock { width: 280px; height: 280px; right: var(--safe-x); }
+body.androidtv .conn-clock-in b { font-size: calc(var(--fs-6) * 1.4); }
+body.androidtv .conn-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 16px 0; }
+body.androidtv .c-tile { padding: 12px 16px; }
+body.androidtv .consent .cgrid { gap: 12px; margin: 12px 0 4px; }
+body.androidtv .consent .cbox { padding: 12px 16px; }
+body.androidtv .modal.launch.consent { padding-bottom: 0; }
+body.androidtv .modal.debrief.page { max-height: calc(100vh / var(--z) - 2 * var(--safe-y) - 56px); margin-top: calc(var(--safe-y) * -0.5); }

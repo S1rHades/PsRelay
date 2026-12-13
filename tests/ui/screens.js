@@ -19,14 +19,18 @@ const SCREENS = {
   settings: { go: async (k) => { await k("t"); await k("Enter"); } },
   "settings, controller": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown", 2); await k("ArrowRight"); } },
   pairing: { go: async (k) => { await k("ArrowRight", 2); await k("Enter"); } },
+  "home, see all": { go: async (k) => { await k("ArrowDown", 5); } },
+  connecting: { go: async (k, page) => { await k("Enter"); await sleep(1200); } },
+  "connect failed": { go: async (k, page) => { await k("Enter"); await sleep(2500); await page.evaluate(() => PSR.onEvent({ type: "watchdog", state: "failed", reason: "The PS5 did not answer", ending: { kind: "error", title: "Couldn't reach Living Room PS5" } })); } },
+  reconnecting: { go: async (k, page) => { await page.evaluate(() => { PSR.onEvent({ type: "stream_mode", on: true }); PSR.onEvent({ type: "watchdog", state: "recovering", reason: "The network went quiet for 4 s", retry_in: 7, recoveries: 1, played_s: 1380, recent_mbps: Array.from({ length: 60 }, (_, i) => 24 + 4 * Math.sin(i / 5)) }); }); } },
+  summary: { go: async (k, page) => { await page.evaluate(() => { const s = window.__mockSessions()[0]; s.ending = { kind: "normal", title: "You ended the stream" }; PSR.onEvent({ type: "debrief", summary: s }); }); } },
+  "summary, all numbers": { go: async (k, page) => { await page.evaluate(() => { const s = window.__mockSessions()[0]; s.ending = { kind: "normal", title: "You ended the stream" }; PSR.onEvent({ type: "debrief", summary: s }); }); await sleep(400); await k("s"); } },
 };
 
 // Screens known to fail today, fixed in a later release. Each entry names
 // the release that fixes it; the test fails if one of them starts passing
 // (so the list can't go stale) or if any other screen fails.
-const KNOWN = {
-  "tv:first run": "v2.9 shared TV layout (W1)",
-};
+const KNOWN = {};
 
 async function check(page, tv) {
   return page.evaluate((tv) => {
@@ -54,7 +58,9 @@ async function check(page, tv) {
         if (!b.offsetParent) continue;
         const r = box(b);
         if (r.r - r.l < 2) continue;
-        if (r.t < sy - 1 || r.l < sx - 1 || r.r > vw - sx + 1 || r.b > vh - sy + 1) out.push(`button “${b.textContent.trim().slice(0, 30)}” is outside the ${tv ? "safe area" : "screen"}`);
+        // 12 px slack: the focused button is drawn slightly larger.
+        const t = 12;
+        if (r.t < sy - t || r.l < sx - t || r.r > vw - sx + t || r.b > vh - sy + t) out.push(`button “${b.textContent.trim().slice(0, 30)}” is outside the ${tv ? "safe area" : "screen"}`);
       }
     }
     return out;
@@ -73,13 +79,39 @@ async function check(page, tv) {
       await sleep(1300);
       const k = async (key, n = 1) => { for (let i = 0; i < n; i++) { await page.keyboard.press(key); await sleep(220); } };
       if (s.answer !== false) { await k("Enter"); await sleep(150); await k("Enter"); await sleep(500); }
-      await s.go(k);
+      await s.go(k, page);
       await sleep(500);
       const probs = [...errors.map((e) => "script error: " + e), ...(await check(page, tv))];
       const id = (tv ? "tv:" : "pc:") + name;
       if (KNOWN[id]) { if (!probs.length) fixed.push(`${id} now passes; remove it from KNOWN (${KNOWN[id]})`); }
       else if (probs.length) fails.push(`${id}: ${probs.join("; ")}`);
       console.log(`${probs.length ? (KNOWN[id] ? "known" : "FAIL ") : "ok   "} ${id}${probs.length ? " - " + probs.join("; ") : ""}`);
+      await page.close();
+    }
+  }
+  // Walks: D-pad paths that must land where the player expects (v2.9, H1/H3).
+  const WALKS = [
+    ["Up from the third game returns to your console", ["ArrowDown", "ArrowRight", "ArrowRight", "ArrowUp"], "card-0"],
+    ["Down again returns to that game", ["ArrowDown", "ArrowRight", "ArrowRight", "ArrowUp", "ArrowDown"], (id) => /^game-/.test(id)],
+    ["Up from a recent stream returns to the game you left", ["ArrowDown", "ArrowRight", "ArrowDown", "ArrowRight", "ArrowUp"], (id, first) => id === first],
+  ];
+  for (const tv of [false, true]) {
+    for (const [name, keys, want] of WALKS) {
+      const page = await browser.newPage({ viewport: tv ? { width: 1920, height: 1080 } : { width: 1536, height: 960 } });
+      await page.goto(URL + (tv ? "?tv" : "?pc") + "#mock");
+      await sleep(1300);
+      for (const key of ["Enter", "Enter"]) { await page.keyboard.press(key); await sleep(350); }
+      await sleep(500);
+      let first = null;
+      for (const [i, key] of keys.entries()) {
+        await page.keyboard.press(key); await sleep(230);
+        if (i === 1) first = await page.evaluate(() => document.querySelector(".focused").id);
+      }
+      const id = await page.evaluate(() => { const f = document.querySelector(".focused"); return f ? f.id || f.dataset.stream : ""; });
+      const ok = typeof want === "function" ? want(id, first) : id === want;
+      const tag = (tv ? "tv:" : "pc:") + "walk: " + name;
+      console.log(`${ok ? "ok   " : "FAIL "} ${tag}${ok ? "" : ` - focus ended on ${id}`}`);
+      if (!ok) fails.push(`${tag}: focus ended on ${id}`);
       await page.close();
     }
   }

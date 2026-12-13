@@ -10,6 +10,8 @@
 // more heavily so rows and columns feel "sticky" the way PS5 menus do.
 // An element can override that with data-up / data-down / data-left / data-right="#id".
 // Elements with data-stepper consume Left/Right to change their value.
+// A container with data-mem="name" (a row of cards, games, streams) remembers
+// the item focus left it from; Up or Down back into it lands there (v2.9).
 (function () {
   const layers = [];
   const listeners = { change: [] };
@@ -27,7 +29,7 @@
   function setFocus(el, opts = {}) {
     const layer = top();
     if (!layer || !el) return;
-    if (layer.focused && layer.focused !== el) layer.focused.classList.remove("focused");
+    if (layer.focused && layer.focused !== el) { layer.focused.classList.remove("focused"); remember(layer, layer.focused, el); }
     layer.focused = el;
     el.classList.add("focused");
     // v1.92 (field guide: WCAG 4.1.2, screen readers): the focused item also
@@ -102,6 +104,21 @@
     } catch {}
   }
 
+  // Row memory: by key (id, else data-stream), because rows are rebuilt.
+  function memKey(el) { return el.id ? `#${CSS.escape(el.id)}` : el.dataset.stream !== undefined ? `[data-stream="${el.dataset.stream}"]` : ""; }
+  function remember(layer, from, to) {
+    const row = from.closest && from.closest("[data-mem]");
+    if (!row || row.contains(to)) return;
+    const k = memKey(from);
+    if (k) (layer.mem = layer.mem || {})[row.dataset.mem] = k;
+  }
+  function recall(layer, cur, target, all) {
+    const row = target && target.closest("[data-mem]");
+    if (!row || row.contains(cur) || !layer.mem || !layer.mem[row.dataset.mem]) return target;
+    const back = row.querySelector(layer.mem[row.dataset.mem]);
+    return back && all.includes(back) ? back : target;
+  }
+
   function centre(r) { return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }
 
   function move(dir) {
@@ -115,10 +132,11 @@
       cur.dispatchEvent(new CustomEvent("step", { detail: dir === "left" ? -1 : 1 }));
       return;
     }
+    const vert = dir === "up" || dir === "down";
     const override = cur.dataset[dir];
     if (override) {
       const target = layer.root.querySelector(override);
-      if (target) { setFocus(target); return; }
+      if (target) { setFocus(vert ? recall(layer, cur, target, all) : target); return; }
     }
     const ra = cur.getBoundingClientRect();
     const a = centre(ra);
@@ -145,7 +163,7 @@
       const score = primary + ortho * 2.4;
       if (score < bestScore) { bestScore = score; best = el; }
     }
-    if (best) setFocus(best);
+    if (best) setFocus(vert ? recall(layer, cur, best, all) : best);
     else if (layer.onEdge) layer.onEdge(dir);
     else nudge(cur, dir);
   }
@@ -255,6 +273,8 @@
   });
 
   window.NAV = {
+    // A row was rebuilt for something else (another console's games): drop its memory.
+    forget(name) { for (const l of layers) if (l.mem) delete l.mem[name]; },
     push, pop, top, action, setFocus, move, focusables, nudge, click, aria,
     soundsOn: null,
     onChange(f) { listeners.change.push(f); },

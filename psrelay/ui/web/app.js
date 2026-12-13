@@ -173,6 +173,8 @@
   // the last three streams on Home with every stream behind See all.
   const GRADE_PCT = { Excellent: 0.95, Good: 0.8, Fair: 0.55, Poor: 0.3 };
   const gradeCls = (g) => `g-${String(g || "none").toLowerCase()}`;
+  // The launch and reconnect clock: smaller on a TV at 1.4x (v2.9).
+  const launchRing = () => (document.body.classList.contains("androidtv") ? 280 : 420);
   function dotRing(size, frac, cls, inner = "", dots = 36) {
     const c = size / 2, r = size / 2 - Math.max(5, size / 22), d = Math.min(6.5, Math.max(2.2, size / 34));
     let s = "";
@@ -190,7 +192,7 @@
   // console's home screen moves to its second row; up again slides it back.
   // v2.3: the game row too, on a short screen (a TV at 1.4x): it slides up
   // just enough for the row and the line under it to show.
-  function homeDown(on, el) {
+  function homeDown(on, el, focus) {
     const scr = $("#screen-consoles"), last = el || $("#hero-last");
     let lift = 0;
     const absTop = (x) => { let t = 0; for (let e = x; e && e !== scr; e = e.offsetParent) t += e.offsetTop; return t; };
@@ -202,6 +204,8 @@
       const rec = el && $("#hero-last"), first = rec && !rec.hidden && rec.querySelector("[data-stream]");
       if (first) extra = absTop(first) + first.offsetHeight + 24 - (top + last.offsetHeight);
       lift = Math.min(top + last.offsetHeight + extra - scr.clientHeight, $("#carousel").offsetTop + $("#carousel").offsetHeight);
+      // v2.9: whatever has focus always clears the prompt bar (See all sat under it).
+      if (focus) { const bar = $("#prompts"); lift = Math.max(lift, absTop(focus) + focus.offsetHeight + (bar ? bar.offsetHeight : 0) + 16 - scr.clientHeight); }
     }
     scr.style.transform = lift > 0 ? `translateY(${-Math.round(lift)}px)` : "";
   }
@@ -310,7 +314,7 @@
     if (!all.length) { el.hidden = true; el.innerHTML = ""; return; }
     const total = all.reduce((a, x) => a + (x.played_s || 0), 0);
     el.innerHTML = `<div class="recent-head"><span class="section-title">Recent streams</span><span class="recent-sum">${all.length} stream${all.length === 1 ? "" : "s"} · ${fmtDur(total)} played</span></div>
-      <div class="recent-row">${all.slice(0, 3).map((x, i) => streamTile(x, i)).join("")}</div>
+      <div class="recent-row" data-mem="recent">${all.slice(0, 3).map((x, i) => streamTile(x, i)).join("")}</div>
       ${all.length > 3 ? `<div class="recent-all"><span class="btn" data-focus id="recent-all">See all ${all.length} streams</span></div>` : ""}`;
     el.hidden = false;
     el.querySelectorAll("[data-stream]").forEach((t) => t.addEventListener("confirm", () => openStream(all, +t.dataset.stream)));
@@ -459,6 +463,7 @@
   }
   function paintGames(index) {
     const host = $("#games"); if (!host) return;
+    if (S.gamesFor !== index) { NAV.forget("games"); S.gamesFor = index; }
     host.innerHTML = gameRowHtml(GAMES.rows[index], index);
     const c = S.cfg.consoles[index];
     $("#btn-connect").addEventListener("confirm", () => connect(index));
@@ -535,7 +540,7 @@
       paintConsoleHero(c);
       // v2.3: the row: Console home (the old Connect button, same id), then games.
       const f0 = NAV.top() && NAV.top().focused, keep = f0 && f0.closest && f0.closest("#games") ? f0.id : null;
-      $("#hero-actions").innerHTML = `<div class="games" id="games" data-scroll-row></div>`;
+      $("#hero-actions").innerHTML = `<div class="games" id="games" data-scroll-row data-mem="games"></div>`;
       paintGames(+card.dataset.index);
       if (keep && $(`#${keep}`)) NAV.setFocus($(`#${keep}`), { instant: true, silent: true });
       loadGames(+card.dataset.index);
@@ -572,7 +577,7 @@
       else if (el.closest("#games")) gameInfo(el, S.cfg.consoles[S.focusIndex]);
       else if (el.closest("#hero-last")) gameInfo(null, S.cfg.consoles[S.focusIndex]);
       if (el.closest("#games")) homeDown(true, $("#games"));
-      else homeDown(!!el.closest("#hero-last"));
+      else homeDown(!!el.closest("#hero-last"), undefined, el);
     },
     // Circle on the gear returns to the console you were on.
     onBack: () => { const f = NAV.top().focused; if (f && (f.id === "gear-icon" || f.id === "fs-icon")) NAV.setFocus($(`#card-${S.focusIndex}`) || $("#card-add"));
@@ -1714,7 +1719,10 @@
     renderSteps(["Starting the streaming engine", "Loading your settings", "Checking your network", "Waking your PS5", "Connecting to console", "Streaming"], 0);
     $("#conn-tip").innerHTML = ccTip();
     openModal(conn.el, { prompts: [["circle", "Cancel"]], onBack: cancelConnect });
-    api.connect(index, game ? { id: game.id, name: game.name, home_pos: game.home_pos } : null).then((r) => { if (!r.ok) failConnect(r.error); });
+    // v2.9: every attempt has a number; the shell stamps it on the events of
+    // that stream, so a late event from an earlier attempt can't repaint this one.
+    const attempt = S.attempt = (S.attempt || 0) + 1;
+    api.connect(index, game ? { id: game.id, name: game.name, home_pos: game.home_pos } : null, attempt).then((r) => { if (!r.ok && attempt === S.attempt) failConnect(r.error); });
   }
   // v2.2: the steps as capsules (done: a tick; now: filling), the current
   // step in words above them, and the clock ring filling as they finish.
@@ -1726,7 +1734,7 @@
     $("#conn-now").innerHTML = steps[current] ? `<b>${esc(steps[current])}</b><span>Step ${current + 1} of ${steps.length}</span>` : "";
     const frac = Math.min(1, (current + (current < steps.length - 1 ? 0.5 : 1)) / steps.length);
     $("#conn-bar").style.transform = `scaleX(${frac})`;
-    $("#conn-ring").innerHTML = dotRing(420, frac, "g-accent", "", 48);
+    $("#conn-ring").innerHTML = dotRing(launchRing(), frac, "g-accent", "", 48);
   }
   // What's already known while it connects: network, picture, controller,
   // and how the last stream went (peak-end: start from a good memory).
@@ -1741,6 +1749,10 @@
       L && L.played_s ? `<div class="c-tile c-last">${gradeRing(L.grade, 48)}<div><div class="db-label"><b class="${gradeCls(L.grade)}">${esc(L.grade || "")}</b> last time</div><div class="c-val sm">${fmtDur(L.played_s)}</div><div class="db-sub">${esc(whenText(L, false))}${L.connect_s != null ? ` \u00B7 connected in ${Math.round(L.connect_s)} s` : ""}</div></div></div>` : "",
     ].join("");
   }
+  // An event from an attempt that is over (a late one after Cancel, a failure
+  // or Try Again). Events without a number (Android TV's bridge) fall back to
+  // "is a connect still running".
+  function stale(e) { return e.attempt != null ? e.attempt !== S.attempt : !S.connecting && e.state !== "stopped"; }
   function cancelConnect() { api.disconnect("cancelled while connecting"); S.connecting = false; clearInterval(conn.timer); closeModal(conn.el); }
   function failConnect(text, ending) {
     S.connecting = false;
@@ -1750,7 +1762,7 @@
     d.className = "conn-detail bad";
     $("#conn-tip").innerHTML = ""; // the Control Center hint means nothing on a failure
     $("#conn-tiles").innerHTML = ""; $("#conn-now").innerHTML = "";
-    $("#conn-ring").innerHTML = dotRing(420, 1, "g-poor", "", 48); $("#conn-clock-cap").textContent = "stopped after"; $("#conn-usual").textContent = "";
+    $("#conn-ring").innerHTML = dotRing(launchRing(), 1, "g-poor", "", 48); $("#conn-clock-cap").textContent = "stopped after"; $("#conn-usual").textContent = "";
     d.innerHTML = ending ? `${esc(ending.detail || text)}${ending.tip ? `<div class="conn-tip">${esc(ending.tip)}</div>` : ""}` : esc(text);
     const lan = S.pairOnLan; S.pairOnLan = null;
     $("#conn-actions").innerHTML = lan
@@ -1798,11 +1810,11 @@
     $("#conn-clock-cap").textContent = wait ? "retrying in" : "connecting";
     $("#conn-elapsed").textContent = wait ? `${wait} s` : "\u2026";
     $("#conn-usual").textContent = e.recoveries ? `attempt ${e.recoveries}` : "";
-    $("#conn-ring").innerHTML = dotRing(420, wait && conn.wait0 ? wait / conn.wait0 : 1, wait ? "g-fair" : "g-accent", "", 48);
+    $("#conn-ring").innerHTML = dotRing(launchRing(), wait && conn.wait0 ? wait / conn.wait0 : 1, wait ? "g-fair" : "g-accent", "", 48);
     $("#conn-bar").style.transform = `scaleX(${e.state === "starting" ? 0.66 : 0.33})`;
     // The minute before the drop (Mbps, every 5 s), when the app has it.
     const r = conn.recent;
-    $("#conn-tiles").innerHTML = r && r.length > 1 ? `<div class="c-tile c-wide"><div class="db-label">The minute before the drop \u00B7 Mbps${conn.played ? `<span>${fmtDur(conn.played)} played</span>` : ""}</div>${sessionChart({ timeline: { mbps: r, aim: [], fps: [], lost: [], drops: [] } }, 90, true)}<div class="axis"><span>1 min ago</span><span>the drop</span></div></div>` : "";
+    $("#conn-tiles").innerHTML = r && r.length > 1 ? `<div class="c-tile c-wide"><div class="db-label">The minute before the drop \u00B7 Mbps${conn.played ? `<span>${fmtDur(conn.played)} played</span>` : ""}</div>${sessionChart({ timeline: { mbps: r, aim: [], fps: [], lost: [], drops: [] } }, document.body.classList.contains("androidtv") ? 56 : 90, true)}<div class="axis"><span>1 min ago</span><span>the drop</span></div></div>` : "";
     // (Also when the first connection was still on screen: swap its Cancel
     // for the reconnect choices.)
     if (first || !conn.el.classList.contains("show")) {
@@ -1881,10 +1893,9 @@
         ${sm.pc_ms != null ? tile("PC latency", `${sm.pc_ms} ms`, sm.decode === "sw" && sm.decode_ms != null ? `decode ${sm.decode_ms} ms · after the network` : "from the network to your screen") : tile("Connect time", sm.connect_s != null ? `${sm.connect_s} s` : null, "until the first frame")}
         </div>
       </div>
-      <div class="actions db-more-actions" id="db-more-actions" hidden><span class="btn small" data-focus id="db-report">Save Report</span></div>
       <div class="db-hint" id="db-hint">${GLYPH.square}<span>All numbers (picture, packet loss, reconnects, ${sm.pc_ms != null ? "PC latency" : "connect time"}) and Save Report</span></div>
       ${(sm.tips || []).length ? `<ul class="db-tips">${sm.tips.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>` : ""}
-      <div class="actions"><span class="btn primary" data-focus id="db-again">Play Again</span><span class="btn" data-focus id="db-done">Done</span>${sm.fix ? `<span class="btn" data-focus id="db-fix">${esc(sm.fix.label)}</span>` : ""}</div>`;
+      <div class="actions"><span class="btn primary" data-focus id="db-again">Play Again</span><span class="btn" data-focus id="db-done">Done</span>${sm.fix ? `<span class="btn" data-focus id="db-fix">${esc(sm.fix.label)}</span>` : ""}<span class="btn" data-focus id="db-report" hidden>Save Report</span></div>`;
     $("#db-done", m).addEventListener("confirm", () => closeModal(m));
     // The tip's suggested change, in one press (applies to the next stream).
     const fix = $("#db-fix", m);
@@ -1904,7 +1915,7 @@
     if (conn.el.classList.contains("show")) closeModal(conn.el);
     S.playedThis = false;
     // Focus on Done, not Play Again: a stray Cross never starts a stream.
-    const more = () => { const d = $("#db-more", m); d.hidden = !d.hidden; $("#db-more-actions", m).hidden = d.hidden; $("#db-hint", m).hidden = !d.hidden; };
+    const more = () => { const d = $("#db-more", m); d.hidden = !d.hidden; $("#db-report", m).hidden = d.hidden; $("#db-hint", m).hidden = !d.hidden; };
     openModal(m, { prompts: [["cross", "Select"], ["square", "All Numbers"], ["circle", "Close"]], onBack: () => closeModal(m), initial: "#db-done",
       onAction: (a) => { if (a === "square") { more(); return true; } return false; } });
   }
@@ -1948,7 +1959,7 @@
         if (!e.found) toast("The pairing helper (chiaki-ng) is missing, so new consoles can't be paired at home. Re-extract PSRelay.", "warn");
         break;
       case "progress":
-        if (!conn.el.classList.contains("show")) break;
+        if (stale(e) || !conn.el.classList.contains("show")) break;
         renderSteps(e.steps, e.step);
         $("#conn-detail").textContent = e.detail || "";
         if (e.step === e.steps.length - 1) {
@@ -1957,6 +1968,7 @@
         }
         break;
       case "watchdog":
+        if (stale(e)) break;
         if (e.state === "recovering" || (e.state === "starting" && e.recoveries)) showReconnecting(e);
         else if (e.state === "streaming" && document.body.classList.contains("reconnecting")) endReconnecting();
         if (e.state === "failed") {
