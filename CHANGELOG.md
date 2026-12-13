@@ -1,5 +1,17 @@
 # Changelog
 
+## v2.9
+
+**Seven menu fixes that players would hit**
+
+- **Up from the game row goes back to your console.** Up from a game used to pick whichever card was nearest on screen, often Add Console, so the hero switched to “Add a console” and Cross opened pairing. Each row now remembers where you left it: Up returns to the console you were on, Down returns to the game you left, and Up from Recent streams returns to that game too. Switching console starts its game row fresh.
+- **“See all” is never hidden.** Moving down to “See all N streams” now lifts Home far enough that the button clears the prompt bar.
+- **A failed connect keeps its reason.** Each connect attempt now has a number that rides on every event of that stream, so a late progress or watchdog event from an earlier attempt can't repaint the failure screen, wipe its reason, or even close it as “Streaming”.
+- **Android TV: launch, reconnect and the first-run page fit the screen.** They start from the TV's safe area, the clock is a smaller ring (280 px), the title stays on one line, and the first-run answers are pinned at the bottom.
+- **The stream summary keeps Play Again and Done on screen,** on PC after Square opens all the numbers and always on TV. Save Report now joins that pinned row when the numbers are open.
+- **The screen test now covers these screens and three D-pad walks** at laptop and TV size.
+- Not tried on a TV or a PS5 yet: the TV layouts were checked in a browser at 1920×1080 with the TV's zoom.
+
 ## v2.8
 
 **Groundwork for the menu fixes**

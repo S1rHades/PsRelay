@@ -453,10 +453,16 @@ class Api:
         return True
 
     # ---- streaming ---------------------------------------------------------
-    def connect(self, index, game=None):
+    def connect(self, index, game=None, attempt=0):
         """game: {id, name, home_pos} to open a game after the picture is up
-        (v2.3), or None for the console's home screen (what Connect always did)."""
-        return self._shell.connect(index, game if isinstance(game, dict) else None)
+        (v2.3), or None for the console's home screen (what Connect always did).
+        attempt: the page's number for this try (v2.9), stamped on every event
+        of this stream so the page can drop late events from an earlier try."""
+        try:
+            attempt = int(attempt)
+        except (TypeError, ValueError):
+            attempt = 0
+        return self._shell.connect(index, game if isinstance(game, dict) else None, attempt)
 
     def disconnect(self, why: str = ""):
         # v1.93: the page says which button ("stream menu", "cancel connecting" ...).
@@ -920,7 +926,7 @@ class Shell:
             pass
 
     # ---- streaming ---------------------------------------------------------
-    def connect(self, index: int, game: dict | None = None):
+    def connect(self, index: int, game: dict | None = None, attempt: int = 0):
         if self.session and self.session.active:
             return {"ok": False, "error": "A stream is already running."}
         if not self.cfg.logs_answered:
@@ -931,7 +937,12 @@ class Shell:
         self.cfg.last_console = index
         self.cfg.save()
         self.psn_state()  # make sure the saved account is loaded
-        self.session = StreamSession(self.cfg, console, self._on_stream_event, psn_account=self._psn_account or None,
+        def on_event(evt, _attempt=attempt):
+            if attempt and isinstance(evt, dict):
+                evt = {**evt, "attempt": _attempt}
+            self._on_stream_event(evt)
+
+        self.session = StreamSession(self.cfg, console, on_event, psn_account=self._psn_account or None,
                                      launch=self._launch_plan(console, game))
         # No ping to the console during the stream: its result only showed in
         # the home screen's status bar, which isn't on screen while streaming
