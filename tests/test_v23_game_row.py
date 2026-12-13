@@ -165,11 +165,11 @@ def test_game_options_say_what_psrelay_cant_see():
     assert '["square", "Game Options"]' in APP
 
 
-def test_background_is_a_tiny_canvas_not_a_live_blur():
+def test_game_art_is_a_sharp_panel_not_a_live_blur():
     css = (WEB / "style.css").read_text(encoding="utf-8")
     block = css[css.index("v2.3: the game row"):]
     assert "backdrop-filter" not in block and "filter: blur" not in block
-    assert "cv.width = 64" in APP
+    assert "cv.width = ART_PX" in APP and "blur(" not in APP[APP.index("function gameBackdrop"):APP.index("function gameTile")]
 
 
 # ---- Android TV ----------------------------------------------------------------------

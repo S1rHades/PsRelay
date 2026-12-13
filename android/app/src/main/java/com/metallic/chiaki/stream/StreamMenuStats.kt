@@ -52,11 +52,15 @@ class StreamHistory
 /** The row of three read-only tiles above the menu's actions. */
 object StreamMenuStats
 {
-	private const val GOOD = 0xFF4FD1A5.toInt()
-	private const val WARN = 0xFFFFC857.toInt()
-	private const val BAD = 0xFFFF6B6B.toInt()
-	private const val BLUE = 0xFF8FB0FF.toInt()
-	private const val TEXT2 = 0xB3FFFFFF.toInt()
+	// v2.13 "Night relay": the same tokens as the PC app (res/values/colors.xml
+	// psr_*, psrelay/ui/web/style.css; tests/test_ux_guide.py checks they match).
+	private const val GOOD = 0xFF4CC38A.toInt()   // psr_good
+	private const val WARN = 0xFFF0954B.toInt()   // psr_warn (orange; amber is the live contact)
+	private const val BAD = 0xFFFF8A8D.toInt()    // psr_bad
+	private const val BLUE = 0xFF6EA8F2.toInt()   // psr_blue_2
+	private const val TEXT1 = 0xFFEEF0F5.toInt()  // psr_tx_1
+	private const val TEXT2 = 0xFFA3A9B8.toInt()  // psr_tx_2
+	private const val INK2 = 0xE612151D.toInt()   // psr_ink_2 at 90%
 	private val BAND_WORDS = arrayOf("Great", "Good", "OK", "Slow")
 	private val BAND_COLORS = intArrayOf(GOOD, GOOD, WARN, BAD)
 
@@ -68,7 +72,7 @@ object StreamMenuStats
 			orientation = LinearLayout.VERTICAL
 			isFocusable = false
 			addView(TextView(context).apply {
-				text = title; setTextColor(0xFFFFFFFF.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f); typeface = Typeface.DEFAULT_BOLD
+				text = title; setTextColor(TEXT1); setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f); typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
 				gravity = Gravity.START; setPadding((24 * dp).toInt(), (20 * dp).toInt(), (24 * dp).toInt(), (12 * dp).toInt())
 			})
 			addView(build(context, h))
@@ -90,7 +94,7 @@ object StreamMenuStats
 			val t = LinearLayout(context).apply {
 				orientation = LinearLayout.VERTICAL
 				setPadding(dp(16f).toInt(), dp(12f).toInt(), dp(16f).toInt(), dp(12f).toInt())
-				background = GradientDrawable().apply { cornerRadius = dp(16f); setColor(0xB30E1320.toInt()); setStroke(dp(1f).toInt(), 0x1FFFFFFF) }
+				background = GradientDrawable().apply { cornerRadius = dp(16f); setColor(INK2); setStroke(dp(1f).toInt(), 0x14EEF0F5) }
 			}
 			t.addView(TextView(context).apply { text = caption; setTextColor(TEXT2); setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f) })
 			t.addView(TextView(context).apply { text = value; setTextColor(valueColor); setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f); typeface = Typeface.DEFAULT_BOLD })
@@ -103,7 +107,7 @@ object StreamMenuStats
 		// Bitrate: the last minute and the PS5's aim, as on Windows.
 		val now = h.mbps.lastOrNull()
 		row.addView(tile("Bitrate · last minute", now?.let { "%.1f Mbps".format(it) } ?: "Measuring",
-			if(now == null) TEXT2 else 0xFFFFFFFF.toInt(),
+			if(now == null) TEXT2 else TEXT1,
 			if(h.targetMbps > 0) "PS5 aims for %.0f".format(h.targetMbps) else "",
 			Spark(context, h.mbps.toList(), h.targetMbps)), lp())
 
@@ -125,7 +129,7 @@ object StreamMenuStats
 	/** A small area chart with a dashed line where the PS5 aims. */
 	private class Spark(context: Context, val v: List<Double>, val aim: Double) : View(context)
 	{
-		private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x475B8CFF; style = Paint.Style.FILL }
+		private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x476EA8F2; style = Paint.Style.FILL }
 		private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = BLUE; style = Paint.Style.STROKE; strokeWidth = 3f; strokeJoin = Paint.Join.ROUND }
 		private val dash = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x99FFFFFF.toInt(); style = Paint.Style.STROKE; strokeWidth = 2f; pathEffect = DashPathEffect(floatArrayOf(8f, 8f), 0f) }
 		override fun onDraw(c: Canvas)
@@ -151,7 +155,7 @@ object StreamMenuStats
 			val gap = 6f; val segW = (width - gap * 3) / 4; val hh = height * 0.35f; val y0 = (height - hh) / 2
 			for(i in 0 until 4)
 			{
-				p.color = if(i == lit) BAND_COLORS[i] else 0x24FFFFFF
+				p.color = if(i == lit) BAND_COLORS[i] else 0x24EEF0F5
 				val x0 = i * (segW + gap)
 				c.drawRoundRect(x0, y0, x0 + segW, y0 + hh, hh / 2, hh / 2, p)
 			}

@@ -998,7 +998,8 @@ static void strip_layout(void) {} // nothing to place: it is part of the picture
 
 static void create_strip(void)
 {
-	strip_font = CreateFontW(-13, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+	// v2.13: 18 px, readable from the sofa.
+	strip_font = CreateFontW(-18, 0, 0, 0, FW_MEDIUM, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
 			OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, L"Segoe UI");
 }
 
@@ -1029,11 +1030,11 @@ static bool text_texture(pl_gpu g, const wchar_t *text, HFONT font, int pad_x, i
 	{
 		HGDIOBJ oldb = SelectObject(dc, bmp);
 		RECT r = {0, 0, w, h};
-		HBRUSH bg = CreateSolidBrush(RGB(8, 10, 16));
+		HBRUSH bg = CreateSolidBrush(RGB(11, 13, 19)); // ink-1
 		FillRect(dc, &r, bg);
 		DeleteObject(bg);
 		SetBkMode(dc, TRANSPARENT);
-		SetTextColor(dc, RGB(236, 240, 248));
+		SetTextColor(dc, RGB(238, 240, 245)); // tx-1
 		InflateRect(&r, -pad_x, -pad_y);
 		DrawTextW(dc, text, -1, &r, DT_LEFT | DT_TOP | DT_NOPREFIX);
 		GdiFlush();
@@ -1072,7 +1073,7 @@ static void strip_refresh(pl_gpu g)
 	ReleaseSRWLockShared(&strip_lock);
 	if(!text[0] || !strip_font)
 		return;
-	text_texture(g, text, strip_font, 8, 3, 200, &strip_tex, &strip_w, &strip_h);
+	text_texture(g, text, strip_font, 16, 8, 200, &strip_tex, &strip_w, &strip_h);
 }
 
 // The Control Center hint (v1.42): for a player's first few streams, a short
@@ -1109,7 +1110,7 @@ static void strip_set(double fps, double mbps, double rtt, int net, int local, d
 {
 	if(!strip_mode)
 		return;
-	const wchar_t *sep = strip_mode == 2 ? L"\n" : L"   ";
+	const wchar_t *sep = strip_mode == 2 ? L"\n" : L"      "; // v2.13: spaced pairs, no dots
 	wchar_t rate[48];
 	if(target_kbps > 0)
 		_snwprintf(rate, 47, L"%.1f of %.1f Mbps", mbps, target_kbps / 1000.0);
@@ -1123,7 +1124,7 @@ static void strip_set(double fps, double mbps, double rtt, int net, int local, d
 	wchar_t dec[32] = L"";
 	if(!hw)
 		_snwprintf(dec, 31, L" (decode %.0f)", decode_ms_avg);
-	_snwprintf(strip_text, 255, L"%.0f fps%ls%ls%ls%.0f ms net%lsPC %.0f ms%ls%lslost %d \u00B7 dropped %d%lsdraw %.1f ms%ls%ls",
+	_snwprintf(strip_text, 255, L"%.0f fps%ls%ls%ls%.0f ms net%lsPC %.0f ms%ls%lslost %d, dropped %d%lsdraw %.1f ms%ls%ls",
 			fps, sep, rate, sep, rtt, sep, pc_ms_avg, dec, sep, net, local, sep, draw, sep, hw ? L"HW decode" : L"SW decode");
 	strip_text[255] = 0;
 	ReleaseSRWLockExclusive(&strip_lock);
@@ -3127,7 +3128,10 @@ static bool present_ex(AVFrame *prev, uint64_t prev_sig, AVFrame *f, uint64_t si
 		strip_refresh(gpu);
 		if(strip_tex && strip_w > 0)
 		{
-			float x = target.crop.x0 + 10, y = target.crop.y0 + 10;
+			// v2.13: inside the picture's 5% margin (a TV's safe area), not in its corner.
+			float m = 0.05f * (target.crop.y1 - target.crop.y0);
+			if(m < 10) m = 10;
+			float x = target.crop.x0 + m, y = target.crop.y0 + m;
 			ov_parts[nov] = (struct pl_overlay_part) {
 				.src = {0, 0, (float)strip_w, (float)strip_h},
 				.dst = {x, y, x + strip_w, y + strip_h},

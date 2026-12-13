@@ -56,6 +56,10 @@ def test_android_colours_are_the_web_tokens():
     for name, tok in pairs.items():
         v = re.search(r'<color name="%s">(#[0-9a-fA-F]{6})</color>' % name, xml).group(1).lower()
         assert v == _token(tok).lower(), (name, v, _token(tok))
+    kt = (KT / "stream" / "StreamMenuStats.kt").read_text(encoding="utf-8") if (KT / "stream" / "StreamMenuStats.kt").exists() else ""
+    for const, tok in (("GOOD", "good"), ("WARN", "warn"), ("BAD", "bad"), ("BLUE", "accent-2"), ("TEXT1", "tx-1"), ("TEXT2", "tx-2")):
+        if kt:
+            assert "const val %s = 0xFF%s" % (const, _token(tok).lstrip("#").upper()) in kt, const
 
 
 def test_control_center_toggles_say_their_state_in_words():
@@ -133,7 +137,7 @@ def test_help_is_a_complete_sentence_until_focused():
 
 
 def test_tv_safe_area_and_scale():
-    assert "body.androidtv { --z: 1.4; }" in CSS
+    assert "body.androidtv { --z: 1.5; --fs-1: 16px; --fs-2: 16px; }" in CSS  # v2.13: 24 px floor on a 1080p TV
     assert "--safe-x: 69px; --safe-y: 39px;" in CSS
 
 
