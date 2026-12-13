@@ -1,5 +1,19 @@
 # Changelog
 
+## v2.10
+
+**One focus, fewer tells**
+
+- **White means focus, as on PS5.** Only the button you're on is solid white. The suggested button (Connect, Play Again) is a brighter glass until you move to it, so two things never look selected at once. The glow around a focused white button is gone.
+- **Labels in sentence case.** “Your consoles”, “Recent streams”, Settings group names, the launch and summary kickers and the history's day labels no longer use spaced-out capitals.
+- **Plain edges.** Add Console, the “See all your games” offer and the alternative pairing cards lose their dashed borders; dashes now only mean the PS5-aim line in the charts.
+- **Notices as a small pill in the top bar.** “DualSense connected” and the like now sit between the logo and the status chips, on PC and TV, instead of covering the corner of Home, the Settings text or a pairing card.
+- **Fewer toasts over what you're looking at.** Settings no longer shows “Changes are saved…” over the row above (the row's own Saved tick says it), and while pairing, “Signed in as …” is written into step 1 instead of a toast over the first console.
+- **Remove is last** in Console options (Connect, Cancel, Remove), so a press to the right of Connect can't land on it.
+- **Drawn icons in the connect tracker** instead of text characters that looked different per font.
+- **Game tiles grow smoothly:** the focused tile scales instead of changing size, so the row no longer re-lays itself out during the animation.
+- docs/ux-laws.md law 1 now says “white means focus” instead of “white primary pill” (the menu review plan, approved 13 Dec, was built without the laws checklist).
+
 ## v2.9
 
 **Seven menu fixes that players would hit**
