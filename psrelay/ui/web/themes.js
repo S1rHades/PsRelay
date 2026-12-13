@@ -1,4 +1,4 @@
-// Colour themes and backgrounds. Blue + Animated is the default. Still backgrounds are pure CSS gradients (original art, no
+// Colour themes and backgrounds. Blue + Midnight (still) is the default since v2.13. Still backgrounds are pure CSS gradients (original art, no
 // image files) and switch the animated background off entirely, so they cost
 // nothing at all.
 (function () {
@@ -23,9 +23,9 @@
   let rgb = ACCENTS.blue.rgb;
 
   function apply(cfg) {
-    const ak = (cfg && cfg.accent) || "blue", bk = (cfg && cfg.background) || "animated";
+    const ak = (cfg && cfg.accent) || "blue", bk = (cfg && cfg.background) || "midnight";
     const a = ACCENTS[RETIRED[ak] || ak] || ACCENTS.blue;
-    const bgKey = BACKGROUNDS[RETIRED[bk] || bk] ? RETIRED[bk] || bk : "animated";
+    const bgKey = BACKGROUNDS[RETIRED[bk] || bk] ? RETIRED[bk] || bk : "midnight";
     const r = document.documentElement.style;
     r.setProperty("--accent", a.accent);
     r.setProperty("--accent-2", a.light);

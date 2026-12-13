@@ -206,3 +206,10 @@ def test_live_tiles_are_not_focus_stops(harness):
     # Up from the settings tiles stays on them: there are still 12 stops.
     s = keys(harness, "up up up")
     assert all(x["focus"] == "0" for x in s)
+
+
+def test_draw_list_leaves_headroom(harness):
+    # v2.13: cc_add() drops shapes past CC_MAX_DRAW (520) without a word, so
+    # keep the fullest layout (live tiles with a minute of history) well under it.
+    items = [d for d in layout(harness, 1920, 1200, focus=4) if "kind" in d]
+    assert len(items) <= 480, len(items)

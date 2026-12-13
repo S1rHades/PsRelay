@@ -310,6 +310,7 @@ static void cc_hit(CcList *l, int item, int part, float x, float y, float w, flo
 #define CC_RED 0xE5484DD9u
 #define CC_KNOB 0xFFFFFF24u // rgba(255,255,255,.14)
 #define CC_WARN 0xF0954BFFu // orange: something worth noticing (= --warn)
+#define CC_CONTACT 0xFFC247FFu // amber: the live relay contact, nothing else (= --contact)
 #define CC_ACCENT 0x6EA8F2FFu // light blue: a next step to take (= --accent-2)
 
 static void cc_focus_ring(CcList *l, float x, float y, float w, float h, float r, bool blue)
@@ -379,7 +380,7 @@ static int cc_rtt_band(double rtt)
 static void cc_live_tiles(CcList *l, const CcState *s)
 {
 	wchar_t b[96];
-	cc_text(l, 120, CC_LIVE_Y - 46, 17, true, CC_LEFT, CC_TEXT2, L"Right now  ·  updates every second");
+	cc_text(l, 120, CC_LIVE_Y - 46, 17, true, CC_LEFT, CC_TEXT2, L"Right now, updates every second");
 	for(int i = 0; i < 5; i++)
 		cc_tile(l, cc_live_x[i], CC_LIVE_Y, cc_live_w[i], CC_LIVE_H);
 	float y = CC_LIVE_Y;
@@ -452,8 +453,8 @@ static void cc_live_tiles(CcList *l, const CcState *s)
 		float vh = (float)(s->h_mbps[i] / top * ch), bx = x + 30 + (CC_HIST - s->hist_n + i) * bw;
 		if(vh < 2)
 			vh = 2;
-		cc_fill(l, bx, cb - vh, bw + 0.5f, vh, 0, 0x5B8CFF47u);
-		cc_fill(l, bx, cb - vh, bw + 0.5f, 3, 0, 0x8FB0FFFFu);
+		cc_fill(l, bx, cb - vh, bw + 0.5f, vh, 0, (CC_ACCENT & 0xFFFFFF00u) | 0x47);
+		cc_fill(l, bx, cb - vh, bw + 0.5f, 3, 0, CC_ACCENT);
 	}
 	if(aim)
 	{
@@ -469,7 +470,7 @@ static void cc_live_tiles(CcList *l, const CcState *s)
 	swprintf(b, 96, L"%.0f", s->rtt);
 	cc_number(l, x + 30, y + 58, 56, b, L"ms");
 	static const wchar_t *const bands[4] = {L"Great", L"Good", L"OK", L"Slow"};
-	static const uint32_t band_c[4] = {0x4FD1A5FFu, 0x9BE37AFFu, 0xFFC857FFu, 0xFF6B6BFFu};
+	static const uint32_t band_c[4] = {CC_GOOD, CC_GOOD, CC_WARN, CC_BAD};
 	int band = cc_rtt_band(s->rtt);
 	if(s->pc_ms > 0)
 		swprintf(b, 96, L"%ls · network, plus %.0f on this PC", bands[band], s->pc_ms);
@@ -540,14 +541,14 @@ static void cc_adjust_tiles(CcList *l, const CcState *s)
 				swprintf(b, 96, L"%d%%", s->volume);
 				cc_fill(l, mx, my, mw, 64, 32, CC_KNOB);
 				if(s->volume > 0)
-					cc_fill(l, mx, my, 64 + (mw - 64) * s->volume / 100.0f, 64, 32, 0xEEF2FFFFu);
-				cc_icon(l, mx + 32, my + 32, 22, s->volume ? 0x1A1D26FFu : CC_WHITE, s->volume ? L"volume" : L"mute");
+					cc_fill(l, mx, my, 64 + (mw - 64) * s->volume / 100.0f, 64, 32, CC_BLUE);
+				cc_icon(l, mx + 32, my + 32, 22, CC_WHITE, s->volume ? L"volume" : L"mute");
 				cc_hit(l, CC_VOLUME, 2, mx, my, mw, 64);
 				break;
 			case CC_FSR:
 				cap = L"Sharpness";
 				swprintf(b, 96, L"%ls", s->fsr_on ? cc_fsr_names[s->fsr] : L"Off in Settings");
-				cc_steps(l, mx, my, mw, 6, s->fsr_on ? 6 - s->fsr : 0, s->fsr_on ? 5 - s->fsr : -1, 0, 0xEEF2FFFFu);
+				cc_steps(l, mx, my, mw, 6, s->fsr_on ? 6 - s->fsr : 0, s->fsr_on ? 5 - s->fsr : -1, 0, CC_BLUE);
 				cc_text(l, mx, my + 34, 15, false, CC_LEFT, CC_TEXT2, L"Lightest");
 				cc_text(l, mx + mw, my + 34, 15, false, CC_RIGHT, CC_TEXT2, L"Strongest");
 				cc_hit(l, CC_FSR, 2, mx, my - 10, mw, 40);
@@ -555,7 +556,7 @@ static void cc_adjust_tiles(CcList *l, const CcState *s)
 			case CC_BITRATE:
 				cap = L"Bitrate";
 				swprintf(b, 96, L"%d Mbps", s->bitrate);
-				cc_steps(l, mx, my, mw, 8, (s->bitrate - 15) / 5 + 1, (s->bitrate - 15) / 5, 0, 0x5B8CFFFFu);
+				cc_steps(l, mx, my, mw, 8, (s->bitrate - 15) / 5 + 1, (s->bitrate - 15) / 5, 0, CC_BLUE);
 				cc_text(l, mx, my + 34, 15, false, CC_LEFT, CC_TEXT2, L"15");
 				cc_text(l, mx + mw * 3.5f / 8, my + 34, 15, false, CC_CENTER, CC_TEXT2, L"30");
 				cc_text(l, mx + mw, my + 34, 15, false, CC_RIGHT, CC_TEXT2, L"50");
@@ -569,7 +570,7 @@ static void cc_adjust_tiles(CcList *l, const CcState *s)
 					swprintf(b, 96, L"2K upscaled · %d", cc_pictures[s->picture][1]);
 				else
 					swprintf(b, 96, L"%dp · %d", cc_pictures[s->picture][0], cc_pictures[s->picture][1]);
-				cc_steps(l, mx, my, mw, 6, 0, s->picture, 2, 0xEEF2FFFFu);
+				cc_steps(l, mx, my, mw, 6, 0, s->picture, 2, CC_BLUE);
 				{
 					static const wchar_t *const names[3] = {L"720p", L"1080p", L"2K"};
 					for(int k = 0; k < 3; k++)
@@ -585,13 +586,13 @@ static void cc_adjust_tiles(CcList *l, const CcState *s)
 			cc_text(l, x + 28, y + 130, 16, pending, CC_LEFT, pending ? CC_ACCENT : CC_TEXT2,
 					pending ? L"Reconnect to apply" : L"Next reconnect");
 	}
-	// Picture's selected step is white: fill it on top (cc_steps fills from the left).
+	// Picture's selected step is blue (v2.13: blue is the selected choice): fill it on top (cc_steps fills from the left).
 	{
 		float x = cc_adj_x[3] + 28, mw = cc_adj_w[3] - 56, gap = 8, extra = 10;
 		float sw = (mw - gap * 5 - extra * 2) / 6, sx = x;
 		for(int k = 0; k < s->picture; k++)
 			sx += sw + gap + (k % 2 == 1 ? extra : 0);
-		cc_fill(l, sx, CC_ADJ_Y + 70, sw, 20, 10, 0xEEF2FFFFu);
+		cc_fill(l, sx, CC_ADJ_Y + 70, sw, 20, 10, CC_BLUE);
 		cc_ring(l, sx, CC_ADJ_Y + 70, sw, 20, 10, 3, CC_WHITE);
 	}
 }
@@ -610,13 +611,16 @@ static void cc_build(const CcState *s, int W, int H, CcList *l)
 	wchar_t b[96];
 
 	// Header: the console on the left; controller, Wi-Fi band and the time on the right.
-	cc_fill(l, 120, 90, 60, 60, 18, CC_BLUE);
-	cc_icon(l, 150, 120, 22, CC_WHITE, L"play");
+	// v2.13: the relay contact from the app icon, closed onto the amber dot
+	// (the stream is live). Two circles and a level arm: drawable as fills.
+	cc_fill(l, 122, 113, 14, 14, 7, CC_TEXT2);
+	cc_fill(l, 132, 117, 32, 6, 3, CC_TEXT2);
+	cc_fill(l, 160, 109, 22, 22, 11, CC_CONTACT);
 	cc_text(l, 200, 84, 30, true, CC_LEFT, CC_WHITE, s->console[0] ? s->console : L"PS5");
 	cc_text(l, 200, 124, 19, false, CC_LEFT, CC_TEXT3, s->route);
 	cc_text(l, 1800, 100, 32, true, CC_RIGHT, CC_WHITE, s->clock);
 	if(s->pad[0] && s->band[0])
-		swprintf(b, 96, L"%ls   ·   %ls", s->pad, s->band);
+		swprintf(b, 96, L"%ls      %ls", s->pad, s->band);
 	else
 		swprintf(b, 96, L"%ls", s->pad[0] ? s->pad : s->band);
 	cc_text(l, 1690, 108, 20, false, CC_RIGHT, CC_TEXT3, b);
@@ -658,9 +662,9 @@ static void cc_build(const CcState *s, int W, int H, CcList *l)
 			case CC_END: icon = L"power"; label = s->end_armed ? L"Press again" : L"End stream"; bg = CC_RED; break;
 		}
 		if(on)
-			bg = 0x2F6BFF59u; // "on": a blue glass fill with a blue edge
+			bg = (CC_BLUE & 0xFFFFFF00u) | 0x59; // "on": a blue fill with a blue edge
 		cc_fill(l, cx - d / 2, cy - d / 2, d, d, d / 2, bg);
-		cc_ring(l, cx - d / 2, cy - d / 2, d, d, d / 2, on ? 2 : 1, on ? 0x5B8CFFFFu : 0xFFFFFF1Fu);
+		cc_ring(l, cx - d / 2, cy - d / 2, d, d, d / 2, on ? 2 : 1, on ? CC_ACCENT : 0xFFFFFF1Fu);
 		if(sel)
 			cc_focus_ring(l, cx - d / 2, cy - d / 2, d, d, d / 2, false);
 		cc_icon(l, cx, cy, sel ? 36 : 32, CC_WHITE, icon);

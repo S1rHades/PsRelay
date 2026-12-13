@@ -265,7 +265,7 @@ class AppConfig:
     dualsense_haptics: bool = False  # chiaki-ng --dualsense (USB only)
     fullscreen: bool = False  # PSRelay's own window (the stream is always full screen)
     accent: str = "blue"  # Appearance colour (ui/web/themes.js)
-    background: str = "animated"  # Appearance background: animated, or one of the stills
+    background: str = "midnight"  # Appearance background (v2.13: still Midnight by default; Animated is a choice)
     app_icon: str = "blueprint"  # Appearance > App icon (v2.5): blueprint, midnight or paper
     menu_sounds: bool = False  # soft clicks on menu moves (never while streaming)
     on_start: str = "home"  # "home", or "connect": wake and connect to the last console on start (5 s to cancel)
@@ -354,7 +354,7 @@ class AppConfig:
         acc = RETIRED_THEMES.get(raw.get("accent"), raw.get("accent"))
         cfg.accent = acc if acc in ACCENTS else "blue"
         bg = RETIRED_THEMES.get(raw.get("background"), raw.get("background"))
-        cfg.background = bg if bg in BACKGROUNDS else "animated"
+        cfg.background = bg if bg in BACKGROUNDS else "midnight"
         cfg.app_icon = raw.get("app_icon") if raw.get("app_icon") in APP_ICONS else "blueprint"
         cfg.menu_sounds = raw.get("menu_sounds") is True
         cfg.on_start = "connect" if raw.get("on_start") == "connect" else "home"

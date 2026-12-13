@@ -1,5 +1,23 @@
 # Changelog
 
+## v2.14
+
+**Night relay, part 2: every screen in the new look**
+
+- **Home:** the focused game's art sits sharp in a panel on the right instead of a blurred wash behind everything. A small cover is shown at most twice its size, so it's never blown up into a blur. Console cards show the relay contact from the app icon: closed onto the amber dot when the console is on, open in rest mode. The spec line has no more middle dots.
+- **Empty states:** with no consoles, Home shows a drawing of three empty console stands. With no streams yet, Recent streams says what will appear there, next to a drawing of an empty film reel. Both are still drawings, so nothing moves.
+- **Blue is the choice you made:** selected options in Settings, the main button on a page, the chips and the keyboard's Done key are blue. White is only ever where you are (focus).
+- **Connecting and reconnecting:** if a connect fails, the step it stopped at turns red. While reconnecting, the screen shows the open relay contact and “Link open, game held”.
+- **Stream summary** is a page on the plain background, not a card full of cards. Its tiles and chart are solid.
+- **Fewer weights, no middle dots:** text uses two weights (regular and medium). The “·” separators across the app are now commas or spacing.
+- **New default background:** Midnight, which stays still. Animated is still in Settings > Appearance, and if you'd already picked it, nothing changes.
+- **Android TV:** everything is drawn 1.5× on every TV, and the smallest text is 24 px on a 1080p screen. The stream-logs page now fits on one screen. The stream menu uses the same colours as the PC app.
+- **Control Center:** the header shows the live relay contact. Volume, Sharpness, Bitrate and Picture fill blue (they used to be white), and charts use the light blue. The latency bands use the shared green, orange and red. There are no more middle dots.
+- **Performance overlay:** larger text (18 px), value pairs with space between them, and it sits inside the picture's 5% margin instead of in the corner.
+- For developers: the screen test now fails if any TV text is under 24 px, and a Control Center test keeps its draw list under 480 of the 520 slots.
+- Not done from the plan: the Android TV stream menu is still the standard dialog, recoloured. The left-side panel needs a test on the TV first. The Control Center dock is still narrower than the tiles.
+- Untested on hardware.
+
 ## v2.13
 
 **Night relay, part 1: one set of colours everywhere**

@@ -2,7 +2,8 @@
 // and Android TV size, walks to each screen with the keyboard (the same keys
 // the controller sends) and checks two things a person sees at once:
 //   1. the focused item is fully on screen and not under the prompt bar;
-//   2. the open page's buttons sit inside the screen (TV: inside the safe area).
+//   2. the open page's buttons sit inside the screen (TV: inside the safe area);
+//   3. on TV, no visible text is under 24 px (v2.13).
 // Run: node tests/ui/screens.js   (needs Playwright + Chromium; CI installs them)
 const { chromium } = require("playwright");
 const path = require("path");
@@ -62,6 +63,19 @@ async function check(page, tv) {
         const t = 12;
         if (r.t < sy - t || r.l < sx - t || r.r > vw - sx + t || r.b > vh - sy + t) out.push(`button “${b.textContent.trim().slice(0, 30)}” is outside the ${tv ? "safe area" : "screen"}`);
       }
+    }
+    // v2.13: on TV no visible text is under 24 screen px (12 sp at 1080p).
+    if (tv) {
+      const small = new Set();
+      const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      for (let n = w.nextNode(); n; n = w.nextNode()) {
+        const e = n.parentElement;
+        if (!n.textContent.trim() || !e || !e.offsetParent || e.closest("svg, .glyph, [aria-hidden=true]")) continue;
+        const r = e.getBoundingClientRect(); if (r.bottom < 0 || r.top > vh || r.right < 0 || r.left > vw) continue;
+        const px = parseFloat(getComputedStyle(e).fontSize) * z;
+        if (px < 23.5) small.add(`${n.textContent.trim().slice(0, 24)} (${Math.round(px)} px)`);
+      }
+      if (small.size) out.push(`text under 24 px: ${[...small].slice(0, 4).join("; ")}`);
     }
     return out;
   }, tv);
