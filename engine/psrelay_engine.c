@@ -998,7 +998,8 @@ static void strip_layout(void) {} // nothing to place: it is part of the picture
 
 static void create_strip(void)
 {
-	strip_font = CreateFontW(-18, 0, 0, 0, FW_MEDIUM, // v2.13: 18 px, readable from the sofa FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+	// v2.13: 18 px, readable from the sofa.
+	strip_font = CreateFontW(-18, 0, 0, 0, FW_MEDIUM, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
 			OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, L"Segoe UI");
 }
 
