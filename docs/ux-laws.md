@@ -15,7 +15,7 @@ app on a PC or a TV.
 
 | # | Law | In PSRelay |
 |---|-----|------------|
-| 1 | Aesthetic-usability | Match the PS5 look: glass panels, white primary pill, drawn SVG icons (never text characters like ▶ ≋ ⌨ as icons). Android TV and Windows screens look like the same app. |
+| 1 | Aesthetic-usability | Match the PS5 look: glass panels, white means focus (only the focused button is solid white), drawn SVG icons (never text characters like ▶ ≋ ⌨ as icons). Android TV and Windows screens look like the same app. |
 | 2 | Hick's law | One primary action per screen. Put a preset or a recommended choice in front of detailed options. Segmented controls: at most 4 choices. |
 | 3 | Fitts's law | With a controller the cost is D-pad presses, not pointer distance. Keep lists short (aim for 7 focusable rows per page), land focus on the likely next item, offer jumps (L1/R1 categories, Triangle to the gear). Mouse targets stay at least 44 px. |
 | 4 | Jakob's law | Behave like the PS5 menus, PS Remote Play and the leading Remote Play apps (see CLAUDE.md "Benchmark"). Cross = confirm, Circle = back. |

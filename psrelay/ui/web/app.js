@@ -912,7 +912,7 @@
       const fr = NAV.top() && NAV.top().focused;
       if (fr && fr.classList.contains("row")) { fr.classList.remove("saved"); void fr.offsetWidth; fr.classList.add("saved"); clearTimeout(fr._savedT); fr._savedT = setTimeout(() => fr.classList.remove("saved"), 1600); }
       // Once per visit to Settings, not on every D-pad step.
-      if (!S.savedNoted) { S.savedNoted = true; toast(extra && ("accent" in extra || "background" in extra || "app_icon" in extra) ? "Saved" : "Changes are saved and apply to your next stream."); }
+      // v2.10: no toast here: it covered the row above, and the tick says it.
       updateHero($(`#card-${S.focusIndex}`) || $("#card-add"));
     }, 350);
   }
@@ -1172,7 +1172,7 @@
     m.innerHTML = `<h2>${esc(c.name)}</h2><p>${c.host ? `${esc(c.host)} · paired as “${esc(c.nickname)}”` : "Added through PSN"}</p>
       <div class="list" style="margin:14px 0 4px"><div class="row" data-focus data-stepper id="opt-route"><div><div class="label">Connect via</div><div class="help" id="opt-route-help">${routeHelp[cur]}</div></div>
         <div class="value"><span class="chev" style="opacity:.8">‹</span><span id="opt-route-val">${routes.find(([k]) => k === cur)[1]}</span><span class="chev" style="opacity:.8">›</span></div></div></div>
-      <div class="actions"><span class="btn primary" data-focus id="opt-connect">Connect</span><span class="btn danger" data-focus id="opt-remove">Remove</span><span class="btn" data-focus id="opt-cancel">Cancel</span></div>`;
+      <div class="actions"><span class="btn primary" data-focus id="opt-connect">Connect</span><span class="btn" data-focus id="opt-cancel">Cancel</span><span class="btn danger" data-focus id="opt-remove">Remove</span></div>`;
     const routeRow = $("#opt-route", m);
     const step = async (dir) => {
       const i = routes.findIndex(([k]) => k === (S.cfg.consoles[index].route || "auto"));
@@ -1335,7 +1335,7 @@
   // note that a link code adds two steps.
   pairSteps.full = () => (P.withPsn ? 5 : 4);
   function pairSteps() {
-    const head = P.withPsn ? [["psn", "Sign in"]] : [];
+    const head = P.withPsn ? [["psn", S.psn.signed_in && S.psn.online_id ? `Signed in as ${S.psn.online_id}` : "Sign in"]] : [];
     const coded = ["link", "pair"].includes(P.step) || (P.step === "done" && !P.viaPsn);
     const short = P.viaPsn || (!coded && !P.codePath && (P.withPsn || S.psn.signed_in));
     return short ? [...head, STEPS[0], STEPS[3]] : [...head, ...STEPS];
@@ -1673,7 +1673,7 @@
       </div>
       ${r.warnings.map((w) => `<p class="ferror" style="color:var(--warn);margin:0 0 8px">${esc(w)}</p>`).join("")}
       <div style="max-height:250px;overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:var(--fs-2)">
-        <tr style="color:var(--text-3);font-size:var(--fs-1);text-transform:uppercase;letter-spacing:1px"><td></td><td>Current</td><td>Recommended</td></tr>${rows}
+        <tr style="color:var(--text-3);font-size:var(--fs-2)"><td></td><td>Current</td><td>Recommended</td></tr>${rows}
       </table></div>
       <div class="actions">${changes ? `<span class="btn primary" data-focus id="ck-apply">Apply Recommended</span><span class="btn" data-focus id="ck-keep">Keep Current</span>` : `<span class="btn primary" data-focus id="ck-keep">Done: already optimal</span>`}</div>`;
     const apply = $("#ck-apply", m);
@@ -1726,11 +1726,21 @@
   }
   // v2.2: the steps as capsules (done: a tick; now: filling), the current
   // step in words above them, and the clock ring filling as they finish.
-  const STEP_ICON = ["\u2699", "\u2630", "\u2248", "\u23FB", "\u21C4", "\u25B6"];
+  // v2.10: drawn icons (engine, settings, network, power, link, play), same stroke as Settings'.
+  const svgI = (d) => `<svg viewBox="0 0 24 24">${d}</svg>`;
+  const STEP_ICON = [
+    svgI('<path d="M4 12h3l2-5 4 10 2-5h5"/>'),
+    svgI('<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>'),
+    svgI('<path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.5a9.5 9.5 0 0 1 13 0M8.8 16a4.8 4.8 0 0 1 6.4 0"/>'),
+    svgI('<path d="M12 3v8"/><path d="M7.5 6.5a7 7 0 1 0 9 0"/>'),
+    svgI('<path d="M7 7h11l-3-3M17 17H6l3 3"/>'),
+    svgI('<path d="M8 5l11 7-11 7z"/>'),
+  ];
+  const TICK = svgI('<path d="M5 12.5l4.5 4.5L19 7.5"/>');
   function renderSteps(steps, current) {
     conn.steps = steps; conn.step = current;
     const short = (t) => t.replace(/^Starting the streaming engine$/i, "Engine").replace(/^(Starting the |Loading your |Checking your |Waking your |Connecting to |Connecting )/i, "").replace(/^\w/, (c) => c.toUpperCase());
-    $("#conn-steps").innerHTML = steps.map((t, i) => `<li class="${i < current ? "done" : i === current ? "now" : ""}"><span class="cap" aria-hidden="true">${i < current ? "\u2713" : STEP_ICON[i] || i + 1}</span><span class="cap-l">${esc(short(t))}</span></li>`).join("");
+    $("#conn-steps").innerHTML = steps.map((t, i) => `<li class="${i < current ? "done" : i === current ? "now" : ""}"><span class="cap" aria-hidden="true">${i < current ? TICK : STEP_ICON[i] || i + 1}</span><span class="cap-l">${esc(short(t))}</span></li>`).join("");
     $("#conn-now").innerHTML = steps[current] ? `<b>${esc(steps[current])}</b><span>Step ${current + 1} of ${steps.length}</span>` : "";
     const frac = Math.min(1, (current + (current < steps.length - 1 ? 0.5 : 1)) / steps.length);
     $("#conn-bar").style.transform = `scaleX(${frac})`;
@@ -2011,7 +2021,7 @@
         if ($("#modal-map").classList.contains("show")) renderMapping();
         break;
       case "psn":
-        if (e.status === "signed_in") { S.psn = { signed_in: true, online_id: e.online_id, account_id: e.account_id }; toast(`Signed in as ${e.online_id}`); }
+        if (e.status === "signed_in") { S.psn = { signed_in: true, online_id: e.online_id, account_id: e.account_id }; if (!$("#pair").classList.contains("show")) toast(`Signed in as ${e.online_id}`); /* pairing: step 1 says it */ }
         else { S.psn = { ...S.psn, busy: false }; if (e.status === "error") toast(e.error, "warn", 7000); }
         paintStatuses();
         if ($("#settings").classList.contains("show")) renderConsolesPanel();
