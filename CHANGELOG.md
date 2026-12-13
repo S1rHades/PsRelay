@@ -1,5 +1,18 @@
 # Changelog
 
+## v2.12
+
+**Control Center words and the last menu polish**
+
+- **Control Center:** “Right now” and “Adjust” in sentence case. The Bitrate tile now reads “10.8 Mbps, 40 asked”, so it no longer looks like it contradicts Adjust's 30 Mbps (that one is for the next reconnect, and says so). Lost frames say “none”, “some” or “many” beside the amber, so colour isn't the only signal.
+- **Software update** shows the release notes as headings and bullets instead of raw Markdown.
+- **Stream summary:** a number that wasn't measured says “Not measured” instead of a bare dash, and a warning word under a number (“Some”) is small again; it had been drawn at the size of the number.
+- **Stream details:** the rest of the screen is dimmed behind the sheet, so the next stream row no longer shows through under it.
+- **Button mapping** says how many buttons the list has and fades its last row, so you can tell there's more below.
+- **Launch screen:** its four tiles always sit in one row (the last one used to wrap alone onto a second line).
+- For developers: a test now caps the number of colours written outside the style tokens at today's 193, so it can only go down.
+- Not changed from the review: the Control Center dock still ends before the tiles' right edge. Widening it changes which control Down and the mouse land on, which the Control Center's own tests pin, so it needs its own pass. And the Bitrate meter's “30” label was already centred on its 30 Mbps step; the review was wrong about that one.
+
 ## v2.11
 
 **Cross enters a settings row, as on PS5**

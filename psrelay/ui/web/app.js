@@ -1235,7 +1235,7 @@
         <p style="font-size:var(--fs-2);color:var(--text-3);margin-top:12px">Every button counts while PSRelay is listening, so wait 8 seconds to cancel.</p>`;
       requestAnimationFrame(() => { const b = $("#mp-bar"); if (b) b.style.transform = "scaleX(0)"; });
     } else {
-      m.innerHTML = `<h2>Button mapping</h2>
+      m.innerHTML = `<h2>Button mapping <span class="mp-count">${I.rows.length} buttons</span></h2>
         <p style="margin-bottom:10px">${esc(I.name)}${I.customised ? " · customised" : " · default layout"}</p>
         <div class="list scroll-list" style="max-height:360px" data-scroll-col>${I.rows.map((r) => `<div class="row" data-focus id="mp-${r.key}" style="min-height:52px"><div class="label">${esc(r.label)}</div><div class="value"><span ${r.custom ? 'style="color:#9cc2ff;font-weight:600"' : ""}>${esc(r.now)}</span><span class="chev" style="opacity:.8">›</span></div></div>`).join("")}</div>
         <div class="actions">${I.customised ? `<span class="btn" data-focus id="mp-reset">Restore Default Layout</span>` : ""}<span class="btn" data-focus id="mp-close">Done</span></div>`;
@@ -1590,10 +1590,22 @@
     const u = S.update;
     const busy = ["checking", "downloading", "installing", "restarting"].includes(u.status);
     const notes = u.release && u.release.notes ? u.release.notes.split("\n").filter((l) => l.trim()).slice(0, 8) : [];
+    // v2.13: the release notes' Markdown as headings and bullets, not raw "- ".
+    const inline = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
+    const notesHtml = (ls) => {
+      let h = "", ul = false;
+      for (const l of ls) {
+        const t = l.trim(), li = /^[-*]\s+/.test(t);
+        if (li && !ul) { h += '<ul style="margin:4px 0 8px;padding-left:22px">'; ul = true; }
+        if (!li && ul) { h += "</ul>"; ul = false; }
+        h += li ? `<li>${inline(t.replace(/^[-*]\s+/, ""))}</li>` : `<div style="font-weight:600;color:var(--text);margin-top:4px">${inline(t.replace(/^#+\s*/, ""))}</div>`;
+      }
+      return h + (ul ? "</ul>" : "");
+    };
     let body = "", actions = "";
     if (u.status === "available") {
       body = `<p>PSRelay <b>v${esc(u.release.version)}</b> is ready to install. You have v${esc(u.current)}.</p>
-        <div style="max-height:190px;overflow:hidden;color:var(--text-2);font-size:var(--fs-2);line-height:1.6;margin-bottom:8px">${notes.map((l) => esc(l.replace(/^#+\s*/, ""))).join("<br>")}</div>
+        <div style="max-height:190px;overflow:hidden;color:var(--text-2);font-size:var(--fs-2);line-height:1.6;margin-bottom:8px">${notesHtml(notes)}</div>
         ${u.from_source ? `<p class="ferror">You're running from source, so update with <b>git pull</b> instead.</p>` : `<p style="font-size:var(--fs-2);color:var(--text-3)">${S.platform === "androidtv" ? "Android asks you to confirm the install. Your consoles and settings are kept." : "PSRelay will close, install the update and reopen. Your consoles and settings are kept."}</p>`}`;
       actions = u.from_source ? `<span class="btn primary" data-focus id="up-close">OK</span>` : `<span class="btn primary" data-focus id="up-install">Install and Restart</span><span class="btn" data-focus id="up-close">Later</span>`;
     } else if (u.status === "downloading" || u.status === "installing" || u.status === "restarting") {
@@ -1881,7 +1893,7 @@
     const mark = (cls) => cls === "warn" ? `<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1.5 11 10.5H1z" fill="currentColor"/></svg>` : `<svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="4.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M6 3.5v3.2M6 8.2v.3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`;
     const tile = (label, value, sub, cls = "") => {
       const w = (cls === "warn" || cls === "bad") && WORDS[label] ? `<b class="db-word">${mark(cls)}${WORDS[label][cls === "warn" ? 0 : 1]}</b>` : "";
-      return `<div class="db-tile ${cls}"><div class="db-label">${label}</div><div class="db-value">${value ?? "—"}</div>${sub || w ? `<div class="db-sub">${w}${w && sub ? " · " : ""}${sub || ""}</div>` : ""}</div>`;
+      return `<div class="db-tile ${cls}"><div class="db-label">${label}</div><div class="db-value">${value ?? '<span class="db-na">Not measured</span>'}</div>${sub || w ? `<div class="db-sub">${w}${w && sub ? " · " : ""}${sub || ""}</div>` : ""}</div>`;
     };
     const loss = sm.loss_avg_pct ?? sm.loss_max_pct;
     const lossCls = loss == null ? "" : loss <= 0.5 ? "good" : loss <= 2 ? "warn" : "bad";
@@ -1917,7 +1929,7 @@
       <div class="db-more" id="db-more" hidden>
         <div class="db-grid">
         ${tile("Picture", sm.resolution ? sm.resolution.replace("x", " × ") : `${st.resolution || "?"}p`, `${codecLabel(st.codec || "")}${sm.decode ? ` · ${sm.decode === "hw" ? "hardware" : "software"} decode` : ""}${sm.upscaled_to ? ` · upscaled to ${sm.upscaled_to === 2160 ? "4K" : "2K"}` : ""}${st.upscale_to && st.upscale_to !== "screen" && sm.upscaled_to != null && String(sm.upscaled_to) !== st.upscale_to ? ` (stepped down from ${st.upscale_to === "2160" ? "4K" : "2K"})` : ""}`)}
-        ${tile("Packet loss", loss != null ? `${loss}%` : null, sm.loss_avg_pct != null ? "average" : "highest", lossCls)}
+        ${tile("Packet loss", loss != null ? `${loss}%` : null, loss == null ? "" : sm.loss_avg_pct != null ? "average" : "highest", lossCls)}
         ${tile("Reconnects", sm.reconnects ?? 0, sm.reconnects ? "automatic" : "none needed", sm.reconnects ? "warn" : "good")}
         ${sm.pc_ms != null ? tile("PC latency", `${sm.pc_ms} ms`, sm.decode === "sw" && sm.decode_ms != null ? `decode ${sm.decode_ms} ms · after the network` : "from the network to your screen") : tile("Connect time", sm.connect_s != null ? `${sm.connect_s} s` : null, "until the first frame")}
         </div>

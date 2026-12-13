@@ -194,7 +194,7 @@ def test_live_tiles_show_the_last_minute(harness):
     t = texts(layout(harness, 1920, 1200, focus=4))
     assert "of 100" in t and any(g in t for g in ("Excellent", "Good", "Fair", "Poor"))
     assert any(x.startswith("OK \u00b7") for x in t) and "Great" in t and "Slow" in t
-    assert "frames, last 30 s" in t and "1 min ago" in t
+    assert any(x in t for x in ("none, last 30 s", "some, last 30 s", "many, last 30 s")) and "1 min ago" in t
     # The grade word sits under the ring, not inside it (v2.1's overflow lesson).
     items = layout(harness, 1920, 1200, focus=4)
     word = next(d for d in items if d.get("kind") == 2 and d["text"] in ("Excellent", "Good", "Fair", "Poor"))
