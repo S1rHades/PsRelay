@@ -379,7 +379,7 @@ static int cc_rtt_band(double rtt)
 static void cc_live_tiles(CcList *l, const CcState *s)
 {
 	wchar_t b[96];
-	cc_text(l, 120, CC_LIVE_Y - 46, 17, true, CC_LEFT, CC_TEXT2, L"RIGHT NOW  ·  UPDATES EVERY SECOND");
+	cc_text(l, 120, CC_LIVE_Y - 46, 17, true, CC_LEFT, CC_TEXT2, L"Right now  ·  updates every second");
 	for(int i = 0; i < 5; i++)
 		cc_tile(l, cc_live_x[i], CC_LIVE_Y, cc_live_w[i], CC_LIVE_H);
 	float y = CC_LIVE_Y;
@@ -433,7 +433,7 @@ static void cc_live_tiles(CcList *l, const CcState *s)
 	swprintf(b, 96, L"%.1f", s->mbps);
 	wchar_t unit[32];
 	if(s->asked > 0)
-		swprintf(unit, 32, L"of %d Mbps", s->asked);
+		swprintf(unit, 32, L"Mbps, %d asked", s->asked); // v2.12: what this stream asked for (Adjust is the next one)
 	else
 		swprintf(unit, 32, L"Mbps");
 	cc_number(l, x + 30, y + 58, 56, b, unit);
@@ -496,7 +496,8 @@ static void cc_live_tiles(CcList *l, const CcState *s)
 		n30 += s->h_lost[i];
 	swprintf(b, 96, L"%d", n30);
 	cc_text(l, x + 22, y + 58, 56, true, CC_LEFT, n30 ? CC_WARN : CC_WHITE, b);
-	cc_text(l, x + 22, y + 128, 15, false, CC_LEFT, CC_TEXT2, L"frames, last 30 s");
+	// v2.12: a word with the amber, so colour isn't the only signal.
+	cc_text(l, x + 22, y + 128, 15, false, CC_LEFT, CC_TEXT2, n30 == 0 ? L"none, last 30 s" : n30 > 10 ? L"many, last 30 s" : L"some, last 30 s");
 	for(int k = 0; k < 30; k++)
 	{
 		int i = s->hist_n - 30 + k; // oldest of the 30 first
@@ -523,7 +524,7 @@ static void cc_steps(CcList *l, float x, float y, float w, int n, int on, int cu
 static void cc_adjust_tiles(CcList *l, const CcState *s)
 {
 	wchar_t b[96];
-	cc_text(l, 120, CC_ADJ_Y - 46, 17, true, CC_LEFT, CC_TEXT2, L"ADJUST");
+	cc_text(l, 120, CC_ADJ_Y - 46, 17, true, CC_LEFT, CC_TEXT2, L"Adjust");
 	for(int i = 0; i < 4; i++)
 	{
 		float x = cc_adj_x[i], w = cc_adj_w[i], y = CC_ADJ_Y;

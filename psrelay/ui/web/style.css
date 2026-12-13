@@ -701,7 +701,7 @@ b.g-poor, .bad { color: var(--bad); }
 .steps.caps li.now { color: var(--text); font-weight: 600; }
 .steps.caps li.now .cap { border: 2px solid #8fb0ff; background: linear-gradient(90deg, rgba(91, 140, 255, 0.55) 0 55%, rgba(255, 255, 255, 0.08) 55%); color: #fff; }
 .steps.caps .cap-l { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-.conn-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin: 28px 0 24px; }
+.conn-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin: 28px 0 24px; }
 .conn-tiles:empty { display: none; }
 .c-tile { padding: 16px 20px; border-radius: 20px; background: rgba(14, 19, 32, 0.72); border: 1px solid rgba(255, 255, 255, 0.12); min-width: 0; }
 .c-val { font-size: var(--fs-4); font-weight: 650; margin: 8px 0 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -728,7 +728,7 @@ body.reduce-motion .steps.caps .cap { transition: none; }
 .modal.debrief.page { width: min(1640px, calc(92vw / var(--z))); max-height: calc(calc(100vh / var(--z)) - 40px); overflow-y: auto; scrollbar-width: none; padding: 32px 40px 28px; }
 .modal.debrief.page .db-head { gap: 36px; }
 .modal.debrief.page .db-title h2 { font-size: clamp(30px, 3.4vw, 52px); font-weight: 650; letter-spacing: -0.6px; }
-.db-word { font-size: var(--fs-4); font-weight: 700; }
+.ring .db-word { font-size: var(--fs-4); font-weight: 700; } /* v2.13: the ring's word only; a tile's word stays small */
 .ring.g-excellent .db-word, .ring.g-good .db-word { color: var(--good); }
 .ring.g-fair .db-word { color: var(--warn); } .ring.g-poor .db-word { color: var(--bad); }
 .ring-in small { font-size: var(--fs-1); color: var(--text-3); }
@@ -877,3 +877,8 @@ body.androidtv .notify { top: calc(var(--safe-y) - 12px); right: auto; }
 .steps.caps .cap svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 /* v2.11: a row being chosen in: its choices get the focus ring. */
 .row.picking .value { outline: 2px solid #fff; outline-offset: 6px; border-radius: 999px; }
+/* v2.13: polish from the menu review. */
+.modal.sheet.show { box-shadow: 0 0 0 100vmax rgba(4, 7, 14, 0.8); } /* the rows behind the details sheet stay dark */
+.db-na { font-size: var(--fs-3); font-weight: 500; color: var(--text-3); }
+.mp-count { font-size: var(--fs-2); font-weight: 500; color: var(--text-3); margin-left: 12px; }
+#modal-map .scroll-list { -webkit-mask-image: linear-gradient(#000 85%, transparent); mask-image: linear-gradient(#000 85%, transparent); }
