@@ -15,4 +15,21 @@
     <color name="control_pressed">#88ffffff</color>
 
     <color name="item_delete_background">#B71C1C</color>
+
+    <!-- v2.13 "Night relay" tokens, the same values as psrelay/ui/web/style.css
+         (tests/test_ux_guide.py checks they match). -->
+    <color name="psr_ink_0">#07080c</color>
+    <color name="psr_ink_1">#0b0d13</color>
+    <color name="psr_ink_2">#12151d</color>
+    <color name="psr_ink_3">#1a1e28</color>
+    <color name="psr_ink_4">#232836</color>
+    <color name="psr_tx_1">#eef0f5</color>
+    <color name="psr_tx_2">#a3a9b8</color>
+    <color name="psr_tx_3">#8a91a3</color>
+    <color name="psr_blue">#1670d6</color>
+    <color name="psr_blue_2">#6ea8f2</color>
+    <color name="psr_contact">#ffc247</color>
+    <color name="psr_good">#4cc38a</color>
+    <color name="psr_warn">#f0954b</color>
+    <color name="psr_bad">#ff8a8d</color>
 </resources>

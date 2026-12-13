@@ -302,15 +302,15 @@ static void cc_hit(CcList *l, int item, int part, float x, float y, float w, flo
 }
 
 #define CC_WHITE 0xFFFFFFFFu
-#define CC_TEXT2 0xAAB3C5FFu // captions
-#define CC_TEXT3 0xCFD5E2FFu // labels
-#define CC_CARD 0x282C389Eu  // rgba(40,44,56,.62)
-#define CC_CTRL 0x282C38B3u  // rgba(40,44,56,.70)
-#define CC_BLUE 0x2F6BFFFFu  // = --accent in psrelay/ui/web/style.css (v1.92: one token list, docs/ux-laws.md)
-#define CC_RED 0xDC2626D9u
+#define CC_TEXT2 0xA3A9B8FFu // captions
+#define CC_TEXT3 0xEEF0F5FFu // labels
+#define CC_CARD 0x1A1E28B3u  // ink-3 at 70%
+#define CC_CTRL 0x1A1E28C7u  // ink-3 at 78%
+#define CC_BLUE 0x1670D6FFu  // = --accent in psrelay/ui/web/style.css (v1.92: one token list, docs/ux-laws.md)
+#define CC_RED 0xE5484DD9u
 #define CC_KNOB 0xFFFFFF24u // rgba(255,255,255,.14)
-#define CC_WARN 0xFFC857FFu // amber: something worth noticing (= --warn)
-#define CC_ACCENT 0x8FB4FFFFu // light blue: a next step to take (= --accent-2)
+#define CC_WARN 0xF0954BFFu // orange: something worth noticing (= --warn)
+#define CC_ACCENT 0x6EA8F2FFu // light blue: a next step to take (= --accent-2)
 
 static void cc_focus_ring(CcList *l, float x, float y, float w, float h, float r, bool blue)
 {
@@ -334,10 +334,10 @@ static void cc_hint(CcList *l, float x, const wchar_t *glyph, const wchar_t *lab
 	cc_text(l, x + 42, 1116, 18, false, CC_LEFT, 0xC9D0DEFFu, label);
 }
 
-#define CC_GOOD 0x4FD1A5FFu   // = --good
-#define CC_BAD 0xFF6B6BFFu    // = --bad
+#define CC_GOOD 0x4CC38AFFu   // = --good
+#define CC_BAD 0xFF8A8DFFu    // = --bad
 #define CC_DIM 0xFFFFFF1Fu    // an empty meter step or dot
-#define CC_TILE 0x12162099u   // a glass tile over the blurred game
+#define CC_TILE 0x0B0D13C7u   // ink-1 at 78%, a tile over the blurred game
 #define CC_EDGE 0xFFFFFF1Fu   // its 1 px edge (3:1 against the blurred game, WCAG 1.4.11)
 
 // A rough width for text, to put a unit after a number (Segoe UI, digits).
