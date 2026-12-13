@@ -39,6 +39,19 @@ jobs:
           path: loss-replay.*
           retention-days: 14
 
+  # The UI in its built-in mock, at laptop and Android TV size: focus is on
+  # screen and clear of the prompt bar, buttons inside the screen / safe area.
+  ui-screens:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm install --no-save --no-package-lock playwright@1.63.0
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/ui/screens.js
+
   build-windows:
     needs: test
     runs-on: windows-latest

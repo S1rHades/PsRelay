@@ -681,6 +681,10 @@ for _name, _safe in UI_ACTIONS.items():
         setattr(Api, _name, _logged(getattr(Api, _name), _name, _safe))
 
 
+# Event types overlay.html acts on (its PSR.onEvent); nothing else is pushed to it.
+OVERLAY_EVENTS = frozenset({"nav", "overlay", "watchdog", "route"})
+
+
 def _config_for_ui(cfg: AppConfig) -> dict:
     d = asdict(cfg)
     d["limits"] = {"bitrate": [15, 50], "resolutions": [720, 1080], "fps": [30, 60]}
@@ -1033,7 +1037,10 @@ class Shell:
                     c.host = evt["host"]
             self.cfg.save()
         self._push(self.main, evt)
-        self._push(self.overlay, evt)
+        # The old web Control Center (overlay.html) reads only these; sending
+        # it every stats and progress event was work while streaming (v2.8).
+        if evt.get("type") in OVERLAY_EVENTS:
+            self._push(self.overlay, evt)
         # Away from home the console isn't on this network: pinging its LAN
         # address would only report 100% loss. Stream stats still come from
         # the adapter and the watchdog.
