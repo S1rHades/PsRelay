@@ -800,11 +800,21 @@
     const short = help && (row.short || firstSentence(help));
     const helpHtml = !help ? "" : short === help ? `<div class="help">${esc(help)}</div>`
       : `<div class="help"><span class="hs">${esc(short)}</span><span class="hf">${esc(help)}</span></div>`;
-    return `<div class="row" data-focus ${row.kind === "range" || row.kind === "seg" || row.kind === "swatch" ? "data-stepper" : ""} id="${prefix}-${i}">
+    return `<div class="row${S.picking && S.picking.id === `${prefix}-${i}` ? " picking" : ""}" data-focus ${row.kind === "range" || row.kind === "seg" || row.kind === "swatch" ? "data-stepper" : ""} id="${prefix}-${i}">
       <div><div class="label">${row.label}</div>${helpHtml}</div>
       <div class="value">${value}</div></div>`;
   }
 
+  // Rows Cross enters (v2.11): more than two choices. A two-way switch still
+  // flips on Cross, like a PS5 toggle.
+  const picks = (row) => row.kind === "range" || row.kind === "swatch" || (row.kind === "seg" && row.options.length > 2);
+  function endPick(cancel) {
+    const p = S.picking; if (!p) return false;
+    S.picking = null;
+    if (cancel && getVal(p.row) !== p.orig) setVal(p.row, p.orig);
+    rerender(p.prefix);
+    return true;
+  }
   function step(row, dir) {
     const v = getVal(row);
     let nv = v;
@@ -861,6 +871,12 @@
         } else if (row.key === "mtu") {
           const v = await OSK.open({ layout: "pin", value: getVal(row) || "", placeholder: "Auto (leave empty)", max: 4 });
           if (v !== null) { const n = v === "" ? null : Math.max(576, Math.min(1500, +v)); setVal(row, n); rerender(prefix); }
+        } else if (picks(row)) {
+          // v2.11: Cross enters a row of choices (as on PS5) instead of
+          // stepping it, so a stray press can't change a setting.
+          if (S.picking && S.picking.id === el.id) S.picking = null;
+          else S.picking = { id: el.id, row, orig: getVal(row), prefix };
+          rerender(prefix);
         } else if (step(row, 1)) rerender(prefix);
       });
     });
@@ -1000,13 +1016,16 @@
         ? [["cross", "Open"], ["circle", "Back"]]
         // Left / Right change only a row with choices; a row that opens
         // something says so instead of offering a D-pad that does nothing.
-        : el && el.dataset.stepper !== undefined ? [["dpad", "Change"], ["cross", "Select"], ["l2r2", "Top / Bottom"], ["circle", "Back"]]
+        : el && S.picking && S.picking.id === el.id ? [["dpad", "Choose"], ["cross", "Done"], ["circle", "Cancel"]]
+        : el && el.dataset.stepper !== undefined ? [["dpad", "Change"], ["cross", el.closest(".row") && el.querySelector(".seg") && el.querySelectorAll(".seg > span").length <= 2 ? "Switch" : "Choose"], ["l2r2", "Top / Bottom"], ["circle", "Back"]]
         : [["cross", "Open"], ["l2r2", "Top / Bottom"], ["circle", "Back"]],
       onFocus: (el) => {
         if (el.classList.contains("set-cat")) { if (el.dataset.cat !== curCat) showCat(el.dataset.cat); }
         else if (el.id) lastRow = el.id;
+        if (S.picking && S.picking.id !== el.id) endPick(false); // moved away: keep the choice
       },
       onBack: () => {
+        if (endPick(true)) return; // Circle while choosing: put the old value back
         const f = NAV.top().focused;
         if (f && !f.classList.contains("set-cat")) NAV.setFocus(catEl(curCat));
         else closeSettings();

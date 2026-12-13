@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.11
+
+**Cross enters a settings row, as on PS5**
+
+- **No more changing a setting by accident.** On a Settings row with more than two choices (Quality, Latency mode, Frame pacing, Bitrate, Colour …) Cross used to step to the next value, so one stray press changed it. Cross now enters the row: the choices get a white outline, Left and Right pick, Cross is Done and Circle puts the old value back. Moving Up or Down keeps what you picked.
+- Left and Right still change a row without entering it, as before.
+- Two-way rows (On/Off, 30/60) still flip on Cross, like a PS5 switch; the prompt bar now says “Switch” there and “Choose” on the others (it used to say “Select” while Cross changed the value).
+
 ## v2.10
 
 **One focus, fewer tells**
