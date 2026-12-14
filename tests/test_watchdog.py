@@ -372,5 +372,64 @@ def test_own_engine_at_home_streams_only_from_the_first_frame():
 def test_own_engine_marker_is_first_frame_only(tmp_path):
     from psrelay.core import runner
     import inspect
-    src = inspect.getsource(runner.StreamSession._launch_locked)
+    src = inspect.getsource(runner.StreamSession._new_process)
     assert 'markers=("FIRST_FRAME",) if self.engine == "psrelay"' in src
+
+
+def test_a_slow_kill_or_relaunch_never_holds_the_lock():
+    """v2.16 (ponytail audit 3): the watchdog kills a broken engine and
+    launches the next one outside its lock, so End stream pressed meanwhile
+    answers at once, and the engine being launched is stopped, not kept."""
+    import threading
+    import time as _t
+    from psrelay.core.config import WatchdogSettings
+    from psrelay.core.watchdog import State, Watchdog
+
+    class P:
+        def __init__(self, code=None):
+            self.code, self.killed = code, False
+
+        def poll(self): return self.code
+        def inbound_bytes(self): return None
+        def is_hung(self): return False
+
+    clock = [0.0]
+    launched, killed = [], []
+    in_kill, release_kill = threading.Event(), threading.Event()
+    in_launch, release_launch = threading.Event(), threading.Event()
+
+    def launch():
+        if launched:  # the relaunch: slow, like a PSN token refresh
+            in_launch.set()
+            release_launch.wait(5)
+        p = P()
+        launched.append(p)
+        return p
+
+    def kill(h):
+        in_kill.set()
+        release_kill.wait(5)
+        killed.append(h)
+
+    wd = Watchdog(WatchdogSettings(handshake_timeout_s=30), launch=launch, kill=kill, clock=lambda: clock[0])
+    wd.start()
+    clock[0] += 31  # no picture within the handshake time
+    t = threading.Thread(target=wd.tick)  # faults it and kills it (slowly)
+    t.start()
+    assert in_kill.wait(2)
+    t0 = _t.monotonic()
+    with wd._lock:  # the lock is free while the kill runs
+        pass
+    assert _t.monotonic() - t0 < 0.2 and wd.status.state == State.RECOVERING
+    release_kill.set()
+    t.join(5)
+    clock[0] += 60
+    t = threading.Thread(target=wd.tick)  # the back-off relaunch (slowly)
+    t.start()
+    assert in_launch.wait(2)
+    t0 = _t.monotonic()
+    wd.stop_by_user("End stream")  # answers while the launch is still running
+    assert _t.monotonic() - t0 < 0.2 and wd.status.state == State.STOPPED
+    release_launch.set()
+    t.join(5)
+    assert len(launched) == 2 and launched[1] in killed and wd.handle is None

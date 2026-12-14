@@ -1,12 +1,8 @@
 """Starts and supervises one streaming session.
 
-Order of a connect:
-  1. find chiaki-ng                         (step "Locating chiaki-ng")
-  2. write stream settings into its store   (step "Applying stream settings")
-  3. optionally set the adapter MTU         (step "Tuning network")
-  4. launch `chiaki stream ...`             (step "Connecting to console")
-  5. first video data arrives               (step "Streaming")
-The watchdog owns the process from step 4 onwards.
+PSRelay's own engine (core/engine.py) streams: the session finds the console
+(home network or PSN), launches the engine with its settings on stdin, and the
+watchdog owns the process from then on (restarts, back-off, the report).
 """
 
 from __future__ import annotations
@@ -214,6 +210,10 @@ class ChiakiProcess:
 
 
 GRACEFUL_QUIT_S = 5.0
+# v2.16: through PSN the engine deletes the PSN session before it exits and
+# gives itself up to 9 s for that (its reaper). Killed at 5 s, the old session
+# stayed open and the next connect could be refused (HTTP 403, 6 Dec).
+GRACEFUL_QUIT_PSN_S = 10.0
 
 
 def kill_tree(handle) -> None:
@@ -229,7 +229,7 @@ def kill_tree(handle) -> None:
         why = " ".join(str(getattr(handle, "quit_why", "") or "").split())[:150]
         handle.send(f"QUIT {why}" if why else "QUIT")
         try:
-            proc.wait(timeout=GRACEFUL_QUIT_S)
+            proc.wait(timeout=getattr(handle, "quit_wait_s", GRACEFUL_QUIT_S))
             return
         except subprocess.TimeoutExpired:
             pass  # stuck: end it below
@@ -707,10 +707,7 @@ class StreamSession:
         traffic = AdapterTraffic(self.console.host)
         self.watchdog = Watchdog(
             wd_settings,
-            launch=lambda: ChiakiProcess(cmd, log_path, self.cfg.raise_stream_priority, traffic,
-                                         stdin_text() if callable(stdin_text) else stdin_text,
-                                         on_line=self._engine_line,
-                                         markers=("FIRST_FRAME",) if self.engine == "psrelay" else VIDEO_MARKERS),
+            launch=lambda: self._new_process(cmd, log_path, traffic, stdin_text),
             kill=kill_tree,
             on_change=self._on_watchdog,
             video_signal_only=self.mode == "away" or not self.console.host,
@@ -722,6 +719,15 @@ class StreamSession:
             self.watchdog.min_retry_s = self.PSN_SETTLE_S
         self.watchdog.start()
         self.watchdog.run_in_background()
+
+    def _new_process(self, cmd, log_path, traffic, stdin_text) -> "ChiakiProcess":
+        h = ChiakiProcess(cmd, log_path, self.cfg.raise_stream_priority, traffic,
+                          stdin_text() if callable(stdin_text) else stdin_text,
+                          on_line=self._engine_line,
+                          markers=("FIRST_FRAME",) if self.engine == "psrelay" else VIDEO_MARKERS)
+        if self.mode == "away":
+            h.quit_wait_s = GRACEFUL_QUIT_PSN_S  # time to delete the PSN session (kill_tree)
+        return h
 
     WAKE_TIMEOUT_S = 30.0
 

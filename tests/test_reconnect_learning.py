@@ -37,6 +37,13 @@ def test_a_failed_psn_registration_is_tried_again_on_the_same_connection():
     assert "psrelay_try <= 2" in retry and "chiaki_regist_start(&regist," in retry
     assert "if(session->should_stop)\n\t\t\t\tbreak;" in retry  # the user ending it still wins
     assert retry.index("chiaki_regist_start") < retry.index("CHIAKI_QUIT_REASON_PSN_REGIST_FAILED) /* PSRelay: keep the real reason */")
+    # v2.16 (ponytail audit 4): a stop the app asked for is never undone by
+    # the retry (stopping cancels the registration, which libchiaki reports
+    # as PSN_REGIST_FAILED, and the retry used to clear should_stop).
+    assert "psrelay_stop_asked_for != session" in retry[:retry.index("\n")]
+    assert "psrelay_stop_asked_for = session;" in pl.STOP_FLAG_SET_NEW
+    assert pl.STOP_FLAG_SET_NEW.index("should_stop = true") < pl.STOP_FLAG_SET_NEW.index("psrelay_stop_asked_for = session")
+    assert "psrelay_stop_asked_for = NULL" in pl.STOP_FLAG_RESET_NEW
 
 
 def test_psn_reconnect_attempts_after_a_drop_back_off_and_get_their_own_allowance():

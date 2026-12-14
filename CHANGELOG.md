@@ -1,5 +1,19 @@
 # Changelog
 
+## v2.16
+
+**Engine audit fixes (stability, no picture changes)**
+
+- **Stopping through PSN:** PSRelay now gives the engine 10 s (was 5 s) to close the PSN session before it is ended, so the next PSN connect isn't refused because the old session was still open.
+- **Stopping while pairing through PSN:** a stop pressed while the PS5 pairing step failed was undone by its retry, and the engine could exit without closing the PSN session. A stop now always wins.
+- **Keyframes after loss:** a frame the decoder rejects no longer asks the PS5 for a keyframe by itself. That ask skipped the tuned wait while packets were still being lost and used up the 2.5 s slot, so the better-timed ask was dropped. All asks now go through the same rules the loss replay tests.
+- **Reconnect and End stream answer at once** while a broken engine is being stopped or a new one started (the watchdog no longer holds its lock during either).
+- **Session history** is written to a new file and swapped in, so a crash or power cut mid-save can't wipe it.
+- **Control Center:** while it's open, only the rows whose numbers changed are drawn again and uploaded each second (it was the whole screen, about 9 MB).
+- Small per-frame trims (one minimised-window check a frame, faster GPU pass bookkeeping), and dead code removed (the old 2K/4K step-down, an empty helper, an error rule that could never match). The STATS line still has out_h (always 0).
+- New tests: the decode-queue drop rule, keyframe asks only through the replayed rules, the PSN quit wait against the engine's limit, the watchdog's lock, history saving and the error rules.
+- Found by the ponytail-audit skill. Untested on hardware: needs a PS5 test through PSN (stop and reconnect), and with packet loss.
+
 ## v2.15
 
 **Night relay, part 3: the screens that were still in the old look**
