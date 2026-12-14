@@ -16,7 +16,7 @@ def test_only_the_focused_button_is_white():
 def test_no_tracked_capitals_or_dashed_edges():
     assert "text-transform: uppercase" not in CSS and "text-transform:uppercase" not in APP
     dashed = [ln for ln in CSS.splitlines() if "dashed" in ln]
-    assert all(".k-aim" in ln for ln in dashed), dashed  # only the PS5-aim line in charts
+    assert all(".k-aim" in ln or "the relay link" in ln for ln in dashed), dashed  # only the PS5-aim line and (v2.13) the relay link
 
 
 def test_remove_is_last_and_icons_are_drawn():

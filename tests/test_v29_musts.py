@@ -47,4 +47,4 @@ def test_full_pages_pin_their_actions_and_fit_the_tv():
     assert "body.androidtv .modal.launch { justify-content: flex-start;" in css
     js = (WEB / "app.js").read_text(encoding="utf-8")
     assert "dotRing(420" not in js and "launchRing()" in js
-    assert 'id="db-more-actions"' not in js  # Save Report sits in the pinned row now
+    assert 'id="db-more-actions"' not in js  # Save report sits in the pinned row now

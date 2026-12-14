@@ -160,7 +160,7 @@ static const float cc_live_w[5] = {330, 360, 400, 320, 190};
 static const float cc_adj_x[4] = {120, 540, 960, 1400};
 static const float cc_adj_w[4] = {400, 400, 420, 400};
 #define CC_CONTROLS 8
-static const float cc_ctrl_cx[CC_CONTROLS] = {216, 362, 535, 681, 827, 973, 1119, 1292};
+static const float cc_ctrl_cx[CC_CONTROLS] = {247, 440, 669, 862, 1055, 1248, 1442, 1670};
 #define CC_DOCK_Y 916.0f
 #define CC_DOCK_H 196.0f
 #define CC_CTRL_Y 938.0f
@@ -628,11 +628,11 @@ static void cc_build(const CcState *s, int W, int H, CcList *l)
 	cc_live_tiles(l, s);
 	cc_adjust_tiles(l, s);
 
-	// The dock: the round controls in one glass pill, PS5-style.
-	cc_fill(l, 120, CC_DOCK_Y, 1270, CC_DOCK_H, CC_DOCK_H / 2, CC_TILE);
-	cc_ring(l, 120, CC_DOCK_Y, 1270, CC_DOCK_H, CC_DOCK_H / 2, 1, CC_EDGE);
-	cc_fill(l, 448, CC_CTRL_Y, 1, CC_CTRL_D, 0, 0xFFFFFF2Eu);
-	cc_fill(l, 1205, CC_CTRL_Y, 1, CC_CTRL_D, 0, 0xFFFFFF2Eu);
+	// The dock: the round controls in one pill, as wide as the tiles above it.
+	cc_fill(l, 120, CC_DOCK_Y, 1680, CC_DOCK_H, CC_DOCK_H / 2, CC_TILE);
+	cc_ring(l, 120, CC_DOCK_Y, 1680, CC_DOCK_H, CC_DOCK_H / 2, 1, CC_EDGE);
+	cc_fill(l, 554, CC_CTRL_Y, 1, CC_CTRL_D, 0, 0xFFFFFF2Eu);
+	cc_fill(l, 1555, CC_CTRL_Y, 1, CC_CTRL_D, 0, 0xFFFFFF2Eu);
 	// v1.92 (field guide: WCAG 1.4.1 colour alone, similarity, information
 	// scent): every toggle says its state in words on a second line, and "on"
 	// is one colour (blue) for all of them; the label is only the name.

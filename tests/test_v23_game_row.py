@@ -162,7 +162,7 @@ def test_row_keeps_console_home_first_with_the_connect_id():
 
 def test_game_options_say_what_psrelay_cant_see():
     assert "can't see what's installed" in APP
-    assert '["square", "Game Options"]' in APP
+    assert '["square", "Game options"]' in APP
 
 
 def test_game_art_is_a_sharp_panel_not_a_live_blur():

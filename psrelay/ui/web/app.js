@@ -124,7 +124,7 @@
           <div><div class="name">${esc(c.name)}</div><div class="sub">${statusMark(status[0])}${status[1]}</div></div>
         </div>`;
       }).join("") +
-      `<div class="card add" id="card-add" data-focus data-index="add" data-down="#btn-connect"><div class="plus">+</div><div class="name">Add Console</div></div>`;
+      `<div class="card add" id="card-add" data-focus data-index="add" data-down="#btn-connect"><div class="plus">+</div><div class="name">Add console</div></div>`;
     $("#carousel").querySelectorAll(".card").forEach((card) => card.addEventListener("confirm", () => {
       card.dataset.index === "add" ? openAdd() : connect(+card.dataset.index);
     }));
@@ -187,6 +187,12 @@
       s += `<circle cx="${(c + r * Math.cos(a)).toFixed(1)}" cy="${(c + r * Math.sin(a)).toFixed(1)}" r="${d.toFixed(1)}"${frac > 0 && i / (dots - 1) <= frac + 1e-6 ? ' class="on"' : ""}/>`;
     }
     return `<span class="ring ${cls}" style="width:${size}px;height:${size}px"><svg viewBox="0 0 ${size} ${size}" aria-hidden="true">${s}</svg>${inner ? `<span class="ring-in">${inner}</span>` : ""}</span>`;
+  }
+  // v2.13 (Night relay): the connect clock's ring is one thin solid arc, not
+  // dots: the screen's one bright thing. Colour by class, like the dot rings.
+  function arcRing(size, frac, cls) {
+    const c = size / 2, sw = Math.max(4, size / 70), r = c - sw, L = 2 * Math.PI * r, f = Math.max(0, Math.min(1, frac));
+    return `<span class="ring arc ${cls}" style="width:${size}px;height:${size}px"><svg viewBox="0 0 ${size} ${size}" aria-hidden="true"><circle class="trk" cx="${c}" cy="${c}" r="${r}" stroke-width="${sw}"/><circle class="val" cx="${c}" cy="${c}" r="${r}" stroke-width="${sw}" stroke-dasharray="${(L * f).toFixed(1)} ${L.toFixed(1)}" transform="rotate(-90 ${c} ${c})"/></svg></span>`;
   }
   // A small ring for a list: a tick when it went well, "!" when it didn't
   // (v2.1's lesson: no words inside small rings; the word sits beside it).
@@ -342,7 +348,7 @@
       NAV.setFocus(t, { instant: true });
     };
     const was = document.activeElement;
-    openModal(m, { prompts: [["cross", "Hide"], ...(list.length > 1 ? [["dpad", "Other Streams"]] : []), ["circle", "Back"]], onBack: () => closeModal(m),
+    openModal(m, { prompts: [["cross", "Hide"], ...(list.length > 1 ? [["dpad", "Other streams"]] : []), ["circle", "Back"]], onBack: () => closeModal(m),
       onAction: (a) => {
         if ((a === "left" || a === "right") && list.length > 1) { const j = i + (a === "right" ? 1 : -1); if (j >= 0 && j < list.length) { i = j; draw(); } return true; }
         if (a === "up" || a === "down") return true; // nothing else to focus
@@ -429,7 +435,7 @@
     return `<div class="g-tile" data-focus data-game="${esc(String(g.id))}" id="${gameKey(g)}" role="button" aria-label="${esc(`${g.name}${g.progress != null ? `, trophies ${g.progress}%` : ""}`)}">${art}${badge ? `<span class="g-badge">${badge}</span>` : ""}<span class="g-name">${esc(g.name)}</span></div>`;
   }
   function gameRowHtml(row, index) {
-    const home = `<div class="g-tile g-home" data-focus id="btn-connect" role="button" aria-label="Console home: wake it and stop at its home screen"><span class="g-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 11 12 4l9 7"/><path d="M5.5 9.5V20h13V9.5"/><path d="M10 20v-5h4v5"/></svg></span><span class="g-home-l">${S.connecting ? "Resume Stream" : "Console home"}</span><span class="g-home-s">${S.connecting ? "" : "Just wake it"}</span></div>`;
+    const home = `<div class="g-tile g-home" data-focus id="btn-connect" role="button" aria-label="Console home: wake it and stop at its home screen"><span class="g-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 11 12 4l9 7"/><path d="M5.5 9.5V20h13V9.5"/><path d="M10 20v-5h4v5"/></svg></span><span class="g-home-l">${S.connecting ? "Resume stream" : "Console home"}</span><span class="g-home-s">${S.connecting ? "" : "Just wake it"}</span></div>`;
     if (!row) return home + Array.from({ length: 5 }, () => `<div class="g-tile g-ghost" aria-hidden="true"></div>`).join("");
     const list = row.games || [];
     let o = home + list.slice(0, ROW_MAX).map(gameTile).join("");
@@ -443,7 +449,7 @@
     const row = GAMES.rows[S.focusIndex];
     const g = el && el.dataset.game !== undefined && row ? row.games.find((x) => String(x.id) === el.dataset.game) : null;
     $("#hero").classList.toggle("on-game", !!g);
-    if (!g) { gameBackdrop(""); paintConsoleHero(c); return; }
+    if (!g) { consoleArt(S.focusIndex); paintConsoleHero(c); return; }
     gameBackdrop(g.icon);
     $("#hero-name").textContent = g.name;
     const latest = GAMES.detail[g.id] != null ? GAMES.detail[g.id] : g.latest;
@@ -482,6 +488,12 @@
     const all = $("#games-all"); if (all) all.addEventListener("confirm", () => openAllGames(index));
     const psnT = $("#games-psn"); if (psnT) psnT.addEventListener("confirm", () => { if (S.psn.signed_in && !GAMES.rows[index].scope) { api.games_refresh(); toast("Loading your games from PSN"); } else openSettings("consoles"); });
     void c;
+    // v2.13: with the console focused, the art panel shows its last-played game.
+    if (!$("#hero").classList.contains("on-game")) consoleArt(index);
+  }
+  function consoleArt(index) {
+    const row = GAMES.rows[index], g = row && row.games && row.games.find((x) => x.icon);
+    gameBackdrop(g ? g.icon : "");
   }
   function findGame(index, id) { const row = GAMES.rows[index]; return row ? row.games.find((x) => String(x.id) === String(id)) : null; }
   function playGame(index, id) {
@@ -493,8 +505,8 @@
     const g = findGame(index, id), row = GAMES.rows[index]; if (!g) return;
     const m = $("#modal-game");
     const upd = row.updated ? agoText(new Date(row.updated * 1000).toISOString()) : "";
-    const items = [["play", "Play"], ["home", "Open Console Home Instead"], ["pin", g.pinned ? "Pinned to the Front" : "Pin to the Front of the Row"], ["hide", "Hide From This Row"],
-      ...(row.hidden ? [["unhide", `Show Hidden Games (${row.hidden})`]] : []), ...(S.psn.signed_in ? [["refresh", "Refresh Games List"]] : [])];
+    const items = [["play", "Play"], ["home", "Open console home instead"], ["pin", g.pinned ? "Pinned to the front" : "Pin to the front of the row"], ["hide", "Hide from this row"],
+      ...(row.hidden ? [["unhide", `Show Hidden Games (${row.hidden})`]] : []), ...(S.psn.signed_in ? [["refresh", "Refresh games list"]] : [])];
     m.innerHTML = `<div class="launch-kicker">${esc(g.name)}</div><div class="list">${items.map(([k, t]) => `<div class="row" data-focus data-act="${k}"><div class="label">${esc(t)}</div>${k === "refresh" && upd ? `<div class="value">Updated ${esc(upd)}</div>` : ""}</div>`).join("")}</div>
       <p class="g-note">${row.source === "psn" ? "Your games come from your PSN account's trophy list. PSRelay can't see what's installed, so a game you've deleted may still show here." : "These are games PSRelay saw running on this console during your streams."}</p>`;
     const run = async (k) => {
@@ -517,7 +529,7 @@
     m.innerHTML = `<div class="h-head"><div><div class="launch-kicker">${esc(c.name)}</div><h2>All games</h2></div><div class="db-sub">${row.games.length} games</div></div>
       <div class="g-grid" data-scroll-col>${row.games.map(gameTile).join("")}</div>`;
     m.querySelectorAll("[data-game]").forEach((t) => t.addEventListener("confirm", () => { closeModal(m); playGame(index, t.dataset.game); }));
-    openModal(m, { prompts: [["cross", "Play"], ["square", "Game Options"], ["circle", "Back"]], onBack: () => closeModal(m),
+    openModal(m, { prompts: [["cross", "Play"], ["square", "Game options"], ["circle", "Back"]], onBack: () => closeModal(m),
       onAction: (a, el) => { if (a === "square" && el && el.dataset.game !== undefined) { closeModal(m); openGameOptions(index, el.dataset.game); return true; } return false; } });
     NAV.setFocus(m.querySelector("[data-game]"), { instant: true });
   }
@@ -539,11 +551,11 @@
     const c = isAdd ? null : S.cfg.consoles[+card.dataset.index];
     if (!isAdd) S.focusIndex = +card.dataset.index;
     if (isAdd) {
-      $("#hero-name").textContent = S.cfg.consoles.length ? "Add a console" : "Welcome to PSRelay";
+      $("#hero-name").textContent = S.cfg.consoles.length ? "Add a console" : "No consoles yet";
       $("#hero-meta").innerHTML = S.cfg.consoles.length
         ? "<span>Stream from another PS5 on your network.</span>"
-        : `${window.FIG ? `<span class="empty-fig">${FIG.stands}</span>` : ""}<span>Add your PS5 to start streaming: find it on your network, or sign in to PSN and pick it from your account.</span>`;
-      $("#hero-actions").innerHTML = `<span class="btn primary" id="btn-connect" data-focus data-add data-up="#card-add">Add Console</span>`;
+        : `${window.FIG ? `<span class="empty-fig">${FIG.stands}</span>` : ""}<span>Pair your PS5 once. PSRelay then finds it at home and through PSN.</span>`;
+      $("#hero-actions").innerHTML = `<span class="btn primary" id="btn-connect" data-focus data-add data-up="#card-add">Add console</span>`;
       $("#hero-hint").innerHTML = "";
       if ($("#hero-last")) $("#hero-last").hidden = true;
       $("#btn-connect").addEventListener("confirm", openAdd);
@@ -555,7 +567,7 @@
       paintGames(+card.dataset.index);
       if (keep && $(`#${keep}`)) NAV.setFocus($(`#${keep}`), { instant: true, silent: true });
       loadGames(+card.dataset.index);
-      gameBackdrop("");
+      consoleArt(+card.dataset.index);
       $("#hero").classList.remove("on-game");
       lastStreamLine();
     }
@@ -568,20 +580,20 @@
     // console's own menu.
     prompts: (el) => {
       const onConsole = el && el.classList.contains("card") && el.dataset.index !== "add";
-      if (el && el.id === "gear-icon") return [["cross", "Open Settings"], ["circle", "Back"]];
-      if (el && el.id === "fs-icon") return [["cross", S.cfg && S.cfg.fullscreen ? "Exit Full Screen" : "Full Screen"], ["circle", "Back"]];
+      if (el && el.id === "gear-icon") return [["cross", "Open settings"], ["circle", "Back"]];
+      if (el && el.id === "fs-icon") return [["cross", S.cfg && S.cfg.fullscreen ? "Exit full screen" : "Full screen"], ["circle", "Back"]];
       // v2.2: a recent stream opens its details; See all opens the history.
       if (el && el.dataset.stream !== undefined) return [["cross", "Details"], ["circle", "Back"], ["triangle", "Settings"]];
-      if (el && el.id === "recent-all") return [["cross", "See All"], ["circle", "Back"], ["triangle", "Settings"]];
+      if (el && el.id === "recent-all") return [["cross", "See all"], ["circle", "Back"], ["triangle", "Settings"]];
       // v2.3: the game row.
-      if (el && el.dataset.game !== undefined) return [["cross", "Play"], ["square", "Game Options"], ["l1", "Consoles"], ["circle", "Back"], ["triangle", "Settings"]];
-      if (el && el.id === "games-all") return [["cross", "All Games"], ["circle", "Back"], ["triangle", "Settings"]];
-      if (el && el.id === "games-psn") return [["cross", S.psn.signed_in ? "Try Again" : "Sign In"], ["circle", "Back"], ["triangle", "Settings"]];
-      if (el && el.id === "btn-connect" && el.closest("#games")) return [["cross", S.connecting ? "Resume Stream" : "Connect"], ["square", "Console Options"], ["l1", "Consoles"], ["circle", "Back"], ["triangle", "Settings"]];
+      if (el && el.dataset.game !== undefined) return [["cross", "Play"], ["square", "Game options"], ["l1", "Consoles"], ["circle", "Back"], ["triangle", "Settings"]];
+      if (el && el.id === "games-all") return [["cross", "All games"], ["circle", "Back"], ["triangle", "Settings"]];
+      if (el && el.id === "games-psn") return [["cross", S.psn.signed_in ? "Try again" : "Sign in"], ["circle", "Back"], ["triangle", "Settings"]];
+      if (el && el.id === "btn-connect" && el.closest("#games")) return [["cross", S.connecting ? "Resume stream" : "Connect"], ["square", "Console options"], ["l1", "Consoles"], ["circle", "Back"], ["triangle", "Settings"]];
       // The hero's button says what it does (Add Console under the Add card).
       const adding = el && (el.dataset.index === "add" || el.dataset.add !== undefined);
-      return [["cross", adding ? "Add" : S.connecting ? "Resume Stream" : "Connect"], ...(onConsole ? [["square", "Console Options"]] : []),
-        ...(S.platform === "androidtv" ? [] : [["options", S.cfg && S.cfg.fullscreen ? "Exit Full Screen" : "Full Screen"]]), ["triangle", "Settings"]];
+      return [["cross", adding ? "Add" : S.connecting ? "Resume stream" : "Connect"], ...(onConsole ? [["square", "Console options"]] : []),
+        ...(S.platform === "androidtv" ? [] : [["options", S.cfg && S.cfg.fullscreen ? "Exit full screen" : "Full screen"]]), ["triangle", "Settings"]];
     },
     onFocus: (el) => {
       if (el.classList.contains("card")) updateHero(el);
@@ -729,7 +741,7 @@
     { group: "root", key: "accent", label: "Colour", help: "Highlights, buttons and the animated background's light.", short: "Highlights and buttons.", kind: "swatch", options: Object.keys(THEME.ACCENTS).map((k) => [k, THEME.ACCENTS[k].name]) },
     { group: "root", key: "background", label: "Background", help: "", kind: "link" },
     { group: "root", key: "app_icon", label: "App icon", help: "The relay-switch mark in PSRelay's top bar, Settings and launch screen, and on Windows the window and taskbar icon. The PSRelay.exe file icon and the TV launcher icon stay Blueprint.", short: "The mark in the app and on the taskbar.", kind: "seg", options: [["blueprint", "Blueprint"], ["midnight", "Midnight"], ["paper", "Paper"]] },
-    { group: "root", key: "on_start", label: "When PSRelay starts", help: "Connect: wakes the console you played last from rest mode and starts the stream, like pressing Connect yourself. You get 5 seconds to cancel with Circle.", short: "Connect wakes your last console and starts the stream.", kind: "seg", options: [["home", "Stay on Home"], ["connect", "Connect"]] },
+    { group: "root", key: "on_start", label: "When PSRelay starts", help: "Connect: wakes the console you played last from rest mode and starts the stream, like pressing Connect yourself. You get 5 seconds to cancel with Circle.", short: "Connect wakes your last console and starts the stream.", kind: "seg", options: [["home", "Stay on home"], ["connect", "Connect"]] },
     { group: "root", key: "reduce_motion", label: "Reduce motion", help: "On swaps slides and zooms for plain fades and keeps the background still. Off follows your system's setting.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
     { group: "root", key: "menu_sounds", label: "Menu sounds", help: "A soft click when you move or choose in menus. Never during a stream.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
     { pc: true, group: "root", key: "fullscreen", label: "Full screen", help: "Fill the whole screen with PSRelay, like a console. F11 switches it on a keyboard. Streams are always full screen.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
@@ -950,7 +962,7 @@
     const ok = await askConfirm({
       title: "Restore default settings?",
       body: "Streaming and reconnect settings go back to how they were when PSRelay was installed. Your consoles, PSN sign-in, button mapping and appearance stay as they are.",
-      yes: "Restore Defaults",
+      yes: "Restore defaults",
     });
     if (!ok) return;
     const r = await api.restore_defaults();
@@ -1112,10 +1124,10 @@
       m.innerHTML = `<div class="launch-body">${steps}<h2>Look for your PS5 on this network?</h2>
         <p class="clead">To find PlayStation consoles at home, PSRelay sends a short discovery message to the devices on your local network, the way Sony's Remote Play app does. Nothing leaves your network, and nothing is read from the other devices.</p>
         <p class="must" style="color:var(--text-2)">You can change this any time in Settings, Consoles &amp; Pairing. Without it, PSRelay connects to the consoles you add and through PSN.</p>
-        <div class="actions"><span class="btn primary" data-focus id="lan-yes">Allow</span><span class="btn" data-focus id="lan-no">Not Now</span></div></div>`;
+        <div class="actions"><span class="btn primary" data-focus id="lan-yes">Allow</span><span class="btn" data-focus id="lan-no">Not now</span></div></div>`;
       $("#lan-yes", m).addEventListener("confirm", () => done(true));
       $("#lan-no", m).addEventListener("confirm", () => done(false));
-      openModal(m, { prompts: [["cross", "Select"], ["circle", "Not Now"]], onBack: () => done(false) });
+      openModal(m, { prompts: [["cross", "Select"], ["circle", "Not now"]], onBack: () => done(false) });
     });
   }
 
@@ -1131,11 +1143,11 @@
       const done = (go) => { clearInterval(timer); closeModal(m); resolve(); if (go) connect(S.focusIndex); };
       m.innerHTML = `<div class="as-ring"><span id="as-left">${left}</span></div>
         <h2>Connecting to ${esc(c.name)}</h2>
-        <p>PSRelay wakes it from rest mode if it's asleep. You can turn this off in Settings → Consoles &amp; Pairing.</p>
-        <div class="actions"><span class="btn primary" data-focus id="as-go">Connect Now</span><span class="btn" data-focus id="as-stay">Stay on Home</span></div>`;
+        <p>PSRelay wakes it from rest mode if it's asleep. You can turn this off in Settings → Consoles and pairing.</p>
+        <div class="actions"><span class="btn primary" data-focus id="as-go">Connect now</span><span class="btn" data-focus id="as-stay">Stay on home</span></div>`;
       $("#as-go", m).addEventListener("confirm", () => done(true));
       $("#as-stay", m).addEventListener("confirm", () => done(false));
-      openModal(m, { prompts: [["cross", "Select"], ["circle", "Stay on Home"]], onBack: () => done(false) });
+      openModal(m, { prompts: [["cross", "Select"], ["circle", "Stay on home"]], onBack: () => done(false) });
       timer = setInterval(() => { left -= 1; const el = $("#as-left", m); if (el) el.textContent = left; if (left <= 0) done(true); }, 1000);
     });
   }
@@ -1175,7 +1187,7 @@
             <li>This ${dev} is known only by a random ID</li></ul></div>
         </div>
         <p class="must">PSRelay works the same either way. You can change this any time in Settings, System.</p>
-        <div class="actions"><span class="btn equal" data-focus id="consent-yes">Share Stream Logs</span><span class="btn equal" data-focus id="consent-no">Don't Share</span></div>
+        <div class="actions"><span class="btn equal" data-focus id="consent-yes">Share stream logs</span><span class="btn equal" data-focus id="consent-no">Don't share</span></div>
       </div>`;
       const answer = async (yes) => {
         try { S.cfg = await api.set_logs_consent(yes); } catch {}
@@ -1249,7 +1261,7 @@
       m.innerHTML = `<h2>Button mapping <span class="mp-count">${I.rows.length} buttons</span></h2>
         <p style="margin-bottom:10px">${esc(I.name)}${I.customised ? ", customised" : ", default layout"}</p>
         <div class="list scroll-list" style="max-height:360px" data-scroll-col>${I.rows.map((r) => `<div class="row" data-focus id="mp-${r.key}" style="min-height:52px"><div class="label">${esc(r.label)}</div><div class="value"><span ${r.custom ? 'style="color:#9cc2ff;font-weight:600"' : ""}>${esc(r.now)}</span><span class="chev" style="opacity:.8">›</span></div></div>`).join("")}</div>
-        <div class="actions">${I.customised ? `<span class="btn" data-focus id="mp-reset">Restore Default Layout</span>` : ""}<span class="btn" data-focus id="mp-close">Done</span></div>`;
+        <div class="actions">${I.customised ? `<span class="btn" data-focus id="mp-reset">Restore default layout</span>` : ""}<span class="btn" data-focus id="mp-close">Done</span></div>`;
       I.rows.forEach((r) => $(`#mp-${r.key}`, m).addEventListener("confirm", () => listen(r.key)));
       const reset = $("#mp-reset", m);
       if (reset) reset.addEventListener("confirm", async () => { const r = await api.reset_mapping(); if (!r.ok) return toast(r.error, "warn"); MAP.info = r.info; renderMapping(); toast("Default layout restored"); });
@@ -1308,7 +1320,7 @@
       <div><div class="launch-kicker">PlayStation Network</div><h2>Sign in with your phone</h2>
       <ol class="steps" id="ph-steps"></ol><p class="ph-state" id="ph-state"></p>
       <p style="font-size:var(--fs-2);color:var(--text-3)">Your phone must be on the same Wi-Fi as this TV. Your password goes only to Sony. PSRelay carries on by itself once you paste the address.</p>
-      <div class="actions"><span class="btn" data-focus id="ph-tv">Sign In on This TV Instead</span><span class="btn" data-focus id="ph-cancel">Cancel</span></div></div></div>`;
+      <div class="actions"><span class="btn" data-focus id="ph-tv">Sign in on this TV instead</span><span class="btn" data-focus id="ph-cancel">Cancel</span></div></div></div>`;
     paint("waiting");
     $("#ph-tv", m).addEventListener("confirm", () => stop(true));
     $("#ph-cancel", m).addEventListener("confirm", () => stop(false));
@@ -1328,10 +1340,10 @@
       m.innerHTML = `<h2>${esc(P0.online_id)}</h2>
         <p>Signed in to PlayStation Network. PSRelay keeps your account ID and an encrypted sign-in for this Windows account. It never sees your password.</p>
         <div class="field"><div class="flabel">Account ID (used for pairing)</div><div class="fvalue" style="font-size:var(--fs-3)">${esc(P0.account_id)}</div></div>
-        <div class="actions"><span class="btn primary" data-focus id="ps-copy">Copy Account ID</span><span class="btn danger" data-focus id="ps-out">Sign Out</span><span class="btn" data-focus id="ps-close">Close</span></div>`;
+        <div class="actions"><span class="btn primary" data-focus id="ps-copy">Copy account ID</span><span class="btn danger" data-focus id="ps-out">Sign out</span><span class="btn" data-focus id="ps-close">Close</span></div>`;
       $("#ps-copy", m).addEventListener("confirm", async () => { try { await navigator.clipboard.writeText(P0.account_id); toast("Account ID copied"); } catch { toast("Couldn't copy. Select the ID above instead.", "warn"); } });
       $("#ps-out", m).addEventListener("confirm", async () => {
-        if (!(await askConfirm({ title: "Sign out of PlayStation Network?", body: "To play through PSN or pair a console again, you'll sign in again on Sony's page.", yes: "Sign Out" }))) return;
+        if (!(await askConfirm({ title: "Sign out of PlayStation Network?", body: "To play through PSN or pair a console again, you'll sign in again on Sony's page.", yes: "Sign out" }))) return;
         S.psn = await api.psn_sign_out(); closeModal(m); renderConsolesPanel(); paintStatuses(); toast("Signed out of PlayStation Network"); });
     } else {
       m.innerHTML = `<h2>${P0.signed_in ? "Sign in once more" : "Sign in to PlayStation Network"}</h2>
@@ -1339,7 +1351,7 @@
         <p>${S.platform === "androidtv" ? "You sign in on your phone: scan a code, sign in on Sony's page, and paste the address it ends on." : "Sony's sign-in page opens in a new window. Type your email and password there."} Your password goes only to Sony, never to PSRelay. You only need to do this once.</p>
         <p style="font-size:var(--fs-2);color:var(--text-3)">${S.platform === "androidtv" ? "No phone to hand? You can sign in on the TV instead, with its on-screen keyboard." : "The sign-in page needs a keyboard (or Windows' on-screen keyboard). Everything after it works with the controller again."}</p>
         <div class="ferror" id="ps-err"></div>
-        <div class="actions"><span class="btn primary" data-focus id="ps-in">Open Sign-In</span><span class="btn" data-focus id="ps-close">Not Now</span></div>`;
+        <div class="actions"><span class="btn primary" data-focus id="ps-in">Open sign-in</span><span class="btn" data-focus id="ps-close">Not now</span></div>`;
       $("#ps-in", m).addEventListener("confirm", async () => {
         closeModal(m);
         const r = await signInPsn();
@@ -1419,13 +1431,14 @@
     if (P.step === "psn") {
       html = `<h2>Sign in to PlayStation Network</h2>
         <p class="lead">Recommended. With your PSN account, PSRelay pairs your PS5 by itself and you can also play it away from home. You sign in once, on Sony's own page; PSRelay never sees your password.</p>
-        <div class="actions"><span class="btn primary" data-focus id="pn-sign">${S.psn.busy ? "Waiting for Sony's page…" : "Sign In"}</span><span class="btn" data-focus id="pn-skip">Use a Link Code Instead</span></div>
-        ${S.psn.busy ? `<p class="lead" style="font-size:var(--fs-2);margin-top:20px">Finish signing in on Sony's page. PSRelay carries on by itself.</p>` : ""}`;
+        <div class="actions"><span class="btn primary" data-focus id="pn-sign">${S.psn.busy ? "Waiting for Sony's page…" : "Sign in"}</span><span class="btn" data-focus id="pn-skip">Use a link code instead</span></div>
+        ${S.psn.busy ? `<p class="lead" style="font-size:var(--fs-2);margin-top:20px">Finish signing in on Sony's page. PSRelay carries on by itself.</p>` : ""}
+        <div class="next-tile"><div class="db-label">What happens next</div><ol><li>Sony's sign-in page opens</li><li>PSRelay lists the PS5s on your account</li><li>Pick one, and it's paired</li></ol></div>`;
     } else if (P.step === "engine") {
       html = `<h2>The pairing helper is missing</h2>
         <p class="lead">PSRelay pairs consoles with its built-in chiaki-ng, which isn't in this copy. That usually means the zip was only partly extracted.</p>
-        <p class="lead">Extract the whole PSRelay zip again, or point PSRelay at a chiaki-ng folder in Settings → Consoles &amp; Pairing.</p>
-        <div class="actions"><span class="btn primary" data-focus id="pp-recheck">Check Again</span><span class="btn" data-focus id="pp-close">Close</span></div>`;
+        <p class="lead">Extract the whole PSRelay zip again, or point PSRelay at a chiaki-ng folder in Settings → Consoles and pairing.</p>
+        <div class="actions"><span class="btn primary" data-focus id="pp-recheck">Check again</span><span class="btn" data-focus id="pp-close">Close</span></div>`;
     } else if (P.step === "find") {
       const cards = P.found.map((f, i) => `<div class="pcard" data-focus id="pf-${i}">
           <div class="pcard-art">${GLYPH.console}</div>
@@ -1438,7 +1451,7 @@
           <div class="pcard-sub">${c.remote_play ? "On your PSN account" : "Remote Play is off on this PS5"}</div>
           ${S.cfg.consoles.some((x) => x.duid === c.duid) ? `<div class="pcard-tag">Already added</div>` : c.remote_play ? `<div class="pcard-tag">Add through PSN</div>` : ""}</div>`).join("");
       html = `<h2>Choose your PS5</h2>
-        <p class="lead">${P.scanning ? "Looking for PlayStation consoles on your network…" : P.found.length ? `These consoles are on your network. Choose the one to pair.${(P.account || []).length ? " Consoles on your PSN account can be added from anywhere, without a code." : ""}` : (P.account || []).length ? "Your PSN consoles are below. Choose one to add it: it doesn't need to be on this network." : S.psn.signed_in ? "No console answered on this network, and none with Remote Play was found on your PSN account." : "No console answered. Make sure it's on and on this network, or sign in to PSN (Settings → Consoles & Pairing) to add a console from anywhere."}</p>
+        <p class="lead">${P.scanning ? "Looking for PlayStation consoles on your network…" : P.found.length ? `These consoles are on your network. Choose the one to pair.${(P.account || []).length ? " Consoles on your PSN account can be added from anywhere, without a code." : ""}` : (P.account || []).length ? "Your PSN consoles are below. Choose one to add it: it doesn't need to be on this network." : S.psn.signed_in ? "No console answered on this network, and none with Remote Play was found on your PSN account." : "No console answered. Make sure it's on and on this network, or sign in to PSN (Settings → Consoles and pairing) to add a console from anywhere."}</p>
         <div class="pcards">${cards}
           <div class="pcard alt" data-focus id="pf-ip"><div class="pcard-art big"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h1M9.5 10h1M13 10h1M16.5 10h1M6 14h1M8.5 14h7M16.5 14h1"/></svg></div><div class="pcard-name">Enter IP address</div><div class="pcard-sub">PS5: Settings → Network → Connection Status</div></div>
           <div class="pcard alt" data-focus id="pf-scan"><div class="pcard-art big">${P.scanning ? "…" : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></svg>'}</div><div class="pcard-name">${P.scanning ? "Searching" : "Search again"}</div></div>
@@ -1450,7 +1463,7 @@
           <ol class="phow">
             <li>On your PS5, open <b>Settings</b></li>
             <li>Go to <b>System → Remote Play</b></li>
-            <li>Choose <b>Link Device</b>. Your PS5 shows an 8-digit code</li>
+            <li>Choose <b>Link device</b>. Your PS5 shows an 8-digit code</li>
           </ol>
           <div>
             <div class="field pcode" data-focus id="pl-code"><div class="flabel">Code shown on your PS5</div><div class="fvalue ${P.pin ? "" : "placeholder"}">${P.pin ? esc(P.pin.replace(/(\d{4})(\d{4})/, "$1 $2")) : "Select to enter"}</div></div>
@@ -1465,18 +1478,18 @@
     } else if (P.step === "pair" && P.failed) {
       html = `<h2>Couldn't pair with ${esc(P.name || P.host)}</h2>
         <p class="lead" style="color:var(--text)">${esc(P.msg)}</p>
-        <div class="actions"><span class="btn primary" data-focus id="pf-again">Try Again</span>${P.canWindow ? `<span class="btn" data-focus id="pf-window">Use chiaki-ng's Pairing Window</span>` : ""}<span class="btn" data-focus id="pp-cancel">Cancel</span></div>`;
+        <div class="actions"><span class="btn primary" data-focus id="pf-again">Try again</span>${P.canWindow ? `<span class="btn" data-focus id="pf-window">Use chiaki-ng's pairing window</span>` : ""}<span class="btn" data-focus id="pp-cancel">Cancel</span></div>`;
     } else if (P.step === "pair") {
       html = `<h2>Pairing with ${esc(P.name || P.host)}</h2>
         <div class="progress" style="max-width:640px"><i style="transform:scaleX(${P.handoff ? 0.7 : 0.4});transition:transform 1.2s"></i></div>
         ${P.handoff ? `<p class="lead" style="margin-top:22px">The pairing window has opened. Choose <b>PS5</b>, check the address <b>${esc(P.host)}</b>, then paste the code with <b>Ctrl+V</b> (already copied) and confirm.${P.needsPsn ? " " : ""}</p>
           ${S.psn.signed_in ? `<p class="lead">Your PSN account is already filled in there, because you're signed in. Just the code is needed.</p>` : `<p class="lead">It also asks for your PSN account: sign in with its button, or sign in to PSN in PSRelay first (Settings → Consoles &amp; Pairing) and it's filled in for you.</p>`}
           <p class="lead">PSRelay finishes by itself once the console is paired. Keep this screen open.</p>` : `<p class="lead" style="margin-top:22px">Talking to your PS5…</p>`}
-        <div class="actions">${P.handoff ? `<span class="btn" data-focus id="pp-code">Copy Code</span>${S.psn.signed_in ? `<span class="btn" data-focus id="pp-acct">Copy Account ID</span>` : ""}` : ""}<span class="btn" data-focus id="pp-cancel">Cancel</span></div>`;
+        <div class="actions">${P.handoff ? `<span class="btn" data-focus id="pp-code">Copy code</span>${S.psn.signed_in ? `<span class="btn" data-focus id="pp-acct">Copy account ID</span>` : ""}` : ""}<span class="btn" data-focus id="pp-cancel">Cancel</span></div>`;
     } else if (P.step === "done") {
       html = `<h2>Paired with ${esc(P.name)}</h2>
         <p class="lead">You're all set. ${esc(P.name)} is on your home screen.${P.viaPsn ? " It connects through PSN, from home or anywhere else. Make sure it's on, or in rest mode with <b>Stay Connected to the Internet</b> and <b>Enable Turning On PS5 from Network</b> turned on (Settings → System → Power Saving → Features Available in Rest Mode)." : ""}</p>
-        <div class="actions"><span class="btn primary" data-focus id="pd-connect">Connect Now</span><span class="btn" data-focus id="pd-home">Done</span></div>`;
+        <div class="actions"><span class="btn primary" data-focus id="pd-connect">Connect now</span><span class="btn" data-focus id="pd-home">Done</span></div>`;
     }
     el.innerHTML = html;
     wirePair();
@@ -1495,7 +1508,7 @@
       // Already paired: playing it is the likely wish; pairing again stays possible (e.g. after a PS5 reset).
       const m = $("#modal-options");
       m.innerHTML = `<h2>${esc(S.cfg.consoles[known].name)} is already paired</h2><p>It's on your home screen, ready to play. Pair it again only if connecting stopped working, for example after resetting your PS5.</p>
-        <div class="actions"><span class="btn primary" data-focus id="ap-connect">Connect</span><span class="btn" data-focus id="ap-again">Pair Again</span><span class="btn" data-focus id="ap-cancel">Cancel</span></div>`;
+        <div class="actions"><span class="btn primary" data-focus id="ap-connect">Connect</span><span class="btn" data-focus id="ap-again">Pair again</span><span class="btn" data-focus id="ap-cancel">Cancel</span></div>`;
       $("#ap-connect", m).addEventListener("confirm", () => { closeModal(m); closePair(); connect(known); });
       $("#ap-again", m).addEventListener("confirm", () => { closeModal(m); pairThis(); });
       $("#ap-cancel", m).addEventListener("confirm", () => closeModal(m));
@@ -1618,18 +1631,18 @@
       body = `<p>PSRelay <b>v${esc(u.release.version)}</b> is ready to install. You have v${esc(u.current)}.</p>
         <div style="max-height:190px;overflow:hidden;color:var(--text-2);font-size:var(--fs-2);line-height:1.6;margin-bottom:8px">${notesHtml(notes)}</div>
         ${u.from_source ? `<p class="ferror">You're running from source, so update with <b>git pull</b> instead.</p>` : `<p style="font-size:var(--fs-2);color:var(--text-3)">${S.platform === "androidtv" ? "Android asks you to confirm the install. Your consoles and settings are kept." : "PSRelay will close, install the update and reopen. Your consoles and settings are kept."}</p>`}`;
-      actions = u.from_source ? `<span class="btn primary" data-focus id="up-close">OK</span>` : `<span class="btn primary" data-focus id="up-install">Install and Restart</span><span class="btn" data-focus id="up-close">Later</span>`;
+      actions = u.from_source ? `<span class="btn primary" data-focus id="up-close">OK</span>` : `<span class="btn primary" data-focus id="up-install">Install and restart</span><span class="btn" data-focus id="up-close">Later</span>`;
     } else if (u.status === "downloading" || u.status === "installing" || u.status === "restarting") {
       body = `<p>${u.status === "downloading" ? `Downloading v${esc(u.release.version)}…` : u.status === "installing" ? "Checking and unpacking the update…" : "Restarting PSRelay…"}</p>
         <div class="progress"><i style="transform:scaleX(${u.progress || 0})"></i></div>`;
     } else if (u.status === "error") {
       body = `<p class="ferror" style="font-size:var(--fs-3)">${esc(u.error)}</p>`;
-      actions = `<span class="btn primary" data-focus id="up-check">Try Again</span><span class="btn" data-focus id="up-close">Close</span>`;
+      actions = `<span class="btn primary" data-focus id="up-check">Try again</span><span class="btn" data-focus id="up-close">Close</span>`;
     } else if (u.status === "checking") {
       body = `<p>Checking GitHub for a newer version…</p><div class="progress"><i style="transform:scaleX(.35)"></i></div>`;
     } else {
       body = `<p>${u.status === "current" ? `You're on the latest version, v${esc(u.current)}.` : `You have v${esc(u.current || "")}.`}</p>`;
-      actions = `<span class="btn primary" data-focus id="up-check">Check Now</span><span class="btn" data-focus id="up-close">Close</span>`;
+      actions = `<span class="btn primary" data-focus id="up-check">Check now</span><span class="btn" data-focus id="up-close">Close</span>`;
     }
     m.innerHTML = `<h2>Software update</h2>${body}<div class="actions">${actions}</div>`;
     const on = (id, f) => { const el = $(id, m); if (el) el.addEventListener("confirm", f); };
@@ -1650,7 +1663,7 @@
       <p>PSRelay's GitHub repository is private, so the updater needs a read-only token to see new releases. Making the repository public removes this step.</p>
       <p style="font-size:var(--fs-2);color:var(--text-2)">On github.com: <b>Settings → Developer settings → Fine-grained tokens → Generate new token</b>. Pick only the PsRelay repository and give it <b>Contents: Read-only</b>. Copy the token, then choose <b>Paste token</b> here. It's stored encrypted for your Windows account.</p>
       <div class="ferror" id="tok-msg"></div>
-      <div class="actions"><span class="btn primary" data-focus id="tok-paste">Paste Token</span>${has ? `<span class="btn danger" data-focus id="tok-clear">Remove Token</span>` : ""}<span class="btn" data-focus id="tok-close">Close</span></div>`;
+      <div class="actions"><span class="btn primary" data-focus id="tok-paste">Paste token</span>${has ? `<span class="btn danger" data-focus id="tok-clear">Remove token</span>` : ""}<span class="btn" data-focus id="tok-close">Close</span></div>`;
     $("#tok-paste", m).addEventListener("confirm", async () => {
       const r = await api.set_token_from_clipboard();
       if (!r.ok) { $("#tok-msg", m).textContent = r.error; return; }
@@ -1658,7 +1671,7 @@
     });
     const clear = $("#tok-clear", m);
     if (clear) clear.addEventListener("confirm", async () => {
-      if (!(await askConfirm({ title: "Remove the update token?", body: "Update checks that need it stop working until you paste a token again.", yes: "Remove Token" }))) return;
+      if (!(await askConfirm({ title: "Remove the update token?", body: "Update checks that need it stop working until you paste a token again.", yes: "Remove token" }))) return;
       S.update = { ...S.update, ...(await api.clear_token()) }; closeModal(m); toast("Token removed"); rerender("adv"); });
     $("#tok-close", m).addEventListener("confirm", () => closeModal(m));
     openModal(m, { prompts: [["cross", "Select"], ["circle", "Close"]], onBack: () => closeModal(m) });
@@ -1674,7 +1687,7 @@
     const name = esc((S.cfg.consoles[S.cfg.last_console] || {}).name || "your console");
     m.innerHTML = `<h2>Check this PC?</h2>
       <p>PSRelay will read your graphics card and processor models, which network adapter you're on (Wi-Fi band, signal and speed), and send 10 pings to ${name}. It takes a few seconds, changes nothing, and nothing is sent anywhere.</p>
-      <div class="actions"><span class="btn primary" data-focus id="ck-start">Start Check</span><span class="btn" data-focus id="ck-cancel">Cancel</span></div>`;
+      <div class="actions"><span class="btn primary" data-focus id="ck-start">Start check</span><span class="btn" data-focus id="ck-cancel">Cancel</span></div>`;
     $("#ck-start", m).addEventListener("confirm", () => runCheck(m));
     $("#ck-cancel", m).addEventListener("confirm", () => closeModal(m));
     openModal(m, { prompts: [["cross", "Select"], ["circle", "Cancel"]], onBack: () => closeModal(m) });
@@ -1717,7 +1730,7 @@
       <div style="max-height:250px;overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:var(--fs-2)">
         <tr style="color:var(--text-3);font-size:var(--fs-2)"><td></td><td>Current</td><td>Recommended</td></tr>${rows}
       </table></div>
-      <div class="actions">${changes ? `<span class="btn primary" data-focus id="ck-apply">Apply Recommended</span><span class="btn" data-focus id="ck-keep">Keep Current</span>` : `<span class="btn primary" data-focus id="ck-keep">Done: already optimal</span>`}</div>`;
+      <div class="actions">${changes ? `<span class="btn primary" data-focus id="ck-apply">Apply recommended</span><span class="btn" data-focus id="ck-keep">Keep current</span>` : `<span class="btn primary" data-focus id="ck-keep">Done: already optimal</span>`}</div>`;
     const apply = $("#ck-apply", m);
     if (apply) apply.addEventListener("confirm", async () => {
       const res = await api.apply_settings(r.recommended);
@@ -1742,7 +1755,7 @@
     const kc = S.cfg.consoles[index];
     // v2.3: a game from the row: the screen says which, over its art.
     $("#conn-title").textContent = game ? `Opening ${game.name}` : `Connecting to ${kc.name}`;
-    $("#conn-kicker").textContent = game ? `${kc.name}, ${game.home_pos === 0 ? "starts it once the picture is up" : "takes you to it on the console's home screen"}` : !kc.host || kc.route === "psn" ? "Remote Play through PSN" : "Remote Play";
+    $("#conn-kicker").textContent = game ? `${kc.name}, ${game.home_pos === 0 ? "starts it once the picture is up" : "takes you to it on the console's home screen"}` : !kc.host || kc.route === "psn" ? "Through PSN" : "";
     gameBackdrop(game && game.icon ? game.icon : "");
     THEME.drawOn($("#conn-mark"));
     const t0 = Date.now();
@@ -1783,10 +1796,10 @@
     conn.steps = steps; conn.step = current;
     const short = (t) => t.replace(/^Starting the streaming engine$/i, "Engine").replace(/^(Starting the |Loading your |Checking your |Waking your |Connecting to |Connecting )/i, "").replace(/^\w/, (c) => c.toUpperCase());
     $("#conn-steps").innerHTML = steps.map((t, i) => `<li class="${i < current ? "done" : i === current ? "now" : ""}"><span class="cap" aria-hidden="true">${i < current ? TICK : STEP_ICON[i] || i + 1}</span><span class="cap-l">${esc(short(t))}</span></li>`).join("");
-    $("#conn-now").innerHTML = steps[current] ? `<b>${esc(steps[current])}</b><span>Step ${current + 1} of ${steps.length}</span>` : "";
+    $("#conn-now").innerHTML = steps[current] ? `<span>${esc(steps[current])}. Step ${current + 1} of ${steps.length}</span>` : "";
     const frac = Math.min(1, (current + (current < steps.length - 1 ? 0.5 : 1)) / steps.length);
     $("#conn-bar").style.transform = `scaleX(${frac})`;
-    $("#conn-ring").innerHTML = dotRing(launchRing(), frac, "g-accent", "", 48);
+    $("#conn-ring").innerHTML = arcRing(launchRing(), frac, "g-accent");
   }
   // What's already known while it connects: network, picture, controller,
   // and how the last stream went (peak-end: start from a good memory).
@@ -1816,12 +1829,12 @@
     // v2.13: the step that failed turns red, so the tracker shows where it stopped.
     const cur = $("#conn-steps li.now"); if (cur) { cur.classList.remove("now"); cur.classList.add("fail"); }
     $("#conn-tiles").innerHTML = ""; $("#conn-now").innerHTML = "";
-    $("#conn-ring").innerHTML = dotRing(launchRing(), 1, "g-poor", "", 48); $("#conn-clock-cap").textContent = "stopped after"; $("#conn-usual").textContent = "";
-    d.innerHTML = ending ? `${esc(ending.detail || text)}${ending.tip ? `<div class="conn-tip">${esc(ending.tip)}</div>` : ""}` : esc(text);
+    $("#conn-ring").innerHTML = arcRing(launchRing(), 1, "g-poor"); $("#conn-clock-cap").textContent = "stopped after"; $("#conn-usual").textContent = "";
+    d.innerHTML = ending ? `${esc(ending.detail || text)}${ending.tip ? `<div class="conn-tip try"><div class="db-label">Try this</div>${esc(ending.tip)}</div>` : ""}` : esc(text);
     const lan = S.pairOnLan; S.pairOnLan = null;
     $("#conn-actions").innerHTML = lan
-      ? `<span class="btn primary" data-focus id="conn-retry">Link Now</span><span class="btn" data-focus id="conn-close">Close</span>`
-      : `<span class="btn primary" data-focus id="conn-retry">Try Again</span><span class="btn" data-focus id="conn-close">Close</span>`;
+      ? `<span class="btn primary" data-focus id="conn-retry">Link now</span><span class="btn" data-focus id="conn-close">Close</span>`
+      : `<span class="btn primary" data-focus id="conn-retry">Try again</span><span class="btn" data-focus id="conn-close">Close</span>`;
     $("#conn-retry").addEventListener("confirm", () => {
       closeModal(conn.el);
       if (!lan) return connect(S.focusIndex);
@@ -1865,7 +1878,7 @@
     $("#conn-clock-cap").textContent = wait ? "retrying in" : "connecting";
     $("#conn-elapsed").textContent = wait ? `${wait} s` : "\u2026";
     $("#conn-usual").textContent = e.recoveries ? `attempt ${e.recoveries}` : "";
-    $("#conn-ring").innerHTML = dotRing(launchRing(), wait && conn.wait0 ? wait / conn.wait0 : 1, wait ? "g-fair" : "g-accent", "", 48);
+    $("#conn-ring").innerHTML = arcRing(launchRing(), wait && conn.wait0 ? wait / conn.wait0 : 1, wait ? "g-fair" : "g-accent");
     $("#conn-bar").style.transform = `scaleX(${e.state === "starting" ? 0.66 : 0.33})`;
     // The minute before the drop (Mbps, every 5 s), when the app has it.
     const r = conn.recent;
@@ -1878,8 +1891,8 @@
       // first attempt instead of freezing on the retry screen (2 Dec).
       if (S.playedThis) clearInterval(conn.timer);
       // A reconnect PSRelay or you started (v1.69) has no wait to skip.
-      $("#conn-actions").innerHTML = e.manual ? `<span class="btn primary" data-focus id="rc-end">End Stream</span>`
-        : `<span class="btn primary" data-focus id="rc-now">Retry Now</span><span class="btn" data-focus id="rc-end">End Stream</span>`;
+      $("#conn-actions").innerHTML = e.manual ? `<span class="btn primary" data-focus id="rc-end">End stream</span>`
+        : `<span class="btn primary" data-focus id="rc-now">Retry now</span><span class="btn" data-focus id="rc-end">End stream</span>`;
       $("#conn-tip").innerHTML = "Circle won't end the stream here, so a stray press can't lose your game.";
       if ($("#rc-now")) $("#rc-now").addEventListener("confirm", () => api.retry_now());
       $("#rc-end").addEventListener("confirm", () => { api.disconnect("reconnecting screen: End"); endReconnecting(); });
@@ -1950,7 +1963,7 @@
       </div>
       <div class="db-hint" id="db-hint">${GLYPH.square}<span>All numbers (picture, packet loss, reconnects, ${sm.pc_ms != null ? "PC latency" : "connect time"}) and Save Report</span></div>
       ${(sm.tips || []).length ? `<ul class="db-tips">${sm.tips.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>` : ""}
-      <div class="actions"><span class="btn primary" data-focus id="db-again">Play Again</span><span class="btn" data-focus id="db-done">Done</span>${sm.fix ? `<span class="btn" data-focus id="db-fix">${esc(sm.fix.label)}</span>` : ""}<span class="btn" data-focus id="db-report" hidden>Save Report</span></div>`;
+      <div class="actions"><span class="btn primary" data-focus id="db-again">Play again</span><span class="btn" data-focus id="db-done">Done</span>${sm.fix ? `<span class="btn" data-focus id="db-fix">${esc(sm.fix.label)}</span>` : ""}<span class="btn" data-focus id="db-report" hidden>Save report</span></div>`;
     $("#db-done", m).addEventListener("confirm", () => closeModal(m));
     // The tip's suggested change, in one press (applies to the next stream).
     const fix = $("#db-fix", m);
@@ -1971,7 +1984,7 @@
     S.playedThis = false;
     // Focus on Done, not Play Again: a stray Cross never starts a stream.
     const more = () => { const d = $("#db-more", m); d.hidden = !d.hidden; $("#db-report", m).hidden = d.hidden; $("#db-hint", m).hidden = !d.hidden; };
-    openModal(m, { prompts: [["cross", "Select"], ["square", "All Numbers"], ["circle", "Close"]], onBack: () => closeModal(m), initial: "#db-done",
+    openModal(m, { prompts: [["cross", "Select"], ["square", "All numbers"], ["circle", "Close"]], onBack: () => closeModal(m), initial: "#db-done",
       onAction: (a) => { if (a === "square") { more(); return true; } return false; } });
   }
 

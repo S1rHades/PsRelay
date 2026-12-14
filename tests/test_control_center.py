@@ -84,7 +84,8 @@ def test_anything_else_cancels_end_stream(harness):
 def test_down_from_a_card_never_lands_on_end_stream(harness):
     # Cards: 0 Volume, 1 FSR, 2 Bitrate, 3 Picture. Buttons: 4 Resume, 5 Reconnect, 7 Wi-Fi, 9 Full screen.
     # v2.2: Volume -> Reconnect, Sharpness -> Wi-Fi mode; Bitrate and Picture -> Reconnect (it applies them).
-    downs = {"": "5", "right ": "7", "right right ": "5", "right right right ": "5"}
+    # v2.15: the dock spans the tiles, so Volume -> Resume and Sharpness -> Overlay (straight down).
+    downs = {"": "4", "right ": "6", "right right ": "5", "right right right ": "5"}
     for path, want in downs.items():
         s = keys(harness, "up " + path + "down")
         assert s[-1]["focus"] == want, (path, s[-1])
@@ -141,10 +142,11 @@ def test_mic_button_sits_before_end_stream(harness):
     assert s[5]["focus"] == "10" and s[6]["what"] == "5" and s[6]["item"] == "10"
     t = texts(layout(harness, 1920, 1200, focus=10))
     assert "Mic" in t and "Muted" in t
-    assert click(harness, 1920, 1200, 1119, 984)["what"] == "5"
-    # Up from Mic: the nearest settings tile (Bitrate); down from Bitrate goes to Reconnect.
+    assert click(harness, 1920, 1200, 1442, 984)["what"] == "5"
+    # v2.15: the dock is as wide as the tiles, so Mic sits under the last tile
+    # (Picture); down from Picture goes to Reconnect, which applies it.
     s = keys(harness, "right right right right right right up down")
-    assert s[-2]["focus"] == "2" and s[-1]["focus"] == "5"
+    assert s[-2]["focus"] == "3" and s[-1]["focus"] == "5"
 
 
 def test_values_stay_in_range(harness):
@@ -169,9 +171,9 @@ def test_mouse_click_outside_closes_inside_acts(harness):
     assert step["what"] == "5" and step["bitrate"] == "35"
     vol = click(harness, 1920, 1200, 148 + 344 * 0.8, 800)          # 80% along the volume bar
     assert vol["volume"] == "80"
-    end = click(harness, 1920, 1200, 1292, 984)                     # End stream: asks first
+    end = click(harness, 1920, 1200, 1670, 984)                     # End stream: asks first
     assert end["what"] == "1" and end["end_armed"] == "1"
-    assert subprocess.run([harness, "click", "1920", "1200", "1292", "984", "twice"], capture_output=True,
+    assert subprocess.run([harness, "click", "1920", "1200", "1670", "984", "twice"], capture_output=True,
                           text=True, check=True).stdout.startswith("what=4")
 
 
