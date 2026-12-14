@@ -26,7 +26,7 @@ def test_circle_while_reconnecting_does_not_end_the_stream():
     block = APP[i:i + 700]
     m = re.search(r"onBack: \(\) => ([^}]*)\}", block)
     assert m and "disconnect" not in m.group(1) and "toast" in m.group(1)
-    assert '["circle", "End Stream"]' not in APP
+    assert '["circle", "End stream"]' not in APP
 
 
 def test_destructive_actions_ask_first_with_cancel_focused():

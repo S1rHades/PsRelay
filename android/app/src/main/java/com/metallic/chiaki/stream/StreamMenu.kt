@@ -51,9 +51,9 @@ class StreamMenu(context: Context, prompts: ButtonPrompts)
 	private val endAgainSub = context.getString(R.string.psrelay_stream_menu_end_again_sub, prompts.confirm)
 
 	private val items = listOf(
-		Item(context.getString(R.string.psrelay_stream_menu_back_to_game), context.getString(R.string.psrelay_stream_menu_resume_sub, prompts.back), R.drawable.psr_menu_play, 0xFF2A3040.toInt()),
-		Item(context.getString(R.string.psrelay_stream_menu_reconnect), context.getString(R.string.psrelay_stream_menu_reconnect_sub), R.drawable.psr_menu_refresh, 0xFF2A3040.toInt()),
-		Item(context.getString(R.string.psrelay_stream_menu_end), context.getString(R.string.psrelay_stream_menu_end_sub, prompts.confirm), R.drawable.psr_menu_power, 0xFFC62828.toInt()))
+		Item(context.getString(R.string.psrelay_stream_menu_back_to_game), context.getString(R.string.psrelay_stream_menu_resume_sub, prompts.back), R.drawable.psr_menu_play, 0xFF1A1E28.toInt()),
+		Item(context.getString(R.string.psrelay_stream_menu_reconnect), context.getString(R.string.psrelay_stream_menu_reconnect_sub), R.drawable.psr_menu_refresh, 0xFF1A1E28.toInt()),
+		Item(context.getString(R.string.psrelay_stream_menu_end), context.getString(R.string.psrelay_stream_menu_end_sub, prompts.confirm), R.drawable.psr_menu_power, 0xFFE5484D.toInt()))
 
 	val adapter: BaseAdapter = object : BaseAdapter()
 	{

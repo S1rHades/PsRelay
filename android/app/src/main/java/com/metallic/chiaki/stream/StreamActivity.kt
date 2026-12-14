@@ -593,10 +593,16 @@ class StreamActivity : AppCompatActivity()
 				StreamMenu.Choice.ARMED -> {}
 			}
 		}
-		// v1.88: the Windows Control Center's look (dark glass, white focus outline).
+		// v1.88: the Windows Control Center's look; v2.13: solid ink, white focus outline.
 		dialog.window?.setBackgroundDrawableResource(R.drawable.psr_menu_panel)
-		// v2.2: wide enough for the three tiles side by side.
-		dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.6).toInt(), WindowManager.LayoutParams.WRAP_CONTENT)
+		// v2.13 (Night relay): a panel on the left, inside the 5% safe area, so the
+		// game stays visible on the right; wide enough for the three tiles.
+		dialog.window?.let { w ->
+			w.setLayout((resources.displayMetrics.widthPixels * 0.5).toInt(), WindowManager.LayoutParams.WRAP_CONTENT)
+			w.setGravity(Gravity.START or Gravity.CENTER_VERTICAL)
+			w.attributes = w.attributes.also { it.x = (resources.displayMetrics.widthPixels * 0.05).toInt() }
+			w.setDimAmount(0.35f)
+		}
 		dialog.listView.selector = androidx.core.content.ContextCompat.getDrawable(this, R.drawable.psr_menu_item_bg)
 		dialog.listView.divider = null
 		dialog.listView.setPadding(16, 8, 16, 16)

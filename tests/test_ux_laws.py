@@ -50,7 +50,7 @@ def test_sound_and_controller_rows_live_in_controller_and_sound():
     st, ctrl = _rows("STREAM_ROWS"), _rows("CTRL_ROWS")
     for k in ("volume", "mic", "mic_start", "dualsense", "motion"):
         assert f'key: "{k}"' in ctrl and f'key: "{k}"' not in st, k
-    assert 'data-cat="controls"' in HTML and "Controller &amp; Sound" in HTML
+    assert 'data-cat="controls"' in HTML and "Controller and sound" in HTML
 
 
 def test_leftovers_only_when_needed():
@@ -96,15 +96,15 @@ def test_pairing_tracker_follows_the_path():
     i = APP.index("function pairSteps()")
     body = APP[i:APP.index("\n  }", i)]
     assert "P.viaPsn" in body and "P.codePath" in body
-    assert "Use a Link Code Instead" in APP
+    assert "Use a link code instead" in APP
 
 
 def test_summary_leads_with_the_verdict_and_hides_the_rest_behind_square():
     i = APP.index("function showDebrief(")
     body = APP[i:APP.index("function openBackgrounds(", i)]
     assert "of smooth play" in body and 'id="db-more" hidden' in body
-    assert '["square", "All Numbers"]' in body and 'initial: "#db-done"' in body
-    assert body.index('id="db-again"') < body.index('id="db-done"')   # Play Again first, focus on Done
+    assert '["square", "All numbers"]' in body and 'initial: "#db-done"' in body
+    assert body.index('id="db-again"') < body.index('id="db-done"')   # Play again first, focus on Done
 
 
 def test_first_launch_is_step_one_of_setup():
@@ -138,7 +138,7 @@ def test_wake_and_connect_on_start_is_optional_with_a_countdown():
     from psrelay.core.config import AppConfig
     assert AppConfig().on_start == "home"
     app = (WEB / "app.js").read_text(encoding="utf-8")
-    assert 'key: "on_start"' in app and '[["home", "Stay on Home"], ["connect", "Connect"]]' in app
+    assert 'key: "on_start"' in app and '[["home", "Stay on home"], ["connect", "Connect"]]' in app
     auto = app.split("function autoConnect()")[1].split("\n  }\n")[0]
     assert "left = 5" in auto and 'onBack: () => done(false)' in auto  # Circle stays on Home
     assert "logsAnswered()" in auto and "available" in auto  # never before the logs answer or over an update
@@ -149,7 +149,7 @@ def test_wake_and_connect_on_start_is_optional_with_a_countdown():
 
 def test_tv_signs_in_with_a_phone_and_keeps_the_tv_page():
     app = (WEB / "app.js").read_text(encoding="utf-8")
-    assert "api.psn_phone_start" in app and "Sign In on This TV Instead" in app
+    assert "api.psn_phone_start" in app and "Sign in on this TV instead" in app
     # every sign-in button goes through the one helper
     assert app.count("await api.psn_sign_in()") == 0 and app.count("await signInPsn()") == 3
     kt = (ROOT / "android/app/src/main/java/com/metallic/chiaki/psn/PhoneSignIn.kt").read_text(encoding="utf-8")

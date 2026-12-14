@@ -1,5 +1,18 @@
 # Changelog
 
+## v2.15
+
+**Night relay, part 3: the screens that were still in the old look**
+
+- **Connecting** is redone in the new look: a plain dark background instead of the blue glow, round step icons joined by the dashed relay link, the current step ringed in blue and the last one in amber, and a solid progress ring. The line under the title says the step and "Step N of M" together.
+- **A failed connect** ends with a "Try this" tile that says what to do next.
+- **Home:** the art panel also shows when a console is focused (its first game), console cards are solid instead of glass, and with no consoles the page says "No consoles yet" and what pairing does.
+- **Pairing** shows "What happens next" as three steps beside the sign-in step.
+- **Sentence case everywhere:** the last buttons and prompts in title case ("Try Again", "Add Console", "Full Screen" and about 60 more) now match the rest of the app, and "&" in section names is "and".
+- **Control Center:** the dock of round buttons is as wide as the tiles above it, so Down from a tile lands on the button right under it.
+- **Android TV:** the stream menu is a solid panel on the left with the game still visible on the right, in the same colours as the rest of the app.
+- Untested on hardware.
+
 ## v2.14
 
 **Night relay, part 2: every screen in the new look**

@@ -87,7 +87,7 @@ def test_press_and_reduce_motion():
 def test_logs_are_a_real_choice():
     i = APP.index("function askLogsConsent(")
     body = APP[i:APP.index("function openOptions(", i)]
-    assert "Share Stream Logs" in body and "Don't Share" in body and "works the same either way" in body
+    assert "Share stream logs" in body and "Don't share" in body and "works the same either way" in body
     assert body.count('class="btn equal"') == 2 and "btn primary" not in body
     assert "Quit PSRelay" not in body and "answer(false)" in body
     assert 'key: "logs_consent"' in APP  # Settings > System
