@@ -176,6 +176,57 @@ def test_engine_is_asked_to_quit_before_being_killed():
     assert time.monotonic() - t < runner.GRACEFUL_QUIT_S
 
 
+def test_psn_quit_wait_outlasts_the_engines_psn_shutdown(monkeypatch):
+    """v2.16 (ponytail audit 1): through PSN, kill_tree waits longer than the
+    engine's own PSN shutdown limit (its reaper), so the PSN session is deleted
+    before the process can be killed; at home the short wait stays."""
+    import re
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    from psrelay.core import runner
+    from psrelay.core.config import AppConfig, Console
+
+    src = (Path(__file__).resolve().parents[1] / "engine" / "psrelay_engine.c").read_text(encoding="utf-8")
+    m = re.search(r"int wait_ms = psn_session_used \? (\d+) : (\d+);", src)
+    assert m, "engine reaper limits not found"
+    assert runner.GRACEFUL_QUIT_PSN_S * 1000 > int(m.group(1))
+    assert runner.GRACEFUL_QUIT_S * 1000 > int(m.group(2))
+
+    made = []
+
+    class FakeProcess:
+        def __init__(self, *a, **k):
+            made.append(self)
+
+    monkeypatch.setattr(runner, "ChiakiProcess", FakeProcess)
+    s = runner.StreamSession(AppConfig(), Console("PS5", "192.168.1.20", "PS5-1"), lambda e: None)
+    s.mode = "home"
+    assert not hasattr(s._new_process(["x"], None, None, ""), "quit_wait_s")
+    s.mode = "away"
+    assert s._new_process(["x"], None, None, "").quit_wait_s == runner.GRACEFUL_QUIT_PSN_S
+
+    # kill_tree honours the handle's own wait: an engine that needs longer than
+    # the default to finish is left to exit by itself (code 0, not killed).
+    monkeypatch.setattr(runner, "GRACEFUL_QUIT_S", 0.3)
+    script = "import sys, time\nfor line in sys.stdin:\n    if line.startswith('QUIT'):\n        time.sleep(1.0)\n        sys.exit(0)\n"
+    proc = subprocess.Popen([sys.executable, "-c", script], stdin=subprocess.PIPE, text=True)
+
+    class H:
+        quit_wait_s = 5.0
+
+        def __init__(self, p):
+            self.proc = p
+
+        def send(self, c):
+            self.proc.stdin.write(c + "\n")
+            self.proc.stdin.flush()
+
+    runner.kill_tree(H(proc))
+    assert proc.returncode == 0
+
+
 def test_closing_the_stream_window_ends_the_stream_without_reconnecting(monkeypatch):
     from psrelay.core import runner
     from psrelay.core.config import AppConfig, Console

@@ -455,6 +455,7 @@ static int map_failures, render_failures; // render thread only
 static struct pl_render_params render_params;
 static void set_upscale(int level);
 static int total_lost;
+// DECODE_FLUSH_BEGIN (compiled on its own by tests/test_loss_replay.py)
 #define DECODE_QUEUE 128 // storage; never more than DECODE_BACKLOG frames are kept waiting
 // Decoding has fallen behind when frames wait too long, not when many arrive
 // at once: after a Wi-Fi hiccup the network hands over a burst of frames
@@ -466,6 +467,11 @@ static int total_lost;
 // picture stays up until it arrives.
 #define DECODE_BACKLOG 6
 #define DECODE_LATE_MS 250.0
+static bool decode_fell_behind(int queued, double oldest_arrived_ms, double now)
+{
+	return queued >= DECODE_QUEUE || (queued >= DECODE_BACKLOG && now - oldest_arrived_ms > DECODE_LATE_MS);
+}
+// DECODE_FLUSH_END
 typedef struct { uint8_t *data; size_t size; int32_t lost; bool recovered; double arrived_ms, first_ms; } QueuedFrame;
 static QueuedFrame dq[DECODE_QUEUE];
 static int dq_head, dq_len;
@@ -755,11 +761,9 @@ static bool cc_is_open(void);
 static void cc_key_input(const char *key);
 static void cc_mouse_input(int what, float x, float y, int wheel);
 static void cc_set_open(bool open);
-#define WM_STRIP_UPDATE (WM_APP + 2)
 #define WM_STRIP_MODE (WM_APP + 3)
 static atomic_int strip_mode; // performance strip: 0 off, 1 top, 2 side
 static atomic_bool strip_dirty; // its text changed: redraw the texture
-static void strip_layout(void);
 
 static void display_hdr_refresh(bool force);
 static atomic_bool hdr_stream_seen; // set by the render thread: the stream is HDR
@@ -796,15 +800,11 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 		case WM_APP + 1: // first frame: show the stream
 			ShowWindow(h, SW_SHOW);
 			SetForegroundWindow(h);
-			strip_layout();
 			return 0;
 		case WM_ERASEBKGND:
 			return 1; // Vulkan owns every pixel: no GDI flicker
-		case WM_STRIP_UPDATE:
 		case WM_MOVE:
-			strip_layout();
-			if(msg == WM_MOVE)
-				display_hdr_refresh(false); // only if it moved to another screen
+			display_hdr_refresh(false); // only if it moved to another screen
 			break;
 		case WM_STRIP_MODE:
 			strip_mode = (int)wp;
@@ -994,7 +994,6 @@ static HFONT strip_font;
 static pl_tex strip_tex;
 static int strip_w, strip_h;
 
-static void strip_layout(void) {} // nothing to place: it is part of the picture now
 
 static void create_strip(void)
 {
@@ -1413,6 +1412,7 @@ static AVBufferRef *create_vk_hwdevice(void)
 // ---------------------------------------------------------------------------
 // Decoder
 // ---------------------------------------------------------------------------
+// libchiaki calls this unconditionally (ffmpegdecoder.c), so it can't be NULL.
 static void frame_available(ChiakiFfmpegDecoder *d, void *user)
 {
 	// The decode thread hands pictures over itself (take_latest), right
@@ -1841,19 +1841,30 @@ static double last_gpu_ms = -1; // -1: this GPU/driver gives no timings
 // by the pass's description and logged as the top 5 every 30 s. On a Radeon
 // 820M drawing took 12-24 ms against ~3% GPU for another app (2 Dec).
 #define PASS_SLOTS 24
-static struct { char desc[64]; uint64_t ns; uint32_t n; } pass_t[PASS_SLOTS];
+static struct { char desc[64]; const char *ptr; uint64_t ns; uint32_t n; } pass_t[PASS_SLOTS];
 static uint32_t pass_frames;
 
 static void pass_note(const char *desc, uint64_t ns)
 {
 	if(!desc || !*desc)
 		desc = "(unnamed)";
+	// v2.16: libplacebo usually hands over the same description strings every
+	// frame, so the slot last seen with this pointer is checked first (one
+	// compare instead of up to 24).
+	for(int i = 0; i < PASS_SLOTS && pass_t[i].desc[0]; i++)
+		if(pass_t[i].ptr == desc && !strncmp(pass_t[i].desc, desc, sizeof(pass_t[i].desc) - 1))
+		{
+			pass_t[i].ns += ns;
+			pass_t[i].n++;
+			return;
+		}
 	for(int i = 0; i < PASS_SLOTS; i++)
 	{
 		if(!pass_t[i].desc[0])
 			snprintf(pass_t[i].desc, sizeof(pass_t[i].desc), "%s", desc);
 		if(!strncmp(pass_t[i].desc, desc, sizeof(pass_t[i].desc) - 1))
 		{
+			pass_t[i].ptr = desc;
 			pass_t[i].ns += ns;
 			pass_t[i].n++;
 			return;
@@ -2196,9 +2207,6 @@ static bool render_blurred(const struct pl_frame *img, struct pl_frame *target)
 // FSR (EASU + RCAS) upscales it here. Since v1.51 it upscales to the window,
 // never past it: on a 2K/4K screen that's 2K/4K; on a smaller one, building
 // a bigger picture and shrinking it back cost far more than it showed.
-static int up_cap = -1;          // the height allowed now (-1: not set yet)
-static int up_used;              // the height the last frame was built at (0: the window's)
-static pl_tex up_tex;
 
 // v1.62: is the picture drawn larger than it arrives (FSR EASU has work to
 // do)? Half a pixel of rounding either way counts as 1:1.
@@ -2226,8 +2234,6 @@ static bool fit_one_to_one(int src_w, int src_h, int dst_w, int dst_h)
 
 static bool render_picture(const struct pl_frame *img, struct pl_frame *target)
 {
-	if(up_cap < 0)
-		up_cap = cfg.upscale_to;
 	int win_h_px = (int)fabsf(pl_rect_h(target->crop));
 	// v1.51: the picture is never built taller than the window. On a smaller
 	// screen (1920x1200) 2K was drawn and shrunk back down: no visible gain,
@@ -2235,13 +2241,11 @@ static bool render_picture(const struct pl_frame *img, struct pl_frame *target)
 	// step-down. FSR upscales the 1080p stream straight to the window, the
 	// most this screen can show; on a 2K/4K screen that is 2K/4K.
 	static int up_logged_h = -1;
-	if(up_cap > win_h_px + 8 && win_h_px > 0 && up_logged_h != win_h_px)
+	if(cfg.upscale_to > win_h_px + 8 && win_h_px > 0 && up_logged_h != win_h_px)
 	{
-		fprintf(stderr, "[psrelay] %s is larger than this window (%d px tall): upscaling to the window instead\n",
-				up_cap >= 2160 ? "4K" : "2K", win_h_px);
+		fprintf(stderr, "[psrelay] 2K is larger than this window (%d px tall): upscaling to the window instead\n", win_h_px);
 		up_logged_h = win_h_px;
 	}
-	up_used = 0;
 	// v1.62: FSR's upscaling half (EASU) only when the picture is really drawn
 	// larger than it arrives (its shader condition says the same; this makes
 	// it certain, and logs the sizes once). At 1:1 EASU would only blur.
@@ -2742,15 +2746,28 @@ static float cc_sd(float px, float py, float x, float y, float w, float h, float
 	return sqrtf(ox * ox + oy * oy) + (in < 0 ? in : 0) - r;
 }
 
+// v2.16: the rows being redrawn (cc_refresh); shapes and text outside them
+// are left as they are.
+static int cc_clip_y0, cc_clip_y1 = 1 << 30;
+
+// The rows a draw can touch (text: its glyphs' height, generously).
+static void cc_rows(const CcDraw *d, float *y0, float *y1)
+{
+	float grow = d->kind == CC_RING ? d->stroke : 0;
+	float h = d->kind == CC_TEXT ? d->size * 1.6f : d->h;
+	*y0 = d->y - grow - 3;
+	*y1 = d->y + (h > d->h ? h : d->h) + grow + 4;
+}
+
 static void cc_shape(const CcDraw *d)
 {
 	float grow = d->kind == CC_RING ? d->stroke : 0;
 	int x0 = (int)floorf(d->x - grow - 1), y0 = (int)floorf(d->y - grow - 1);
 	int x1 = (int)ceilf(d->x + d->w + grow + 1), y1 = (int)ceilf(d->y + d->h + grow + 1);
 	if(x0 < 0) x0 = 0;
-	if(y0 < 0) y0 = 0;
+	if(y0 < cc_clip_y0) y0 = cc_clip_y0;
 	if(x1 > cc_pw) x1 = cc_pw;
-	if(y1 > cc_ph) y1 = cc_ph;
+	if(y1 > cc_clip_y1) y1 = cc_clip_y1;
 	for(int y = y0; y < y1; y++)
 		for(int x = x0; x < x1; x++)
 		{
@@ -2860,7 +2877,7 @@ static void cc_glyphs(const CcDraw *d, HDC dc)
 		for(int j = 0; j < th; j++)
 		{
 			int py = iy + j;
-			if(py < 0 || py >= cc_ph)
+			if(py < cc_clip_y0 || py >= cc_clip_y1)
 				continue;
 			for(int i = 0; i < tw; i++)
 			{
@@ -2895,23 +2912,57 @@ static void cc_refresh(pl_gpu g, int w, int h)
 		ReleaseSRWLockExclusive(&cc_lock);
 		return;
 	}
-	static CcList list; // a copy, so input isn't held up while drawing
+	static CcList list, prev; // a copy, so input isn't held up while drawing
+	static bool prev_ok;
 	list = cc_list;
 	ReleaseSRWLockExclusive(&cc_lock);
+	bool full = !prev_ok || cc_pw != w || cc_ph != h || !cc_px || !cc_tex || list.n != prev.n;
 	if(cc_pw != w || cc_ph != h || !cc_px)
 	{
 		free(cc_px);
 		cc_px = malloc((size_t)w * h * 4);
 		cc_pw = w;
 		cc_ph = h;
+		prev_ok = false;
 		if(!cc_px)
 			return;
 	}
-	memset(cc_px, 0, (size_t)w * h * 4);
+	// v2.16: while the menu is open its live tiles change once a second.
+	// Only the rows of the draws that changed are drawn again and uploaded
+	// (was the whole screen: ~9 MB on this thread every second).
+	int y0 = 0, y1 = h;
+	if(!full)
+	{
+		float lo = 1e9f, hi = -1e9f;
+		for(int i = 0; i < list.n; i++)
+			if(memcmp(&list.d[i], &prev.d[i], sizeof(CcDraw)))
+			{
+				float a, b;
+				cc_rows(&list.d[i], &a, &b);
+				lo = fminf(lo, a); hi = fmaxf(hi, b);
+				cc_rows(&prev.d[i], &a, &b);
+				lo = fminf(lo, a); hi = fmaxf(hi, b);
+			}
+		if(hi < lo)
+			return; // nothing on screen changed
+		y0 = lo < 0 ? 0 : (int)floorf(lo);
+		y1 = hi > h ? h : (int)ceilf(hi);
+		if(y0 >= y1)
+			return;
+	}
+	prev = list;
+	prev_ok = true;
+	cc_clip_y0 = y0;
+	cc_clip_y1 = y1;
+	memset(cc_px + (size_t)y0 * w * 4, 0, (size_t)(y1 - y0) * w * 4);
 	HDC dc = CreateCompatibleDC(NULL);
 	for(int i = 0; i < list.n; i++)
 	{
 		const CcDraw *d = &list.d[i];
+		float a, b;
+		cc_rows(d, &a, &b);
+		if(b < y0 || a > y1)
+			continue; // nothing of it in the rows being drawn
 		if(d->kind == CC_FILL || d->kind == CC_RING)
 			cc_shape(d);
 		else if(dc)
@@ -2919,9 +2970,21 @@ static void cc_refresh(pl_gpu g, int w, int h)
 	}
 	if(dc)
 		DeleteDC(dc);
+	cc_clip_y0 = 0;
+	cc_clip_y1 = h;
 	pl_fmt fmt = pl_find_named_fmt(g, "rgba8");
-	if(fmt && pl_tex_recreate(g, &cc_tex, pl_tex_params(.w = w, .h = h, .format = fmt, .sampleable = true, .host_writable = true)))
-		pl_tex_upload(g, pl_tex_transfer_params(.tex = cc_tex, .ptr = cc_px, .row_pitch = (size_t)w * 4));
+	if(!fmt)
+		return;
+	if(full)
+	{
+		if(pl_tex_recreate(g, &cc_tex, pl_tex_params(.w = w, .h = h, .format = fmt, .sampleable = true, .host_writable = true)))
+			pl_tex_upload(g, pl_tex_transfer_params(.tex = cc_tex, .ptr = cc_px, .row_pitch = (size_t)w * 4));
+		else
+			prev_ok = false;
+	}
+	else
+		pl_tex_upload(g, pl_tex_transfer_params(.tex = cc_tex, .rc = { 0, y0, 0, w, y1, 1 },
+				.ptr = cc_px + (size_t)y0 * w * 4, .row_pitch = (size_t)w * 4));
 }
 
 // Test mode: the menu as drawn, over mid grey (PPM).
@@ -3633,8 +3696,9 @@ static DWORD WINAPI render_thread(LPVOID arg)
 		// Frame generation (v1.94, framegen.h): the in-between of the last
 		// frame and this one now, this one itself half a frame later. Not
 		// after a gap (a held or lost frame), and not under the Control Center.
+		bool iconic = IsIconic(hwnd); // asked once a frame (v2.16)
 		bool fg_blend = fg_should_blend(fg_state, fg_prev != NULL, fg_prev_arrival, net_arrival, frame_ms, nav_mode)
-				&& (cfg.test_file || !IsIconic(hwnd));
+				&& (cfg.test_file || !iconic);
 		uint64_t fg_sig = ++fg_seq;
 		fg_gpu_ms = -1;
 		if(fg_blend)
@@ -3654,7 +3718,7 @@ static DWORD WINAPI render_thread(LPVOID arg)
 		// Minimised: nothing can be seen, so draw nothing (saves the GPU's
 		// work and power). Frames still decode, so the picture is current the
 		// moment the window comes back.
-		else if(!cfg.test_file && IsIconic(hwnd))
+		else if(!cfg.test_file && iconic)
 		{
 			av_frame_free(&fr.frame);
 			continue;
@@ -3671,7 +3735,7 @@ static DWORD WINAPI render_thread(LPVOID arg)
 		// The swapchain keeps giving no image while the window is on screen:
 		// nothing reaches the display (a black or frozen stream while frames
 		// still arrive). Resize it after 1 s, rebuild it after 3 s.
-		if(shown || !no_image || !IsWindowVisible(hwnd) || IsIconic(hwnd))
+		if(shown || !no_image || iconic || !IsWindowVisible(hwnd))
 			no_image_since = 0;
 		else if(!no_image_since)
 			no_image_since = last_present;
@@ -3746,7 +3810,7 @@ static DWORD WINAPI render_thread(LPVOID arg)
 		// frame starts the count again, below). It used to add up every slow
 		// frame of the whole stream, so a stream drawing near the limit lost
 		// FSR after a few minutes without a word (2 Dec, v1.50).
-		if(!cfg.test_file && !nav_mode && last_gpu_ms >= 0 && (upscale_level > 0 || up_used > 0 || fg_state == FG_ON) && draw_ms > frame_ms * 0.8 && ++slow_draws > cfg.fps * 3)
+		if(!cfg.test_file && !nav_mode && last_gpu_ms >= 0 && (upscale_level > 0 || fg_state == FG_ON) && draw_ms > frame_ms * 0.8 && ++slow_draws > cfg.fps * 3)
 		{
 			if(fg_state == FG_ON)
 			{
@@ -3757,16 +3821,6 @@ static DWORD WINAPI render_thread(LPVOID arg)
 				fprintf(stderr, "[psrelay] drawing took %.1f ms of a %.1f ms frame with frame generation: frame generation off for this stream\n",
 						draw_ms, frame_ms);
 				say("NOTICE Your graphics chip couldn't keep up with frame generation, so PSRelay turned it off for this stream.");
-			}
-			else if(up_used > 0)
-			{
-				// "Upscale to" first: 4K -> 2K -> the window's size (this run only).
-				int was = up_used;
-				up_cap = up_used == 2160 ? 1440 : 0;
-				fprintf(stderr, "[psrelay] upscaling to %s is too slow on this graphics chip (%.1f ms of %.1f): using %s\n",
-						was == 2160 ? "4K" : "2K", draw_ms, frame_ms, up_cap == 1440 ? "2K" : "the window's size");
-				say("NOTICE Your graphics chip can't build the picture at %s fast enough, so PSRelay uses %s for this stream.",
-						was == 2160 ? "4K" : "2K", up_cap == 1440 ? "2K" : "your screen's size");
 			}
 			else
 			{
@@ -3879,7 +3933,7 @@ static DWORD WINAPI render_thread(LPVOID arg)
 				prev_draw = draw_ms;
 			say("STATS fps=%.1f mbps=%.1f loss=%.4f lost=%d net_lost=%d local_drop=%d rtt_ms=%.1f decode=%s res=%dx%d jitter_ms=%.1f pacing_ms=%.1f fec_fail=%d hidden=%d draw_ms=%.1f upscale=%d skipped=%d superseded=%d unshown=%d decode_ms=%.1f pc_ms=%.1f audio_underrun=%ld audio_drop=%ld audio_q_ms=%.0f overlay=%d nav=%d out_h=%d ps_target=%d audio_target_ms=%ld audio_gap_max_ms=%ld audio_q_min_ms=%ld audio_concealed=%ld audio_late=%ld video_late=%llu rtt_start_ms=%.1f loss_held=%ld loss_sent=%ld idr_asked=%d frames_seen=%ld asked_kbps=%d decode_max_ms=%ld draw_max_ms=%.1f shown_gap_max_ms=%.0f rx_gap_max_ms=%ld uplink_quiet_max_ms=%ld uplink_resends_max=%ld generated=%ld",
 					count / secs, mbps, loss, (int)net_lost + (int)local_dropped, (int)net_lost, (int)local_dropped, rtt, hw_decode ? "hw" : "sw", fr.frame->width, fr.frame->height,
-					jitter, waits ? wait_sum / waits : 0.0, (int)fec_failures, (int)frames_hidden, draw_ms, upscale_level, map_failures + render_failures, (int)superseded, unshown, decode_ms_avg, pc_ms_avg, (long)audio_underruns, (long)audio_dropped, audio_queue_ms_avg, (int)strip_mode, nav_mode ? 1 : 0, up_used, ps_target_kbps(), (long)audio_target_now,
+					jitter, waits ? wait_sum / waits : 0.0, (int)fec_failures, (int)frames_hidden, draw_ms, upscale_level, map_failures + render_failures, (int)superseded, unshown, decode_ms_avg, pc_ms_avg, (long)audio_underruns, (long)audio_dropped, audio_queue_ms_avg, (int)strip_mode, nav_mode ? 1 : 0, 0 /* out_h: kept for old log readers (no separate 2K/4K picture since v1.51) */, ps_target_kbps(), (long)audio_target_now,
 					(long)InterlockedExchange(&audio_gap_max_ms, 0), (long)InterlockedExchange(&audio_q_min_ms, -1), (long)psrelay_audio_concealed, (long)psrelay_audio_late,
 					(unsigned long long)(session_running ? session.stream_connection.takion.psrelay_video_late : 0), session_running ? session.rtt_us / 1000.0 : 0.0, (long)psrelay_loss_held, (long)psrelay_loss_reported, (int)idr_requests, (long)psrelay_frames_seen,
 					cfg.bitrate_kbps, (long)InterlockedExchange(&stat_decode_max_ms, 0), draw_max_ms, shown_gap_max_ms,
@@ -5799,7 +5853,7 @@ static bool video_sample_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost, 
 	memcpy(copy, buf, buf_size);
 	memset(copy + buf_size, 0, AV_INPUT_BUFFER_PADDING_SIZE);
 	AcquireSRWLockExclusive(&dq_lock);
-	if(dq_len >= DECODE_QUEUE || (dq_len >= DECODE_BACKLOG && now_ms() - dq[dq_head].arrived_ms > DECODE_LATE_MS))
+	if(decode_fell_behind(dq_len, dq_len ? dq[dq_head].arrived_ms : 0.0, now_ms()))
 	{
 		// Decoding has fallen behind (see DECODE_BACKLOG): drop what's waiting,
 		// tell the decoder how many frames it won't see, ask the PS5 for a
@@ -5897,8 +5951,13 @@ static DWORD WINAPI decode_thread(LPVOID arg)
 		decode_damage = false;
 		bool ok = chiaki_ffmpeg_decoder_video_sample_cb(f.data, f.size, f.lost, f.recovered, &decoder);
 		free(f.data);
-		if(!ok && session_running)
-			request_idr_limited(); // what libchiaki would do after a failed frame
+		// v2.16: a frame the decoder rejects no longer asks for a keyframe by
+		// itself. That ask skipped the tuned wait (hold_decide: 700 ms while
+		// packets are still being lost) and used up request_idr_limited's
+		// 2.5 s slot, so the better-timed ask just after was dropped. Damaged
+		// frames go through hold_decide, and no picture at all through
+		// picture_watch (after 1 s), as the loss replay models them.
+		(void)ok;
 		int32_t dropped = 0;
 		ChiakiFfmpegFrame fr = chiaki_ffmpeg_decoder_pull_frame(&decoder, &dropped);
 		// The decoder's count includes the network losses we handed it with
@@ -6510,7 +6569,6 @@ int main(int argc, char **argv)
 	pl_tex_destroy(vk->gpu, &blur_tex);
 	pl_tex_destroy(vk->gpu, &blur_tex2);
 	pl_tex_destroy(vk->gpu, &blur_tex3);
-	pl_tex_destroy(vk->gpu, &up_tex);
 	pl_tex_destroy(vk->gpu, &strip_tex);
 	pl_tex_destroy(vk->gpu, &cc_tex);
 	pl_tex_destroy(vk->gpu, &hint_tex);

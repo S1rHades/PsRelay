@@ -12,6 +12,7 @@ Summaries are kept in logs/sessions.jsonl (last 50) for the diagnostics report.
 from __future__ import annotations
 
 import json
+import os
 import re
 import time
 from dataclasses import dataclass, field
@@ -59,8 +60,6 @@ REASONS: list[tuple[str, str, str, str, str]] = [
      "It may be busy pairing with another device, or this PC's pairing was removed on the PS5.", "If this keeps happening, pair the console again (Settings → Consoles & Pairing)."),
     (r"ctrl failed to connect|unknown ctrl error", "network", "Couldn't reach your PS5",
      "The console didn't answer. It may be off, asleep without network wake-up, or a firewall is in the way.", "Check the PS5 is on, or in rest mode with Stay Connected to the Internet turned on."),
-    (r"registration using psn has failed|didn't accept this pc", "error", "Your PS5 didn't accept this PC through PSN",
-     "", "Sign in to PSN again in PSRelay, and check Remote Play is on (PS5: Settings → System → Remote Play)."),
     (r"didn't answer through psn", "console", "Your PS5 didn't answer through PSN",
      "It isn't connected to the internet (check its cable or Wi-Fi), it's off, or it's in rest mode without Stay Connected to the Internet.",
      "Check the PS5's network cable or Wi-Fi first. Then PS5: Settings → System → Power Saving → Features Available in Rest Mode: turn on Stay Connected to the Internet and Enable Turning On PS5 from Network."),
@@ -811,7 +810,11 @@ def save(summary: dict, path: Path | None = None) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
     lines.append(json.dumps(summary, ensure_ascii=True))
-    path.write_text("\n".join(lines[-KEEP_SESSIONS:]) + "\n", encoding="utf-8")
+    # v2.16: written beside it, then swapped in, so a crash or power cut mid-write
+    # never leaves the history empty or cut short.
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text("\n".join(lines[-KEEP_SESSIONS:]) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
 
 
 def recent(n: int = 5, path: Path | None = None) -> list[dict]:

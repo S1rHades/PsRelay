@@ -334,3 +334,44 @@ def test_concealed_sound_frames_are_read_and_add_up_across_reconnects():
     r.feed_line(line.replace("audio_concealed=3", "audio_concealed=2"))
     d = r.summary()
     assert d["audio_concealed"] == 5 and d["audio_late"] == 2
+
+
+def test_history_save_swaps_in_a_whole_file(tmp_path, monkeypatch):
+    """v2.16 (ponytail audit 5): a crash mid-write must not empty the history:
+    the new file is written beside it and swapped in."""
+    from pathlib import Path
+
+    from psrelay.core import report
+
+    path = tmp_path / "sessions.jsonl"
+    report.save({"n": 1}, path)
+    real = Path.write_text
+
+    def crash(self, *a, **k):
+        if self.name.endswith(".tmp"):
+            real(self, "{\"n\": 1}\n{\"n\"", encoding="utf-8")  # half written
+            raise OSError("power cut")
+        return real(self, *a, **k)
+
+    monkeypatch.setattr(Path, "write_text", crash)
+    try:
+        report.save({"n": 2}, path)
+    except OSError:
+        pass
+    assert [s["n"] for s in report.recent(5, path)] == [1]
+    monkeypatch.undo()
+    report.save({"n": 3}, path)
+    assert [s["n"] for s in report.recent(5, path)] == [1, 3]
+    assert not (tmp_path / "sessions.jsonl.tmp").exists()
+
+
+def test_every_reason_rule_can_match():
+    """v2.16 (ponytail audit 8): no rule hides behind an earlier one (first match
+    wins), so editing a later copy can't silently do nothing."""
+    from psrelay.core import report
+
+    seen = []
+    for pattern, *_ in report.REASONS:
+        for alt in pattern.split("|"):
+            assert alt not in seen, f"{alt!r} is already matched by an earlier rule"
+            seen.append(alt)

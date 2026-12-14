@@ -328,3 +328,55 @@ def test_the_floor_gives_way_only_to_a_bottleneck(tmp_path):
     assert first(40, 5) == -1  # FEC-sized loss: the floor holds
     assert first(40, 80) == 24  # libchiaki caps what it tells at 5%: the rule reads the measured loss
     assert first(40, 90) == -1  # nearly nothing gets through (a blackout): the floor holds
+
+
+def test_every_engine_keyframe_ask_goes_through_the_replayed_rules():
+    """v2.16 (ponytail audit 2): the engine asks the PS5 for a keyframe only
+    when hold_decide or picture_watch set want_idr (the rules this replay
+    runs). A direct ask after a rejected frame skipped hold_decide's wait and
+    used up the 2.5 s slot, so the replay's timing didn't match the engine."""
+    import re
+
+    src = (ROOT / "engine" / "psrelay_engine.c").read_text(encoding="utf-8")
+    body = src[src.index("static DWORD WINAPI decode_thread"):src.index("static DWORD WINAPI upnp_thread_func")]
+    calls = [m.start() for m in re.finditer(r"request_idr_limited\(\);", body)]
+    assert calls, "decode thread no longer asks for keyframes"
+    for at in calls:
+        line_before = body[:at].rstrip().rsplit("\n", 1)[-1]
+        assert "atomic_exchange(&want_idr, false)" in line_before, line_before
+    # everywhere else in the engine only sets want_idr
+    assert src.count("request_idr_limited();") == len(calls)
+
+
+def test_the_decode_queue_drops_only_frames_that_waited_too_long(tmp_path):
+    """v2.16 (ponytail audit 6): the engine's decode-queue rule, compiled on
+    its own. A burst of fresh frames (after a Wi-Fi hiccup) is decoded, not
+    dropped; frames that waited past DECODE_LATE_MS are dropped (and a keyframe
+    asked for); the storage limit always drops."""
+    import re
+    import shutil
+
+    if not shutil.which("gcc"):
+        pytest.skip("no gcc")
+    src = (ROOT / "engine" / "psrelay_engine.c").read_text(encoding="utf-8")
+    part = re.search(r"// DECODE_FLUSH_BEGIN.*?// DECODE_FLUSH_END", src, re.S).group(0)
+    main = r"""
+int main(void)
+{
+  if(decode_fell_behind(20, 1000.0, 1010.0)) { puts("burst of fresh frames dropped"); return 1; }
+  if(!decode_fell_behind(DECODE_BACKLOG, 1000.0, 1000.0 + DECODE_LATE_MS + 1)) { puts("late backlog kept"); return 1; }
+  if(decode_fell_behind(DECODE_BACKLOG - 1, 1000.0, 5000.0)) { puts("a few late frames dropped"); return 1; }
+  if(decode_fell_behind(DECODE_BACKLOG, 1000.0, 1000.0 + DECODE_LATE_MS)) { puts("dropped at exactly the limit"); return 1; }
+  if(!decode_fell_behind(DECODE_QUEUE, 1000.0, 1000.0)) { puts("storage overflow kept"); return 1; }
+  puts("OK");
+  return 0;
+}
+"""
+    c = tmp_path / "t.c"
+    c.write_text("#include <stdio.h>\n#include <stdbool.h>\n" + part + "\n" + main, encoding="utf-8")
+    exe = tmp_path / "t"
+    subprocess.run(["gcc", "-O2", "-Wall", "-Werror", "-o", str(exe), str(c)], check=True)
+    out = subprocess.run([str(exe)], capture_output=True, text=True)
+    assert out.returncode == 0 and "OK" in out.stdout, out.stdout
+    # the engine's queue uses this rule
+    assert "if(decode_fell_behind(dq_len," in src

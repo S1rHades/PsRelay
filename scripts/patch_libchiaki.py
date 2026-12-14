@@ -198,7 +198,7 @@ REGIST_OLD = """		chiaki_regist_stop(&regist);
 # be redone, after which the PS5 didn't answer at all.
 REGIST_NEW = """		chiaki_regist_stop(&regist);
 		chiaki_regist_fini(&regist);
-		for(int psrelay_try = 1; psrelay_try <= 2 && session->quit_reason == CHIAKI_QUIT_REASON_PSN_REGIST_FAILED && !session->psn_regist_succeeded; psrelay_try++)
+		for(int psrelay_try = 1; psrelay_try <= 2 && session->quit_reason == CHIAKI_QUIT_REASON_PSN_REGIST_FAILED && !session->psn_regist_succeeded && psrelay_stop_asked_for != session; psrelay_try++)
 		{
 			/* PSRelay: try the registration again before giving up the PSN connection */
 			CHIAKI_LOGW(session->log, "PSRelay: PSN registration failed, trying again (%d of 2)", psrelay_try);
@@ -217,6 +217,21 @@ REGIST_NEW = """		chiaki_regist_stop(&regist);
 		CHECK_STOP(quit);"""
 
 
+# v2.16 (ponytail audit 4): a stop asked for by the app (chiaki_session_stop)
+# is remembered apart from should_stop. Stopping cancels the registration, and
+# libchiaki reports a cancel as PSN_REGIST_FAILED, so the retry above cleared
+# the user's stop and registered again for up to 2 x (1 + 30) s; the engine's
+# 9 s shutdown limit then exited without deleting the PSN session.
+STOP_FLAG_DECL_OLD = "static void regist_cb(ChiakiRegistEvent *event, void *user);\n"
+STOP_FLAG_DECL_NEW = ("static ChiakiSession *psrelay_stop_asked_for; /* PSRelay: the app asked this session to stop */\n"
+                      + STOP_FLAG_DECL_OLD)
+STOP_FLAG_SET_OLD = "\tsession->should_stop = true;\n\tchiaki_stop_pipe_stop(&session->stop_pipe);\n"
+STOP_FLAG_SET_NEW = "\tsession->should_stop = true;\n\tpsrelay_stop_asked_for = session; /* PSRelay */\n\tchiaki_stop_pipe_stop(&session->stop_pipe);\n"
+STOP_FLAG_RESET_OLD = ("CHIAKI_EXPORT ChiakiErrorCode chiaki_session_start(ChiakiSession *session)\n{\n")
+STOP_FLAG_RESET_NEW = STOP_FLAG_RESET_OLD + ("\tif(psrelay_stop_asked_for == session) /* PSRelay: a new run of this session */\n"
+                                             "\t\tpsrelay_stop_asked_for = NULL;\n")
+
+
 def patch_session(src: Path) -> None:
     p = src / "lib" / "src" / "session.c"
     text = p.read_text(encoding="utf-8")
@@ -225,6 +240,12 @@ def patch_session(src: Path) -> None:
         return
     if text.count(REGIST_OLD) != 1:
         sys.exit("patch_libchiaki: PSN regist block not found in session.c")
+    for old, what in ((STOP_FLAG_DECL_OLD, "regist_cb prototype"), (STOP_FLAG_SET_OLD, "chiaki_session_stop"),
+                      (STOP_FLAG_RESET_OLD, "chiaki_session_start")):
+        if text.count(old) != 1:
+            sys.exit(f"patch_libchiaki: {what} not found in session.c")
+    text = text.replace(STOP_FLAG_DECL_OLD, STOP_FLAG_DECL_NEW).replace(STOP_FLAG_SET_OLD, STOP_FLAG_SET_NEW)
+    text = text.replace(STOP_FLAG_RESET_OLD, STOP_FLAG_RESET_NEW)
     p.write_text(text.replace(REGIST_OLD, REGIST_NEW), encoding="utf-8")
     print("libchiaki: a failed PSN registration is tried twice more, then reported as an error")
 

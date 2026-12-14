@@ -131,6 +131,12 @@ class Watchdog:
         self._thread: threading.Thread | None = None
         self._lock = threading.RLock()  # tick() vs start() from the UI thread
         self._stopped = False  # the user ended it: never (re)start an engine after this
+        # v2.16 (ponytail audit 3): a kill (up to 5-10 s) and a relaunch (through
+        # PSN it first refreshes the token over HTTP) run after tick() lets go
+        # of the lock, so End stream, Reconnect and Retry never wait on them.
+        self._to_kill: list[Handle] = []
+        self._spawn_due = False
+        self._gen = 0  # bumped by start() and stop_by_user(): a relaunch begun before is dropped
         self.min_retry_s = 0.0  # through PSN: give the PS5 time to close the old session first
         # v1.86 (core/linecheck.py): before a reconnect, is this PC's own
         # internet losing packets? Then say so and wait longer instead of
@@ -149,6 +155,7 @@ class Watchdog:
     def start(self) -> None:
         with self._lock:
             self._stopped = False
+            self._gen += 1
             # A back-off relaunch may have just spawned one: never leave it orphaned.
             old, self.handle = self.handle, None
             self._fault_times.clear()
@@ -175,6 +182,7 @@ class Watchdog:
         # watching it.
         self._stopped = True
         with self._lock:
+            self._gen += 1
             h, self.handle = self.handle, None
         # Detach before killing: a graceful quit takes a few seconds, and the
         # watchdog thread must not see that exit and act on it meanwhile.
@@ -212,6 +220,35 @@ class Watchdog:
     def tick(self) -> None:
         with self._lock:
             self._tick()
+            kills, self._to_kill = self._to_kill, []
+            spawn, self._spawn_due = self._spawn_due, False
+            gen = self._gen
+        for h in kills:  # outside the lock (see _to_kill)
+            self._kill(h)
+        if spawn:
+            self._spawn_unlocked(gen)
+
+    def _spawn_unlocked(self, gen: int) -> None:
+        """A back-off relaunch, launched outside the lock. If the user ended the
+        stream or pressed Reconnect meanwhile, the new engine is stopped."""
+        with self._lock:
+            if gen != self._gen or self._stopped:
+                return
+            self._before_spawn()
+        try:
+            h = self._launch()
+        except Exception as e:  # missing exe, permissions...
+            with self._lock:
+                if gen == self._gen and not self._stopped:
+                    self.handle = None
+                    self._set(State.FAILED, f"Couldn't start the streaming engine: {e}")
+            return
+        with self._lock:
+            ok = gen == self._gen and not self._stopped
+            if ok:
+                self._installed(h)
+        if not ok:
+            self._kill(h)
 
     def _tick(self) -> None:
         if self._stopped:
@@ -225,7 +262,7 @@ class Watchdog:
                     and now >= self._relaunch_at - self.LINE_CHECK_LEAD_S):
                 self._begin_line_check()  # waiting on a lossy line: check again just before the try
             if now >= self._relaunch_at and not self._line_says_wait(now):
-                self._spawn()
+                self._spawn_due = True  # tick() launches it outside the lock
             return
         h = self.handle  # one snapshot: another thread may detach it mid-tick
         if st not in (State.STARTING, State.STREAMING) or h is None:
@@ -357,11 +394,7 @@ class Watchdog:
         return True
 
     def _spawn(self) -> None:
-        self._line_fresh = False
-        self._last_bytes = None
-        self._low_since = None
-        self._hung_since = None
-        self.status.inbound_kbps = 0.0
+        self._before_spawn()
         try:
             h = self._launch()
         except Exception as e:  # missing exe, permissions...
@@ -372,6 +405,16 @@ class Watchdog:
             self._kill(h)
             self.handle = None
             return
+        self._installed(h)
+
+    def _before_spawn(self) -> None:
+        self._line_fresh = False
+        self._last_bytes = None
+        self._low_since = None
+        self._hung_since = None
+        self.status.inbound_kbps = 0.0
+
+    def _installed(self, h: Handle) -> None:
         self.handle = h
         self._started_at = self._clock()
         label = "Reconnecting" if self.status.recoveries else "Connecting"
@@ -385,7 +428,7 @@ class Watchdog:
                 self.handle.quit_why = f"watchdog: {reason}"  # v1.93, for the engine's END line
             except Exception:
                 pass
-            self._kill(self.handle)
+            self._to_kill.append(self.handle)  # killed by tick() once the lock is free
             self.handle = None
         ever = getattr(self, "_ever_streamed", False)
         if ever and not from_stream and self.cfg.max_recoveries > 0:
