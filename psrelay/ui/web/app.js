@@ -1274,7 +1274,7 @@
     MAP.listening = true; MAP.note = "";
     renderMapping();
   }
-  function mapRows(focusKey) {
+  function mapRows() {
     const I = MAP.info;
     const by = Object.fromEntries(I.rows.map((r) => [r.key, r]));
     return PADFIG.GROUPS.map(([g, ks]) => {
@@ -1344,7 +1344,9 @@
     if (!e.button) {
       // PS (or an input this pad's layout doesn't name) can't be changed: say so and keep listening.
       MAP.note = e.reason === "ps" ? `${PADFIG.glyph("ps", "PS")} PS stays as it is, so it always reaches the console. Press another button.` : "PSRelay can't change that input. Press another button.";
-      renderMapping(); api.find_button().then((r) => { if (r.ok) { MAP.listening = true; NAV.renderPrompts(); } });
+      MAP.listening = true;  // still listening: the note stays and no row takes focus
+      renderMapping();
+      api.find_button().then((r) => { if (!r.ok) { MAP.listening = false; toast(r.error, "warn"); renderMapping(); } });
       return;
     }
     MAP.found = e.button; MAP.last = e.button; MAP.note = "";

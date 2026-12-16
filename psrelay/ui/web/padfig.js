@@ -75,5 +75,5 @@ ${marks}${calls.map((x) => x[0]).join("")}
   }
   const GROUPS = [["Face buttons", ["cross", "circle", "square", "triangle"]], ["D-pad", ["up", "down", "left", "right"]], ["Shoulders", ["l1", "r1", "l2", "r2"]], ["Sticks", ["l3", "r3"]], ["System", ["share", "options", "touchpad", "ps"]]];
 
-  window.PADFIG = { draw, glyph, GROUPS, has: (k) => k in PT };
+  window.PADFIG = { draw, glyph, GROUPS };
 })();

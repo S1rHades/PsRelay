@@ -165,7 +165,9 @@ class Gamepad:
             now = time.monotonic()
             for ev in pygame.event.get():
                 # Remapping: report the next raw input as SDL mapping syntax.
-                if self.capture is not None:
+                # A pad leaving or arriving still counts while listening (the
+                # page listens until a press, so a pad can sleep meanwhile).
+                if self.capture is not None and ev.type not in (pygame.CONTROLLERDEVICEADDED, pygame.CONTROLLERDEVICEREMOVED):
                     raw = None
                     if ev.type == pygame.JOYBUTTONDOWN:
                         raw = f"b{ev.button}"
