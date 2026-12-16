@@ -24,9 +24,8 @@
 // only copies each frame into the queue; a decoder input thread feeds
 // MediaCodec. Before, the network thread itself waited for a MediaCodec input
 // buffer, so a slow decoder stalled packet reception (and lost packets).
-#define DECODE_QUEUE 128
-#define DECODE_BACKLOG 6
-#define DECODE_LATE_MS 250.0
+// v2.17: DECODE_QUEUE / DECODE_BACKLOG / DECODE_LATE_MS and the rule itself
+// (decode_fell_behind) come from hold-decide.h, the engine's own block.
 #define META_SLOTS 256
 
 typedef struct
@@ -423,13 +422,23 @@ static double live_rtt_ms(AndroidChiakiVideoDecoder *decoder)
 }
 
 // At most one keyframe request every 2.5 s, as on Windows (request_idr_limited).
-static void request_idr_limited(AndroidChiakiVideoDecoder *decoder, double *last_sent)
+// v2.17: one shared slot for every caller (queue flush, input drops, smart
+// recovery, the picture watch), as on Windows. Each used to keep its own
+// timer, so one loss burst could ask up to three times in 2.5 s. Callers run
+// on three threads and never hold p->mutex here.
+static void request_idr_limited(AndroidChiakiVideoDecoder *decoder)
 {
+	struct psrelay_decoder_private *p = decoder->p;
 	double t = now_ms();
-	if(!decoder->session || t - *last_sent < 2500.0) // v1.72: 2.5 s, as on Windows (IDR_MIN_GAP_MS)
+	if(!decoder->session)
 		return;
-	*last_sent = t;
-	chiaki_session_request_idr(decoder->session);
+	chiaki_mutex_lock(&p->mutex);
+	bool send = t - p->last_idr_ms >= 2500.0; // v1.72: 2.5 s, as on Windows (IDR_MIN_GAP_MS)
+	if(send)
+		p->last_idr_ms = t;
+	chiaki_mutex_unlock(&p->mutex);
+	if(send)
+		chiaki_session_request_idr(decoder->session);
 }
 
 bool android_chiaki_video_decoder_video_sample(uint8_t *buf, size_t buf_size, int32_t frames_lost, bool frame_recovered, void *user)
@@ -463,7 +472,7 @@ bool android_chiaki_video_decoder_video_sample(uint8_t *buf, size_t buf_size, in
 			p->hold_broken = true;
 		}
 	}
-	if(p->q_len >= DECODE_QUEUE || (p->q_len >= DECODE_BACKLOG && t - p->queue[p->q_head].arrived_ms > DECODE_LATE_MS))
+	if(decode_fell_behind(p->q_len, p->q_len > 0 ? p->queue[p->q_head].arrived_ms : t, t))
 	{
 		// Decoding has fallen behind: drop what's waiting, ask the PS5 for a
 		// keyframe and keep the last good picture until it's here (Windows engine).
@@ -507,8 +516,7 @@ bool android_chiaki_video_decoder_video_sample(uint8_t *buf, size_t buf_size, in
 	chiaki_mutex_unlock(&p->mutex);
 	if(ask_idr)
 	{
-		static double last_flush_idr = -1e9;
-		request_idr_limited(decoder, &last_flush_idr);
+		request_idr_limited(decoder);
 	}
 	return true;
 }
@@ -518,7 +526,6 @@ static void *psrelay_input_thread_func(void *user)
 	AndroidChiakiVideoDecoder *decoder = user;
 	struct psrelay_decoder_private *p = decoder->p;
 	bool input_drop_idr = false;
-	double last_input_idr = -1e9;
 	while(true)
 	{
 		chiaki_mutex_lock(&p->mutex);
@@ -593,7 +600,7 @@ static void *psrelay_input_thread_func(void *user)
 		if(input_drop_idr)
 		{
 			input_drop_idr = false;
-			request_idr_limited(decoder, &last_input_idr);
+			request_idr_limited(decoder);
 		}
 	}
 	return NULL;
@@ -626,7 +633,7 @@ static bool psrelay_hide(AndroidChiakiVideoDecoder *decoder, uint64_t pts)
 	double cap = level >= 2 ? HOLD_CAP_STRONG : HOLD_CAP_SMART;
 	bool hide = hold_decide(&p->hold, m.damaged, m.keyframe, arrival, frame_ms, cap, live_rtt_ms(decoder), last_loss, &ask_idr);
 	if(ask_idr)
-		request_idr_limited(decoder, &p->last_idr_ms);
+		request_idr_limited(decoder);
 	return hide;
 }
 
@@ -671,7 +678,7 @@ static void psrelay_watch(AndroidChiakiVideoDecoder *decoder)
 	if(pw == PW_ASK)
 	{
 		CHIAKI_LOGI(decoder->log, "PSRelay: frames arrive but none can be decoded for %.1f s: asking for a keyframe", (t - last_in) / 1000.0);
-		request_idr_limited(decoder, &p->last_idr_ms);
+		request_idr_limited(decoder);
 	}
 	else if(pw == PW_RECONNECT && !p->reconnect_asked)
 	{

@@ -1,5 +1,17 @@
 # Changelog
 
+## v2.17
+
+**Picture pipeline audit fixes (decoder, frame generation, FSR)**
+
+- **Smoother pacing on jittery Wi-Fi:** when a newer frame arrived while one was being paced, the newer frame kept the old one's arrival time. The next frame then looked a frame late, so the jitter measure (and the pacing delay with it) slowly grew, and frame generation skipped its next in-between picture. Each frame now brings its own time.
+- **Weak graphics chips step down once:** when drawing can't keep up, FSR now goes straight to "off". It used to go to "sharp", which costs more than FSR on integrated graphics, so the stream stuttered for another 3 s and showed a second notice. The step-down rule now has its own test.
+- **No display-driver calls on the drawing thread:** with frame generation on, the screen's refresh rate is now read by the window (on screen changes and every 5 s), not by the thread that draws the picture.
+- **Android TV: one keyframe ask per loss burst.** Its three keyframe triggers (decode queue, input drops, recovery) each had their own 2.5 s timer, so one burst could ask up to three times. They now share one slot, as on Windows.
+- **Android TV: a sharper FSR picture.** The copy pass before FSR blended neighbouring rows (the decoder's 1088-row buffer plus Android's edge crop). It now takes whole rows.
+- **Android TV** uses the Windows engine's own decode-queue rule instead of a hand-made copy (a test checks they match), and two unused drawing helpers are removed.
+- Found by the ponytail-audit skill. Untested on hardware: needs a PS5 test on Windows with frame generation and on the TV with FSR, ideally on a lossy line.
+
 ## v2.16
 
 **Engine audit fixes (stability, no picture changes)**

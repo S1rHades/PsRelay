@@ -251,10 +251,9 @@ def test_network_thread_never_waits_for_the_decoder():
     dec = read(SRC / "cpp" / "video-decoder.c")
     sample = dec[dec.index("bool android_chiaki_video_decoder_video_sample"):dec.index("static void *psrelay_input_thread_func(void *user)\n{")]
     assert "AMediaCodec_dequeueInputBuffer" not in sample and "codec_mutex" not in sample
-    eng = read(ENGINE)
-    for name in ("DECODE_QUEUE", "DECODE_BACKLOG", "DECODE_LATE_MS"):
-        win = re.search(r"#define " + name + r" ([\d.]+)", eng).group(1)
-        assert float(re.search(r"#define " + name + r" ([\d.]+)", dec).group(1)) == float(win), name
+    # v2.17: the queue limits come from the engine's own block (hold-decide.h),
+    # see test_decode_flush_rule_is_the_windows_rule_shared.
+    assert '#include "hold-decide.h"' in dec
 
 
 def test_removing_the_surface_does_not_deadlock():
@@ -484,7 +483,7 @@ def test_a_busy_decoder_does_not_drop_frames_silently():
     body = dec[i:i + 4000]
     assert "now_ms() - wait_from < DECODE_LATE_MS" in body
     assert "p->need_key = true;" in body and "p->local_dropped++;" in body
-    assert "request_idr_limited(decoder, &last_input_idr);" in body
+    assert "request_idr_limited(decoder);" in body
 
 
 def test_a_first_connect_that_fails_is_retried_as_on_windows():
@@ -576,3 +575,32 @@ def test_v184_config_migration_matches_windows():
     assert 'saved.optInt("config_version", 1)' in api and "if(version < 5)" in api
     assert 'st.put("bitrate_mbps", 40)' in api and 'put("auto_away_mbps", 0)' in api
     assert '"bitrate_mbps", 30)' not in api
+
+
+def test_decode_flush_rule_is_the_windows_rule_shared():
+    """v2.17 (ponytail audit 8): the decode-queue flush comes from the engine's
+    own block in hold-decide.h, not constants copied by hand."""
+    block = lambda s: re.search(r"// DECODE_FLUSH_BEGIN.*?// DECODE_FLUSH_END", s, re.S).group(0)
+    assert block(read(SRC / "cpp" / "hold-decide.h")) == block(read(ENGINE))
+    dec = read(SRC / "cpp" / "video-decoder.c")
+    assert "if(decode_fell_behind(p->q_len," in dec
+    assert "#define DECODE_BACKLOG" not in dec and "#define DECODE_LATE_MS" not in dec
+
+
+def test_one_keyframe_slot_for_every_ask():
+    """v2.17 (ponytail audit 2): every keyframe ask on the TV shares one 2.5 s
+    slot, as on Windows; each caller used to keep its own timer."""
+    dec = read(SRC / "cpp" / "video-decoder.c")
+    asks = re.findall(r"request_idr_limited\(([^)]*)\)", dec)
+    assert asks and all(a.strip() == "decoder" for a in asks[1:]), asks
+    assert "last_flush_idr" not in dec and "last_input_idr" not in dec
+    fn = dec[dec.index("static void request_idr_limited("):dec.index("bool android_chiaki_video_decoder_video_sample(")]
+    assert "chiaki_mutex_lock(&p->mutex);" in fn and "p->last_idr_ms = t;" in fn
+
+
+def test_fsr_copy_pass_takes_whole_source_rows():
+    """v2.17 (ponytail audit 6): nearest filtering in the copy pass, so the
+    picture isn't softened before FSR."""
+    r = read(KT / "stream" / "FsrRenderer.kt")
+    oes = [l for l in r.splitlines() if "GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_M" in l]
+    assert len(oes) == 2 and all("GL_NEAREST" in l for l in oes)
