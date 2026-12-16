@@ -1237,53 +1237,148 @@
   }
 
   // ------------------------------------------------------ button mapping
-  const MAP = { listening: null, timer: 0, info: null, last: null };
+  // v2.18: a full page around a drawing of the pad. The page listens as it
+  // opens: the first press only *finds* a button (it lights up on the drawing
+  // and its row takes focus), so a wrong press does no harm. Then the usual
+  // controls are back: D-pad walks the list, Cross picks what it sends,
+  // Square finds another, Circle leaves. Menus always read the pad's own
+  // layout, so a mapping can never lock the player out of PSRelay.
+  const MAP = { info: null, listening: false, found: null, note: "", last: null };
+  const mapLabel = (k) => { const r = MAP.info && MAP.info.rows.find((x) => x.key === k); return r ? r.label : k; };
+  const mapDraws = () => !!(MAP.info && MAP.info.family === "ps5");  // DualShock 4 and others: list only until they have a drawing
   async function openMapping() {
     const m = $("#modal-map");
+    m.classList.add("page", "map");
     MAP.info = await api.controller_info();
-    if (!m.classList.contains("show")) MAP.last = null;
+    MAP.found = null; MAP.note = ""; MAP.last = null;
+    MAP.listening = !!(MAP.info && MAP.info.connected);  // it listens as it opens
     renderMapping();
-    if (!m.classList.contains("show")) openModal(m, { prompts: [["cross", "Change"], ["circle", "Back"]], onBack: () => { if (!MAP.listening) closeModal(m); } });
+    openModal(m, { prompts: () => mapPrompts(), onBack: () => closeMapping(), onFocus: (el) => mapFocus(el),
+      onAction: (a) => { if (a === "square" && MAP.info && MAP.info.connected) { mapListen(); return true; } return false; } });
+    if (MAP.listening) renderMapping();  // opening focused the first row: listening shows none
+    if (MAP.listening) mapListen();
+  }
+  function closeMapping() {
+    if (MAP.listening) api.cancel_remap();
+    MAP.listening = false;
+    closeModal($("#modal-map"));
+  }
+  function mapPrompts() {
+    if (!MAP.info || !MAP.info.connected) return [["circle", "Back"]];
+    if (MAP.listening) return [];  // every pad button is captured while listening
+    return [["square", "Find a button"], ["cross", "Change"], ["circle", "Back"]];
+  }
+  async function mapListen() {
+    const r = await api.find_button();
+    if (!r.ok) { MAP.listening = false; toast(r.error, "warn"); return renderMapping(); }
+    MAP.listening = true; MAP.note = "";
+    renderMapping();
+  }
+  function mapRows() {
+    const I = MAP.info;
+    const by = Object.fromEntries(I.rows.map((r) => [r.key, r]));
+    return PADFIG.GROUPS.map(([g, ks]) => {
+      const rows = ks.filter((k) => by[k]).map((k) => { const r = by[k];
+        return `<div class="mp-row" data-focus data-key="${k}" id="mp-${k}" aria-label="${esc(r.label)} sends ${esc(r.sends_label)}${r.custom ? ", changed" : ""}"><div class="c">${PADFIG.glyph(k, esc(r.label))}<span>${esc(r.label)}</span></div>${ARROW_SVG}<div class="c ${r.custom ? "" : "dim"}">${r.sends ? PADFIG.glyph(r.sends, esc(r.sends_label)) : ""}<span>${esc(r.sends_label)}</span></div>${r.custom ? '<span class="mp-tag">Changed</span>' : "<span></span>"}</div>`; }).join("");
+      return rows ? `<div class="mp-grp">${g}</div>${rows}` : "";
+    }).join("");
+  }
+  const ARROW_SVG = `<svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h16M14 7l5 5-5 5" fill="none" stroke="currentColor" stroke-opacity=".5" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  function mapCall(k) {
+    const r = MAP.info.rows.find((x) => x.key === k);
+    if (!r) return [];
+    const send = r.custom ? ` ${ARROW_SVG} ${r.sends ? PADFIG.glyph(r.sends, esc(r.sends_label)) : esc(r.sends_label)}` : "";
+    return [[k, "", `${PADFIG.glyph(k, esc(r.label))}<span>${esc(r.label)}</span>${send}`]];
+  }
+  function mapDrawing(k) {
+    const changed = MAP.info.rows.filter((r) => r.custom).map((r) => r.key);
+    return PADFIG.draw({ on: k, changed, off: ["ps"], calls: k ? mapCall(k) : [] });
   }
   function renderMapping() {
     const m = $("#modal-map");
     const I = MAP.info || {};
     if (!I.connected) {
-      m.innerHTML = `<h2>Button mapping</h2><p>Connect the controller you want to set up, then try again.</p><div class="actions"><span class="btn" data-focus id="mp-close">Close</span></div>`;
-    } else if (MAP.listening) {
-      const row = I.rows.find((r) => r.key === MAP.listening);
-      m.innerHTML = `<h2>Press the button for ${esc(row ? row.label : MAP.listening)}</h2>
-        <p>Press any button on your ${esc(I.name)}. It becomes ${esc(row ? row.label : "")}, and whatever used that button takes over the old one, so nothing is lost.</p>
-        <div class="progress"><i id="mp-bar" style="transform:scaleX(1);transition:transform 8s linear"></i></div>
-        <p style="font-size:var(--fs-2);color:var(--text-3);margin-top:12px">Every button counts while PSRelay is listening, so wait 8 seconds to cancel.</p>`;
-      requestAnimationFrame(() => { const b = $("#mp-bar"); if (b) b.style.transform = "scaleX(0)"; });
-    } else {
-      m.innerHTML = `<h2>Button mapping <span class="mp-count">${I.rows.length} buttons</span></h2>
-        <p style="margin-bottom:10px">${esc(I.name)}${I.customised ? ", customised" : ", default layout"}</p>
-        <div class="list scroll-list" style="max-height:360px" data-scroll-col>${I.rows.map((r) => `<div class="row" data-focus id="mp-${r.key}" style="min-height:52px"><div class="label">${esc(r.label)}</div><div class="value"><span ${r.custom ? 'style="color:#9cc2ff;font-weight:600"' : ""}>${esc(r.now)}</span><span class="chev" style="opacity:.8">›</span></div></div>`).join("")}</div>
-        <div class="actions">${I.customised ? `<span class="btn" data-focus id="mp-reset">Restore default layout</span>` : ""}<span class="btn" data-focus id="mp-close">Done</span></div>`;
-      I.rows.forEach((r) => $(`#mp-${r.key}`, m).addEventListener("confirm", () => listen(r.key)));
-      const reset = $("#mp-reset", m);
-      if (reset) reset.addEventListener("confirm", async () => { const r = await api.reset_mapping(); if (!r.ok) return toast(r.error, "warn"); MAP.info = r.info; renderMapping(); toast("Default layout restored"); });
+      m.classList.add("nodraw");
+      m.innerHTML = `<div class="mp-head"><h2>Button mapping</h2></div><div class="mp-empty">${PADFIG.draw({})}<h2>Connect the controller you want to set up</h2><p>Plug it in or pair it with Bluetooth, then open this page again.</p></div>`;
+      if (NAV.top() && NAV.top().root === m) NAV.renderPrompts();
+      return;
     }
-    const close = $("#mp-close", m);
-    if (close) close.addEventListener("confirm", () => closeModal(m));
-    if (NAV.top().root === m) {
-      // While listening every button is captured, so offer no button prompts.
-      NAV.top().prompts = MAP.listening ? [] : [["cross", "Change"], ["circle", "Back"]];
+    const draws = mapDraws();
+    m.classList.toggle("nodraw", !draws);
+    const changedN = I.rows.filter((r) => r.custom).length;
+    const ask = MAP.listening ? `Press the button you want to change<small>${draws ? "Any button counts, the D-pad and shoulders too." : "No drawing for this controller yet, so the list does the pointing."}</small>`
+      : MAP.found ? `${esc(mapLabel(MAP.found))}<small>Cross chooses what it sends. Square finds another button.</small>`
+      : `Pick a button<small>Square, then press the button you want to change.</small>`;
+    const note = MAP.note ? `<div class="mp-note">${MAP.note}</div>` : "";
+    m.innerHTML = `<div class="mp-head"><h2>Button mapping</h2><span class="mp-count">${esc(I.name)}${changedN ? `, ${changedN} changed` : ", default layout"}</span></div>
+      ${draws ? `<div class="mp-stage"><div class="mp-ask">${ask}${note}</div>${mapDrawing(MAP.found)}</div>` : ""}
+      <div class="mp-side">${draws ? "" : `<div class="mp-ask" style="margin-top:0">${ask}${note}</div>`}<div class="mp-listhead"><span>Button</span><span></span><span>Sends</span><span></span></div>
+      <div class="mp-rows" data-scroll-col>${mapRows()}</div>
+      ${I.customised ? `<span class="btn" data-focus id="mp-reset">Restore default layout</span>` : ""}</div>`;
+    I.rows.forEach((r) => { const el = $(`#mp-${r.key}`, m); if (el) el.addEventListener("confirm", () => mapPick(r.key)); });
+    const reset = $("#mp-reset", m);
+    if (reset) reset.addEventListener("confirm", async () => {
+      if (!(await askConfirm({ title: "Restore the default layout?", body: "Every button on this controller goes back to its own job.", yes: "Restore" }))) return;
+      const r = await api.reset_mapping(); if (!r.ok) return toast(r.error, "warn");
+      MAP.info = r.info; MAP.found = null; renderMapping(); toast("Default layout restored");
+    });
+    if (NAV.top() && NAV.top().root === m) {
+      // While listening nothing is focused: the next press picks the row.
+      const want = MAP.listening ? null : (MAP.found && $(`#mp-${MAP.found}`, m)) || (MAP.last && $(`#mp-${MAP.last}`, m)) || m.querySelector(".mp-row[data-focus]");
+      if (want) NAV.setFocus(want, { instant: true, silent: true });
+      else if (NAV.top().focused) { NAV.top().focused.classList.remove("focused"); NAV.top().focused = null; }
       NAV.renderPrompts();
     }
-    // Back on the list: stay on the button just changed, not the top row.
-    const first = (!MAP.listening && MAP.last && m.querySelector(`#mp-${MAP.last}`)) || m.querySelector("[data-focus]");
-    if (first && NAV.top().root === m) NAV.setFocus(first, { instant: true });
   }
-  async function listen(key) {
-    MAP.last = key;
-    const r = await api.start_remap(key);
-    if (!r.ok) return toast(r.error, "warn");
-    MAP.listening = key; renderMapping();
-    clearTimeout(MAP.timer);
-    MAP.timer = setTimeout(async () => { if (MAP.listening) { await api.cancel_remap(); MAP.listening = null; renderMapping(); toast("Nothing pressed. Mapping unchanged."); } }, 8000);
+  // Focus on a row lights that button on the drawing (the list and the pad agree).
+  function mapFocus(el) {
+    const k = el && el.dataset && el.dataset.key;
+    if (!k || MAP.listening || k === MAP.found || !mapDraws()) return;
+    MAP.found = k;
+    const stage = $("#modal-map .mp-stage");
+    if (stage) { stage.querySelector(".pf").outerHTML = mapDrawing(k); const a = stage.querySelector(".mp-ask"); if (a && !MAP.listening) a.innerHTML = `${esc(mapLabel(k))}<small>Cross chooses what it sends. Square finds another button.</small>`; }
+  }
+  function mapFound(e) {
+    MAP.listening = false;
+    if (!$("#modal-map").classList.contains("show")) return;
+    if (!e.button) {
+      // PS (or an input this pad's layout doesn't name) can't be changed: say so and keep listening.
+      MAP.note = e.reason === "ps" ? `${PADFIG.glyph("ps", "PS")} PS stays as it is, so it always reaches the console. Press another button.` : "PSRelay can't change that input. Press another button.";
+      MAP.listening = true;  // still listening: the note stays and no row takes focus
+      renderMapping();
+      api.find_button().then((r) => { if (!r.ok) { MAP.listening = false; toast(r.error, "warn"); renderMapping(); } });
+      return;
+    }
+    MAP.found = e.button; MAP.last = e.button; MAP.note = "";
+    renderMapping();
+  }
+  // Choose what the found button sends. Whatever sent that already takes the
+  // old job, so no job is ever lost (the swap partner shows on the drawing before it happens).
+  function mapPick(key) {
+    if (MAP.listening) { api.cancel_remap(); MAP.listening = false; }
+    MAP.found = key; MAP.last = key;
+    const m = $("#modal-map"), side = $(".mp-side", m);
+    const row = MAP.info.rows.find((r) => r.key === key);
+    const owner = (t) => MAP.info.rows.find((r) => r.sends === t);
+    const choices = PADFIG.GROUPS.map(([g, ks]) => { const c = ks.filter((k) => k !== "ps" && MAP.info.rows.some((r) => r.key === k));
+      return c.length ? `<div class="mp-grp">${g}</div><div class="mp-grid">${c.map((k) => `<div class="mp-chip" data-focus data-send="${k}" id="mpc-${k}" aria-label="${esc(mapLabel(k))}${row.sends === k ? ", now" : ""}">${PADFIG.glyph(k, esc(mapLabel(k)))}${/^(cross|circle|square|triangle|up|down|left|right)$/.test(k) ? `<span>${esc(mapLabel(k))}</span>` : ""}${row.sends === k ? '<span class="now">now</span>' : ""}</div>`).join("")}</div>` : ""; }).join("");
+    side.innerHTML = `<div class="mp-pick"><div class="mp-pick-title">What should ${esc(row.label)} send?</div><p style="margin:0 0 12px;font-size:var(--fs-2)" id="mp-swapnote"></p>${choices}</div>`;
+    const pick = $(".mp-pick", side);
+    const preview = (t) => {
+      const o = owner(t); const mate = o && o.key !== key ? o.key : null;
+      $("#mp-swapnote").textContent = mate ? `${o.label} takes ${row.label}'s old job, so nothing is lost.` : t === row.sends ? `${row.label} sends this now.` : "";
+      const stage = $(".mp-stage", m);
+      if (stage) stage.querySelector(".pf").outerHTML = PADFIG.draw({ on: key, mate, off: ["ps"], calls: [[key, "", `${PADFIG.glyph(key, esc(row.label))}<span>${esc(row.label)}</span>`], ...(mate ? [[mate, "mate", `${PADFIG.glyph(mate, esc(o.label))} <small>gets ${esc(row.label)}'s job</small>`]] : [])] });
+    };
+    pick.querySelectorAll(".mp-chip").forEach((c) => c.addEventListener("confirm", async () => {
+      const r = await api.assign_button(key, c.dataset.send);
+      if (!r.ok) return toast(r.error, "warn");
+      MAP.info = r.info; NAV.pop(); renderMapping();
+      const now = MAP.info.rows.find((x) => x.key === key);
+      toast(now && now.custom ? `${now.label} now sends ${now.sends_label}` : `${row.label} is back to its own job`);
+    }));
+    NAV.push({ root: pick, prompts: [["dpad", "Move"], ["cross", "Choose"], ["circle", "Cancel"]], onBack: () => { NAV.pop(); renderMapping(); }, onFocus: (el) => preview(el.dataset.send) });
+    NAV.setFocus($(`#mpc-${row.sends || key}`, pick) || pick.querySelector("[data-focus]"), { instant: true });
   }
 
   // ------------------------------------------------------ PSN account
@@ -2072,11 +2167,8 @@
       case "pair_on_lan":
         S.pairOnLan = e;
         break;
-      case "remap":
-        clearTimeout(MAP.timer); const was = MAP.listening; MAP.listening = null;
-        if (e.ok) { MAP.info = e.info; const row = (e.info.rows || []).find((r) => r.key === was); toast(row ? `${row.label} is now on ${row.now}` : "Saved"); }
-        else toast(e.error, "warn");
-        if ($("#modal-map").classList.contains("show")) renderMapping();
+      case "remap_found":
+        mapFound(e);
         break;
       case "psn":
         if (e.status === "signed_in") { S.psn = { signed_in: true, online_id: e.online_id, account_id: e.account_id }; if (!$("#pair").classList.contains("show")) toast(`Signed in as ${e.online_id}`); /* pairing: step 1 says it */ }

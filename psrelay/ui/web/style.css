@@ -900,7 +900,6 @@ body.androidtv .notify { top: calc(var(--safe-y) - 12px); right: auto; }
 .modal.sheet.show { box-shadow: 0 0 0 100vmax var(--k4); } /* the rows behind the details sheet stay dark */
 .db-na { font-size: var(--fs-3); font-weight: 500; color: var(--text-3); }
 .mp-count { font-size: var(--fs-2); font-weight: 500; color: var(--text-3); margin-left: 12px; }
-#modal-map .scroll-list { -webkit-mask-image: linear-gradient(var(--ink-0) 85%, transparent); mask-image: linear-gradient(var(--ink-0) 85%, transparent); }
 
 /* ---- v2.13 Night relay: Home ------------------------------------------------ */
 .relay { width: 22px; height: 11px; flex: none; vertical-align: -1px; fill: none; stroke: var(--tx-2); stroke-width: 2; stroke-linecap: round; }
@@ -949,3 +948,62 @@ body.androidtv #game-bg { width: min(300px, 22vw); top: 96px; }
 /* v2.13: a failed connect's advice as one tile */
 .conn-tip.try { margin: 16px 0 8px; padding: 16px 20px; border-radius: var(--radius); background: var(--ink-2); border: 1px solid var(--w3); color: var(--text); max-width: 760px; }
 .conn-tip.try .db-label { margin-bottom: 4px; }
+
+/* ---------- Button mapping page (v2.18) ----------
+   A full page: the controller drawing on the left, every button and what it
+   sends on the right. Colours are tokens only; the drawing is still SVG. */
+.modal.page.map { width: min(1640px, calc(94vw / var(--z))); height: calc(calc(100vh / var(--z)) - 120px); padding: 28px 36px; display: grid; grid-template-columns: minmax(0, 1fr) 420px; grid-template-rows: auto minmax(0, 1fr); gap: 4px 28px; background: var(--ink-1); border-color: transparent; }
+.modal.page.map.nodraw { grid-template-columns: minmax(0, 1fr); }
+.modal.page.map.nodraw .mp-side { width: min(640px, 100%); justify-self: center; }
+.mp-head { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; }
+.mp-head h2 { margin: 0; }
+.mp-ask { font-size: var(--fs-4); font-weight: 500; margin: 8px 0 4px; }
+.mp-ask small { display: block; font-size: var(--fs-2); color: var(--text-2); font-weight: 400; margin-top: 4px; }
+.mp-note { display: inline-flex; align-items: center; gap: 8px; margin-top: 8px; font-size: var(--fs-2); color: var(--text); background: var(--ink-3); border-radius: var(--radius-sm); padding: 8px 12px; font-weight: 400; }
+.mp-stage { display: flex; flex-direction: column; min-height: 0; }
+.pf { position: relative; width: calc(100% - 200px); max-height: 100%; margin: auto; aspect-ratio: 3 / 2; }
+.pf-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.pf .body { fill: var(--w2); stroke: var(--w7); stroke-width: 1.6; }
+.pf .b { fill: var(--ink-1); stroke: var(--w7); stroke-width: 1.6; }
+.pf .sym { fill: none; stroke: var(--w7); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.pf .deco { fill: none; stroke: var(--w5); stroke-width: 1.2; }
+.pf .bar { fill: none; stroke: var(--w5); stroke-width: 2; stroke-linecap: round; }
+.pf .core { fill: var(--k3); stroke: var(--w4); stroke-width: 1.2; }
+.pf g.on .b, .pf g.on .sym { stroke: var(--focus-ring); stroke-width: 3; }
+.pf g.on .b { fill: var(--ink-4); }
+.pf g.mate .b, .pf g.mate .sym { stroke: var(--w7); stroke-width: 2.4; }
+.pf g.mate .b { fill: var(--ink-3); }
+.pf g.off .b, .pf g.off .sym { stroke: var(--w4); }
+.pf .mark { fill: var(--accent-2); }
+.pf-leader { stroke: var(--focus-ring); stroke-width: 1.4; fill: none; }
+.pf-leader.mate { stroke: var(--w6); }
+.pf-call { position: absolute; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: var(--radius-sm); background: var(--ink-3); border: 2px solid var(--focus-ring); font-size: var(--fs-3); font-weight: 500; white-space: nowrap; }
+.pf-call.mate { border-color: var(--w6); font-weight: 400; }  /* the swap partner: grey, not white (white = focus) */
+.pf-call small { color: var(--text-2); font-weight: 400; font-size: var(--fs-2); }
+.pf-call.l { transform: translate(calc(-100% - 6px), -50%); }
+.pf-call.r { transform: translate(6px, -50%); }
+.pf-call.t { transform: translate(-50%, calc(-100% - 6px)); }
+.pf-call.b { transform: translate(-50%, 6px); }
+.pf-key { display: inline-grid; place-items: center; min-width: 30px; height: 24px; padding: 0 8px; border-radius: 6px; border: 1.5px solid var(--w6); font-size: var(--fs-1); font-weight: 600; color: var(--text); flex: none; }
+.mp-side { background: var(--ink-2); border: 1px solid var(--glass-border); border-radius: var(--radius-lg); padding: 16px; display: flex; flex-direction: column; min-height: 0; }
+.mp-listhead, .mp-row { display: grid; grid-template-columns: minmax(0, 1fr) 24px minmax(0, 1fr) 92px; gap: 8px; align-items: center; }
+.mp-listhead { font-size: var(--fs-1); color: var(--text-3); margin: 0 12px 8px; }
+.mp-rows { overflow-y: auto; scrollbar-width: none; flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 4px; padding: 4px; }
+.mp-grp { font-size: var(--fs-1); color: var(--text-3); margin: 12px 12px 4px; }
+.mp-grp:first-child { margin-top: 0; }
+.mp-row { min-height: 44px; padding: 0 12px; border-radius: var(--radius-sm); font-size: var(--fs-3); }
+.mp-row.focused { background: var(--ink-3); }
+.mp-row .c { display: flex; align-items: center; gap: 8px; white-space: nowrap; min-width: 0; }
+.mp-row .dim { color: var(--text-3); }
+.mp-row .dim .pf-key { color: var(--text-3); border-color: var(--w5); }
+.mp-tag { justify-self: end; white-space: nowrap; font-size: var(--fs-1); color: var(--accent-2); border: 1px solid var(--accent-2); padding: 0 8px; border-radius: 999px; }
+.mp-side .btn { margin-top: 12px; flex: none; }
+.mp-pick-title { font-size: var(--fs-4); font-weight: 500; margin: 0 0 4px; }
+.mp-pick .mp-grp { margin-left: 0; }
+.mp-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.mp-chip { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; height: 64px; border-radius: var(--radius-sm); background: var(--ink-3); font-size: var(--fs-1); color: var(--text-2); }
+.mp-chip.focused { background: var(--ink-4); color: var(--text); }
+.mp-chip .now { font-size: var(--fs-1); color: var(--text-3); }
+.mp-empty { grid-column: 1 / -1; margin: auto; text-align: center; max-width: 460px; }
+.mp-empty .pf { width: 240px; margin: 0 auto 16px; opacity: 0.5; }
+body.androidtv .modal.page.map { padding: var(--safe-y) var(--safe-x); }

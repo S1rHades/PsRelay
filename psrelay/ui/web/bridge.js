@@ -56,7 +56,14 @@
     let mockRegistered = ["PS5-123", "PS5-456"];
     let psnState = { signed_in: false };
     if (/[?&]autostart\b/.test(location.search)) cfg.on_start = "connect";
-    const mapInfo = { connected: true, name: "DualSense Wireless Controller", vidpid: "0x054c:0x0ce6", customised: false, rows: ["Cross", "Circle", "Square", "Triangle", "L1", "R1", "L2", "R2", "L3", "R3", "Options", "Create", "Touchpad"].map((l) => ({ key: l.toLowerCase(), label: l, now: l, custom: false })) };
+    // v2.18: one row per physical button, with what it sends now. ?mapfind=ps makes the first press PS.
+    const MAP_KEYS = ["cross", "circle", "square", "triangle", "up", "down", "left", "right", "l1", "r1", "l2", "r2", "l3", "r3", "share", "options", "touchpad"];
+    const MAP_LABEL = { share: "Create", touchpad: "Touchpad", options: "Options", up: "Up", down: "Down", left: "Left", right: "Right" };
+    const mapSends = Object.fromEntries(MAP_KEYS.map((k) => [k, k]));
+    const lab = (k) => MAP_LABEL[k] || (k.length === 2 ? k.toUpperCase() : k[0].toUpperCase() + k.slice(1));
+    const mapInfoNow = () => ({ connected: true, name: "DualSense Wireless Controller", vidpid: "0x054c:0x0ce6", family: /mappad=xbox/.test(location.search) ? "xbox" : "ps5",
+      customised: MAP_KEYS.some((k) => mapSends[k] !== k), rows: MAP_KEYS.map((k) => ({ key: k, label: lab(k), sends: mapSends[k], sends_label: lab(mapSends[k]), custom: mapSends[k] !== k })) });
+    let mapFinds = 0;
     let upd = { current: "1.0", from_source: false, has_token: false, status: "idle", release: null, error: "" };
     return {
       get_state: async () => ({ version: "dev", config: cfg, recent_sessions: location.search.includes("nohist") ? [] : mockSessions(), connect_times: { "Living Room PS5": 6 }, chiaki_found: location.search.includes("nochiaki") ? "" : "C:\\PSRelay\\chiaki-ng\\chiaki.exe", chiaki_bundled: !location.search.includes("nochiaki"), registered: location.search.includes("nochiaki") ? [] : ["PS5-123", "PS5-456"], streaming: false, platform: /[?&]tv\b/.test(location.search) ? "androidtv" : "windows", controller: { connected: !location.search.includes("nopad"), name: (location.search.match(/pad=([^&]+)/) || [])[1] || "DualSense Wireless Controller", family: (location.search.match(/fam=(\w+)/) || [])[1] || "ps5", pct: 55 } }),
@@ -83,11 +90,12 @@
       retry_now: async () => true,
       games: async () => mockGames(), games_refresh: async () => true, game_detail: async () => ({ latest: "" }),
       game_pin: async () => true, game_hide: async () => true, games_unhide: async () => true,
-      controller_info: async () => mapInfo,
-      start_remap: async (key) => { setTimeout(() => { const r = mapInfo.rows.find((x) => x.key === key); r.now = "Circle"; r.custom = true; mapInfo.customised = true; emit({ type: "remap", ok: true, button: key, info: mapInfo }); }, 900); return { ok: true }; },
+      controller_info: async () => mapInfoNow(),
+      find_button: async () => { const first = mapFinds++ === 0; setTimeout(() => emit(first && /mapfind=ps/.test(location.search) ? { type: "remap_found", button: null, reason: "ps" } : { type: "remap_found", button: "circle", reason: null }), 1200); return { ok: true }; },
+      assign_button: async (button, sends) => { const owner = MAP_KEYS.find((k) => mapSends[k] === sends); if (owner && owner !== button) mapSends[owner] = mapSends[button]; mapSends[button] = sends; return { ok: true, info: mapInfoNow() }; },
       cancel_remap: async () => true,
       restore_defaults: async () => ({ ok: true, config: cfg }),
-      reset_mapping: async () => { mapInfo.rows.forEach((r) => { r.custom = false; r.now = r.label; }); mapInfo.customised = false; return { ok: true, info: mapInfo }; },
+      reset_mapping: async () => { MAP_KEYS.forEach((k) => { mapSends[k] = k; }); return { ok: true, info: mapInfoNow() }; },
       add_psn_console: async (name, duid) => { await new Promise((r) => setTimeout(r, 500)); if (!cfg.consoles.some((c) => c.duid === duid)) cfg.consoles.push({ name, host: "", nickname: name, duid }); return { ok: true, nickname: name, config: cfg }; },
       set_fullscreen: async (on) => { cfg.fullscreen = on; return { ok: true, fullscreen: on, config: cfg }; },
       psn_consoles: async () => ({ ok: true, consoles: [{ duid: "aa", name: "PS5-123", remote_play: true }, { duid: "bb", name: "Holiday Home PS5", remote_play: true }] }),

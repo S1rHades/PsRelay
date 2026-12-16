@@ -502,58 +502,73 @@ class Api:
         return self._shell.psn_sign_out()
 
     # ---- controls / button mapping -----------------------------------------
-    def controller_info(self):
+    def _mapping_state(self):
+        """(vidpid, name, default pairs, current pairs) for the active pad, or None."""
         from ..core import controls
 
         gp = self._shell.gamepad
         info = dict(gp.info) if gp else {}
         if not info or not (gp and gp.battery.get("connected")):
-            return {"connected": False}
+            return None
         vidpid = controls.vidpid_from_guid(info.get("guid", ""))
         default = {k: v for k, v in (info.get("mapping") or {}).items() if isinstance(v, str)}
         saved = controls.load_mapping(vidpid) if vidpid else None
-        current = controls.parse_mapping(saved)[1] if saved else default
-        inverse = {}
-        for ps in controls.REMAPPABLE:
-            phys = default.get(controls.SDL_NAME[ps])
-            if phys:
-                inverse.setdefault(phys, ps)
-        rows = []
-        for ps in controls.REMAPPABLE:
-            phys = current.get(controls.SDL_NAME[ps])
-            if not phys and not default.get(controls.SDL_NAME[ps]):
-                continue  # this pad has no such input (e.g. no touchpad on Xbox)
-            src = inverse.get(phys)
-            rows.append({"key": ps, "label": controls.BUTTON_LABEL.get(ps, ps.upper()),
-                         "now": controls.BUTTON_LABEL.get(src, src.upper()) if src else (phys or "Not set"),
-                         "custom": phys != default.get(controls.SDL_NAME[ps])})
-        return {"connected": True, "name": info.get("name", "Controller"), "vidpid": vidpid,
-                "customised": bool(saved), "rows": rows, "family": gp.battery.get("family")}
+        name, current = controls.parse_mapping(saved) if saved else (info.get("name") or "Controller", default)
+        return vidpid, name, default, current, bool(saved)
 
-    def start_remap(self, ps_button):
+    def controller_info(self):
+        from ..core import controls
+
+        st = self._mapping_state()
+        if not st:
+            return {"connected": False}
+        vidpid, name, default, current, saved = st
+        gp = self._shell.gamepad
+        label = lambda k: controls.BUTTON_LABEL.get(k, k.upper()) if k else "Nothing"
+        # One row per physical button: what it sends now (v2.18, read per button).
+        rows = [{"key": k, "label": label(k), "sends": v, "sends_label": label(v), "custom": v != k}
+                for k, v in controls.sends_by_button(default, current).items()]
+        return {"connected": True, "name": gp.info.get("name", "Controller"), "vidpid": vidpid,
+                "customised": saved, "rows": rows, "family": gp.battery.get("family")}
+
+    def find_button(self):
+        """Listen for one press; push {"type": "remap_found", "button": key or None, "reason": ...}."""
         from ..core import controls
 
         sh = self._shell
         if sh.session and sh.session.active:
             return {"ok": False, "error": "Finish your stream first."}
-        info = self.controller_info()
-        if not info.get("connected") or not info.get("vidpid"):
+        st = self._mapping_state()
+        if not st or not st[0]:
             return {"ok": False, "error": "Connect a controller first."}
-        gp = sh.gamepad
-        default = {k: v for k, v in (gp.info.get("mapping") or {}).items() if isinstance(v, str)}
-        saved = controls.load_mapping(info["vidpid"])
-        name, current = controls.parse_mapping(saved) if saved else (gp.info.get("name") or "Controller", default)
+        default = st[2]
 
         def got(raw):
-            try:
-                new = controls.remap(current, ps_button, raw)
-                controls.save_mapping(info["vidpid"], controls.build_mapping(name, new))
-                sh._push(sh.main, {"type": "remap", "ok": True, "button": ps_button, "info": self.controller_info()})
-            except Exception as e:
-                sh._push(sh.main, {"type": "remap", "ok": False, "error": f"Couldn't save the mapping: {e}"})
+            k = controls.physical_for_raw(default, raw)
+            reason = "ps" if k == "ps" else None if k else "unknown"
+            sh._push(sh.main, {"type": "remap_found", "button": None if reason else k, "reason": reason})
 
-        gp.capture = got
+        sh.gamepad.capture = got
         return {"ok": True}
+
+    def assign_button(self, button, sends):
+        """Physical `button` (named by its default job) now sends `sends`; whatever sent that swaps."""
+        from ..core import controls
+
+        if button not in controls.REMAPPABLE or sends not in controls.REMAPPABLE:
+            return {"ok": False, "error": "That button can't be changed."}
+        st = self._mapping_state()
+        if not st or not st[0]:
+            return {"ok": False, "error": "Connect a controller first."}
+        vidpid, name, default, current, _ = st
+        raw = default.get(controls.SDL_NAME[button])
+        if not raw:
+            return {"ok": False, "error": "This controller has no such button."}
+        try:
+            controls.save_mapping(vidpid, controls.build_mapping(name, controls.remap(current, sends, raw)))
+        except OSError as e:
+            return {"ok": False, "error": f"Couldn't save the mapping: {e}"}
+        return {"ok": True, "info": self.controller_info()}
 
     def cancel_remap(self):
         if self._shell.gamepad:
@@ -650,7 +665,7 @@ UI_ACTIONS = {
     "discover": ("full",), "set_lan_search": ("allowed",), "set_logs_consent": ("agreed",),
     "save_settings": (), "apply_settings": (), "restore_defaults": (), "run_hw_check": (),
     "check_update": (), "install_update": (), "psn_sign_in": (), "psn_sign_out": (),
-    "start_remap": ("ps_button",), "cancel_remap": (), "reset_mapping": (), "diagnostics_save": (),
+    "find_button": (), "assign_button": ("button", "sends"), "cancel_remap": (), "reset_mapping": (), "diagnostics_save": (),
     "close_overlay": (), "quit": (), "open_chiaki_for_registration": (), "clear_token": (),
     "games_refresh": (), "game_pin": (), "game_hide": (), "games_unhide": (),
 }

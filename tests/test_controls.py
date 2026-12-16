@@ -41,3 +41,35 @@ def test_mapping_parse_build_and_remap_swaps():
     s = controls.build_mapping(name, new)
     assert s.startswith("PS5 Controller,") and ",a:b1," in s and s.count(",") == len(new)
     assert controls.parse_mapping(s) == (name, new)  # chiaki-ng's stored form round-trips
+
+
+DS = {"a": "b0", "b": "b1", "x": "b2", "y": "b3", "leftshoulder": "b9", "rightshoulder": "b10", "guide": "b5",
+      "dpup": "b11", "lefttrigger": "a4", "platform": "Windows"}
+
+
+def test_physical_for_raw_names_the_button_by_its_own_job():
+    assert controls.physical_for_raw(DS, "b1") == "circle"
+    assert controls.physical_for_raw(DS, "a4") == "l2"
+    assert controls.physical_for_raw(DS, "b5") == "ps"  # found, but the page says it can't be changed
+    assert controls.physical_for_raw(DS, "b99") is None
+
+
+def test_sends_reads_per_physical_button_even_after_a_three_way_loop():
+    # v2.18 (ponytail review): physical Cross sends Circle, Circle sends Square,
+    # Square sends Cross. Reading per PlayStation button would show every row backwards.
+    cur = dict(DS)
+    for button, sends in (("cross", "circle"), ("circle", "square"), ("square", "cross")):
+        cur = controls.remap(cur, sends, DS[controls.SDL_NAME[button]])
+    s = controls.sends_by_button(DS, cur)
+    assert (s["cross"], s["circle"], s["square"]) == ("circle", "square", "cross")
+    assert s["triangle"] == "triangle" and s["l2"] == "l2"
+    assert "touchpad" not in s  # a pad without the input gets no row
+    assert len(set(cur[k] for k in ("a", "b", "x", "y"))) == 4  # still no duplicates
+
+
+def test_assigning_a_button_its_own_job_back_undoes_the_swap():
+    cur = controls.remap(DS, "cross", "b1")  # Circle sends Cross (and Cross sends Circle)
+    assert controls.sends_by_button(DS, cur)["circle"] == "cross"
+    back = controls.remap(cur, "circle", "b1")
+    assert controls.sends_by_button(DS, back)["circle"] == "circle"
+    assert controls.sends_by_button(DS, back)["cross"] == "cross"

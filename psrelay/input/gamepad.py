@@ -110,6 +110,7 @@ class Gamepad:
         self.streaming = False  # while True: only the PS gesture is reported
         self.control_center = "ps_hold"  # or "view_menu_hold" (Xbox: Windows keeps the Xbox button)
         self.capture: Callable[[str], None] | None = None  # set while remapping: gets "b3", "h0.1", "a4"
+        self._swallow_until = 0.0  # after a capture, its own press must not also act on the menu
         self.info: dict = {}  # name, guid, mapping of the active controller
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -164,7 +165,9 @@ class Gamepad:
             now = time.monotonic()
             for ev in pygame.event.get():
                 # Remapping: report the next raw input as SDL mapping syntax.
-                if self.capture is not None:
+                # A pad leaving or arriving still counts while listening (the
+                # page listens until a press, so a pad can sleep meanwhile).
+                if self.capture is not None and ev.type not in (pygame.CONTROLLERDEVICEADDED, pygame.CONTROLLERDEVICEREMOVED):
                     raw = None
                     if ev.type == pygame.JOYBUTTONDOWN:
                         raw = f"b{ev.button}"
@@ -176,11 +179,14 @@ class Gamepad:
                             raw = f"a{ev.axis}"
                     if raw:
                         cb, self.capture = self.capture, None
+                        self._swallow_until = now + 0.35
                         try:
                             cb(raw)
                         except Exception:
                             pass
                     continue
+                if now < self._swallow_until and ev.type in (pygame.CONTROLLERBUTTONDOWN, pygame.CONTROLLERBUTTONUP, pygame.CONTROLLERAXISMOTION):
+                    continue  # the press that was just captured: it found a button, it isn't a menu press
                 if ev.type == pygame.CONTROLLERDEVICEADDED:
                     try:
                         c = controller.Controller(ev.device_index)

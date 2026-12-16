@@ -1,5 +1,17 @@
 # Changelog
 
+## v2.18
+
+**Button mapping, around a drawing of your controller (Windows)**
+
+- **A full page with a DualSense drawing.** Settings > Controller > Button mapping now opens a page with a line drawing of the pad on the left and every button on the right, each next to what it sends. The drawing is PSRelay's own (no Sony artwork or logo).
+- **Press to find.** The page listens as it opens: press any button, D-pad and shoulders included, and it lights up on the drawing with a callout while its row takes focus. That first press only finds the button, so a wrong one does no harm, and nothing times out any more (the 8-second bar is gone). Square finds another button.
+- **Then pick what it sends.** Cross opens a grid of choices grouped by area of the pad. The button that already sends your choice shows on the drawing first, because the two swap so no job is lost. Changed buttons say "Changed" in the list and get a blue dot on the drawing. Restore default layout is a real button that asks first.
+- **The list now reads the right way round.** It used to read per PlayStation button, so after a loop of three or more changes every row pointed the wrong way. It now reads per physical button, with a test for the three-way loop.
+- **PS while listening:** it stays as it is so it always reaches the console. The page now says so and keeps listening, instead of the press going nowhere.
+- **The press that finds a button no longer also acts on the menu.** It used to reach the menu as well (Circle could go back).
+- DualShock 4 and other pads get the same list at full width until they have their own drawing. Android TV mapping comes after the TV button fixes. Untested on hardware.
+
 ## v2.17
 
 **Picture pipeline audit fixes (decoder, frame generation, FSR)**
