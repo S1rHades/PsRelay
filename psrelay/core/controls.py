@@ -156,6 +156,32 @@ def remap(pairs: dict[str, str], ps_button: str, physical: str) -> dict[str, str
     return out
 
 
+def physical_for_raw(default: dict[str, str], raw: str) -> str | None:
+    """Which physical button made `raw` ("b1", "h0.1", "a4"), read through the pad's default layout."""
+    for ps in REMAPPABLE + ["ps"]:
+        if default.get(SDL_NAME[ps]) == raw:
+            return ps
+    return None
+
+
+def sends_by_button(default: dict[str, str], current: dict[str, str]) -> dict[str, str | None]:
+    """For each physical button (named by its default job), the PlayStation button it sends now.
+
+    Read per physical button, not per PlayStation button: after a loop of three
+    or more changes the two readings differ, and only this one matches what the
+    player presses (v2.18).
+    """
+    by_raw = {v: k for k, v in current.items() if k not in META_KEYS}
+    el_to_ps = {SDL_NAME[ps]: ps for ps in REMAPPABLE}
+    out: dict[str, str | None] = {}
+    for ps in REMAPPABLE:
+        raw = default.get(SDL_NAME[ps])
+        if not raw:
+            continue  # this pad has no such input (e.g. no touchpad on Xbox)
+        out[ps] = el_to_ps.get(by_raw.get(raw, ""))
+    return out
+
+
 def all_mappings(root_path: str = r"Software\Chiaki\Chiaki") -> list[tuple[str, str]]:
     """Every saved remap as (vidpid, mapping), for PSRelay's engine to apply."""
     if sys.platform != "win32":
