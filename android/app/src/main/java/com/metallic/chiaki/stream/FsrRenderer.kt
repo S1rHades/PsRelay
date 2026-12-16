@@ -170,10 +170,13 @@ varying vec2 vUv;
 			oesTex = t[0]
 			GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, oesTex)
 			// Nearest (v2.17): a 1080p stream decodes into a 1088-row buffer and
-			// SurfaceTexture's crop also pulls the edges in by a texel, so the
-			// copy's rows land between source rows; linear filtering mixed
-			// each pair and softened the whole picture before FSR. Nearest
-			// takes one source row per row (at worst an edge row twice).
+			// SurfaceTexture's crop also pulls each edge in by a row, so 1078
+			// source rows are spread over the 1080 copy rows and most land
+			// between two source rows; linear filtering mixed each pair and
+			// softened the picture before FSR. Nearest takes one source row per
+			// row: the top and bottom rows are left out and one row is shown
+			// twice at about 1/4 and 3/4 height (where linear blurred most).
+			// Typical crop; it can differ by device.
 			GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_NEAREST)
 			GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_NEAREST)
 			GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
