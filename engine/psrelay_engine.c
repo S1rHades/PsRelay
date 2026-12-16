@@ -472,6 +472,31 @@ static bool decode_fell_behind(int queued, double oldest_arrived_ms, double now)
 	return queued >= DECODE_QUEUE || (queued >= DECODE_BACKLOG && now - oldest_arrived_ms > DECODE_LATE_MS);
 }
 // DECODE_FLUSH_END
+// STEP_DOWN_BEGIN (compiled on its own by tests/test_step_down.py)
+// GPU too slow for what the player chose: about 3 s of slow frames in a row
+// (one fast frame starts the count again) takes one step down. Frame
+// generation goes first; then the upscaling. FSR (level 3: EASU, one pass,
+// plus RCAS) steps straight to off (v2.17): the next level, "sharp", runs
+// EWA Lanczos on the whole picture, which on integrated graphics costs more
+// than FSR, so it only added 3 s more stutter and a second notice.
+enum { STEP_NONE = 0, STEP_FRAME_GEN_OFF = 1, STEP_UPSCALE_DOWN = 2 };
+static int step_down(bool measured, int upscale_level, bool frame_gen_on, double draw_ms, double frame_ms, int fps, int *slow_draws)
+{
+	bool slow = draw_ms > frame_ms * 0.8;
+	if(measured && (upscale_level > 0 || frame_gen_on) && slow && ++*slow_draws > fps * 3)
+	{
+		*slow_draws = 0;
+		return frame_gen_on ? STEP_FRAME_GEN_OFF : STEP_UPSCALE_DOWN;
+	}
+	if(!slow)
+		*slow_draws = 0;
+	return STEP_NONE;
+}
+static int lower_upscale(int level)
+{
+	return level == 3 ? 0 : level > 0 ? level - 1 : 0;
+}
+// STEP_DOWN_END
 typedef struct { uint8_t *data; size_t size; int32_t lost; bool recovered; double arrived_ms, first_ms; } QueuedFrame;
 static QueuedFrame dq[DECODE_QUEUE];
 static int dq_head, dq_len;
@@ -766,6 +791,11 @@ static atomic_int strip_mode; // performance strip: 0 off, 1 top, 2 side
 static atomic_bool strip_dirty; // its text changed: redraw the texture
 
 static void display_hdr_refresh(bool force);
+static double display_refresh_hz(HWND w);
+// The screen's refresh rate for frame generation (v2.17): read on the window
+// thread with the HDR check (screen change, move, the 5 s timer), so the
+// render thread never calls into the display driver. 0: not known.
+static atomic_int disp_refresh_hz;
 static atomic_bool hdr_stream_seen; // set by the render thread: the stream is HDR
 #define HDR_TIMER 7
 
@@ -787,6 +817,8 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 			{
 				if(hdr_stream_seen)
 					display_hdr_refresh(true);
+				else if(cfg.frame_gen)
+					disp_refresh_hz = (int)display_refresh_hz(h);
 				return 0;
 			}
 			break;
@@ -1098,7 +1130,7 @@ static SRWLOCK lat_text_lock = SRWLOCK_INIT;
 static atomic_bool lat_text_new = true;
 static pl_tex lat_text_tex, lat_on_tex, lat_off_tex;
 static int lat_text_w, lat_text_h;
-static double present_submitted_ms; // present(): when drawing was handed to the GPU
+static double present_submitted_ms; // present_ex(): when drawing was handed to the GPU
 
 // Render thread, once a second.
 // v1.88: the Mbps shown is what arrived, which falls to 1-2 Mbps in a menu or a
@@ -1512,6 +1544,7 @@ static void display_hdr_refresh(bool force)
 	if(!force && mon == disp_monitor)
 		return;
 	disp_monitor = mon;
+	disp_refresh_hz = (int)display_refresh_hz(hwnd);
 	bool hdr = false;
 	int max_nits = 0, min_mnits = 0, bits = 0;
 	char name[64] = "?";
@@ -1736,12 +1769,6 @@ static double display_refresh_hz(HWND w)
 	if(!EnumDisplaySettingsW(mi.szDevice, ENUM_CURRENT_SETTINGS, &dm) || dm.dmDisplayFrequency <= 1)
 		return 0; // 0 and 1 mean the hardware's default
 	return dm.dmDisplayFrequency;
-}
-
-static bool dump_frame_mix(AVFrame *prev, AVFrame *f, const char *path);
-static bool dump_frame(AVFrame *f, const char *path)
-{
-	return dump_frame_mix(NULL, f, path);
 }
 
 // prev: also draw the in-between of prev and f, as frame generation shows it.
@@ -2134,7 +2161,7 @@ static void set_upscale(int level)
 }
 
 // Returns false if the frame couldn't be shown (it's skipped, never drawn black).
-static bool no_image; // set by present(): the swapchain gave no image to draw into
+static bool no_image; // set by present_ex(): the swapchain gave no image to draw into
 static pl_tex blur_tex;
 
 // Frosted glass behind the Control Center (v1.43). v1.29-1.42 shrank the
@@ -3043,12 +3070,6 @@ static pl_tex fg_plane_tex[4]; // the previous frame's planes (software decode o
 // prev (frame generation, v1.94): draw the blend of prev and f at t
 // (FG_MID: the in-between; 1: f itself, from the mixer's cache). Signatures
 // name each frame for that cache.
-static bool present_ex(AVFrame *prev, uint64_t prev_sig, AVFrame *f, uint64_t sig, float t);
-static bool present(AVFrame *f)
-{
-	return present_ex(NULL, 0, f, 0, 1.0f);
-}
-
 static bool present_ex(AVFrame *prev, uint64_t prev_sig, AVFrame *f, uint64_t sig, float t)
 {
 	pl_gpu gpu = vk->gpu;
@@ -3673,6 +3694,12 @@ static DWORD WINAPI render_thread(LPVOID arg)
 					av_frame_free(&fr.frame);
 					superseded++;
 					fr = newer;
+					// Its own arrival time (v2.17): keeping the dropped frame's
+					// made the next one look a frame late, so jitter (and the
+					// pacing buffer) crept up and frame generation saw a gap.
+					if(taken_arrived_ms > 0)
+						net_arrival = taken_arrived_ms;
+					last_arrival = net_arrival;
 					// Smart recovery judges this one too (v1.56): before, a damaged
 					// frame taken here was shown without being checked.
 					if(cfg.hide_broken)
@@ -3810,9 +3837,10 @@ static DWORD WINAPI render_thread(LPVOID arg)
 		// frame starts the count again, below). It used to add up every slow
 		// frame of the whole stream, so a stream drawing near the limit lost
 		// FSR after a few minutes without a word (2 Dec, v1.50).
-		if(!cfg.test_file && !nav_mode && last_gpu_ms >= 0 && (upscale_level > 0 || fg_state == FG_ON) && draw_ms > frame_ms * 0.8 && ++slow_draws > cfg.fps * 3)
+		int step = step_down(!cfg.test_file && !nav_mode && last_gpu_ms >= 0, upscale_level, fg_state == FG_ON, draw_ms, frame_ms, cfg.fps, &slow_draws);
+		if(step != STEP_NONE)
 		{
-			if(fg_state == FG_ON)
+			if(step == STEP_FRAME_GEN_OFF)
 			{
 				// Frame generation goes first: it's the extra the player added,
 				// and a picture that can't keep up stutters worse than 30 fps.
@@ -3825,17 +3853,14 @@ static DWORD WINAPI render_thread(LPVOID arg)
 			else
 			{
 				const char *was_name = upscale_name(upscale_level);
-				set_upscale(upscale_level == 3 ? 1 : upscale_level - 1);
+				set_upscale(lower_upscale(upscale_level));
 				fprintf(stderr, "[psrelay] drawing took %.1f ms of a %.1f ms frame: upscaling lowered to %s\n",
 						draw_ms, frame_ms, upscale_name(upscale_level));
 				say("NOTICE Your graphics chip couldn't keep up with %s, so PSRelay uses %s for this stream.",
 						was_name, upscale_name(upscale_level));
 			}
-			slow_draws = 0;
 			draw_ms = 0;
 		}
-		else if(draw_ms <= frame_ms * 0.8)
-			slow_draws = 0;
 		// Only frames that reached the screen count (fps, first frame, tests).
 		int n = frames_rendered;
 		if(shown)
@@ -3847,7 +3872,7 @@ static DWORD WINAPI render_thread(LPVOID arg)
 				log_sizes("first frame", win_w, win_h);
 				fprintf(stderr, "[psrelay] present mode: %s (asked for %s)\n", present_mode_name(present_mode_used),
 						cfg.present_immediate ? "immediate" : "mailbox");
-				fg_display_hz = display_refresh_hz(hwnd);
+				fg_display_hz = disp_refresh_hz;
 				fg_state = fg_mode(cfg.frame_gen, fg_display_hz, cfg.fps);
 				fg_check_at = last_present + 5000.0;
 				if(cfg.frame_gen)
@@ -3895,7 +3920,7 @@ static DWORD WINAPI render_thread(LPVOID arg)
 		if(cfg.frame_gen && fg_check_at > 0 && last_present >= fg_check_at && (fg_state == FG_ON || fg_state == FG_DISPLAY_TOO_SLOW))
 		{
 			fg_check_at = last_present + 5000.0;
-			double hz = display_refresh_hz(hwnd);
+			double hz = disp_refresh_hz; // read by the window thread (v2.17)
 			FgMode m = fg_mode(true, hz, cfg.fps);
 			if(m != fg_state)
 			{

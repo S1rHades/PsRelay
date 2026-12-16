@@ -97,7 +97,7 @@ def test_jitter_is_measured_on_network_arrival():
 
 
 def test_control_center_blur_never_steps_the_upscaler_down():
-    s = ENGINE[ENGINE.index("bool shown = present_ex("):ENGINE.index("else if(draw_ms <= frame_ms * 0.8)")]
+    s = ENGINE[ENGINE.index("bool shown = present_ex("):ENGINE.index("cfg.fps, &slow_draws);")]
     assert "if(nav_mode)\n\t\t\tslow_draws = 0;" in s and "!nav_mode && last_gpu_ms >= 0" in s
 
 
@@ -119,3 +119,20 @@ def test_libchiaki_network_and_audio_threads_get_the_priority_boost():
     a = E[E.index("static void audio_frame_cb("):][:400]
     v = E[E.index("static bool video_sample_cb("):][:600]
     assert 'boost_once("audio")' in a and 'boost_once("network")' in v
+
+
+def test_a_frame_taken_while_pacing_brings_its_own_arrival_time():
+    """v2.17 (ponytail audit 1): after a newer frame replaces the one being
+    paced, jitter and frame generation use the newer frame's arrival time."""
+    s = ENGINE[ENGINE.index("fr = newer;"):ENGINE.index("fr = newer;") + 600]
+    assert "net_arrival = taken_arrived_ms;" in s and "last_arrival = net_arrival;" in s
+
+
+def test_render_thread_never_asks_windows_for_the_refresh_rate():
+    """v2.17 (ponytail audit 5): the window thread reads it; the render
+    thread only reads the stored value."""
+    rt = ENGINE[ENGINE.index("static DWORD WINAPI render_thread("):]
+    rt = rt[:rt.index("\n}\n")]
+    assert "display_refresh_hz(" not in rt and "EnumDisplaySettingsW" not in rt
+    assert rt.count("disp_refresh_hz") == 2
+    assert "disp_refresh_hz = (int)display_refresh_hz(hwnd);" in ENGINE

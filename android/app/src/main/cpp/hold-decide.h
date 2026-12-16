@@ -1,13 +1,32 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// PSRelay: smart frame recovery and the starved-of-frames keyframe asks, the
-// same decisions as the Windows engine. Everything between each pair of
-// markers is copied byte for byte from engine/psrelay_engine.c
+// PSRelay: smart frame recovery, the starved-of-frames keyframe asks and the
+// decode-queue flush (v2.17), the same decisions as the Windows engine.
+// Everything between each pair of markers is copied byte for byte from
+// engine/psrelay_engine.c
 // (tests/test_android.py checks they stay identical).
 
 #ifndef PSRELAY_HOLD_DECIDE_H
 #define PSRELAY_HOLD_DECIDE_H
 
 #include <stdbool.h>
+
+// DECODE_FLUSH_BEGIN (compiled on its own by tests/test_loss_replay.py)
+#define DECODE_QUEUE 128 // storage; never more than DECODE_BACKLOG frames are kept waiting
+// Decoding has fallen behind when frames wait too long, not when many arrive
+// at once: after a Wi-Fi hiccup the network hands over a burst of frames
+// together, which decode in a few ms each. v1.41-1.43 dropped any 6 waiting
+// frames, so such a burst caused a freeze and a keyframe request (a big
+// burst of data: a lag spike). Now waiting frames are dropped only when the
+// oldest has waited longer than DECODE_LATE_MS (and at least DECODE_BACKLOG
+// are queued): then the PS5 is asked for a fresh keyframe and the last good
+// picture stays up until it arrives.
+#define DECODE_BACKLOG 6
+#define DECODE_LATE_MS 250.0
+static bool decode_fell_behind(int queued, double oldest_arrived_ms, double now)
+{
+	return queued >= DECODE_QUEUE || (queued >= DECODE_BACKLOG && now - oldest_arrived_ms > DECODE_LATE_MS);
+}
+// DECODE_FLUSH_END
 
 // HOLD_DECIDE_BEGIN (compiled on its own by tests/test_frame_hold.py)
 // Smart frame recovery, one frame at a time. After a loss the frames that
