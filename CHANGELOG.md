@@ -1,5 +1,17 @@
 # Changelog
 
+## v2.21
+
+**App audit fixes (18 Dec)**
+
+- **End stream answers right away during a reconnect.** Starting the engine again through PSN can renew the sign-in over the internet, which takes a few seconds; End stream used to wait for it. It no longer does, and an engine that finishes starting after End stream is stopped.
+- **No admin prompt on every Connect** when a network MTU is set: PSRelay now changes the adapter only when its MTU differs.
+- **Leftovers removed:** the hidden old Control Center window and the code from when chiaki-ng streamed (chiaki-ng only pairs consoles now). An unknown upscale value in an old config now falls back to FSR, the default.
+- **Updates:** an empty checksum file is refused instead of crashing the update.
+- **Android TV:** reconnect rules moved into one place with their own test, pairing keys stay out of Android backups, and a failed session start frees its hole-punch session.
+- The first page and README say plainly that the log upload key is inside the app.
+- The streaming engine itself is unchanged in this release. Untested on hardware.
+
 ## v2.20
 
 **More detail in dark scenes (Windows)**
