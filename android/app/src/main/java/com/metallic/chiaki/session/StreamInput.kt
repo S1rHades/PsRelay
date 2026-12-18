@@ -260,8 +260,7 @@ class StreamInput(val context: Context, val preferences: Preferences)
 			ControllerState.BUTTON_SHARE -> "Create (Share)"
 			ControllerState.BUTTON_OPTIONS -> "Options"
 			ControllerState.BUTTON_PS -> "PS"
-			ControllerState.BUTTON_TOUCHPAD -> "touchpad click"
-			else -> "a PS5 button"
+			else -> "a PS5 button" // unreachable; Kotlin needs an else here
 		}
 	}
 
