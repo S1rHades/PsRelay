@@ -72,6 +72,7 @@
 #include "dualsense.h"
 #include "mic.h"
 #include "framegen.h"
+#include "cc_redraw.h"
 
 // Set in PSRelay's libchiaki patches (scripts/patch_libchiaki.py).
 extern int psrelay_launch_rtt_ms;
@@ -156,6 +157,7 @@ typedef struct {
 	bool test_blur;      // --test-dump saves the Control Center's frosted background instead
 	int test_display_hz; // --test-display-hz N: the screen's refresh rate as N Hz (frame generation tests)
 	int test_dump_hdr;   // --test-dump-hdr N: draw the dump as HDR10 (PQ) for a screen of N nits, as an HDR swapchain would get it
+	const char *test_freeze_cc; // v2.22: stop feeding after 3 frames, open the Control Center on the frozen picture, save what it drew (PPM)
 } Config;
 
 static Config cfg = {
@@ -3522,6 +3524,12 @@ static DWORD WINAPI render_thread(LPVOID arg)
 	AVFrame *fg_prev = NULL;
 	uint64_t fg_prev_sig = 0, fg_seq = 0;
 	double fg_prev_arrival = 0, fg_check_at = 0;
+	// v2.22: the last picture shown, for drawing the Control Center again
+	// while no new picture arrives (cc_redraw.h). With frame generation on it
+	// is fg_prev instead, so at most one decoded picture is held either way.
+	AVFrame *last_frame = NULL;
+	double cc_redraw_at = 0;
+	long cc_redraws = 0;
 	static LatWindow latw; // per-frame latency breakdown, 5 s at a time (latency.h)
 	while(running)
 	{
@@ -3625,7 +3633,36 @@ static DWORD WINAPI render_thread(LPVOID arg)
 		}
 		ChiakiFfmpegFrame fr = take_latest();
 		if(!fr.frame)
+		{
+			// No new picture. The Control Center is drawn over the picture, so
+			// on a frozen stream it opened but never appeared: draw it again
+			// over the last picture (v2.22). Not the freeze guard: a frozen
+			// stream still reconnects on time with the menu open.
+			AVFrame *redraw_src = last_frame ? last_frame : fg_prev;
+			if(cfg.test_freeze_cc && frames_rendered >= 3 && !cc_visible && !cc_redraws && now_ms() - last_present > 300.0)
+				cc_set_open(true); // test: the stream has frozen; open the menu
+			if(redraw_src && frames_rendered > 0 && !IsIconic(hwnd)
+					&& cc_redraw_needed(cc_visible, atomic_load(&cc_dirty), cc_closing, now_ms() - cc_anim_t0, now_ms() - last_present, frame_ms))
+			{
+				wait_until(cc_redraw_due(cc_redraw_at, frame_ms)); // at most one a frame time
+				if(present_ex(NULL, 0, redraw_src, 0, 1.0f))
+				{
+					cc_redraws++;
+					if(cc_redraws == 1)
+						fprintf(stderr, "[psrelay] Control Center drawn over the last picture (no new picture for %.1f s)\n",
+								(now_ms() - last_present) / 1000.0);
+				}
+				cc_redraw_at = now_ms();
+			}
+			if(cfg.test_freeze_cc && cc_redraws >= 1 && now_ms() - cc_anim_t0 > CC_REDRAW_SLIDE_MS)
+			{
+				bool ok = cc_dump(cfg.test_freeze_cc);
+				say("TEST_%s frames=%d decode=%s cc_redraws=%ld", ok ? "OK" : "DUMP_FAILED", frames_rendered, hw_decode ? "hw" : "sw", cc_redraws);
+				engine_quit(ok ? 0 : 3, "test finished");
+				break;
+			}
 			continue;
+		}
 		last_shown_ms = (long long)now_ms(); // a new picture arrived (freeze guard)
 		if(freeze_noted)
 		{
@@ -4004,9 +4041,21 @@ static DWORD WINAPI render_thread(LPVOID arg)
 			fr.frame = NULL;
 			fg_prev_sig = fg_sig;
 			fg_prev_arrival = net_arrival;
+			av_frame_free(&last_frame); // fg_prev is now the last picture shown
+		}
+		else if(shown && fr.frame)
+		{
+			// Kept for drawing the Control Center again on a frozen picture.
+			// A stale fg_prev (the menu was open) is let go: frame generation
+			// never blends across that gap anyway (fg_should_blend).
+			av_frame_free(&fg_prev);
+			av_frame_free(&last_frame);
+			last_frame = fr.frame;
+			fr.frame = NULL;
 		}
 		av_frame_free(&fr.frame);
 	}
+	av_frame_free(&last_frame);
 	av_frame_free(&fg_prev);
 	return 0;
 }
@@ -6248,6 +6297,11 @@ static DWORD WINAPI test_feed_thread(LPVOID arg)
 		int used = av_parser_parse2(parser, pctx, &out, &out_size, p, left, AV_NOPTS_VALUE, AV_NOPTS_VALUE, 0);
 		p += used;
 		left -= used;
+		if(cfg.test_freeze_cc && frames_rendered >= 3)
+		{
+			Sleep(10); // test: the stream freezes (no more frames)
+			continue;
+		}
 		if(out_size > 0)
 		{
 			video_sample_cb(out, (size_t)out_size, 0, false, &decoder);
@@ -6440,6 +6494,7 @@ int main(int argc, char **argv)
 		else if(!strcmp(a, "--test-display-hdr") && v) { test_display_hdr_nits = atoi(v); i++; }
 		else if(!strcmp(a, "--test-dump-hdr") && v) { cfg.test_dump_hdr = atoi(v); i++; }
 		else if(!strcmp(a, "--test-display-hz") && v) { cfg.test_display_hz = atoi(v); i++; }
+		else if(!strcmp(a, "--test-freeze-cc") && v) { cfg.test_freeze_cc = v; i++; }
 		else if(!strcmp(a, "--fps") && v) { cfg.fps = atoi(v); i++; }
 		else if(!strcmp(a, "--frame-gen") && v) { cfg.frame_gen = !strcmp(v, "linear"); i++; }
 		else if(!strcmp(a, "--test-asked-hdr")) cfg.codec = CHIAKI_CODEC_H265_HDR;

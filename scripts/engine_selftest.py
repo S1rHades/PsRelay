@@ -122,6 +122,16 @@ def main():
         assert "EASU): couldn't be set up" not in p.stderr, "FSR's upscaler (EASU) was rejected"
     if "--test-cc" in extra:
         check_control_center(extra[extra.index("--test-cc") + 1])
+    if "--test-freeze-cc" in extra:
+        # v2.22: the stream freezes after 3 frames; the Control Center opened
+        # then must still be drawn (over the last picture).
+        assert "Control Center drawn over the last picture" in p.stderr, "the menu wasn't drawn on the frozen picture"
+        m = re.search(r"TEST_OK .*cc_redraws=(\d+)", p.stdout)
+        assert m and int(m.group(1)) >= 1, "no redraw while frozen"
+        check_control_center(extra[extra.index("--test-freeze-cc") + 1])
+        print(f"frozen picture: Control Center drawn {m.group(1)} times")
+        print("ENGINE SELF-TEST PASSED")
+        return
     if "--frame-gen" in extra:
         # v1.94: an in-between picture after most frames (not the first, nor after a gap).
         assert "frame generation: on" in p.stderr, "frame generation didn't start"

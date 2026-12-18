@@ -78,6 +78,10 @@ runs:
         python scripts/engine_selftest.py ./dist/engine/psrelay-engine.exe test.h265 h265 --test-window 960x600 --upscale fsr --fit stretch
         # The in-stream Control Center, drawn at the user's screen size (fonts, shapes, layout).
         python scripts/engine_selftest.py ./dist/engine/psrelay-engine.exe test.h265 h265 --test-window 1920x1200 --test-cc control-center.ppm
+        # v2.22: the stream freezes, then the Control Center opens: still drawn, over the last picture
+        # (plain, and with frame generation holding that picture).
+        python scripts/engine_selftest.py ./dist/engine/psrelay-engine.exe test.h265 h265 --test-window 1920x1200 --test-freeze-cc control-center-frozen.ppm
+        python scripts/engine_selftest.py ./dist/engine/psrelay-engine.exe test.h265 h265 --test-window 1920x1200 --frame-gen linear --fps 10 --test-display-hz 60 --test-freeze-cc control-center-frozen-fg.ppm
         # The frosted background behind the Control Center, on a detailed picture (shown in the log).
         python scripts/engine_blur_preview.py ./dist/engine/psrelay-engine.exe detail.h265
         # "Upscale to" 2K/4K: built at that size with FSR, then fitted to a smaller screen (zoomed crops in the log).

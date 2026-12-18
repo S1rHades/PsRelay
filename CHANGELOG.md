@@ -1,5 +1,14 @@
 # Changelog
 
+## v2.22
+
+**Stream engine: two freezes from the 13 Dec audit (Windows)**
+
+- **The stream no longer stalls when PSRelay's window is busy.** The engine writes its log lines (stats, Control Center events) to PSRelay, and PSRelay passed each line to its window on the same thread that read them. When the window was slow to answer, nothing read the engine's output; once that filled up, every engine thread that logs (drawing, controller, network) stopped at its next line and the picture froze. Reading is now separate from handing lines to the window, which keeps their order, and the engine's last lines still arrive before PSRelay acts on an exit.
+- **The Control Center opens on a frozen picture.** It's drawn over the picture, and the picture was only drawn when a new frame arrived, so on a frozen stream (exactly when Reconnect and End stream matter) Options opened a menu nobody could see. With no new frame for two frame times, the last picture is now drawn again under it. A live stream draws exactly as before, and a frozen stream still reconnects on time with the menu open.
+- Audio sync was looked at too: replaying 13 real stream logs through the cushion code showed it averages about 51 ms against its 40 ms floor, and every faster way of easing it saved at most 6 ms while raising the chance of sound dropouts. It's left as it is.
+- Untested on hardware. The engine CI now freezes a test stream and checks the Control Center is drawn over it, with and without frame generation.
+
 ## v2.21
 
 **App audit fixes (18 Dec)**
