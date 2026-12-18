@@ -160,7 +160,6 @@ def build(cfg, psn_account=None, chiaki_exe=None) -> str:
     add("== Settings ==")
     c = asdict(cfg)
     c["consoles"] = [{"name": x["name"], "host": x["host"] or "(PSN)", "added": "PSN" if x.get("duid") else "paired"} for x in c.get("consoles", [])]
-    c.pop("chiaki_extra_args", None)
     add(json.dumps(c, indent=1, default=str))
     add(f"PSN: {'signed in' if psn_account else 'not signed in'}"
         + (f", PSN connections {'ready' if psn_account.remote_ready else 'need a new sign-in'}" if psn_account else ""))

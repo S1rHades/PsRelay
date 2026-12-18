@@ -88,6 +88,11 @@ def test_download_verifies_checksum(tmp_path, monkeypatch):
         updater.download(rel, tmp_path / "bad")
     assert not (tmp_path / "bad" / rel.asset_name).exists()
 
+    # An empty .sha256 file: refused, not an IndexError (app audit 18 Dec, 10).
+    monkeypatch.setattr(updater, "_open", lambda url, token, accept, timeout=15: FakeResp(payload if url.endswith("/1") else b""))
+    with pytest.raises(updater.UpdateError, match="checksum"):
+        updater.download(rel, tmp_path / "empty")
+
 
 def test_redirect_drops_token_on_other_host():
     import urllib.request

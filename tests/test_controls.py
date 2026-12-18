@@ -1,22 +1,9 @@
-from psrelay.core import chiaki, controls
+from psrelay.core import controls
 
 
 def test_combo_values_use_chiaki_ng_numbering():
     # value N == chiaki-ng button bit 1 << (N-1): Cross bit0 -> 1, L1 bit8 -> 9, PS bit15 -> 16
     assert controls.BUTTONS["cross"] == 1 and controls.BUTTONS["l1"] == 9 and controls.BUTTONS["ps"] == 16
-    # chiaki-ng's own defaults: dpad touch 9,10,7,0 and stream menu 9,10,11,12
-    assert controls.combo_values(controls.TOUCHPAD_COMBOS["l1_r1_up"]) == [9, 10, 7, 0]
-    assert controls.combo_values(controls.MENU_COMBOS["l1_r1_l3_r3"]) == [9, 10, 11, 12]
-
-
-def test_settings_written_for_chiaki_ng():
-    store = chiaki.MemoryStore()
-    controls.apply(store, controls.ControlsSettings(touchpad_combo="share_up", touchpad_speed=45, chiaki_menu_enabled=False))
-    d = store.data
-    assert d["settings/dpad_touch_enabled"] == "true"
-    assert [d[f"settings/dpad_touch_shortcut{i}"] for i in range(1, 5)] == [14, 7, 0, 0]
-    assert d["settings/dpad_touch_increment"] == 45
-    assert d["settings/stream_menu_enabled"] == "false"
 
 
 def test_normalised_rejects_unknowns():

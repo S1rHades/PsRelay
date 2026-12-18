@@ -28,7 +28,6 @@ FPS_OPTIONS = (30, 60)
 CODECS = ("h264", "h265", "h265_hdr")
 # chiaki-ng's Windows decoders (gui/src/qmlsettings.cpp). "auto" lets it pick
 # the zero-copy Vulkan path into its Vulkan renderer when the GPU supports it.
-RENDERERS = ("vulkan", "opengl")  # chiaki-ng's settings/render_backend values
 STREAM_WINDOWS = ("app", "fullscreen")
 ENGINES = ("chiaki", "psrelay")
 ACCENTS = ("blue", "teal", "green", "orange", "red", "silver")
@@ -69,7 +68,6 @@ class StreamSettings:
     codec: str = "h265"
     hw_decoder: str = "auto"
     mtu: int | None = None  # None = don't touch the network adapter
-    renderer: str = "vulkan"  # chiaki-ng's render backend: "vulkan" or "opengl"
     window: str = "app"  # "app": the stream shows inside PSRelay; "fullscreen": its own full-screen window
     engine: str = "psrelay"  # always PSRelay's engine now; chiaki-ng only pairs consoles (kept for old configs)
     # PSRelay's engine only:
@@ -118,11 +116,10 @@ class StreamSettings:
         # other decoder choices from older configs mean hardware.
         s.hw_decoder = "none" if self.hw_decoder == "none" else "auto"
         s.mtu, _ = parse_mtu(self.mtu)
-        s.renderer = self.renderer if self.renderer in RENDERERS else "vulkan"
         s.window = self.window if self.window in STREAM_WINDOWS else "app"
         s.engine = "psrelay"
         s.pacing = self.pacing if self.pacing in ("adaptive", "low_latency") else "adaptive"
-        s.upscale = self.upscale if self.upscale in UPSCALE_MODES else "sharp"
+        s.upscale = self.upscale if self.upscale in UPSCALE_MODES else "fsr"
         try:
             v = float(self.fsr_sharpness)
         except (TypeError, ValueError):
@@ -263,11 +260,8 @@ def clean_mix(raw, keys=MIX_KEYS) -> dict:
 @dataclass
 class AppConfig:
     chiaki_path: str = ""  # empty = auto-detect
-    chiaki_extra_args: list[str] = field(default_factory=lambda: ["--fullscreen"])
-    exit_on_stream_end: bool = True  # pass --exit-app-on-stream-exit
     ps_long_press_ms: int = 600
     raise_stream_priority: bool = True
-    dualsense_haptics: bool = False  # chiaki-ng --dualsense (USB only)
     fullscreen: bool = False  # PSRelay's own window (the stream is always full screen)
     accent: str = "blue"  # Appearance colour (ui/web/themes.js)
     background: str = "midnight"  # Appearance background (v2.13: still Midnight by default; Animated is a choice)
@@ -348,13 +342,8 @@ class AppConfig:
     def _from_raw(cls, raw: dict) -> "AppConfig":
         cfg = cls()
         cfg.chiaki_path = str(raw.get("chiaki_path", ""))
-        extra = raw.get("chiaki_extra_args", cfg.chiaki_extra_args)
-        if isinstance(extra, list):
-            cfg.chiaki_extra_args = [str(a) for a in extra]
-        cfg.exit_on_stream_end = bool(raw.get("exit_on_stream_end", True))
         cfg.ps_long_press_ms = clamp(raw.get("ps_long_press_ms", 600), 300, 2000, 600)
         cfg.raise_stream_priority = bool(raw.get("raise_stream_priority", True))
-        cfg.dualsense_haptics = bool(raw.get("dualsense_haptics", False))
         cfg.fullscreen = bool(raw.get("fullscreen", False))
         acc = RETIRED_THEMES.get(raw.get("accent"), raw.get("accent"))
         cfg.accent = acc if acc in ACCENTS else "blue"

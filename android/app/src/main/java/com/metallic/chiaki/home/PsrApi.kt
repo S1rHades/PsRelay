@@ -54,13 +54,6 @@ class PsrApi(private val home: HomeActivity)
 		val AWAY_STEPS = listOf("Starting the streaming engine", "Loading your settings", "Checking your network", "Signing in to PSN", "Connecting through PSN", "Streaming")
 		const val SESSION_KEY_SIZE = 0x10 // CHIAKI_SESSION_AUTH_SIZE and the morning key
 		private val ROUTES = setOf("auto", "home", "psn")
-		private const val PSN_SETTLE_MS = 4000L // let the PS5 close the old PSN session first (as on Windows)
-		private const val CONNECT_RETRIES = 3 // failed reconnect attempts in a row after a drop, at least (as on Windows)
-		// v1.76, as on Windows (core/watchdog.py): through PSN 10 then 20 s after
-		// each failed attempt, and at least 5 of them before giving up.
-		private const val PSN_CONNECT_RETRY_MS = 10000L
-		private const val PSN_CONNECT_RETRY_MAX_MS = 20000L
-		private const val PSN_CONNECT_ATTEMPTS = 5
 
 
 		/** Saved settings over the defaults, section by section (as AppConfig.load does). */
@@ -316,7 +309,7 @@ class PsrApi(private val home: HomeActivity)
 		"games_unhide" -> { library.unhideAll(); true }
 		"disconnect" -> { cancelled = true; true }
 		"retry_now" -> { retryNow = true; true }
-		"reconnect", "cancel_remap", "close_overlay" -> true
+		"reconnect", "cancel_remap" -> true
 		"psn_state" -> psnState()
 		"psn_sign_in" -> psnSignIn()
 		"psn_phone_start" -> phoneStart()
@@ -699,11 +692,10 @@ class PsrApi(private val home: HomeActivity)
 	private var sessUnrepaired = 0L
 	private var sessGradual = true // the last stream's loss built up before it dropped (not a sudden cliff)
 	private var sessMeasuredMbps = 0.0 // the last stream's busiest 5 s in its last 2 minutes (auto bitrate)
-	private var connectFails = 0 // reconnect attempts in a row after a drop that never played (v1.71)
 	private var sessDrops = 0
 	private var attempt = 0
 	private var lastDrop = true
-	private val faultTimes = ArrayList<Long>()
+	private val rules = ReconnectRules() // when to reconnect and when to give up (ReconnectRules.kt)
 	/** v1.71: when PSRelay refreshed this stream itself to restore the PS5's bitrate (elapsedRealtime). */
 	private val refreshTimes = ArrayList<Long>()
 
@@ -717,49 +709,15 @@ class PsrApi(private val home: HomeActivity)
 		val windowMs = ((wd?.optDouble("recovery_window_s", 120.0) ?: 120.0) * 1000).toLong()
 		val now = android.os.SystemClock.elapsedRealtime()
 		lastDrop = drop
-		var delayMs = 0L
-		if(drop && !played && max > 0 && sessEverPlayed && faultTimes.isNotEmpty())
+		val step = rules.next(now, drop, played, sessEverPlayed, sessAway, max, windowMs)
+		step.gaveUp?.let { return endSession(reason = "$reason. $it") }
+		attempt = step.attempt
+		val delayMs = step.delayMs
+		if(step.countsAsDrop)
 		{
-			// v1.71, as on Windows (core/watchdog.py, CONNECT_RETRIES): a
-			// reconnect attempt after a drop that failed before the picture
-			// (PSN registration, no answer to the hole punch) has its own
-			// allowance, and through PSN waits 15, 30, 45 s: back-to-back PSN
-			// sessions left the PS5 unable to answer (6 Dec).
-			connectFails++
-			if(connectFails > maxOf(CONNECT_RETRIES, max, if(sessAway) PSN_CONNECT_ATTEMPTS else 0))
-				return endSession(reason = "$reason. Gave up after $connectFails tries to reconnect.")
-			attempt = faultTimes.size + connectFails
-			delayMs = minOf(8000L, 1000L shl (connectFails - 1))
-			if(sessAway)
-				delayMs = maxOf(delayMs, minOf(PSN_CONNECT_RETRY_MAX_MS, PSN_CONNECT_RETRY_MS * connectFails))
-			Log.i(TAG, "Reconnecting in ${delayMs / 1000.0} s: $reason")
-			watchdog("recovering", reason, attempt, delayMs / 1000.0, manual = false)
-			return reconnectAfter(delayMs)
+			sessDrops++
+			autoAfterDrop() // before connecting again: the reconnect asks for less
 		}
-		if(played)
-			connectFails = 0
-		if(drop)
-		{
-			// Only once the stream has played do old faults age out (as on
-			// Windows): while still connecting every failed attempt counts.
-			if(sessEverPlayed)
-				faultTimes.removeAll { now - it >= windowMs }
-			val cap = if(sessAway && !played && max > 0) maxOf(max, PSN_CONNECT_ATTEMPTS) else max // v1.76, as on Windows
-			if(faultTimes.size >= cap)
-				return endSession(reason = "$reason. Gave up after ${faultTimes.size} reconnects.")
-			faultTimes.add(now)
-			attempt = faultTimes.size
-			if(played)
-			{
-				sessDrops++
-				autoAfterDrop() // before connecting again: the reconnect asks for less
-			}
-			delayMs = minOf(8000L, 1000L shl (attempt - 1))
-		}
-		else
-			attempt = 0
-		if(sessAway)
-			delayMs = maxOf(delayMs, minOf(12000L, PSN_SETTLE_MS * maxOf(1, attempt))) // 4, 8, 12, 12 s, as on Windows
 		Log.i(TAG, "Reconnecting in ${delayMs / 1000.0} s: $reason")
 		val refresh = reason == com.metallic.chiaki.stream.StreamActivity.REFRESH_REASON
 		watchdog("recovering", if(drop || refresh) reason else "Reconnecting as you asked", attempt, delayMs / 1000.0, manual = !drop) // manual: as Windows shows a refresh
@@ -830,8 +788,7 @@ class PsrApi(private val home: HomeActivity)
 		sessUnrepaired = 0
 		sessDrops = 0
 		attempt = 0
-		connectFails = 0 // v1.80: it carried over into the next stream's reconnects
-		faultTimes.clear()
+		rules.reset() // v1.80: its counts carried over into the next stream's reconnects
 		refreshTimes.clear()
 		if(!everPlayed)
 		{
@@ -894,9 +851,8 @@ class PsrApi(private val home: HomeActivity)
 		sessIndex = index
 		sessActive = false
 		sessEverPlayed = false
-		connectFails = 0
 		attempt = 0
-		faultTimes.clear()
+		rules.reset()
 		autoMbps.clear()
 		Thread({ runConnectGuarded(index, console) }, "psrelay-connect").start()
 		return ok()

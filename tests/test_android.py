@@ -357,7 +357,7 @@ def test_android_drops_reconnect_through_the_reconnecting_screen():
     assert "reconnect(true, state.reasonString" in act and "R.string.action_reconnect" not in act
     assert "RESULT_RECONNECT" in act and "override fun finish()" in act and "EXTRA_UNREPAIRED, c[0]" in act
     assert 'watchdog("recovering"' in api and 'watchdog("streaming"' in api
-    assert "max_recoveries" in api and "recovery_window_s" in api and "PSN_SETTLE_MS" in api
+    assert "max_recoveries" in api and "recovery_window_s" in api and "rules.next(" in api
     assert '"retry_now" -> { retryNow = true; true }' in api
 
 
@@ -491,17 +491,17 @@ def test_a_first_connect_that_fails_is_retried_as_on_windows():
     i = api.index("fun streamEnded(")
     end = api[i:]
     assert "sessActive = true\n\t\t\treturn reconnectOrEnd(end.reason, drop = true, played = false)" in end
-    # The after-a-drop allowance only once a picture has shown (Windows' _ever_streamed).
-    assert "if(drop && !played && max > 0 && sessEverPlayed && faultTimes.isNotEmpty())" in api
-    assert "if(sessEverPlayed)\n\t\t\t\tfaultTimes.removeAll" in api
+    # The rules themselves: ReconnectRules.kt, checked by ReconnectRulesTest (JVM).
+    rules = read(KT / "home" / "ReconnectRules.kt")
+    assert "rules.next(now, drop, played, sessEverPlayed, sessAway, max, windowMs)" in api
     # Windows: through PSN at least 5, 4/8/12 s apart.
-    assert "PSN_CONNECT_ATTEMPTS = 5" in api and "PSN_SETTLE_MS = 4000L" in api
+    assert "PSN_CONNECT_ATTEMPTS = 5" in rules and "PSN_SETTLE_MS = 4000L" in rules
     wd = read(ROOT / "psrelay" / "core" / "watchdog.py")
     assert "PSN_CONNECT_ATTEMPTS = 5" in wd and "cap = max(cap, self.PSN_CONNECT_ATTEMPTS)" in wd
     # Giving up before any picture shows the failure, not a stream summary.
     e = api.index("private fun endSession(")
     assert 'watchdog("failed", reason)' in api[e:e + 1500]
-    assert "connectFails = 0" in api[e:e + 1500]
+    assert "rules.reset()" in api[e:e + 1500]
 
 
 def test_the_tv_updater_gets_past_blocked_github_servers():

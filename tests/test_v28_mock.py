@@ -1,5 +1,4 @@
-"""v2.8: the mock UI matches the real config, and the old web Control
-Center only gets the events it reads (menu review, 13 Dec 2026)."""
+"""v2.8: the mock UI matches the real config (menu review, 13 Dec 2026)."""
 import re
 from pathlib import Path
 
@@ -30,10 +29,3 @@ def test_mock_sessions_use_real_report_shapes():
     assert 'resolution: "1080p"' not in src and 'codec: "hevc"' not in src
     assert "chiaki_bundled:" in src
 
-
-def test_overlay_gets_only_the_events_it_reads():
-    html = (WEB / "overlay.html").read_text(encoding="utf-8")
-    read = set(re.findall(r'e\.type === "(\w+)"', html))
-    assert read == set(ui_app.OVERLAY_EVENTS)
-    src = Path(ui_app.__file__).read_text(encoding="utf-8")
-    assert 'if evt.get("type") in OVERLAY_EVENTS:\n            self._push(self.overlay, evt)' in src

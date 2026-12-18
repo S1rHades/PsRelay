@@ -1,66 +1,19 @@
-import json
-import os
 import stat
 import sys
 
 import pytest
 
 from psrelay.core import chiaki
-from psrelay.core.config import AppConfig, Console, StreamSettings
-
-
-def test_command_line():
-    cfg = AppConfig()
-    cfg.stream.window = "fullscreen"
-    cmd = chiaki.build_stream_command(chiaki.Path("C:/chiaki/chiaki.exe"), Console("Living", "192.168.1.20", "PS5-123"), cfg)
-    # Options before "stream": chiaki-ng treats anything after it as positional.
-    assert cmd[-3:] == ["stream", "PS5-123", "192.168.1.20"]
-    assert cmd.index("--fullscreen") < cmd.index("stream")
-    assert cmd.count("--exit-app-on-stream-exit") == 1 and cmd.index("--exit-app-on-stream-exit") < cmd.index("stream")
-    cfg.dualsense_haptics = True
-    assert "--dualsense" in chiaki.build_stream_command(chiaki.Path("c"), Console("a", "1.2.3.4", "n"), cfg)[:-3]
-    cfg.exit_on_stream_end = False
-    assert "--exit-app-on-stream-exit" not in chiaki.build_stream_command(chiaki.Path("c"), Console("a", "1.2.3.4", "n"), cfg)
-
-
-def test_stream_in_psrelay_is_a_normal_vulkan_window():
-    cfg = AppConfig()  # default: the stream shows inside PSRelay
-    cmd = chiaki.build_stream_command(chiaki.Path("c"), Console("a", "1.2.3.4", "n"), cfg)
-    assert "--fullscreen" not in cmd  # PSRelay frames it; chiaki-ng must not go full screen itself
-    v = chiaki.to_chiaki_values(cfg.stream)
-    assert v["window_type"] == "Adjust Manually" and v["renderer"] == "vulkan"
-    cfg.stream.renderer = "opengl"; cfg.stream.window = "fullscreen"
-    v = chiaki.to_chiaki_values(cfg.stream)
-    assert v["window_type"] == "Fullscreen" and v["renderer"] == "opengl"
-    cfg.stream.renderer = "opengl es"  # not a chiaki-ng backend on Windows
-    assert chiaki.to_chiaki_values(cfg.stream)["renderer"] == "vulkan"
-
-
-def test_settings_use_chiaki_ng_formats_with_backup(tmp_path):
-    # Formats from chiaki-ng 1.10.1 gui/src/settings.cpp
-    store = chiaki.MemoryStore({"settings/bitrate_local_ps5": 10000})
-    backup = tmp_path / "backup.json"
-    chiaki.apply_stream_settings(store, StreamSettings(bitrate_mbps=40, resolution=720, fps=60, codec="h265_hdr", hw_decoder="auto"), backup)
-    d = store.data
-    assert d["settings/resolution_local_ps5"] == "720p" and d["settings/resolution_remote_ps5"] == "720p"
-    assert d["settings/fps_local_ps5"] == 60 and isinstance(d["settings/fps_local_ps5"], int)
-    assert d["settings/bitrate_local_ps5"] == 40000 and d["settings/bitrate_remote_ps5"] == 40000
-    assert d["settings/codec_local_ps5"] == "h265_hdr"
-    assert d["settings/hw_decoder"] == "auto"
-    assert "settings/resolution" not in d  # legacy key would trigger chiaki-ng's migration
-    assert json.loads(backup.read_text())["settings/bitrate_local_ps5"] == 10000
-    chiaki.apply_stream_settings(store, StreamSettings(bitrate_mbps=15), backup)
-    assert json.loads(backup.read_text())["settings/bitrate_local_ps5"] == 10000
 
 
 def test_ini_store_preserves_other_keys(tmp_path):
     ini = tmp_path / "Chiaki.ini"
     ini.write_text("[General]\nfoo=bar\n\n[settings]\nlog_verbose=true\n")
     store = chiaki.IniStore(ini)
-    chiaki.apply_stream_settings(store, StreamSettings(bitrate_mbps=25))
+    store.write("settings/psn_account_id", "KgAAAAAAAAA=")
     text = ini.read_text()
-    assert "foo=bar" in text and "log_verbose=true" in text and "bitrate_local_ps5=25000" in text
-    assert store.read("settings/fps_local_ps5") == "60"
+    assert "foo=bar" in text and "log_verbose=true" in text and "psn_account_id=KgAAAAAAAAA=" in text
+    assert store.read("settings/log_verbose") == "true"
 
 
 def test_psn_handoff_writes_chiaki_keys():

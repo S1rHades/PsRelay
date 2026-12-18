@@ -43,8 +43,8 @@
   function mock() {
     // Mirrors AppConfig defaults (tests/test_v28_mock.py checks every key is here).
     const cfg = {
-      chiaki_path: "", chiaki_extra_args: ["--fullscreen"], exit_on_stream_end: true, ps_long_press_ms: 600, raise_stream_priority: true, dualsense_haptics: false, fullscreen: false, accent: "blue", background: "midnight", app_icon: "blueprint", menu_sounds: false, on_start: "home", config_version: 5, cc_hints_shown: 0, lan_search: "ask", logs_consent: false, logs_answered: false, reduce_motion: false, custom_mix: {}, custom_lag: {}, load_problem: "",
-      stream: { bitrate_mbps: 40, bitrate_auto: true, resolution: 1080, fps: 60, codec: "h265", hw_decoder: "auto", mtu: null, renderer: "vulkan", window: "app", engine: "psrelay", pacing: "adaptive", upscale: "fsr", fsr_sharpness: 0.2, fsr_denoise: true, upscale_to: "screen", fit: "fit", color: "accurate", hdr: "auto", hdr_sdr: "sdr", hide_broken: true, overlay: "off", recovery: "smart", present: "smooth", boost: true, frame_gen: "off", wifi_mode: true, latency_test: false, dualsense: true, motion: true, mic: true, mic_start: false, mic_device: "", volume: 100, exp_launch_rtt_ms: 0, exp_start_bitrate: false, exp_bitrate_nudge: false },
+      chiaki_path: "", ps_long_press_ms: 600, raise_stream_priority: true, fullscreen: false, accent: "blue", background: "midnight", app_icon: "blueprint", menu_sounds: false, on_start: "home", config_version: 5, cc_hints_shown: 0, lan_search: "ask", logs_consent: false, logs_answered: false, reduce_motion: false, custom_mix: {}, custom_lag: {}, load_problem: "",
+      stream: { bitrate_mbps: 40, bitrate_auto: true, resolution: 1080, fps: 60, codec: "h265", hw_decoder: "auto", mtu: null, window: "app", engine: "psrelay", pacing: "adaptive", upscale: "fsr", fsr_sharpness: 0.2, fsr_denoise: true, upscale_to: "screen", fit: "fit", color: "accurate", hdr: "auto", hdr_sdr: "sdr", hide_broken: true, overlay: "off", recovery: "smart", present: "smooth", boost: true, frame_gen: "off", wifi_mode: true, latency_test: false, dualsense: true, motion: true, mic: true, mic_start: false, mic_device: "", volume: 100, exp_launch_rtt_ms: 0, exp_start_bitrate: false, exp_bitrate_nudge: false },
       watchdog: { handshake_timeout_s: 25.0, stall_timeout_s: 4.0, stall_min_kbps: 300, hang_timeout_s: 5.0, max_recoveries: 3, recovery_window_s: 120.0 },
       controls: { touchpad_enabled: true, touchpad_combo: "l1_r1_up", touchpad_speed: 30, chiaki_menu_enabled: false, chiaki_menu_combo: "l1_r1_l3_r3", control_center: "ps_hold" },
       consoles: [{ name: "Living Room PS5", host: "192.168.1.20", nickname: "PS5-123" }, { name: "Bedroom PS5", host: "192.168.1.31", nickname: "PS5-456" }],
@@ -104,7 +104,7 @@
         if (psnState.signed_in && !useWindow) return pin === "11111111" ? { ok: false, error: "Pairing failed, most likely a wrong or expired code. Get a new code on the PS5 (Link Device) and try again.", can_use_window: true } : { ok: true, nickname: "PS5-NEW" };
         setTimeout(() => (mockRegistered = [...mockRegistered, "PS5-NEW"]), 1500); return { ok: false, handoff: true };
       },
-      save_settings: async (d) => { Object.assign(cfg.stream, d.stream || {}); Object.assign(cfg.watchdog, d.watchdog || {}); if ("dualsense_haptics" in d) cfg.dualsense_haptics = d.dualsense_haptics; if (d.controls) cfg.controls = { ...cfg.controls, ...d.controls }; return { ok: true, config: cfg }; },
+      save_settings: async (d) => { Object.assign(cfg.stream, d.stream || {}); Object.assign(cfg.watchdog, d.watchdog || {}); if (d.controls) cfg.controls = { ...cfg.controls, ...d.controls }; return { ok: true, config: cfg }; },
       connect: async () => {
         timers.forEach(clearTimeout); timers = [];
         const steps = ["Starting the streaming engine", "Loading your settings", "Checking your network", "Waking your PS5", "Connecting to console", "Streaming"];
@@ -112,7 +112,7 @@
         return { ok: true };
       },
       disconnect: async () => { timers.forEach(clearTimeout); emit({ type: "stream_mode", on: false }); emit({ type: "watchdog", state: "stopped", reason: "Stream ended" }); return true; },
-      reconnect: async () => true, set_overlay: async (m) => { cfg.stream.overlay = m; return { ok: true, mode: m }; }, close_overlay: async () => true, quit: async () => {},
+      reconnect: async () => true, set_overlay: async (m) => { cfg.stream.overlay = m; return { ok: true, mode: m }; }, quit: async () => {},
       get_update_state: async () => upd,
       run_hw_check: async () => { await new Promise((r) => setTimeout(r, 600)); return {
         report: { gpus: [{ name: "NVIDIA GeForce RTX 3060", hevc: true }], cpu_cores: 12, cpu_ghz: 3.7, link: { kind: "wifi", name: "Wi-Fi", band: "5 GHz", signal_pct: 62, rx_mbps: 300 }, latency: { ping_ms: 4.2, jitter_ms: 3.1, loss_pct: 0 }, console: "192.168.1.20" },

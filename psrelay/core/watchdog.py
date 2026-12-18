@@ -153,27 +153,35 @@ class Watchdog:
 
     # ---- public API --------------------------------------------------------
     def start(self) -> None:
+        self._start(unless_stopped=False)
+
+    def start_unless_stopped(self) -> bool:
+        """start(), unless the user ended the stream (a manual Reconnect takes
+        seconds; End Stream pressed meanwhile must win)."""
+        return self._start(unless_stopped=True)
+
+    def _start(self, unless_stopped: bool) -> bool:
         with self._lock:
+            if unless_stopped and self._stopped:
+                return False
             self._stopped = False
             self._gen += 1
+            gen = self._gen
             # A back-off relaunch may have just spawned one: never leave it orphaned.
             old, self.handle = self.handle, None
             self._fault_times.clear()
             self._connect_fails = 0
             self._ever_streamed = False
             self.status.recoveries = 0
-            self._spawn()
+            # Not RECOVERING any more: tick() must not launch a second engine meanwhile.
+            self._spawn_due = False
+            self.status.state = State.STARTING
+        # Launched outside the lock, as tick() does: through PSN building the
+        # engine's settings may renew the token over HTTP, and End Stream needs the lock.
+        self._spawn_unlocked(gen)
         if old is not None:
             self._kill(old)
-
-    def start_unless_stopped(self) -> bool:
-        """start(), unless the user ended the stream (a manual Reconnect takes
-        seconds; End Stream pressed meanwhile must win)."""
-        with self._lock:
-            if self._stopped:
-                return False
-            self.start()
-            return True
+        return True
 
     def stop_by_user(self, why: str = "") -> None:
         # Set first, without waiting: an engine the watchdog thread is starting
@@ -392,20 +400,6 @@ class Watchdog:
         self._line_fresh = False  # checked again just before the next try (LINE_CHECK_LEAD_S)
         self._set(State.RECOVERING, linecheck.message(self._line_pct, wait))
         return True
-
-    def _spawn(self) -> None:
-        self._before_spawn()
-        try:
-            h = self._launch()
-        except Exception as e:  # missing exe, permissions...
-            self.handle = None
-            self._set(State.FAILED, f"Couldn't start the streaming engine: {e}")
-            return
-        if self._stopped:  # ended while it was starting: don't leave it running
-            self._kill(h)
-            self.handle = None
-            return
-        self._installed(h)
 
     def _before_spawn(self) -> None:
         self._line_fresh = False

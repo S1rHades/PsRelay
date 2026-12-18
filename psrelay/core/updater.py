@@ -273,7 +273,7 @@ def download(rel: Release, dest_dir: Path, token: str = "", progress: Callable[[
         raise UpdateError("This release has no checksum, so PSRelay won't install it. Try again later.")
     if rel.sha256_api_url:
         with _open(rel.sha256_api_url, token, "application/octet-stream") as r:
-            expected = r.read().decode("ascii", "replace").split()[0].strip().lower()
+            expected = (r.read().decode("ascii", "replace").split() or [""])[0].lower()  # empty file: no match, refused
         if digest.hexdigest() != expected:
             part.unlink(missing_ok=True)
             raise UpdateError("The download didn't match its checksum, so it wasn't installed.")

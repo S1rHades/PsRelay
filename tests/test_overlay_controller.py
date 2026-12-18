@@ -1,4 +1,4 @@
-"""Who gets the controller when the Control Center closes."""
+"""The in-stream Control Center (drawn by the engine) and the shell around it."""
 
 from types import SimpleNamespace
 
@@ -16,9 +16,7 @@ from psrelay.ui.app import Shell  # noqa: E402
 
 def make_shell(state):
     sh = Shell.__new__(Shell)
-    sh.overlay_open = True
     sh.gamepad = SimpleNamespace(streaming=False)
-    sh.overlay = SimpleNamespace(hide=lambda: None)
     sh.embed = None
     wd = SimpleNamespace(status=SimpleNamespace(state=state), handle=None)
     from psrelay.core.runner import StreamSession
@@ -26,18 +24,6 @@ def make_shell(state):
     s.watchdog = wd
     sh.session = s
     return sh
-
-
-def test_closing_the_control_center_while_streaming_hands_the_pad_back_to_the_engine():
-    sh = make_shell(State.STREAMING)
-    sh.hide_overlay()
-    assert sh.gamepad.streaming is True
-
-
-def test_closing_it_during_a_reconnect_keeps_the_pad_on_the_reconnecting_screen():
-    sh = make_shell(State.RECOVERING)
-    sh.hide_overlay()
-    assert sh.gamepad.streaming is False
 
 
 def _cc_shell(tmp_path, monkeypatch):
@@ -101,16 +87,6 @@ def test_engine_control_center_lines_become_events():
     s._engine_line("CCACT end")
     assert events == [{"type": "cc", "kind": "CCSET", "args": ["picture", "1080", "60"]},
                       {"type": "cc", "kind": "CCACT", "args": ["end"]}]
-
-
-def test_old_control_center_window_never_opens_over_a_stream(tmp_path, monkeypatch):
-    sh, sent, _ = _cc_shell(tmp_path, monkeypatch)
-    shown = []
-    sh.overlay = SimpleNamespace(show=lambda: shown.append(1), hide=lambda: None, restore=lambda: None,
-                                 resize=lambda w, h: None, move=lambda x, y: None)
-    sh.overlay_open = False
-    sh.show_overlay()
-    assert sent == ["CC OPEN"] and not shown and not sh.overlay_open
 
 
 def test_install_takes_the_newest_release_not_the_one_found_at_startup(tmp_path, monkeypatch):
@@ -211,6 +187,5 @@ def test_parts_without_checksums_are_refused(monkeypatch, tmp_path):
 
 def test_holding_ps_during_a_stream_doesnt_open_the_control_center(tmp_path, monkeypatch):
     sh, sent, _ = _cc_shell(tmp_path, monkeypatch)
-    sh.overlay_open = False
     sh._on_action("ps_long")
     assert sent == []   # only Options opens it (the engine sees that itself)

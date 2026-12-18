@@ -289,9 +289,7 @@ class StreamSession:
                                                   "bitrate_nudge": s.exp_bitrate_nudge}
         if console.psn_only or getattr(console, "route", "auto") == "psn":
             self.report.route = "away"  # even if it fails before a route is chosen
-        self._away_restore: dict | None = None
         self.wifi = None  # Wi-Fi performance mode while the stream runs
-        self._store = None
         # Cancel while connecting: finding, waking and PSN sign-in take many
         # seconds before the engine starts; stop() during them must stick.
         self._cancelled = threading.Event()
@@ -569,7 +567,8 @@ class StreamSession:
                 lan = here.awake
         if lan is None and self.psn_account and route != "home":
             return self._start_own_engine_psn("")
-        if self.cfg.stream.mtu:
+        # The MTU lasts until a restart: set it (admin prompt) only when it differs.
+        if self.cfg.stream.mtu and network.current_mtu(self.console.host) != self.cfg.stream.mtu:
             ok, msg = network.apply_mtu(self.console.host, self.cfg.stream.mtu)
             self.on_event({"type": "notice", "level": "info" if ok else "warn", "text": msg})
         self.on_event({"type": "route", "mode": "home"})
@@ -850,13 +849,6 @@ class StreamSession:
         if h is not None and hasattr(h, "send"):
             h.send(command)
 
-    def set_nav(self, on: bool) -> None:
-        """Control Center open: the engine forwards the controller to it as
-        menu navigation (and gives the PS5 an idle pad) instead of playing."""
-        h = self.watchdog.handle if self.watchdog else None
-        if h is not None and hasattr(h, "send"):
-            h.send(f"NAV {1 if on else 0}")
-
     def set_overlay(self, mode: str) -> None:
         """Show or hide the performance strip during the stream."""
         h = self.watchdog.handle if self.watchdog else None
@@ -932,7 +924,6 @@ class StreamSession:
             set_own_priority(background=True)
         elif st.state in (State.STOPPED, State.FAILED):
             set_own_priority(background=False)
-            self._restore_away()
             self._stop_wifi()
             self._auto_after_stream()
         evt = {"type": "watchdog", **st.as_dict()}
@@ -1008,14 +999,6 @@ class StreamSession:
         if w is not None:
             w.stop()
 
-    def _restore_away(self) -> None:
-        if self._away_restore is not None and self._store is not None:
-            try:
-                chiaki.restore_away(self._store, self._away_restore)
-            except Exception:
-                pass
-            self._away_restore = None
-
     def stop(self, why: str = "") -> None:
         """why (v1.93): what in PSRelay ended it ("Disconnect in the stream
         menu", "Control Center: End stream", "PSRelay closed" ...), for the log,
@@ -1037,7 +1020,6 @@ class StreamSession:
             wd.stop_by_user(why)
             wd.shutdown()
         set_own_priority(background=False)
-        self._restore_away()
         self._stop_wifi()
 
     @property

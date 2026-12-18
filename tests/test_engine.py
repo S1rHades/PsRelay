@@ -32,7 +32,6 @@ def start(monkeypatch, engine_setting, exe="engine.exe", host=HOST):
     store = chiaki.MemoryStore()
     monkeypatch.setattr(chiaki, "find_chiaki", lambda p: chiaki.Path("chiaki.exe"))
     monkeypatch.setattr(chiaki, "detect_store", lambda exe: store)
-    monkeypatch.setattr(chiaki, "apply_stream_settings", lambda *a, **k: {})
     monkeypatch.setattr(chiaki, "registered_hosts", lambda: [host])
     monkeypatch.setattr(network, "console_awake", lambda *a, **k: True)
     monkeypatch.setattr(engine, "find_engine", lambda: chiaki.Path(exe) if exe else None)
@@ -80,7 +79,6 @@ def away(monkeypatch, console, acc=ACC, consoles=()):
     launched = {}
     monkeypatch.setattr(chiaki, "find_chiaki", lambda p: chiaki.Path("chiaki.exe"))
     monkeypatch.setattr(chiaki, "detect_store", lambda exe: chiaki.MemoryStore())
-    monkeypatch.setattr(chiaki, "apply_stream_settings", lambda *a, **k: {})
     monkeypatch.setattr(chiaki, "registered_hosts", lambda: [HOST])
     monkeypatch.setattr(network, "console_awake", lambda *a, **k: None)  # not on this network
     monkeypatch.setattr(network, "discover", lambda *a, **k: [])

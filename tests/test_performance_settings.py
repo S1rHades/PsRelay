@@ -61,7 +61,7 @@ def test_fsr_upscaling_and_sharpness_reach_the_engine():
     from psrelay.core import engine
     s = StreamSettings(upscale="fsr", fsr_sharpness=0.45).normalised()
     assert s.upscale == "fsr" and s.fsr_sharpness == 0.5  # nearest offered step
-    assert StreamSettings(upscale="fsr2").normalised().upscale == "sharp"
+    assert StreamSettings(upscale="fsr2").normalised().upscale == "fsr"  # an unknown value means the default
     assert StreamSettings(fsr_sharpness="x").normalised().fsr_sharpness == 0.2
     assert StreamSettings(fsr_sharpness=9).normalised().fsr_sharpness == 2.0
     d = engine._stream_lines(StreamSettings(upscale="fsr", fsr_sharpness=0.5).normalised())

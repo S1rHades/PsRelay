@@ -1,4 +1,4 @@
-"""The pywebview shell: one menu window plus one Control Center overlay.
+"""The pywebview shell: one menu window (the engine draws the Control Center).
 
 Startup path is kept short so the first frame appears fast: only pywebview
 and the config are touched before the window opens. Controller input,
@@ -358,8 +358,6 @@ class Api:
             cfg.menu_sounds = data["menu_sounds"]
         if data.get("on_start") in ("home", "connect"):
             cfg.on_start = data["on_start"]
-        if "dualsense_haptics" in data:
-            cfg.dualsense_haptics = bool(data["dualsense_haptics"])
         if "chiaki_path" in data:
             cfg.chiaki_path = str(data["chiaki_path"]).strip()
             self._shell.refresh_chiaki_async()
@@ -605,10 +603,6 @@ class Api:
             s.watchdog.retry_now()
         return True
 
-    def close_overlay(self):
-        self._shell.hide_overlay()
-        return True
-
     def quit(self):
         self._shell.quit()
 
@@ -666,7 +660,7 @@ UI_ACTIONS = {
     "save_settings": (), "apply_settings": (), "restore_defaults": (), "run_hw_check": (),
     "check_update": (), "install_update": (), "psn_sign_in": (), "psn_sign_out": (),
     "find_button": (), "assign_button": ("button", "sends"), "cancel_remap": (), "reset_mapping": (), "diagnostics_save": (),
-    "close_overlay": (), "quit": (), "open_chiaki_for_registration": (), "clear_token": (),
+    "quit": (), "open_chiaki_for_registration": (), "clear_token": (),
     "games_refresh": (), "game_pin": (), "game_hide": (), "games_unhide": (),
 }
 
@@ -702,10 +696,6 @@ for _name, _safe in UI_ACTIONS.items():
         setattr(Api, _name, _logged(getattr(Api, _name), _name, _safe))
 
 
-# Event types overlay.html acts on (its PSR.onEvent); nothing else is pushed to it.
-OVERLAY_EVENTS = frozenset({"nav", "overlay", "watchdog", "route"})
-
-
 def _config_for_ui(cfg: AppConfig) -> dict:
     d = asdict(cfg)
     d["limits"] = {"bitrate": [15, 50], "resolutions": [720, 1080], "fps": [30, 60]}
@@ -721,7 +711,6 @@ class Shell:
         self.chiaki_exe = None
         self.registered: list[str] = []
         self.api = Api(self)
-        self.overlay_open = False
         self.cc_open = False  # the in-stream Control Center (drawn by the engine)
         self._psn_account = None  # loaded on first use; False = signed out
         self._psn_busy = False
@@ -739,18 +728,6 @@ class Shell:
             min_size=(960, 600),
             background_color="#05070d",
             fullscreen=self.cfg.fullscreen,
-        )
-        self.overlay = webview.create_window(
-            "PSRelay Control Center",
-            url=str(WEB / "overlay.html"),
-            js_api=self.api,
-            width=1100,
-            height=340,
-            frameless=True,
-            on_top=True,
-            hidden=True,
-            focus=False,
-            background_color="#05070d",
         )
         self.main.events.loaded += self._after_load
         self.main.events.closed += self.quit
@@ -916,11 +893,10 @@ class Shell:
         self.disconnect("PSRelay closed")
         if self.gamepad:
             self.gamepad.stop()
-        for w in (self.overlay, self.main):
-            try:
-                w.destroy()
-            except Exception:
-                pass
+        try:
+            self.main.destroy()
+        except Exception:
+            pass
 
     # ---- input routing -----------------------------------------------------
     def _on_action(self, action: str):
@@ -929,9 +905,7 @@ class Shell:
             # Only Options opens the Control Center (v1.43, the engine sees it
             # itself); the PS button belongs to the PS5.
             return
-        if self.overlay_open:
-            self._push(self.overlay, {"type": "nav", "action": action})
-        elif not streaming:
+        if not streaming:
             self._push(self.main, {"type": "nav", "action": action})
 
     def _push(self, window, payload: dict):
@@ -1053,9 +1027,7 @@ class Shell:
             if self.session and not self.cc_open:
                 self.api.reconnect("Restoring the picture: your PS5 kept its bitrate low after a network hiccup")
             return
-        if evt.get("type") == "navkey":  # the controller, via the engine, in the Control Center
-            if self.overlay_open:
-                self._push(self.overlay, {"type": "nav", "action": evt.get("action", "")})
+        if evt.get("type") == "navkey":  # the engine's own Control Center handles these
             return
         if evt.get("type") == "console_moved":  # new address from the router: remember it
             for c in self.cfg.consoles:
@@ -1063,10 +1035,6 @@ class Shell:
                     c.host = evt["host"]
             self.cfg.save()
         self._push(self.main, evt)
-        # The old web Control Center (overlay.html) reads only these; sending
-        # it every stats and progress event was work while streaming (v2.8).
-        if evt.get("type") in OVERLAY_EVENTS:
-            self._push(self.overlay, evt)
         # Away from home the console isn't on this network: pinging its LAN
         # address would only report 100% loss. Stream stats still come from
         # the adapter and the watchdog.
@@ -1081,11 +1049,10 @@ class Shell:
         # screen (countdown, Retry Now, End Stream) in the stream's place, and
         # takes the controller while there's no engine to send it to.
         if evt.get("type") == "watchdog" and evt.get("state") == "recovering":
-            self.hide_overlay()
             if self.gamepad:
                 self.gamepad.streaming = False
             threading.Thread(target=_raise_window, args=("PSRelay", False), daemon=True).start()
-        if evt.get("type") == "watchdog" and evt.get("state") == "streaming" and self.gamepad and not self.overlay_open:
+        if evt.get("type") == "watchdog" and evt.get("state") == "streaming" and self.gamepad:
             self.gamepad.streaming = True
         if evt.get("type") == "progress" and evt.get("step") == len(evt.get("steps", [])) - 1:
             self._enter_stream_mode()
@@ -1172,7 +1139,6 @@ class Shell:
         self.embed.stop()
         if self.gamepad:
             self.gamepad.streaming = False
-        self.hide_overlay()
         if self.latency:
             self.latency.stop()
             self.latency = None
@@ -1274,7 +1240,7 @@ class Shell:
         except Exception:
             pass
 
-    # ---- overlay -----------------------------------------------------------
+    # ---- Control Center ----------------------------------------------------
     def _menu_gesture(self):
         """The Control Center from a held button. Since v1.35 it is part of the
         stream window and the engine sees the hold itself; PSRelay's own
@@ -1287,15 +1253,9 @@ class Shell:
             return
         self._last_menu = now
         s = self.session
-        if s and s.active and getattr(s, "engine", "") == "psrelay":
-            if now - getattr(self, "_last_cc", 0.0) > 1.5:
-                s.send("CC OPEN")
-            return
-        try:
-            self.toggle_overlay()
-            log.info("Control Center %s", "opened" if self.overlay_open else "closed")
-        except Exception:
-            log.exception("Couldn't open the Control Center")
+        if s and s.active and now - getattr(self, "_last_cc", 0.0) > 1.5:
+            log.info("Control Center: open requested")
+            s.send("CC OPEN")
 
     def _cc_event(self, kind: str, args: list):
         """The in-stream Control Center: opened/closed, an action, or a setting changed."""
@@ -1361,63 +1321,6 @@ class Shell:
         self.cfg.save()
         self._push(self.main, {"type": "config", "config": _config_for_ui(self.cfg)})
 
-    def toggle_overlay(self):
-        if self.overlay_open:
-            self.hide_overlay()
-        else:
-            self.show_overlay()
-
-    def show_overlay(self, focus: str = "t-resume"):
-        # Since v1.35 the Control Center is drawn inside the stream window by
-        # the engine. The old separate window must never appear over a stream:
-        # whatever asked for it, open the in-stream one instead (and log who).
-        s = self.session
-        if s and s.active and getattr(s, "engine", "") == "psrelay":
-            import traceback
-
-            from ..core.applog import log
-
-            caller = traceback.extract_stack(limit=3)[0]
-            log.info("Control Center: in-stream menu requested (from %s:%d)", caller.name, caller.lineno)
-            s.send("CC OPEN")
-            return
-        self.overlay_open = True
-        if self.gamepad:
-            self.gamepad.streaming = False  # overlay needs full navigation
-        from ..core.applog import log
-
-        # Placing it can fail (screen info not available) without stopping it
-        # from being shown: v1.23 logged "opened" while nothing appeared.
-        try:
-            # A list behind a proxy: the proxy looks callable but calling it
-            # fails ("'list' object is not callable"), so read it as a list.
-            screens = list(webview.screens)
-            if screens:
-                sc = screens[0]
-                # As wide as the screen allows (all six tiles always fit),
-                # along the bottom like the PS5's Control Center.
-                w = max(760, min(sc.width - 64, 1600))
-                h = 330 if sc.height >= 800 else 290
-                try:
-                    self.overlay.resize(w, h)
-                except Exception:
-                    w, h = self.overlay.width or 1100, self.overlay.height or 340
-                self.overlay.move(sc.x + (sc.width - w) // 2, sc.y + sc.height - h - 32)
-        except Exception:
-            log.exception("Couldn't place the Control Center (showing it anyway)")
-        try:
-            self.overlay.restore()  # in case Windows minimised it
-        except Exception:
-            pass
-        try:
-            self.overlay.show()
-        except Exception:
-            log.exception("Couldn't show the Control Center")
-        threading.Thread(target=_raise_window, args=("PSRelay Control Center",), daemon=True).start()
-        if self.session and self.session.active:
-            self.session.set_nav(True)
-        self._push(self.overlay, {"type": "overlay", "open": True, "focus": focus})
-
     def set_fullscreen(self, on: bool) -> dict:
         if on != self.cfg.fullscreen:
             try:
@@ -1429,31 +1332,6 @@ class Shell:
             if self.session and self.session.active:
                 self.session.send(f"CCSET fullscreen {int(on)}")  # the in-stream Control Center's switch
         return {"ok": True, "fullscreen": self.cfg.fullscreen, "config": _config_for_ui(self.cfg)}
-
-    def hide_overlay(self):
-        if not self.overlay_open:
-            return
-        self.overlay_open = False
-        # Only while the engine is playing: during a reconnect PSRelay's own
-        # screen (Retry now / End stream) still needs the controller.
-        if self.gamepad and self.session and self.session.streaming:
-            self.gamepad.streaming = True
-        if self.session and self.session.active:
-            self.session.set_nav(False)
-        try:
-            self.overlay.hide()
-        except Exception:
-            pass
-        # Back to the stream: its window gets the keyboard again (Alt+F4, Esc).
-        embed = getattr(self, "embed", None)
-        hwnd = embed.hwnd if embed else None
-        if hwnd and _is_windows():
-            try:
-                from ..core.embed import _user32
-
-                _user32().SetForegroundWindow(hwnd)
-            except Exception:
-                pass
 
 
 def _raise_window(title: str, topmost: bool = True) -> None:

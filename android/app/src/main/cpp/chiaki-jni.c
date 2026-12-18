@@ -411,6 +411,8 @@ JNIEXPORT void JNICALL JNI_FCN(sessionCreate)(JNIEnv *env, jobject obj, jobject 
 		android_chiaki_video_decoder_fini(&session->video_decoder);
 		android_chiaki_audio_decoder_fini(&session->audio_decoder);
 		android_chiaki_audio_output_free(session->audio_output);
+		if(session->holepunch)
+			chiaki_holepunch_session_fini(session->holepunch); // PSRelay
 		free(session);
 		session = NULL;
 		goto beach;

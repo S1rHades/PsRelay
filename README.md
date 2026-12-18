@@ -215,7 +215,7 @@ If something still goes wrong, create a **Diagnostics report** (Settings → Sys
 
 On first launch PSRelay asks whether to share anonymous stream logs. It's your choice: **Share Stream Logs** and **Don't Share** look the same, and PSRelay works either way. You can change it later in **Settings → System → Share stream logs**; turning it off also deletes logs still waiting to be sent.
 
-If you share, each stream's logs are sent after the stream ends (never during one) to a private repository owned by PSRelay's developer, to find and fix problems. Console keys, PSN tokens and account details, emails, console and PC names, your Windows user name, and IP and MAC addresses are removed on your device first. What's kept is how the stream went, your settings and your hardware. Each PC or TV is known only by a random ID.
+If you share, each stream's logs are sent after the stream ends (never during one) to a GitHub repository kept by PSRelay's developer, to find and fix problems. The key that uploads them is inside the app, so someone who takes the app apart could read (or delete) the logs there too: that's why only anonymised logs are sent. Console keys, PSN tokens and account details, emails, console and PC names, your Windows user name, and IP and MAC addresses are removed on your device first. What's kept is how the stream went, your settings and your hardware. Each PC or TV is known only by a random ID.
 
 ## About the icon
 

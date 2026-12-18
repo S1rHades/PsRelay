@@ -1184,7 +1184,7 @@
             <li>IP addresses, MAC addresses and email addresses</li></ul></div>
           <div class="cbox"><h3>When and where</h3><ul>
             <li>After a stream ends. Never while you're streaming</li>
-            <li>A private GitHub repository that only PSRelay's developer can read</li>
+            <li>A GitHub repository kept by PSRelay's developer. Its upload key is inside the app, so someone who takes the app apart could read these logs too</li>
             <li>This ${dev} is known only by a random ID</li></ul></div>
         </div>
         <p class="must">PSRelay works the same either way. You can change this any time in Settings, System.</p>

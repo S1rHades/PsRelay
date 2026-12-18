@@ -1,20 +1,10 @@
-"""Everything PSRelay knows about chiaki-ng: where it lives, how to start a
-stream with it, and how to write its stream settings before launch.
-
-chiaki-ng has no command-line flags for bitrate, resolution, FPS or codec;
-those live in its Qt settings store. So PSRelay writes them there just before
-it launches `chiaki stream <nickname> <host>`, and keeps a backup of whatever
-was there before.
-
-The exact setting key names are kept in one table (SETTING_KEYS) because they
-are the part most likely to differ between chiaki-ng versions. Run
-`python -m psrelay --dump-chiaki-settings` on your PC to see the keys your
-installed version actually uses.
+"""What PSRelay knows about chiaki-ng, which only pairs consoles now (PSRelay's
+engine streams): where it lives, its Qt settings store (PSN tokens) and the
+consoles it has paired. `python -m psrelay --dump-chiaki-settings` shows the store.
 """
 
 from __future__ import annotations
 
-import json
 import os
 import re
 import shutil
@@ -24,24 +14,8 @@ from configparser import RawConfigParser
 from pathlib import Path
 from typing import Protocol
 
-from .config import AppConfig, Console, StreamSettings, app_dir
-
 EXE_NAMES = ("chiaki.exe", "chiaki-ng.exe") if sys.platform == "win32" else ("chiaki", "chiaki-ng")
 
-# Exact key names and value formats from chiaki-ng 1.10.1 (gui/src/settings.cpp).
-# PSRelay writes both the local and the remote (PSN) PS5 keys.
-SETTING_KEYS = {
-    "resolution": ("resolution_local_ps5", "resolution_remote_ps5"),  # "720p" / "1080p"
-    "fps": ("fps_local_ps5", "fps_remote_ps5"),  # int 30 / 60
-    "bitrate": ("bitrate_local_ps5", "bitrate_remote_ps5"),  # uint kbps, 0 = automatic
-    "codec": ("codec_local_ps5", "codec_remote_ps5"),  # "h264" / "h265" / "h265_hdr"
-    "hw_decoder": ("hw_decoder",),  # "auto" / "vulkan" / "d3d11va" / "cuda" / "none"
-    "renderer": ("render_backend",),  # "vulkan" / "opengl" (gui/src/settings.cpp)
-    "window_type": ("window_type",),  # "Adjust Manually" / "Fullscreen"
-}
-# In PSRelay: a normal stream window that PSRelay frames inside its own
-# (core/embed.py). chiaki-ng keeps rendering with its own swapchain.
-WINDOW_TYPES = {"app": "Adjust Manually", "fullscreen": "Fullscreen"}
 SETTINGS_GROUP = "settings"
 
 
@@ -97,26 +71,6 @@ def find_chiaki(configured: str = "") -> Path | None:
     return None
 
 
-# ---------------------------------------------------------------------------
-# Command line
-# ---------------------------------------------------------------------------
-def build_stream_command(exe: Path, console: Console, cfg: AppConfig) -> list[str]:
-    """`chiaki [options] stream <nickname> <host>`.
-
-    Options must come BEFORE the command: chiaki-ng's parser uses
-    ParseAsPositionalArguments (gui/src/main.cpp), so anything after
-    "stream" is a positional argument, and the last one is taken as the host.
-    """
-    opts = [a for a in cfg.chiaki_extra_args if a]
-    if cfg.stream.normalised().window == "app":
-        opts = [a for a in opts if a != "--fullscreen"]  # PSRelay frames the stream itself
-    if cfg.exit_on_stream_end and "--exit-app-on-stream-exit" not in opts:
-        opts.append("--exit-app-on-stream-exit")
-    if getattr(cfg, "dualsense_haptics", False) and "--dualsense" not in opts:
-        opts.append("--dualsense")
-    return [str(exe), *opts, "stream", console.nickname, console.host]
-
-
 _LIST_JUNK = re.compile(r"^\s*(\[|qt\.|warning|info|debug)", re.IGNORECASE)
 
 
@@ -156,34 +110,6 @@ class SettingsStore(Protocol):
     def write(self, key: str, value) -> None: ...
     def describe(self) -> str: ...
     def dump(self) -> dict: ...
-
-
-def to_chiaki_values(s: StreamSettings) -> dict[str, object]:
-    s = s.normalised()
-    return {
-        "resolution": f"{s.resolution}p",  # chiaki-ng reads "720p" / "1080p"
-        "fps": int(s.fps),
-        "bitrate": s.bitrate_mbps * 1000,  # chiaki stores kbps; 0 = automatic
-        "codec": s.codec,  # "h264" / "h265" / "h265_hdr"
-        "hw_decoder": s.hw_decoder,
-        "renderer": s.renderer,
-        "window_type": WINDOW_TYPES[s.window],
-    }
-
-
-def apply_stream_settings(store: SettingsStore, s: StreamSettings, backup_path: Path | None = None) -> dict:
-    """Write PSRelay's stream settings into chiaki-ng's store. Returns the old values."""
-    previous = {}
-    for logical, value in to_chiaki_values(s).items():
-        for key in SETTING_KEYS[logical]:
-            full = f"{SETTINGS_GROUP}/{key}"
-            previous[full] = store.read(full)
-            store.write(full, value)
-    if backup_path is not None and not backup_path.exists():
-        # Only the first backup is kept: it is the user's original chiaki-ng setup.
-        backup_path.parent.mkdir(parents=True, exist_ok=True)
-        backup_path.write_text(json.dumps(previous, indent=2), encoding="utf-8")
-    return previous
 
 
 class IniStore:
@@ -544,41 +470,3 @@ def save_registered_host(r, root_path: str = CHIAKI_REG_ROOT) -> None:
         if index > size:
             winreg.SetValueEx(root, "size", 0, REG_DWORD, index)
 
-
-# ---------------------------------------------------------------------------
-# Away from home: chiaki-ng's auto-connect (gui/src/qmlbackend.cpp)
-# ---------------------------------------------------------------------------
-# With settings/auto_connect_mac set to a paired console's MAC, chiaki-ng
-# started without a command connects to it by itself: directly if it's on
-# the home network, otherwise (after ~5 s) through PSN, using the PSN
-# tokens in its settings. settings/window_type "Fullscreen" makes that
-# stream full screen.
-AWAY_KEYS = ("settings/auto_connect_mac", "settings/window_type")
-
-
-def build_away_command(exe: Path, cfg: AppConfig) -> list[str]:
-    opts = []
-    if cfg.exit_on_stream_end:
-        opts.append("--exit-app-on-stream-exit")
-    if getattr(cfg, "dualsense_haptics", False):
-        opts.append("--dualsense")
-    return [str(exe), *opts]
-
-
-def prepare_away(store: "SettingsStore", mac: bytes) -> dict:
-    previous = {k: store.read(k) for k in AWAY_KEYS}
-    store.write("settings/auto_connect_mac", bytes(mac))
-    if store.read("settings/window_type") is None:
-        store.write("settings/window_type", "Fullscreen")
-    return previous
-
-
-def restore_away(store: "SettingsStore", previous: dict) -> None:
-    """Put auto-connect back, so opening chiaki-ng yourself later doesn't auto-connect."""
-    store.write("settings/auto_connect_mac", previous.get("settings/auto_connect_mac") or b"")
-    if previous.get("settings/window_type") is not None:
-        store.write("settings/window_type", previous["settings/window_type"])
-
-
-def backup_path() -> Path:
-    return app_dir() / "chiaki-settings-backup.json"

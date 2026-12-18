@@ -1,4 +1,4 @@
-"""Away-from-home routing and the PSN console list (both from chiaki-ng's source)."""
+"""Away-from-home routing and the PSN console list."""
 
 import time
 
@@ -16,22 +16,6 @@ def test_device_list_parsed_like_chiaki_ng():
         {"duid": "00aa", "name": "Living Room PS5", "remote_play": True},
         {"duid": "00bb", "name": "Bedroom PS5", "remote_play": False},
     ]
-
-
-def test_away_command_has_no_stream_subcommand():
-    cfg = AppConfig()
-    cmd = chiaki.build_away_command(chiaki.Path("chiaki.exe"), cfg)
-    assert "stream" not in cmd and "--exit-app-on-stream-exit" in cmd
-
-
-def test_prepare_and_restore_away_settings():
-    store = chiaki.MemoryStore({"settings/window_type": "Adjust Manually"})
-    prev = chiaki.prepare_away(store, b"\xa1\xb2\xc3\xd4\xe5\xf6")
-    assert store.data["settings/auto_connect_mac"] == b"\xa1\xb2\xc3\xd4\xe5\xf6"
-    assert store.data["settings/window_type"] == "Adjust Manually"  # PSRelay's stream window choice is kept
-    chiaki.restore_away(store, prev)
-    assert store.data["settings/auto_connect_mac"] == b""  # chiaki-ng won't auto-connect later
-    assert store.data["settings/window_type"] == "Adjust Manually"
 
 
 def test_ensure_fresh_refreshes_only_when_needed(monkeypatch, tmp_path):

@@ -42,11 +42,6 @@ MENU_COMBOS = {
 }
 
 
-def combo_values(names) -> list[int]:
-    vals = [BUTTONS[n] for n in names][:4]
-    return vals + [0] * (4 - len(vals))
-
-
 def combo_label(names) -> str:
     return " + ".join(BUTTON_LABEL[n] for n in names)
 
@@ -70,26 +65,6 @@ class ControlsSettings:
             chiaki_menu_combo=self.chiaki_menu_combo if self.chiaki_menu_combo in MENU_COMBOS else d.chiaki_menu_combo,
             control_center=self.control_center if self.control_center in ("ps_hold", "view_menu_hold") else d.control_center,
         )
-
-
-def to_chiaki_values(c: ControlsSettings) -> dict[str, object]:
-    c = c.normalised()
-    out: dict[str, object] = {
-        "settings/dpad_touch_enabled": bool(c.touchpad_enabled),
-        "settings/dpad_touch_increment": int(c.touchpad_speed),
-        "settings/stream_menu_enabled": bool(c.chiaki_menu_enabled),
-    }
-    for i, v in enumerate(combo_values(TOUCHPAD_COMBOS[c.touchpad_combo]), 1):
-        out[f"settings/dpad_touch_shortcut{i}"] = v
-    for i, v in enumerate(combo_values(MENU_COMBOS[c.chiaki_menu_combo]), 1):
-        out[f"settings/stream_menu_shortcut{i}"] = v
-    return out
-
-
-def apply(store, c: ControlsSettings) -> None:
-    for k, v in to_chiaki_values(c).items():
-        # QSettings stores bools as the strings "true"/"false"
-        store.write(k, ("true" if v else "false") if isinstance(v, bool) else v)
 
 
 # ---------------------------------------------------------------------------

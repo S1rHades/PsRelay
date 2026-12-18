@@ -1,7 +1,7 @@
 """Entry point: `python -m psrelay` (or PSRelay.exe).
 
   --dump-chiaki-settings   show where chiaki-ng keeps its settings, and what's in them
-  --dry-run                show the settings and command PSRelay would use, then exit
+  --dry-run                show the stream settings and consoles PSRelay would use, then exit
   --debug                  open the WebView devtools
 
 PSRelay.exe is a windowed app with no console, so the first two also save
@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from dataclasses import asdict
 
 
 def diagnostics(dump: bool, dry_run: bool) -> list[str]:
@@ -28,9 +29,8 @@ def diagnostics(dump: bool, dry_run: bool) -> list[str]:
         lines.append(json.dumps(store.dump(), indent=2, default=str))
         lines.append(f"registered consoles: {chiaki.list_registered(exe) if exe else []}")
     if dry_run:
-        lines.append(f"would write: {json.dumps(chiaki.to_chiaki_values(cfg.stream))}")
-        for c in cfg.consoles:
-            lines.append(f"would run: {chiaki.build_stream_command(exe or chiaki.Path('chiaki.exe'), c, cfg)}")
+        lines.append(f"stream settings: {json.dumps(asdict(cfg.stream))}")
+        lines += [f"console: {c.name} ({c.host or 'PSN only'})" for c in cfg.consoles]
     return lines
 
 

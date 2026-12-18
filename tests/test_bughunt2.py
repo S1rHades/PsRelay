@@ -19,6 +19,28 @@ def test_end_stream_during_a_reconnect_is_not_undone():
     assert wd2.start_unless_stopped() is True and spawned == [1]
 
 
+def test_end_stream_does_not_wait_for_a_slow_launch():
+    """App audit 18 Dec, 3: a reconnect through PSN renews the token while
+    launching; End Stream must not wait for that, and the late engine is stopped."""
+    import threading
+    import time
+
+    from psrelay.core.config import WatchdogSettings
+    from psrelay.core.watchdog import State, Watchdog
+    go, killed = threading.Event(), []
+    h = object()
+    wd = Watchdog(WatchdogSettings(), launch=lambda: go.wait(5) and h, kill=killed.append)
+    t = threading.Thread(target=wd.start_unless_stopped)
+    t.start()
+    time.sleep(0.1)  # the launch is now waiting (like a slow Sony)
+    t0 = time.monotonic()
+    wd.stop_by_user("End Stream")
+    assert time.monotonic() - t0 < 1.0 and wd.status.state == State.STOPPED
+    go.set()
+    t.join(5)
+    assert killed == [h] and wd.handle is None
+
+
 def test_frame_rate_grade_ignores_the_seconds_before_the_picture():
     from psrelay.core.report import StreamReport
     r = StreamReport("PS5", engine="psrelay", settings={"fps": 60, "bitrate_mbps": 30, "resolution": 1080, "codec": "h265"})
@@ -52,7 +74,7 @@ def test_a_removed_experiment_key_ends_the_experiment(tmp_path):
 
 def test_control_center_changes_are_saved_at_the_end_of_the_stream_not_during_it():
     src = (ROOT / "psrelay" / "ui" / "app.py").read_text(encoding="utf-8")
-    cc = src[src.index('if kind != "CCSET"'):src.index("def toggle_overlay")]
+    cc = src[src.index('if kind != "CCSET"'):src.index("def set_fullscreen")]
     # streaming: marked, then return before any save or UI push
     assert cc.index("self._cfg_dirty = True") < cc.index("self.cfg.save()")
     assert "self._save_cc_changes()" in src
