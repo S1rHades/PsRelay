@@ -81,6 +81,10 @@ class StreamSettings:
     fit: str = "fit"  # picture fit: "fit" (keep 16:9, bars if needed) or "stretch" (fill the screen)
     color: str = "accurate"  # "accurate" (as the PS5 sends it) or "vivid" (a bit more saturation and contrast)
     hdr: str = "auto"  # HEVC HDR on a screen with Windows HDR on: "auto" sends HDR10 to it, "off" tone maps to SDR
+    # v2.20: HEVC HDR on a screen without Windows HDR: "sdr" asks the PS5 for SDR
+    # (v1.86, the brightest look), "10bit" still asks for HDR (10-bit) and tone
+    # maps it here: more detail in dark scenes (18 Dec side-by-side), a little less punch.
+    hdr_sdr: str = "sdr"
     hide_broken: bool = True  # keep the last good picture after a frame FEC couldn't repair
     overlay: str = "off"  # performance strip: "off", "top" (one line) or "side" (stacked, left)
     recovery: str = "smart"  # smart frame recovery: "off", "smart" or "strong" (see engine)
@@ -132,6 +136,7 @@ class StreamSettings:
             s.upscale_to = ASK_TO_UPSCALE[self.resolution]  # 1440p/4K asked: 1080p upscaled
         s.color = self.color if self.color in ("accurate", "vivid") else "accurate"
         s.hdr = self.hdr if self.hdr in ("auto", "off") else "auto"
+        s.hdr_sdr = self.hdr_sdr if self.hdr_sdr in ("sdr", "10bit") else "sdr"
         s.hide_broken = bool(self.hide_broken)
         s.overlay = self.overlay if self.overlay in OVERLAY_MODES else "off"
         s.recovery = self.recovery if self.recovery in RECOVERY_MODES else "smart"

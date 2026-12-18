@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.20
+
+**More detail in dark scenes (Windows)**
+
+- **Keep 10-bit on a screen without HDR.** With Video codec set to HEVC HDR, a new setting, "On a screen without HDR", decides what happens when Windows' Use HDR is off. Ask for SDR (the default, as before) asks the PS5 for 8-bit SDR. Keep 10-bit still asks for HDR and converts it to SDR on this PC. In a side-by-side on a laptop, 8-bit turned the texture in dark areas into smeared blocks, and 10-bit keeps it. The picture has a little less punch, so it's a choice and stays off by default.
+- **Debanding in Sharp and FSR.** Only Enhanced had it before, so dark gradients could look blotchy in the default FSR mode. There's no added grain, so FSR's sharpening has nothing extra to sharpen.
+- Untested on hardware: needs a PS5 stream on the laptop with HEVC HDR + Keep 10-bit, and the drawing time checked with debanding on.
+
 ## v2.19
 
 **Android TV: a log of what each controller button sends**

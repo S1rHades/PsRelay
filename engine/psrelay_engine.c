@@ -97,6 +97,7 @@ typedef struct {
 	int upscale_to;      // build the picture this tall (1440 = 2K, 2160 = 4K) with FSR, then fit it to the window; 0: the window's size
 	bool vivid;          // colour: a little more saturation and contrast (else accurate)
 	bool hdr_output;     // HDR stream on an HDR screen: HDR10 out (Auto, default), else tone mapped to SDR (Off)
+	bool hdr_keep_10bit; // HEVC HDR on a screen without Windows HDR: still ask for HDR (10-bit) and tone map here (v2.20)
 	int stretch_scaler;  // how Stretch enlarges with FSR (--stretch-scaler to compare): 0 EASU, 1 Lanczos (separable, default), 2 EWA Lanczos sharp, 3 Spline36
 	int chroma_scaler;   // test only (--chroma-scaler): -1 as the upscale level sets it, 0 bilinear, 1 EWA Lanczos sharp, 2 Spline36
 	bool cc_hint;        // show the "hold Options for the Control Center" hint (first streams)
@@ -234,6 +235,7 @@ static void read_stdin_config(void)
 		else if(!strcmp(k, "upscale_to")) cfg.upscale_to = atoi(v) >= 1440 ? 1440 : 0; // v1.91: 4K removed, 2K at most
 		else if(!strcmp(k, "color")) cfg.vivid = !strcmp(v, "vivid");
 		else if(!strcmp(k, "hdr")) cfg.hdr_output = strcmp(v, "off") != 0;
+		else if(!strcmp(k, "hdr_sdr")) cfg.hdr_keep_10bit = !strcmp(v, "10bit");
 		else if(!strcmp(k, "cc_hint")) cfg.cc_hint = atoi(v) != 0;
 		else if(!strcmp(k, "hide_broken")) cfg.hide_broken = atoi(v) != 0;
 		else if(!strcmp(k, "recovery")) { cfg.recovery = atoi(v); cfg.hide_broken = cfg.recovery > 0; }
@@ -2102,6 +2104,14 @@ static void set_upscale(int level)
 		render_params = pl_render_default_params;
 		render_params.upscaler = &pl_filter_ewa_lanczossharp;
 		render_params.peak_detect_params = NULL;
+		// v2.20: debanding in Sharp and FSR too (only Enhanced had it): dark
+		// gradients in the PS5's stream came out blotchy (18 Dec side-by-side).
+		// No grain: RCAS would sharpen it into visible noise; the output is
+		// dithered anyway.
+		static struct pl_deband_params deband;
+		deband = pl_deband_default_params;
+		deband.grain = 0.0f;
+		render_params.deband_params = &deband;
 	}
 	if(level == 3)
 	{
@@ -6472,7 +6482,12 @@ int main(int argc, char **argv)
 	// for SDR instead. An HDR10 stream tone mapped to an SDR screen looked
 	// duller than an SDR picture (7 Dec, a 270-nit laptop with HDR off).
 	// HDR is asked for again the next time the screen has it on.
-	if(!test && cfg.codec == CHIAKI_CODEC_H265_HDR && !disp_hdr && test_display_hdr_nits < 0)
+	// v2.20: "Keep 10-bit" skips this. A 10-bit stream keeps the texture in
+	// dark areas that 8-bit turns into smeared blocks (18 Dec side-by-side on
+	// the same laptop); libplacebo tone maps it to SDR below.
+	if(!test && cfg.codec == CHIAKI_CODEC_H265_HDR && !disp_hdr && test_display_hdr_nits < 0 && cfg.hdr_keep_10bit)
+		fprintf(stderr, "[psrelay] HDR asked for, Windows HDR is off on this screen: keeping 10-bit HDR, tone mapped to SDR here\n");
+	else if(!test && cfg.codec == CHIAKI_CODEC_H265_HDR && !disp_hdr && test_display_hdr_nits < 0)
 	{
 		cfg.codec = CHIAKI_CODEC_H265;
 		fprintf(stderr, "[psrelay] HDR asked for, but Windows HDR is off on this screen: asking the PS5 for SDR (HEVC)\n");
