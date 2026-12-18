@@ -74,7 +74,7 @@ def test_a_removed_experiment_key_ends_the_experiment(tmp_path):
 
 def test_control_center_changes_are_saved_at_the_end_of_the_stream_not_during_it():
     src = (ROOT / "psrelay" / "ui" / "app.py").read_text(encoding="utf-8")
-    cc = src[src.index('if kind != "CCSET"'):src.index("def set_fullscreen")]
+    cc = src[src.index('if kind != "CCSET"'):src.index("def set_fullscreen(self, on: bool)")]
     # streaming: marked, then return before any save or UI push
     assert cc.index("self._cfg_dirty = True") < cc.index("self.cfg.save()")
     assert "self._save_cc_changes()" in src
