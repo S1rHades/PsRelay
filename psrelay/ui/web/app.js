@@ -202,6 +202,29 @@
   // console's home screen moves to its second row; up again slides it back.
   // v2.3: the game row too, on a short screen (a TV at 1.4x): it slides up
   // just enough for the row and the line under it to show.
+  // v2.23: the art panel is part of the home screen. It starts level with
+  // the console cards, ends above the game row, and the cards and title stop
+  // before it; with too little room (a small window) it is left out.
+  function fitArt() {
+    const cv = $("#game-bg"), scr = $("#screen-consoles"), car = $("#carousel"), row = $("#hero-actions");
+    if (!cv || !scr || !car || !row) return;
+    const absTop = (x) => { let t = 0; for (let e = x; e && e !== scr; e = e.offsetParent) t += e.offsetTop; return t; };
+    const cs = getComputedStyle(scr), ccs = getComputedStyle(car);
+    const top = car.offsetTop + parseFloat(ccs.paddingTop);
+    const games = $("#games");
+    const bottom = absTop(row) + (games ? parseFloat(getComputedStyle(games).paddingTop) : 0) - 24;
+    const right = parseFloat(getComputedStyle(cv).right) || 0;
+    const size = Math.floor(Math.min(S.platform === "androidtv" ? 300 : 380, scr.clientWidth * 0.26, bottom - top));
+    const fits = size >= 150;
+    cv.classList.toggle("tight", !fits);
+    if (fits) { cv.style.top = `${top}px`; cv.style.width = `${size}px`; }
+    const room = fits && cv.classList.contains("show") ? size + right + 24 : 0; // from the screen's right edge
+    const padR = parseFloat(cs.paddingRight), padL = parseFloat(cs.paddingLeft);
+    scr.style.setProperty("--art-clip", room ? `${room - padR}px` : "");
+    scr.style.setProperty("--art-max", room ? `${scr.clientWidth - padL - room}px` : "");
+  }
+  window.addEventListener("resize", () => { fitArt(); const f = NAV.top() && NAV.top().focused; if (f && f.closest("[data-scroll-row]")) NAV.setFocus(f, { instant: true, silent: true }); });
+
   function homeDown(on, el, focus) {
     const scr = $("#screen-consoles"), last = el || $("#hero-last");
     let lift = 0;
@@ -218,6 +241,10 @@
       if (focus) { const bar = $("#prompts"); lift = Math.max(lift, absTop(focus) + focus.offsetHeight + (bar ? bar.offsetHeight : 0) + 16 - scr.clientHeight); }
     }
     scr.style.transform = lift > 0 ? `translateY(${-Math.round(lift)}px)` : "";
+    // v2.23: the art panel moves with the screen; once the lift would cut
+    // most of it off under the top bar, it fades instead of showing a sliver.
+    const cv = $("#game-bg");
+    if (cv) cv.classList.toggle("lifted", lift > cv.offsetTop + cv.offsetHeight * 0.4);
   }
   function verdict(sm, short) {
     const dur = fmtDur(sm.played_s), g = sm.grade;
@@ -413,8 +440,8 @@
   const ART_PX = 380;
   function gameBackdrop(src) {
     const cv = $("#game-bg"); if (!cv) return;
-    if (!src) { cv.classList.remove("show"); cv.dataset.src = ""; return; }
-    if (cv.dataset.src === src) { cv.classList.add("show"); return; }
+    if (!src) { cv.classList.remove("show"); cv.dataset.src = ""; fitArt(); return; }
+    if (cv.dataset.src === src) { cv.classList.add("show"); fitArt(); return; }
     cv.dataset.src = src;
     const img = new Image();
     img.onload = () => {
@@ -425,6 +452,7 @@
       const r = px / Math.max(img.width, img.height), w = img.width * r, h = img.height * r;
       ctx.drawImage(img, (ART_PX - w) / 2, (ART_PX - h) / 2, w, h);
       cv.classList.add("show");
+      fitArt();
     };
     img.src = src;
   }
@@ -449,7 +477,7 @@
     const row = GAMES.rows[S.focusIndex];
     const g = el && el.dataset.game !== undefined && row ? row.games.find((x) => String(x.id) === el.dataset.game) : null;
     $("#hero").classList.toggle("on-game", !!g);
-    if (!g) { consoleArt(S.focusIndex); paintConsoleHero(c); return; }
+    if (!g) { consoleArt(S.focusIndex); paintConsoleHero(c); fitArt(); return; }
     gameBackdrop(g.icon);
     $("#hero-name").textContent = g.name;
     const latest = GAMES.detail[g.id] != null ? GAMES.detail[g.id] : g.latest;
@@ -462,6 +490,7 @@
     ].join("");
     const auto = g.home_pos === 0;
     $("#hero-hint").innerHTML = `Wakes ${esc(c.name)} and ${auto ? "opens" : "takes you to"} ${esc(g.name)}${auto ? "" : " on its home screen; press Cross there to start it"}.${S.connectTimes && S.connectTimes[c.name] ? ` Usually about ${S.connectTimes[c.name] + (auto ? 8 : 6)} s.` : ""}`;
+    fitArt();
     if (S.psn.signed_in && g.latest === "" && GAMES.detail[g.id] == null && row.source === "psn") {
       GAMES.detail[g.id] = "";
       api.game_detail(g.id).then((d) => { GAMES.detail[g.id] = (d && d.latest) || ""; const f = NAV.top() && NAV.top().focused; if (d && d.latest && f && f.dataset.game === String(g.id)) gameInfo(f, c); }).catch(() => {});
@@ -571,6 +600,7 @@
       $("#hero").classList.remove("on-game");
       lastStreamLine();
     }
+    fitArt();
   }
 
   const base = {

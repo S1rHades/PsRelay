@@ -793,7 +793,7 @@ body.reduce-motion .steps.caps .cap { transition: none; }
 .h-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 20px; margin-bottom: 24px; }
 .h-head h2 { font-size: var(--fs-5); margin: 8px 0 0; }
 .h-filter { display: flex; align-items: center; gap: 8px; }
-.h-body { display: grid; grid-template-columns: 400px minmax(0, 1fr); gap: 24px; min-height: 0; flex: 1; }
+.h-body { display: grid; grid-template-columns: 400px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 24px; min-height: 0; flex: 1; } /* v2.23: the list scrolls inside the page (on TV it ran past the page's foot) */
 .h-sum { padding: 24px 24px; border-radius: 22px; background: var(--k4); border: 1px solid var(--w4); align-self: start; }
 .h-big { font-size: var(--fs-5); font-weight: 500; margin: 8px 0 4px; }
 .h-gap { margin-top: 24px; margin-bottom: 8px; }
@@ -818,11 +818,26 @@ body.reduce-motion .s-tile, body.reduce-motion .s-row { transition: none; }
    games. The focused game's art is a tiny canvas stretched behind the page,
    under a scrim that keeps every word at 4.5:1 (WCAG 1.4.3). */
 /* v2.13: the art panel, sharp, on the right; the page stays plain ink. */
-#game-bg { position: fixed; right: calc(var(--safe-x, 0px) + 64px); top: 112px; width: min(380px, 26vw); height: auto; aspect-ratio: 1; z-index: 0; pointer-events: none; opacity: 0;
+/* v2.23: inside the home screen (moves with it); app.js fitArt() sets its top
+   and size so it ends above the game row, and --art-room keeps the console
+   row and the title clear of it. Too little room: hidden. */
+#game-bg { position: absolute; right: 64px; top: 36px; width: min(380px, 26vw); height: auto; aspect-ratio: 1; z-index: -1; pointer-events: none; opacity: 0;
   border-radius: var(--radius-lg); background: var(--ink-2); transition: opacity var(--t) var(--ease); }
 #game-bg.show { opacity: 1; }
+#game-bg.tight { display: none; }
+#game-bg.lifted { opacity: 0; }
+#screen-consoles .carousel { margin-right: var(--art-clip, -40px); }
+.hero h1, .hero .meta { max-width: var(--art-max, none); }
 body.streaming #game-bg { display: none; }
-.games { display: flex; align-items: flex-end; gap: 20px; padding: 20px 40px 24px; margin: 0 -40px; overflow-x: hidden; scroll-behavior: smooth; min-height: 248px; }
+/* v2.23: the row is as wide as the screen, never as wide as its games (it
+   grew to fit them all, so it couldn't scroll and the last ones sat past
+   the window's edge). */
+.hero-row .actions { min-width: 0; max-width: 100%; }
+.games { display: flex; align-items: flex-end; gap: 20px; padding: 20px 40px 24px; margin: 0 -40px; overflow-x: hidden; scroll-behavior: smooth; min-height: 248px; min-width: 0; flex: 1 1 auto; }
+/* Rows measure their items from their own edge (nav.js scrolls by offsetLeft). */
+[data-scroll-row] { position: relative; }
+/* Lists that scroll up and down keep the focused item's ring and halo in view. */
+[data-scroll-col] { scroll-padding: 24px 0; }
 .g-tile { flex: none; position: relative; width: 168px; height: 168px; border-radius: 24px; overflow: hidden; background: var(--glass); border: 1px solid var(--glass-border);
   box-shadow: 0 8px 24px var(--k2); transform-origin: 50% 100%; transition: transform var(--t-fast); cursor: pointer; }
 .g-tile.focused { transform: scale(1.2); margin: 0 20px; outline: 4px solid var(--white); outline-offset: 4px; box-shadow: 0 0 0 12px var(--blue-a2), 0 16px 40px var(--k3); }
@@ -940,7 +955,7 @@ body.androidtv .consent-steps { padding-bottom: 12px; }
 /* v2.13: TV home fits the console row, the name and the game row on one screen at x1.5. */
 body.androidtv .card { width: 148px; height: 168px; padding: 12px; }
 body.androidtv .card .console-art .ps5-art { width: 72px; height: 72px; }
-body.androidtv #game-bg { width: min(300px, 22vw); top: 96px; }
+body.androidtv #game-bg { right: calc(var(--safe-x) + 64px); }
 /* v2.13: pairing's sign-in page says what happens next, so its right half isn't empty. */
 .next-tile { position: absolute; right: 56px; top: 96px; width: min(360px, 30vw); padding: 20px 24px; border-radius: var(--radius); background: var(--ink-2); border: 1px solid var(--w3); }
 .next-tile ol { margin: 8px 0 0; padding-left: 20px; color: var(--text-2); font-size: var(--fs-2); line-height: 1.6; }
@@ -1007,3 +1022,20 @@ body.androidtv #game-bg { width: min(300px, 22vw); top: 96px; }
 .mp-empty { grid-column: 1 / -1; margin: auto; text-align: center; max-width: 460px; }
 .mp-empty .pf { width: 240px; margin: 0 auto 16px; opacity: 0.5; }
 body.androidtv .modal.page.map { padding: var(--safe-y) var(--safe-x); }
+
+/* v2.23: small windows (a laptop window that isn't maximised). The
+   controller toast moves under the top bar instead of over its status, and
+   Settings gives its list more room so labels don't wrap word by word. */
+@media (max-width: 1180px) {
+  body:not(.androidtv) .notify { top: 72px; left: auto; right: 44px; transform: translateY(-8px); }
+  body:not(.androidtv) .notify.show { transform: none; }
+  .set-body { grid-template-columns: 250px 1fr; gap: 24px; padding-left: 32px; padding-right: 32px; }
+  .set-head { padding-left: 32px; padding-right: 32px; }
+  .set-cat { padding: 0 16px; gap: 12px; }
+  .row { padding: 12px 16px; gap: 16px; }
+  .row .label { white-space: nowrap; }
+  .seg span { padding: 8px 12px; }
+}
+/* v2.23: on TV (1.5x) the 30-day summary is tighter so it ends inside the page. */
+body.androidtv .h-sum { padding: 16px 20px; }
+body.androidtv .h-sum .h-gap { margin-top: 16px; }

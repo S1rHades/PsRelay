@@ -20,6 +20,9 @@ const SCREENS = {
   settings: { go: async (k) => { await k("t"); await k("Enter"); } },
   "settings, controller": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown", 2); await k("ArrowRight"); } },
   pairing: { go: async (k) => { await k("ArrowRight", 2); await k("Enter"); } },
+  // v2.23: the row scrolls to its last tile (it used to stay put, the end past the window).
+  "home, game row end": { go: async (k) => { await k("ArrowDown"); await k("ArrowRight", 12); } },
+  "stream history, last": { go: async (k) => { await k("ArrowDown", 5); await k("Enter"); await sleep(300); await k("ArrowDown", 8); } },
   "home, see all": { go: async (k) => { await k("ArrowDown", 5); } },
   connecting: { go: async (k, page) => { await k("Enter"); await sleep(1200); } },
   "connect failed": { go: async (k, page) => { await k("Enter"); await sleep(2500); await page.evaluate(() => PSR.onEvent({ type: "watchdog", state: "failed", reason: "The PS5 did not answer", ending: { kind: "error", title: "Couldn't reach Living Room PS5" } })); } },
@@ -52,6 +55,21 @@ async function check(page, tv) {
       const r = box(f);
       if (r.t < 0 || r.l < 0 || r.r > vw + 1 || r.b > vh + 1) out.push(`focused “${(f.textContent || f.id).trim().slice(0, 30)}” is off screen`);
       else if (r.b > barTop + 1) out.push(`focused “${(f.textContent || f.id).trim().slice(0, 30)}” is under the prompt bar`);
+      else {
+        // v2.23: also not cut off by a row or list that scrolls (or clips) around it.
+        for (let e = f.parentElement; e && e !== document.body; e = e.parentElement) {
+          const cs = getComputedStyle(e), q = e.getBoundingClientRect();
+          const cutX = cs.overflowX !== "visible" && (r.l < q.left - 1 || r.r > q.right + 1);
+          const cutY = cs.overflowY !== "visible" && (r.t < q.top - 1 || r.b > q.bottom + 1);
+          if (cutX || cutY) { out.push(`focused “${(f.textContent || f.id).trim().slice(0, 30)}” is cut off by its ${e.id || e.className.split(" ")[0]}`); break; }
+        }
+      }
+    }
+    // v2.23: the game art panel never sits over the game row.
+    const art = document.getElementById("game-bg"), games = document.getElementById("games");
+    if (art && games && getComputedStyle(art).display !== "none" && parseFloat(getComputedStyle(art).opacity) > 0.5) {
+      const a = box(art), g = box(games.querySelector(".g-tile") || games);
+      if (a.b > g.t + 1 && a.t < g.b && document.querySelector("#screen-consoles.active") && !document.querySelector(".modal.show, .settings-page.show")) out.push("the game art panel overlaps the game row");
     }
     const open = [...document.querySelectorAll(".modal.show")].pop();
     if (open) {
@@ -84,9 +102,10 @@ async function check(page, tv) {
 (async () => {
   const browser = await chromium.launch();
   const fails = [], fixed = [];
-  for (const tv of [false, true]) {
+  // v2.23: a small laptop window that isn't maximised (960 x 600 less the title bar) too.
+  for (const [tv, small] of [[false, false], [false, true], [true, false]]) {
     for (const [name, s] of Object.entries(SCREENS)) {
-      const page = await browser.newPage({ viewport: tv ? { width: 1920, height: 1080 } : { width: 1536, height: 960 } });
+      const page = await browser.newPage({ viewport: tv ? { width: 1920, height: 1080 } : small ? { width: 960, height: 570 } : { width: 1536, height: 960 } });
       const errors = [];
       page.on("pageerror", (e) => errors.push(e.message));
       await page.goto(URL + (tv ? "?tv" : "?pc") + "#mock");
@@ -96,7 +115,7 @@ async function check(page, tv) {
       await s.go(k, page);
       await sleep(500);
       const probs = [...errors.map((e) => "script error: " + e), ...(await check(page, tv))];
-      const id = (tv ? "tv:" : "pc:") + name;
+      const id = (tv ? "tv:" : small ? "small:" : "pc:") + name;
       if (KNOWN[id]) { if (!probs.length) fixed.push(`${id} now passes; remove it from KNOWN (${KNOWN[id]})`); }
       else if (probs.length) fails.push(`${id}: ${probs.join("; ")}`);
       console.log(`${probs.length ? (KNOWN[id] ? "known" : "FAIL ") : "ok   "} ${id}${probs.length ? " - " + probs.join("; ") : ""}`);
