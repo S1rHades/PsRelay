@@ -3657,6 +3657,7 @@ static DWORD WINAPI render_thread(LPVOID arg)
 			if(cfg.test_freeze_cc && cc_redraws >= 1 && now_ms() - cc_anim_t0 > CC_REDRAW_SLIDE_MS)
 			{
 				bool ok = cc_dump(cfg.test_freeze_cc);
+				lat_say(&latw);
 				say("TEST_%s frames=%d decode=%s cc_redraws=%ld", ok ? "OK" : "DUMP_FAILED", frames_rendered, hw_decode ? "hw" : "sw", cc_redraws);
 				engine_quit(ok ? 0 : 3, "test finished");
 				break;
