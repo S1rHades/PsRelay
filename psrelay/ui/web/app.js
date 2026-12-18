@@ -1174,7 +1174,7 @@
         <div class="cgrid">
           <div class="cbox"><h3>What's sent</h3><ul>
             <li>How the stream went: frame rate, bitrate, lost packets, round trip, reconnects and why it ended</li>
-            <li>Your PSRelay settings, which ones you changed and the menu buttons you pressed</li>
+            <li>Your PSRelay settings, which ones you changed and the menu buttons you pressed${tv ? ", plus the first press of each controller button in a stream" : ""}</li>
             <li>This ${dev}'s hardware, network type (cable or Wi-Fi) and ${tv ? "Android" : "Windows"} version</li>
             <li>The app's technical log lines from that stream</li></ul></div>
           <div class="cbox safe"><h3>What's removed first, on this ${dev}</h3><ul>

@@ -203,27 +203,7 @@ class StreamInput(val context: Context, val preferences: Preferences)
 			}
 		}
 
-		val buttonMask: UInt = when(event.keyCode)
-		{
-			// dpad handled by MotionEvents
-			//KeyEvent.KEYCODE_DPAD_LEFT -> ControllerState.BUTTON_DPAD_LEFT
-			//KeyEvent.KEYCODE_DPAD_RIGHT -> ControllerState.BUTTON_DPAD_RIGHT
-			//KeyEvent.KEYCODE_DPAD_UP -> ControllerState.BUTTON_DPAD_UP
-			//KeyEvent.KEYCODE_DPAD_DOWN -> ControllerState.BUTTON_DPAD_DOWN
-			KeyEvent.KEYCODE_BUTTON_A -> if(swapCrossMoon) ControllerState.BUTTON_MOON else ControllerState.BUTTON_CROSS
-			KeyEvent.KEYCODE_BUTTON_B -> if(swapCrossMoon) ControllerState.BUTTON_CROSS else ControllerState.BUTTON_MOON
-			KeyEvent.KEYCODE_BUTTON_X -> if(swapCrossMoon) ControllerState.BUTTON_PYRAMID else ControllerState.BUTTON_BOX
-			KeyEvent.KEYCODE_BUTTON_Y -> if(swapCrossMoon) ControllerState.BUTTON_BOX else ControllerState.BUTTON_PYRAMID
-			KeyEvent.KEYCODE_BUTTON_L1 -> ControllerState.BUTTON_L1
-			KeyEvent.KEYCODE_BUTTON_R1 -> ControllerState.BUTTON_R1
-			KeyEvent.KEYCODE_BUTTON_THUMBL -> ControllerState.BUTTON_L3
-			KeyEvent.KEYCODE_BUTTON_THUMBR -> ControllerState.BUTTON_R3
-			KeyEvent.KEYCODE_BUTTON_SELECT -> ControllerState.BUTTON_SHARE
-			KeyEvent.KEYCODE_BUTTON_START -> ControllerState.BUTTON_OPTIONS
-			KeyEvent.KEYCODE_BUTTON_C -> ControllerState.BUTTON_PS
-			KeyEvent.KEYCODE_BUTTON_MODE -> ControllerState.BUTTON_PS
-			else -> return false
-		}
+		val buttonMask: UInt = buttonMaskFor(event.keyCode) ?: return false
 
 		keyControllerState.buttons = keyControllerState.buttons.run {
 			when(event.action)
@@ -236,6 +216,52 @@ class StreamInput(val context: Context, val preferences: Preferences)
 
 		controllerStateUpdated()
 		return true
+	}
+
+	private fun buttonMaskFor(keyCode: Int): UInt? = when(keyCode)
+	{
+		// dpad handled by MotionEvents
+		//KeyEvent.KEYCODE_DPAD_LEFT -> ControllerState.BUTTON_DPAD_LEFT
+		//KeyEvent.KEYCODE_DPAD_RIGHT -> ControllerState.BUTTON_DPAD_RIGHT
+		//KeyEvent.KEYCODE_DPAD_UP -> ControllerState.BUTTON_DPAD_UP
+		//KeyEvent.KEYCODE_DPAD_DOWN -> ControllerState.BUTTON_DPAD_DOWN
+		KeyEvent.KEYCODE_BUTTON_A -> if(swapCrossMoon) ControllerState.BUTTON_MOON else ControllerState.BUTTON_CROSS
+		KeyEvent.KEYCODE_BUTTON_B -> if(swapCrossMoon) ControllerState.BUTTON_CROSS else ControllerState.BUTTON_MOON
+		KeyEvent.KEYCODE_BUTTON_X -> if(swapCrossMoon) ControllerState.BUTTON_PYRAMID else ControllerState.BUTTON_BOX
+		KeyEvent.KEYCODE_BUTTON_Y -> if(swapCrossMoon) ControllerState.BUTTON_BOX else ControllerState.BUTTON_PYRAMID
+		KeyEvent.KEYCODE_BUTTON_L1 -> ControllerState.BUTTON_L1
+		KeyEvent.KEYCODE_BUTTON_R1 -> ControllerState.BUTTON_R1
+		KeyEvent.KEYCODE_BUTTON_THUMBL -> ControllerState.BUTTON_L3
+		KeyEvent.KEYCODE_BUTTON_THUMBR -> ControllerState.BUTTON_R3
+		KeyEvent.KEYCODE_BUTTON_SELECT -> ControllerState.BUTTON_SHARE
+		KeyEvent.KEYCODE_BUTTON_START -> ControllerState.BUTTON_OPTIONS
+		KeyEvent.KEYCODE_BUTTON_C -> ControllerState.BUTTON_PS
+		KeyEvent.KEYCODE_BUTTON_MODE -> ControllerState.BUTTON_PS
+		else -> null
+	}
+
+	// PSRelay v2.19: what a key does on the PS5, for the button log (KeyLog).
+	fun sendsFor(keyCode: Int): String = when(keyCode)
+	{
+		KeyEvent.KEYCODE_BUTTON_L2 -> "L2"
+		KeyEvent.KEYCODE_BUTTON_R2 -> "R2"
+		KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> "D-pad (controller only)"
+		else -> when(buttonMaskFor(keyCode))
+		{
+			null -> "nothing"
+			ControllerState.BUTTON_CROSS -> "Cross"
+			ControllerState.BUTTON_MOON -> "Circle"
+			ControllerState.BUTTON_BOX -> "Square"
+			ControllerState.BUTTON_PYRAMID -> "Triangle"
+			ControllerState.BUTTON_L1 -> "L1"
+			ControllerState.BUTTON_R1 -> "R1"
+			ControllerState.BUTTON_L3 -> "L3"
+			ControllerState.BUTTON_R3 -> "R3"
+			ControllerState.BUTTON_SHARE -> "Create (Share)"
+			ControllerState.BUTTON_OPTIONS -> "Options"
+			ControllerState.BUTTON_PS -> "PS"
+			else -> "a PS5 button" // unreachable; Kotlin needs an else here
+		}
 	}
 
 	fun onGenericMotionEvent(event: MotionEvent): Boolean

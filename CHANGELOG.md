@@ -1,5 +1,14 @@
 # Changelog
 
+## v2.19
+
+**Android TV: a log of what each controller button sends**
+
+- **Each button's first press in a stream is now logged** on the TV: Android's key name, the raw code from the controller, whether it came from the controller or the remote, and what PSRelay does with it (which PS5 button, or the stream menu). On the NVIDIA Shield the DualSense's PS button leaves the app, Create opens the stream menu and the touchpad click reaches the PS5 as Create, and this log shows exactly what the TV sends so the fix can map each button right.
+- **Leaving the app mid-stream is logged too**, because the Shield turns the PS button into Home and no app sees it as a button.
+- A touchpad click that arrives as a pointer click (not a button) is logged once as well.
+- The log-sharing page now says the TV's logs include the first press of each controller button. Nothing else changes: the buttons work as in v2.18. Untested on hardware.
+
 ## v2.18
 
 **Button mapping, around a drawing of your controller (Windows)**
