@@ -6482,15 +6482,13 @@ int main(int argc, char **argv)
 	// for SDR instead. An HDR10 stream tone mapped to an SDR screen looked
 	// duller than an SDR picture (7 Dec, a 270-nit laptop with HDR off).
 	// HDR is asked for again the next time the screen has it on.
-	// v2.20: "Keep 10-bit" skips this. A 10-bit stream keeps the texture in
-	// dark areas that 8-bit turns into smeared blocks (18 Dec side-by-side on
-	// the same laptop); libplacebo tone maps it to SDR below.
-	if(!test && cfg.codec == CHIAKI_CODEC_H265_HDR && !disp_hdr && test_display_hdr_nits < 0 && cfg.hdr_keep_10bit)
-		fprintf(stderr, "[psrelay] HDR asked for, Windows HDR is off on this screen: keeping 10-bit HDR, tone mapped to SDR here\n");
-	else if(!test && cfg.codec == CHIAKI_CODEC_H265_HDR && !disp_hdr && test_display_hdr_nits < 0)
+	// v2.20: "Keep 10-bit" keeps HDR: 10-bit keeps dark texture (18 Dec).
+	if(!test && cfg.codec == CHIAKI_CODEC_H265_HDR && !disp_hdr && test_display_hdr_nits < 0)
 	{
-		cfg.codec = CHIAKI_CODEC_H265;
-		fprintf(stderr, "[psrelay] HDR asked for, but Windows HDR is off on this screen: asking the PS5 for SDR (HEVC)\n");
+		if(!cfg.hdr_keep_10bit)
+			cfg.codec = CHIAKI_CODEC_H265;
+		fprintf(stderr, "[psrelay] HDR asked for, but Windows HDR is off on this screen: %s\n",
+				cfg.hdr_keep_10bit ? "keeping 10-bit HDR, tone mapped to SDR here" : "asking the PS5 for SDR (HEVC)");
 	}
 	create_strip();
 	cc_init();

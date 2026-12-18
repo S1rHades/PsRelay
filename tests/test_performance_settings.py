@@ -107,7 +107,7 @@ def test_keep_10bit_on_an_sdr_screen_reaches_the_engine_off_by_default():
     assert StreamSettings(hdr_sdr="12bit").normalised().hdr_sdr == "sdr"
     src = (Path(__file__).resolve().parents[1] / "engine" / "psrelay_engine.c").read_text(encoding="utf-8")
     assert '!strcmp(k, "hdr_sdr")' in src, "the engine reads hdr_sdr= from PSRelay"
-    assert "cfg.hdr_keep_10bit)" in src, "Keep 10-bit skips the SDR fallback"
+    assert "if(!cfg.hdr_keep_10bit)\n\t\t\tcfg.codec = CHIAKI_CODEC_H265;" in src, "Keep 10-bit skips the SDR fallback"
     assert "render_params.deband_params = &deband" in src, "Sharp and FSR deband"
 
 
