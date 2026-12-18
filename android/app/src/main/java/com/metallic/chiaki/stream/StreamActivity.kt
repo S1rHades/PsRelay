@@ -549,8 +549,37 @@ class StreamActivity : AppCompatActivity()
 	}
 	private var menuPrompts = ButtonPrompts.XBOX
 
+	// PSRelay v2.19: the first press of each button in a stream goes to the
+	// log (raw scan code, controller or remote, what PSRelay does with it), so
+	// an uploaded TV log shows how this TV maps the controller.
+	private val keyLog = KeyLog()
+
+	private fun logButton(event: KeyEvent)
+	{
+		if(event.action != KeyEvent.ACTION_DOWN || event.repeatCount != 0 || !keyLog.first(event.deviceId, event.keyCode, event.scanCode))
+			return
+		val fromGamepad = event.source and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD
+		val does = when(event.keyCode)
+		{
+			KeyEvent.KEYCODE_BACK -> "opens the stream menu"
+			KeyEvent.KEYCODE_BUTTON_START -> "Options (hold opens the stream menu)"
+			else -> viewModel.input.sendsFor(event.keyCode)
+		}
+		val d = event.device
+		android.util.Log.i("PSRelay", KeyLog.line(KeyEvent.keyCodeToString(event.keyCode), event.keyCode, event.scanCode,
+			d?.name ?: "unknown", d?.vendorId ?: 0, d?.productId ?: 0, fromGamepad, does))
+	}
+
+	override fun onUserLeaveHint()
+	{
+		super.onUserLeaveHint()
+		// The Shield turns the PS button into Home, which no app sees as a key.
+		android.util.Log.i("PSRelay", "left PSRelay during the stream (Home, the PS button on some TVs, or another app)")
+	}
+
 	override fun dispatchKeyEvent(event: KeyEvent): Boolean
 	{
+		logButton(event)
 		event.device?.let { menuPrompts = ButtonPrompts.forDevice(it) }
 		when(event.keyCode)
 		{
@@ -611,7 +640,15 @@ class StreamActivity : AppCompatActivity()
 		streamMenu = dialog
 	}
 
-	override fun onGenericMotionEvent(event: MotionEvent) = viewModel.input.onGenericMotionEvent(event) || super.onGenericMotionEvent(event)
+	override fun onGenericMotionEvent(event: MotionEvent): Boolean
+	{
+		// v2.19: a click from a pointer-like device (the DualSense touchpad on some
+		// TVs), logged once per device and button like the keys above.
+		if(event.actionMasked == MotionEvent.ACTION_BUTTON_PRESS && keyLog.first(event.deviceId, -1, event.actionButton))
+			android.util.Log.i("PSRelay", "button: pointer click (button %d) from \"%s\" source=0x%x -> nothing".format(
+				event.actionButton, event.device?.name ?: "unknown", event.source))
+		return viewModel.input.onGenericMotionEvent(event) || super.onGenericMotionEvent(event)
+	}
 }
 
 enum class TransformMode
