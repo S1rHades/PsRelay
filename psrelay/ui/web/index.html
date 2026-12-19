@@ -13,8 +13,6 @@
 </head>
 <body>
 <canvas id="ambient"></canvas>
-<!-- v2.3: the focused game's art, blurred (a tiny canvas the page stretches). -->
-<canvas id="game-bg" aria-hidden="true"></canvas>
 
 <div class="app">
   <header class="topbar">
@@ -31,6 +29,10 @@
   <main class="screens">
     <!-- Consoles: the launch screen. Hick's Law: consoles + one primary action, nothing else. -->
     <section class="screen active" id="screen-consoles">
+      <!-- The focused game's art (v2.13 panel). v2.23: part of the home screen, so it
+           moves with it and is sized to end above the game row (it used to sit
+           fixed over the row and Recent streams in a small window). -->
+      <canvas id="game-bg" aria-hidden="true"></canvas>
       <div class="section-title">Your consoles <span class="count" id="console-count"></span></div>
       <div class="carousel" id="carousel" data-scroll-row data-mem="consoles"></div>
       <div class="hero" id="hero">

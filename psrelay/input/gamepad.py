@@ -13,6 +13,7 @@ A = Cross (bottom), B = Circle (right), X = Square (left), Y = Triangle (top).
 
 from __future__ import annotations
 
+import logging
 import os
 import threading
 import time
@@ -43,6 +44,9 @@ def controller_family(name: str) -> str:
     if "nintendo" in n or "switch" in n or "joy-con" in n:
         return "switch"
     return "generic"
+
+
+_log = logging.getLogger("psrelay").info
 
 
 POWER_TO_PCT = {"empty": 5, "low": 20, "medium": 55, "full": 100, "max": 100, "wired": None}
@@ -130,6 +134,7 @@ class Gamepad:
                 pass
 
     def _run(self):
+        t0 = time.monotonic()
         try:
             import pygame
             from pygame._sdl2 import controller
@@ -137,6 +142,10 @@ class Gamepad:
             return  # no controller support; keyboard still works
         pygame.display.init()  # event queue needs the video subsystem; no window is created
         controller.init()
+        # v2.23: how long the reader took to come up, so a slow start shows
+        # in the app log ("the controller did nothing for a few seconds").
+        _log("Controller reader ready in %d ms", (time.monotonic() - t0) * 1000)
+        first_pad = True
         B = {
             pygame.CONTROLLER_BUTTON_A: "cross",
             pygame.CONTROLLER_BUTTON_B: "circle",
@@ -191,6 +200,9 @@ class Gamepad:
                     try:
                         c = controller.Controller(ev.device_index)
                         pads[c.as_joystick().get_instance_id()] = c
+                        if first_pad:
+                            first_pad = False
+                            _log("Controller found %d ms after start: %s", (now - t0) * 1000, c.as_joystick().get_name())
                     except Exception:
                         pass
                     self._read_battery(pads, announce=True)

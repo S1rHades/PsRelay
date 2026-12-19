@@ -1,5 +1,17 @@
 # Changelog
 
+## v2.23
+
+**The controller works from the start, and small windows look right**
+
+- **The controller answers as soon as the window opens (Windows).** PSRelay used to start reading the controller only after the page had finished loading, and loading the controller drivers then took a moment more, so after opening the app the controller did nothing for a few seconds. It now starts reading with the window, in parallel. Presses are handed to the page by their own thread, so a busy page never stalls the reader, and the app log now says how long the reader took and when the controller was found. This is the likely cause, but it hasn't been timed on the laptop yet: the new log lines will show it.
+- **The game row scrolls to its last game.** The row grew as wide as all its games, so it never scrolled and moving right went past the window's edge. It now stays as wide as the screen and keeps the focused game in view, on Windows and Android TV.
+- **The game art panel no longer sits over the game row.** It is now part of the home screen: level with the console cards, sized to end above the game row, and the console row and title stop before it. When the screen slides down to the games it fades rather than leaving a sliver under the top bar, and a window too small for it leaves it out.
+- **Small windows:** the "controller connected" note moves under the top bar instead of covering its status, and Settings gives its list more room so labels like "Video codec" stay on one line.
+- **Android TV stream history:** the list now scrolls inside the page (its last streams used to run past the page's foot), and the 30-day summary fits.
+- Lists that scroll keep the focused item's ring in view. The screen test now also runs in a 960 x 570 window and fails if the focused item is cut off by its row or list, or if the art panel overlaps the game row.
+- Untested on hardware.
+
 ## v2.22
 
 **Stream engine: two freezes from the 13 Dec audit (Windows)**

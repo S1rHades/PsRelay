@@ -1,8 +1,10 @@
 """The pywebview shell: one menu window (the engine draws the Control Center).
 
 Startup path is kept short so the first frame appears fast: only pywebview
-and the config are touched before the window opens. Controller input,
-chiaki-ng lookup and discovery all start after the page has loaded.
+and the config are touched before the window opens. The controller reader
+starts with the window (v2.23: it used to wait for the page, which left the
+controller dead for seconds after launch); chiaki-ng lookup and discovery
+start after the page has loaded.
 
 While a stream is running:
   * the menu window is hidden, so WebView2 throttles it to near-zero cost,
@@ -14,6 +16,7 @@ While a stream is running:
 from __future__ import annotations
 
 import json
+import queue
 import threading
 import time
 from dataclasses import asdict
@@ -731,6 +734,17 @@ class Shell:
         )
         self.main.events.loaded += self._after_load
         self.main.events.closed += self.quit
+        # v2.23: read the controller from the start, in parallel with WebView2
+        # starting up. Importing pygame and opening SDL's controller drivers
+        # takes a moment on a cold start, and it used to begin only once the
+        # page had loaded, so the controller did nothing for several seconds
+        # after the window appeared. Presses before the page is ready are
+        # dropped (there is nothing to move yet); the pad's state is pushed
+        # the moment the page loads.
+        self._page_ready = threading.Event()
+        self._nav_q: queue.SimpleQueue = queue.SimpleQueue()
+        threading.Thread(target=self._nav_sender, name="psrelay-nav", daemon=True).start()
+        self._start_gamepad()
         # The stream shows inside this window (core/embed.py); keep it framed
         # when the window moves or resizes. Only these events: no polling.
         from ..core.embed import Embedder
@@ -743,13 +757,31 @@ class Shell:
                 pass
 
     # ---- lifecycle ---------------------------------------------------------
-    def _after_load(self):
+    def _start_gamepad(self):
         from ..input.gamepad import Gamepad
 
         self.gamepad = Gamepad(self._on_action, self.cfg.ps_long_press_ms)
         self.gamepad.control_center = self.cfg.controls.control_center
-        self.gamepad.on_controller = lambda info: self._push(self.main, {"type": "controller", **info})
+        self.gamepad.on_controller = self._on_controller
         self.gamepad.start()
+
+    def _on_controller(self, info: dict):
+        # Before the page is ready it reads the pad from get_state instead.
+        if self._page_ready.is_set():
+            self._nav_q.put({"type": "controller", **info})
+
+    def _nav_sender(self):
+        # One thread sends controller events to the page, in order, so the
+        # reader never waits on the page (evaluate_js blocks until the page
+        # answers, and a busy page used to stall the reader's 120 Hz loop).
+        while True:
+            payload = self._nav_q.get()
+            self._push(self.main, payload)
+
+    def _after_load(self):
+        self._page_ready.set()
+        if self.gamepad and self.gamepad.battery.get("connected"):
+            self._nav_q.put({"type": "controller", **self.gamepad.battery})
         self.refresh_chiaki_async()
         self._report_last_update()
         from ..core import logupload
@@ -905,8 +937,13 @@ class Shell:
             # Only Options opens the Control Center (v1.43, the engine sees it
             # itself); the PS button belongs to the PS5.
             return
-        if not streaming:
+        if streaming:
+            return
+        ready = getattr(self, "_page_ready", None)
+        if ready is None:  # a Shell built without __init__ (tests)
             self._push(self.main, {"type": "nav", "action": action})
+        elif ready.is_set():
+            self._nav_q.put({"type": "nav", "action": action})
 
     def _push(self, window, payload: dict):
         try:
