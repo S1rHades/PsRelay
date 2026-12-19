@@ -167,7 +167,7 @@ def test_mouse_click_outside_closes_inside_acts(harness):
     assert click(harness, 1920, 1200, 960, 250)["what"] == "2"      # the dimmed game area
     assert click(harness, 1920, 1200, 960, 120)["what"] == "0"      # the header is part of the menu
     assert click(harness, 1920, 1200, 960, 500)["what"] == "0"      # v2.2: so are the live tiles
-    step = click(harness, 1920, 1200, 988 + 364 * 4.5 / 8, 780)     # Bitrate's 5th step: 35 Mbps
+    step = click(harness, 1920, 1200, 988 + 364 * 4.5 / 12, 780)    # Bitrate's 5th of 12 steps: 35 Mbps
     assert step["what"] == "5" and step["bitrate"] == "35"
     vol = click(harness, 1920, 1200, 148 + 344 * 0.8, 800)          # 80% along the volume bar
     assert vol["volume"] == "80"
@@ -215,3 +215,28 @@ def test_draw_list_leaves_headroom(harness):
     # keep the fullest layout (live tiles with a minute of history) well under it.
     items = [d for d in layout(harness, 1920, 1200, focus=4) if "kind" in d]
     assert len(items) <= 480, len(items)
+
+
+def test_bitrate_steps_match_settings():
+    """v2.24: the Control Center, Settings (both apps) and config.py offer the
+    same Bitrate steps, up to 100 Mbps."""
+    import re
+    from psrelay.core.config import BITRATE_STEPS
+
+    c = (ROOT / "engine" / "cc_layout.h").read_text(encoding="utf-8")
+    m = re.search(r"cc_bitrates\[\] = \{([^}]*)\}", c)
+    assert m and tuple(int(x) for x in m.group(1).split(",")) == BITRATE_STEPS
+    js = (ROOT / "psrelay" / "ui" / "web" / "app.js").read_text(encoding="utf-8")
+    m = re.search(r"const BITRATE_STEPS = \[([^\]]*)\]", js)
+    assert m and tuple(int(x) for x in m.group(1).split(",")) == BITRATE_STEPS
+    kt = (ROOT / "android" / "app" / "src" / "main" / "java" / "com" / "metallic" / "chiaki" / "home" / "PsrApi.kt").read_text(encoding="utf-8")
+    assert "coerceIn(15, 50)" not in kt and kt.count("coerceIn(15, 100)") == 3
+
+
+def test_bitrate_steps_up_to_100_and_back(harness):
+    """v2.24: right from 50 goes to 60, 70, 80 and 100, and stops there; left comes back down."""
+    s = keys(harness, "up right right cross" + " right" * 9 + " left")
+    assert [x["bitrate"] for x in s[4:13]] == ["35", "40", "45", "50", "60", "70", "80", "100", "100"]
+    assert s[13]["bitrate"] == "80"
+    t = texts(layout(harness, 1920, 1200, focus=2))
+    assert "15" in t and "50" in t and "100" in t

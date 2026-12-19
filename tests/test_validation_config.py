@@ -32,7 +32,18 @@ def test_mtu():
 
 def test_stream_settings_clamped():
     s = StreamSettings(bitrate_mbps=999, resolution=1600, fps=120, codec="av1", hw_decoder="x", mtu="abc").normalised()
-    assert (s.bitrate_mbps, s.resolution, s.fps, s.codec, s.hw_decoder, s.mtu) == (50, 1080, 60, "h265", "auto", None)
+    assert (s.bitrate_mbps, s.resolution, s.fps, s.codec, s.hw_decoder, s.mtu) == (100, 1080, 60, "h265", "auto", None)
+
+
+def test_bitrate_snaps_to_a_menu_step():
+    """v2.24: up to 100 Mbps, wider steps above 50; a rate between steps (a
+    hand-edited config, or the Control Center) lands on the nearest one."""
+    from psrelay.core.config import BITRATE_STEPS, snap_bitrate
+
+    assert BITRATE_STEPS[0] == 15 and BITRATE_STEPS[-1] == 100 and 50 in BITRATE_STEPS
+    assert [snap_bitrate(v) for v in (10, 15, 42, 55, 64, 66, 90, 95, 500, "x")] == [15, 15, 40, 50, 60, 70, 80, 100, 100, 40]
+    for v in BITRATE_STEPS:
+        assert StreamSettings(bitrate_mbps=v).normalised().bitrate_mbps == v
 
 
 def test_config_roundtrip_and_tolerant_load(tmp_path):

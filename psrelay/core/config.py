@@ -17,7 +17,19 @@ from pathlib import Path
 from .controls import ControlsSettings
 from .validation import clamp, parse_host, parse_mtu
 
-BITRATE_MIN, BITRATE_MAX = 15, 50
+# v2.24: the PS5 takes far more than 50 Mbps at 1080p. It reports a target of
+# about 97% of what it is asked for (asked 40: 38.8 in every stream log; other
+# people's tests saw 63.1 at 65 and 97.1 at 100, with a cleaner picture). Its
+# encoder spends up to that target in busy scenes, so the old 50 cap also
+# capped the picture. Above 50 the steps are wider: 60, 70, 80, 100.
+BITRATE_STEPS = (15, 20, 25, 30, 35, 40, 45, 50, 60, 70, 80, 100)
+BITRATE_MIN, BITRATE_MAX = BITRATE_STEPS[0], BITRATE_STEPS[-1]
+
+
+def snap_bitrate(value, default: int = 40) -> int:
+    """The nearest Bitrate step (the lower one on a tie), so the menus can show it."""
+    b = clamp(value, BITRATE_MIN, BITRATE_MAX, default)
+    return min(BITRATE_STEPS, key=lambda x: (abs(x - b), x))
 RESOLUTIONS = (720, 1080)  # what the PS5 is asked for: a PS5 streams at most 1080p (Sony's limit)
 # v1.91: a 1440p/4K request (older "Ask the PS5 for") becomes 1080p + Upscale to
 # 2K/4K, which is what any PS5 Remote Play 2K/4K is. The PS5 refuses more than 1080p at
@@ -107,7 +119,7 @@ class StreamSettings:
 
     def normalised(self) -> "StreamSettings":
         s = StreamSettings()
-        s.bitrate_mbps = clamp(self.bitrate_mbps, BITRATE_MIN, BITRATE_MAX, 40)
+        s.bitrate_mbps = snap_bitrate(self.bitrate_mbps)
         s.bitrate_auto = self.bitrate_auto is not False
         s.resolution = self.resolution if self.resolution in RESOLUTIONS else 1080
         s.fps = self.fps if self.fps in FPS_OPTIONS else 60

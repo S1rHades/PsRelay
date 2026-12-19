@@ -19,6 +19,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
 
@@ -69,7 +70,7 @@ typedef struct
 	int volume;     // 0..100
 	int fsr;        // index into cc_fsr_stops
 	bool fsr_on;    // Upscaling is FSR 1.0 (else the slider says it's off)
-	int bitrate;    // Mbps, 15..50, next reconnect
+	int bitrate;    // Mbps, one of cc_bitrates (15..100), next reconnect
 	int picture;    // index into cc_pictures (resolution x fps), next reconnect
 	int stats;      // performance overlay: 0 off, 1 top, 2 side
 	bool wifi;      // Wi-Fi performance mode
@@ -509,6 +510,21 @@ static void cc_live_tiles(CcList *l, const CcState *s)
 
 // A row of steps (Sharpness, Bitrate, Picture); `on` is how many are filled,
 // `cur` the one ringed. Gaps after `pair` steps group them (Picture).
+// v2.24: the Bitrate steps, as in Settings (psrelay/core/config.py BITRATE_STEPS;
+// a test keeps the two in step). The PS5 takes up to 100 Mbps at 1080p.
+static const int cc_bitrates[] = { 15, 20, 25, 30, 35, 40, 45, 50, 60, 70, 80, 100 };
+#define CC_BITRATES ((int)(sizeof(cc_bitrates) / sizeof(cc_bitrates[0])))
+
+// The step a bitrate is on: the nearest one (the lower on a tie).
+static int cc_bitrate_index(int mbps)
+{
+	int best = 0;
+	for(int i = 1; i < CC_BITRATES; i++)
+		if(abs(cc_bitrates[i] - mbps) < abs(cc_bitrates[best] - mbps))
+			best = i;
+	return best;
+}
+
 static void cc_steps(CcList *l, float x, float y, float w, int n, int on, int cur, int pair, uint32_t fill)
 {
 	float gap = 8, extra = pair ? 10 : 0, groups = pair ? (float)(n / pair - 1) : 0;
@@ -556,10 +572,13 @@ static void cc_adjust_tiles(CcList *l, const CcState *s)
 			case CC_BITRATE:
 				cap = L"Bitrate";
 				swprintf(b, 96, L"%d Mbps", s->bitrate);
-				cc_steps(l, mx, my, mw, 8, (s->bitrate - 15) / 5 + 1, (s->bitrate - 15) / 5, 0, CC_BLUE);
+			{
+				int bi = cc_bitrate_index(s->bitrate);
+				cc_steps(l, mx, my, mw, CC_BITRATES, bi + 1, bi, 0, CC_BLUE);
 				cc_text(l, mx, my + 34, 15, false, CC_LEFT, CC_TEXT2, L"15");
-				cc_text(l, mx + mw * 3.5f / 8, my + 34, 15, false, CC_CENTER, CC_TEXT2, L"30");
-				cc_text(l, mx + mw, my + 34, 15, false, CC_RIGHT, CC_TEXT2, L"50");
+				cc_text(l, mx + mw * 7.5f / CC_BITRATES, my + 34, 15, false, CC_CENTER, CC_TEXT2, L"50");
+				cc_text(l, mx + mw, my + 34, 15, false, CC_RIGHT, CC_TEXT2, L"100");
+			}
 				cc_hit(l, CC_BITRATE, 2, mx, my - 10, mw, 40);
 				pending = s->apply_pending & CC_PENDING_BITRATE;
 				break;
@@ -734,8 +753,10 @@ static CcAction cc_adjust(CcState *s, int item, int dir)
 			break;
 		case CC_BITRATE:
 			before = s->bitrate;
-			s->bitrate += dir * 5;
-			s->bitrate = s->bitrate < 15 ? 15 : s->bitrate > 50 ? 50 : s->bitrate;
+			{
+				int bi = cc_bitrate_index(s->bitrate) + dir;
+				s->bitrate = cc_bitrates[bi < 0 ? 0 : bi > CC_BITRATES - 1 ? CC_BITRATES - 1 : bi];
+			}
 			if(s->bitrate != before)
 				a.what = CC_DO_SET, s->apply_pending |= CC_PENDING_BITRATE;
 			break;
@@ -924,11 +945,11 @@ static CcAction cc_click(CcState *s, const CcList *l, float x, float y)
 		else if(t->item == CC_BITRATE || t->item == CC_PICTURE)
 		{
 			bool br = t->item == CC_BITRATE;
-			int n = br ? 8 : CC_PICTURES, i = (int)(f * n);
+			int n = br ? CC_BITRATES : CC_PICTURES, i = (int)(f * n);
 			i = i < 0 ? 0 : i > n - 1 ? n - 1 : i;
-			if(br && 15 + i * 5 != s->bitrate)
+			if(br && cc_bitrates[i] != s->bitrate)
 			{
-				s->bitrate = 15 + i * 5;
+				s->bitrate = cc_bitrates[i];
 				s->apply_pending |= CC_PENDING_BITRATE;
 				return (CcAction){CC_DO_SET, CC_BITRATE};
 			}

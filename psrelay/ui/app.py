@@ -30,7 +30,7 @@ except Exception as _e:  # pragma: no cover - surfaced to the user in run()
 
 from .. import __version__
 from ..core import chiaki
-from ..core.config import AppConfig, Console, StreamSettings, WatchdogSettings
+from ..core.config import BITRATE_MAX, BITRATE_MIN, BITRATE_STEPS, AppConfig, Console, StreamSettings, WatchdogSettings, snap_bitrate
 from ..core.network import LatencyMonitor, discover
 from ..core.runner import StreamSession
 from ..core.validation import parse_host, parse_mtu, parse_pin
@@ -701,7 +701,7 @@ for _name, _safe in UI_ACTIONS.items():
 
 def _config_for_ui(cfg: AppConfig) -> dict:
     d = asdict(cfg)
-    d["limits"] = {"bitrate": [15, 50], "resolutions": [720, 1080], "fps": [30, 60]}
+    d["limits"] = {"bitrate": [BITRATE_MIN, BITRATE_MAX], "bitrate_steps": list(BITRATE_STEPS), "resolutions": [720, 1080], "fps": [30, 60]}
     return d
 
 
@@ -1322,7 +1322,7 @@ class Shell:
             elif key == "fsr_sharpness":
                 st.fsr_sharpness = float(vals[0])
             elif key == "bitrate":
-                st.bitrate_mbps = int(vals[0])
+                st.bitrate_mbps = snap_bitrate(int(vals[0]))
                 if s:
                     s.bitrate_chosen()  # auto bitrate starts again from the rate picked here
             elif key == "picture" and len(vals) >= 2:
