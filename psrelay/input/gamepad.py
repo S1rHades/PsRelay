@@ -13,6 +13,7 @@ A = Cross (bottom), B = Circle (right), X = Square (left), Y = Triangle (top).
 
 from __future__ import annotations
 
+import logging
 import os
 import threading
 import time
@@ -45,13 +46,7 @@ def controller_family(name: str) -> str:
     return "generic"
 
 
-def _log(msg: str, *args):
-    try:
-        import logging
-
-        logging.getLogger("psrelay").info(msg, *args)
-    except Exception:
-        pass
+_log = logging.getLogger("psrelay").info
 
 
 POWER_TO_PCT = {"empty": 5, "low": 20, "medium": 55, "full": 100, "max": 100, "wired": None}
