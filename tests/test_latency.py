@@ -104,8 +104,9 @@ def test_engine_uses_the_header_and_reports_latency():
     src = (ROOT / "engine" / "psrelay_engine.c").read_text(encoding="utf-8")
     assert '#include "latency.h"' in src
     assert 'say("LATENCY %s"' in src and 'say("LATTEST ' in src
-    # The 5 s line comes with every STATS line, and at the end of a self-test.
-    assert src.count("lat_say(&latw);") == 2
+    # The 5 s line comes with every STATS line, and at the end of a self-test
+    # (the usual one and the frozen-picture Control Center one, v2.22).
+    assert src.count("lat_say(&latw);") == 3
     # The CSV is only written in latency test mode.
     assert "if(!cfg.latency_test || !cfg.latency_csv[0])" in src
 

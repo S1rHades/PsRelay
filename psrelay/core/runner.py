@@ -7,6 +7,7 @@ watchdog owns the process from then on (restarts, back-off, the report).
 
 from __future__ import annotations
 
+import queue
 import subprocess
 import sys
 import threading
@@ -171,6 +172,16 @@ class ChiakiProcess:
         self._markers = markers
         self.exact_video_signal = markers == ("FIRST_FRAME",)
         self.last_lines: list[str] = []
+        # v2.22: on_line runs on its own thread. It reaches the UI (the
+        # WebView's evaluate_js waits for the page), and while it waited here
+        # nothing read the pipe: once the pipe filled, every engine thread
+        # that logs (render, input, libchiaki's) stopped at its next line.
+        self._lines: queue.SimpleQueue = queue.SimpleQueue()
+        self._drained = threading.Event()
+        if on_line is None:
+            self._drained.set()
+        else:
+            threading.Thread(target=self._dispatch, name="chiaki-lines", daemon=True).start()
         threading.Thread(target=self._pump, name="chiaki-log", daemon=True).start()
 
     def send(self, command: str) -> None:
@@ -183,24 +194,46 @@ class ChiakiProcess:
             pass
 
     def _pump(self):
-        # Draining the pipe matters: a full pipe would block chiaki-ng's logger
-        # and freeze the stream. Lines go to a log file and a small ring buffer.
+        # Draining the pipe matters: a full pipe would block the engine's
+        # logging and freeze the stream. This thread only reads: lines go to
+        # the log file, a small ring buffer and the queue for on_line.
         assert self.proc.stdout is not None
-        for line in self.proc.stdout:
-            self._log.write(line if line.endswith("\n") else line + "\n")
-            self.saw_output = True
-            if not self.video_started and any(m in line for m in self._markers):
-                self.video_started = True
-            if self.on_line:
-                try:
-                    self.on_line(line)
-                except Exception:
-                    pass
-            self.last_lines.append(line.rstrip())
-            del self.last_lines[:-40]
+        try:
+            for line in self.proc.stdout:
+                self._log.write(line if line.endswith("\n") else line + "\n")
+                self.saw_output = True
+                if not self.video_started and any(m in line for m in self._markers):
+                    self.video_started = True
+                if self.on_line:
+                    self._lines.put(line)
+                self.last_lines.append(line.rstrip())
+                del self.last_lines[:-40]
+        finally:
+            self._lines.put(None)  # the engine has exited (its output closed)
+
+    def _dispatch(self):
+        # The engine's lines in order, as fast as on_line takes them.
+        while True:
+            line = self._lines.get()
+            if line is None:
+                break
+            try:
+                self.on_line(line)
+            except Exception:
+                pass
+        self._drained.set()
+
+    def wait_drained(self, timeout: float) -> bool:
+        """True once every line the engine wrote has been handed to on_line."""
+        return self._drained.wait(timeout)
 
     def poll(self):
-        return self.proc.poll()
+        code = self.proc.poll()
+        if code is not None:
+            # Its last lines (QUIT, END, the last STATS) reach on_line before
+            # anyone acts on the exit, as when on_line ran on the pump thread.
+            self._drained.wait(0.5)
+        return code
 
     def inbound_bytes(self):
         return self.traffic()
@@ -230,6 +263,8 @@ def kill_tree(handle) -> None:
         handle.send(f"QUIT {why}" if why else "QUIT")
         try:
             proc.wait(timeout=getattr(handle, "quit_wait_s", GRACEFUL_QUIT_S))
+            if hasattr(handle, "wait_drained"):
+                handle.wait_drained(1.0)  # its END line reaches the report first
             return
         except subprocess.TimeoutExpired:
             pass  # stuck: end it below

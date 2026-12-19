@@ -17,9 +17,41 @@ runs:
         update: true
         install: git unzip
         pacboy: >-
-          cc:p cmake:p ninja:p pkgconf:p python:p python-pip:p python-protobuf:p protobuf:p
+          cc:p cmake:p ninja:p pkgconf:p python:p python-pip:p
           openssl:p opus:p json-c:p miniupnpc:p libevent:p curl:p SDL2:p
-          libplacebo:p vulkan-headers:p vulkan-loader:p mesa:p
+          libplacebo:p vulkan-headers:p vulkan-loader:p
+
+    # 18 Dec 2026: MSYS2 stopped building protobuf, python-protobuf and mesa for
+    # MINGW64 (ucrt64/clang64 only now), and pacman refused the whole install.
+    # libchiaki only needs protoc and Python's protobuf at build time (nanopb
+    # generates its C code), as on the Android build: take them from upstream.
+    - name: protoc and Python protobuf (libchiaki's nanopb code generation)
+      if: steps.engine-cache.outputs.cache-hit != 'true'
+      shell: msys2 {0}
+      run: |
+        curl -fsSLO https://github.com/protocolbuffers/protobuf/releases/download/v29.3/protoc-29.3-win64.zip
+        unzip -q -o protoc-29.3-win64.zip -d protoc
+        cp protoc/bin/protoc.exe /mingw64/bin/ && cp -a protoc/include/. /mingw64/include/
+        python -m pip install -q --break-system-packages protobuf==5.29.3
+        protoc --version && python -c "import google.protobuf as p; print('python protobuf', p.__version__)"
+
+    # The self-tests' software Vulkan driver (lavapipe), test only: Mesa's
+    # MSVC build, self-contained like a real graphics driver, so nothing of it
+    # mixes with the engine's MINGW64 DLLs.
+    - name: lavapipe (software Vulkan for the self-tests)
+      if: steps.engine-cache.outputs.cache-hit != 'true'
+      shell: msys2 {0}
+      run: |
+        # Pinned: "latest" changes under us (the way MSYS2 just did).
+        url=https://github.com/pal1000/mesa-dist-win/releases/download/26.3.2/mesa3d-26.3.2-release-msvc.7z
+        echo "Mesa: $url"
+        curl -fsSL -o mesa.7z "$url"
+        "/c/Program Files/7-Zip/7z.exe" x -y -omesa mesa.7z > /dev/null
+        icd=$(find "$PWD/mesa" -iname 'lvp_icd*.json' -ipath '*x64*' | head -1)
+        [ -n "$icd" ] || icd=$(find "$PWD/mesa" -iname 'lvp_icd*.json' | head -1)
+        [ -n "$icd" ] || { echo "no lavapipe in $url"; find mesa -maxdepth 2; exit 1; }
+        echo "$icd" > lavapipe-icd.txt
+        cat "$icd"
 
     # The same FFmpeg build chiaki-ng ships (Vulkan Video decode included).
     - name: FFmpeg
@@ -61,7 +93,7 @@ runs:
       if: steps.engine-cache.outputs.cache-hit != 'true'
       shell: msys2 {0}
       run: |
-        icd=$(ls /mingw64/share/vulkan/icd.d/lvp_icd*.json | head -1)
+        icd=$(cat lavapipe-icd.txt)
         echo "lavapipe: $icd"
         # The runner is elevated, and the Vulkan loader ignores driver
         # environment variables there: register lavapipe like a real driver.
@@ -78,6 +110,10 @@ runs:
         python scripts/engine_selftest.py ./dist/engine/psrelay-engine.exe test.h265 h265 --test-window 960x600 --upscale fsr --fit stretch
         # The in-stream Control Center, drawn at the user's screen size (fonts, shapes, layout).
         python scripts/engine_selftest.py ./dist/engine/psrelay-engine.exe test.h265 h265 --test-window 1920x1200 --test-cc control-center.ppm
+        # v2.22: the stream freezes, then the Control Center opens: still drawn, over the last picture
+        # (plain, and with frame generation holding that picture).
+        python scripts/engine_selftest.py ./dist/engine/psrelay-engine.exe test.h265 h265 --test-window 1920x1200 --test-freeze-cc control-center-frozen.ppm
+        python scripts/engine_selftest.py ./dist/engine/psrelay-engine.exe test.h265 h265 --test-window 1920x1200 --frame-gen linear --fps 10 --test-display-hz 60 --test-freeze-cc control-center-frozen-fg.ppm
         # The frosted background behind the Control Center, on a detailed picture (shown in the log).
         python scripts/engine_blur_preview.py ./dist/engine/psrelay-engine.exe detail.h265
         # "Upscale to" 2K/4K: built at that size with FSR, then fitted to a smaller screen (zoomed crops in the log).
