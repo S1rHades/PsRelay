@@ -937,7 +937,7 @@
     if (focusedId) { const el = container.querySelector(`#${focusedId}`); if (el) NAV.setFocus(el, { instant: true, silent: true }); }
   }
   const CTRL_ROWS = [
-    { pc: true, group: "action", key: "mapping", label: "Button mapping", help: "Choose a button, then press the one you want for it. Saved per controller.", kind: "mapping" },
+    { group: "action", key: "mapping", label: "Button mapping", help: "Choose a button, then press the one you want for it. Saved per controller.", kind: "mapping" },
     { kind: "header", label: "Sound" },
     { pc: true, key: "volume", label: "Volume", help: "The stream's sound on this PC. Also in the Control Center, while you play.", kind: "range", min: 0, max: 100, step: 5, fmt: (v) => `${v}%` },
     { pc: true, key: "mic", label: "Microphone", help: "Talk in party and game chat. The stream starts with the mic muted: press the DualSense's mic button, or Mic in the Control Center, to talk. Uses a DualSense's own mic when one is plugged in by USB, else Windows' default microphone. A headset avoids the game's sound echoing back.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
@@ -1275,8 +1275,10 @@
   // Square finds another, Circle leaves. Menus always read the pad's own
   // layout, so a mapping can never lock the player out of PSRelay.
   const MAP = { info: null, listening: false, found: null, note: "", last: null };
+  // A key's glyph, plus its name unless the glyph already is the name (L1, Options...): never "[L1] L1".
+  const mapName = (k, label) => { const g = PADFIG.glyph(k, esc(label)); return g.includes("pf-key") ? g : `${g}<span>${esc(label)}</span>`; };
   const mapLabel = (k) => { const r = MAP.info && MAP.info.rows.find((x) => x.key === k); return r ? r.label : k; };
-  const mapDraws = () => !!(MAP.info && MAP.info.family === "ps5");  // DualShock 4 and others: list only until they have a drawing
+  const mapDraws = () => !!(MAP.info && PADFIG.has(MAP.info.family));  // DualSense, DualShock 4 and Xbox-style pads; others get the list
   async function openMapping() {
     const m = $("#modal-map");
     m.classList.add("page", "map");
@@ -1310,7 +1312,9 @@
     const by = Object.fromEntries(I.rows.map((r) => [r.key, r]));
     return PADFIG.GROUPS.map(([g, ks]) => {
       const rows = ks.filter((k) => by[k]).map((k) => { const r = by[k];
-        return `<div class="mp-row" data-focus data-key="${k}" id="mp-${k}" aria-label="${esc(r.label)} sends ${esc(r.sends_label)}${r.custom ? ", changed" : ""}"><div class="c">${PADFIG.glyph(k, esc(r.label))}<span>${esc(r.label)}</span></div>${ARROW_SVG}<div class="c ${r.custom ? "" : "dim"}">${r.sends ? PADFIG.glyph(r.sends, esc(r.sends_label)) : ""}<span>${esc(r.sends_label)}</span></div>${r.custom ? '<span class="mp-tag">Changed</span>' : "<span></span>"}</div>`; }).join("");
+        // v2.24: a button this device keeps for itself (PS and the touchpad on a TV) shows, but can't be picked.
+        if (r.locked) return `<div class="mp-row locked" data-key="${k}" id="mp-${k}" aria-label="${esc(r.label)}, ${esc(r.locked)}"><div class="c">${mapName(k, r.label)}</div><span></span><div class="c dim"><span>${esc(r.locked)}</span></div><span></span></div>`;
+        return `<div class="mp-row" data-focus data-key="${k}" id="mp-${k}" aria-label="${esc(r.label)} sends ${esc(r.sends_label)}${r.custom ? ", changed" : ""}"><div class="c">${mapName(k, r.label)}</div>${ARROW_SVG}<div class="c ${r.custom ? "" : "dim"}">${r.sends ? mapName(r.sends, r.sends_label) : `<span>${esc(r.sends_label)}</span>`}</div>${r.custom ? '<span class="mp-tag">Changed</span>' : "<span></span>"}</div>`; }).join("");
       return rows ? `<div class="mp-grp">${g}</div>${rows}` : "";
     }).join("");
   }
@@ -1319,11 +1323,12 @@
     const r = MAP.info.rows.find((x) => x.key === k);
     if (!r) return [];
     const send = r.custom ? ` ${ARROW_SVG} ${r.sends ? PADFIG.glyph(r.sends, esc(r.sends_label)) : esc(r.sends_label)}` : "";
-    return [[k, "", `${PADFIG.glyph(k, esc(r.label))}<span>${esc(r.label)}</span>${send}`]];
+    return [[k, "", `${mapName(k, r.label)}${send}`]];
   }
+  const mapOff = () => ["ps", ...MAP.info.rows.filter((r) => r.locked && r.key !== "ps").map((r) => r.key)];
   function mapDrawing(k) {
     const changed = MAP.info.rows.filter((r) => r.custom).map((r) => r.key);
-    return PADFIG.draw({ on: k, changed, off: ["ps"], calls: k ? mapCall(k) : [] });
+    return PADFIG.draw({ on: k, changed, off: mapOff(), calls: k ? mapCall(k) : [], family: MAP.info.family });
   }
   function renderMapping() {
     const m = $("#modal-map");
@@ -1337,7 +1342,7 @@
     const draws = mapDraws();
     m.classList.toggle("nodraw", !draws);
     const changedN = I.rows.filter((r) => r.custom).length;
-    const ask = MAP.listening ? `Press the button you want to change<small>${draws ? "Any button counts, the D-pad and shoulders too." : "No drawing for this controller yet, so the list does the pointing."}</small>`
+    const ask = MAP.listening ? `Press the button you want to change<small>${draws ? "Any button counts, the D-pad and shoulders too." : "No drawing for this controller yet, so the list does the pointing."}${document.body.classList.contains("androidtv") ? " The remote's Back button leaves." : ""}</small>`
       : MAP.found ? `${esc(mapLabel(MAP.found))}<small>Cross chooses what it sends. Square finds another button.</small>`
       : `Pick a button<small>Square, then press the button you want to change.</small>`;
     const note = MAP.note ? `<div class="mp-note">${MAP.note}</div>` : "";
@@ -1346,7 +1351,7 @@
       <div class="mp-side">${draws ? "" : `<div class="mp-ask" style="margin-top:0">${ask}${note}</div>`}<div class="mp-listhead"><span>Button</span><span></span><span>Sends</span><span></span></div>
       <div class="mp-rows" data-scroll-col>${mapRows()}</div>
       ${I.customised ? `<span class="btn" data-focus id="mp-reset">Restore default layout</span>` : ""}</div>`;
-    I.rows.forEach((r) => { const el = $(`#mp-${r.key}`, m); if (el) el.addEventListener("confirm", () => mapPick(r.key)); });
+    I.rows.forEach((r) => { const el = $(`#mp-${r.key}`, m); if (el && !r.locked) el.addEventListener("confirm", () => mapPick(r.key)); });
     const reset = $("#mp-reset", m);
     if (reset) reset.addEventListener("confirm", async () => {
       if (!(await askConfirm({ title: "Restore the default layout?", body: "Every button on this controller goes back to its own job.", yes: "Restore" }))) return;
@@ -1364,17 +1369,23 @@
   // Focus on a row lights that button on the drawing (the list and the pad agree).
   function mapFocus(el) {
     const k = el && el.dataset && el.dataset.key;
+    // The last button you can pick: show the rows after it too (PS and the touchpad on a TV can't take focus).
+    const list = el && el.closest && el.closest(".mp-rows");
+    if (list && el === [...list.querySelectorAll(".mp-row[data-focus]")].pop()) list.scrollTop = list.scrollHeight;
     if (!k || MAP.listening || k === MAP.found || !mapDraws()) return;
     MAP.found = k;
     const stage = $("#modal-map .mp-stage");
     if (stage) { stage.querySelector(".pf").outerHTML = mapDrawing(k); const a = stage.querySelector(".mp-ask"); if (a && !MAP.listening) a.innerHTML = `${esc(mapLabel(k))}<small>Cross chooses what it sends. Square finds another button.</small>`; }
   }
-  function mapFound(e) {
+  async function mapFound(e) {
     MAP.listening = false;
     if (!$("#modal-map").classList.contains("show")) return;
+    // The press may come from another controller than the one shown: show the one pressed.
+    const info = await api.controller_info(); if (info && info.connected) MAP.info = info;
+    if (!$("#modal-map").classList.contains("show")) return;  // left the page during that wait: don't listen again
     if (!e.button) {
       // PS (or an input this pad's layout doesn't name) can't be changed: say so and keep listening.
-      MAP.note = e.reason === "ps" ? `${PADFIG.glyph("ps", "PS")} PS stays as it is, so it always reaches the console. Press another button.` : "PSRelay can't change that input. Press another button.";
+      MAP.note = e.reason === "ps" ? (S.platform === "androidtv" ? `${PADFIG.glyph("ps", "PS")} PS belongs to the TV, so it can't change here. Press another button.` : `${PADFIG.glyph("ps", "PS")} PS stays as it is, so it always reaches the console. Press another button.`) : "PSRelay can't change that input. Press another button.";
       MAP.listening = true;  // still listening: the note stays and no row takes focus
       renderMapping();
       api.find_button().then((r) => { if (!r.ok) { MAP.listening = false; toast(r.error, "warn"); renderMapping(); } });
@@ -1391,15 +1402,16 @@
     const m = $("#modal-map"), side = $(".mp-side", m);
     const row = MAP.info.rows.find((r) => r.key === key);
     const owner = (t) => MAP.info.rows.find((r) => r.sends === t);
-    const choices = PADFIG.GROUPS.map(([g, ks]) => { const c = ks.filter((k) => k !== "ps" && MAP.info.rows.some((r) => r.key === k));
-      return c.length ? `<div class="mp-grp">${g}</div><div class="mp-grid">${c.map((k) => `<div class="mp-chip" data-focus data-send="${k}" id="mpc-${k}" aria-label="${esc(mapLabel(k))}${row.sends === k ? ", now" : ""}">${PADFIG.glyph(k, esc(mapLabel(k)))}${/^(cross|circle|square|triangle|up|down|left|right)$/.test(k) ? `<span>${esc(mapLabel(k))}</span>` : ""}${row.sends === k ? '<span class="now">now</span>' : ""}</div>`).join("")}</div>` : ""; }).join("");
-    side.innerHTML = `<div class="mp-pick"><div class="mp-pick-title">What should ${esc(row.label)} send?</div><p style="margin:0 0 12px;font-size:var(--fs-2)" id="mp-swapnote"></p>${choices}</div>`;
+    const choices = PADFIG.GROUPS.map(([g, ks]) => { const c = ks.filter((k) => (MAP.info.targets ? MAP.info.targets.includes(k) : k !== "ps" && MAP.info.rows.some((r) => r.key === k)));
+      return c.length ? `<div class="mp-grp">${g}</div><div class="mp-grid">${c.map((k) => `<div class="mp-chip" data-focus data-send="${k}" id="mpc-${k}" aria-label="${esc(mapLabel(k))}${row.sends === k ? ", now" : ""}">${mapName(k, mapLabel(k))}${row.sends === k ? '<span class="now">now</span>' : ""}</div>`).join("")}</div>` : ""; }).join("");
+    side.innerHTML = `<div class="mp-pick-title">What should ${esc(row.label)} send?</div><p style="margin:0 0 12px;font-size:var(--fs-2)" id="mp-swapnote"></p><div class="mp-pick" data-scroll-col>${choices}</div>`;
     const pick = $(".mp-pick", side);
     const preview = (t) => {
       const o = owner(t); const mate = o && o.key !== key ? o.key : null;
-      $("#mp-swapnote").textContent = mate ? `${o.label} takes ${row.label}'s old job, so nothing is lost.` : t === row.sends ? `${row.label} sends this now.` : "";
+      // No owner: a job no key here can press (PS or the touchpad on a TV), so the old one goes to no button.
+      $("#mp-swapnote").textContent = mate ? `${o.label} takes ${row.label}'s old job, so nothing is lost.` : t === row.sends ? `${row.label} sends this now.` : !o ? `No button sends ${mapLabel(row.sends)} then.` : "";
       const stage = $(".mp-stage", m);
-      if (stage) stage.querySelector(".pf").outerHTML = PADFIG.draw({ on: key, mate, off: ["ps"], calls: [[key, "", `${PADFIG.glyph(key, esc(row.label))}<span>${esc(row.label)}</span>`], ...(mate ? [[mate, "mate", `${PADFIG.glyph(mate, esc(o.label))} <small>gets ${esc(row.label)}'s job</small>`]] : [])] });
+      if (stage) stage.querySelector(".pf").outerHTML = PADFIG.draw({ on: key, mate, off: mapOff(), family: MAP.info.family, calls: [[key, "", mapName(key, row.label)], ...(mate ? [[mate, "mate", `${PADFIG.glyph(mate, esc(o.label))} <small>gets ${esc(row.label)}'s job</small>`]] : [])] });
     };
     pick.querySelectorAll(".mp-chip").forEach((c) => c.addEventListener("confirm", async () => {
       const r = await api.assign_button(key, c.dataset.send);
@@ -2273,10 +2285,10 @@
     // v1.88: the TV's only network row (looking for consoles) is under Consoles & Pairing now,
     // so the Network category would be empty; and there's no sound row on the TV.
     $('[data-cat="network"]').remove(); $('[data-panel="network"]').remove();
-    // Every Controller & Sound row is a PC one, so on the TV that category
-    // was a page with nothing to select (a dead end). The stream menu hint
-    // it held is on the home screen, under Connect.
-    $('[data-cat="controls"]').remove(); $('[data-panel="controls"]').remove();
+    // v2.24: the TV's only Controller and sound row is Button mapping (there's no sound row), so the category is just "Controller".
+    const ctl = $('[data-cat="controls"]'); if (ctl) ctl.lastChild.textContent = "Controller";
+    const ctp = $('[data-panel="controls"] h2'); if (ctp) ctp.textContent = "Controller";
+    lead("controls", "Change what each button sends, for the controller in your hand. During a stream, hold <b>Options</b> or press <b>Back</b> for the stream menu.");
     lead("consoles", "Your consoles and pairing a new one. Pairing is built into PSRelay.");
     const help = (key, text) => { const r = STREAM_ROWS.find((x) => x.key === key && !x.pc); if (r) r.help = text; };
     help("resolution", "What the PS5 sends. 1080p is the most this TV app asks for.");

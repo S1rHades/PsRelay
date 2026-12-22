@@ -61,8 +61,13 @@
     const MAP_LABEL = { share: "Create", touchpad: "Touchpad", options: "Options", up: "Up", down: "Down", left: "Left", right: "Right" };
     const mapSends = Object.fromEntries(MAP_KEYS.map((k) => [k, k]));
     const lab = (k) => MAP_LABEL[k] || (k.length === 2 ? k.toUpperCase() : k[0].toUpperCase() + k.slice(1));
-    const mapInfoNow = () => ({ connected: true, name: "DualSense Wireless Controller", vidpid: "0x054c:0x0ce6", family: /mappad=xbox/.test(location.search) ? "xbox" : "ps5",
-      customised: MAP_KEYS.some((k) => mapSends[k] !== k), rows: MAP_KEYS.map((k) => ({ key: k, label: lab(k), sends: mapSends[k], sends_label: lab(mapSends[k]), custom: mapSends[k] !== k })) });
+    // ?mappad=ps4|xbox picks the pad; with ?tv the rows are the TV's (v2.24): PS and the touchpad are kept by the TV.
+    const mapTv = /[?&]tv\b/.test(location.search);
+    const mapInfoNow = () => ({ connected: true, name: "DualSense Wireless Controller", vidpid: "0x054c:0x0ce6", family: (location.search.match(/mappad=(\w+)/) || [])[1] || "ps5",
+      customised: MAP_KEYS.some((k) => mapSends[k] !== k),
+      rows: [...MAP_KEYS.filter((k) => !(mapTv && k === "touchpad")).map((k) => ({ key: k, label: lab(k), sends: mapSends[k], sends_label: lab(mapSends[k]), custom: mapSends[k] !== k })),
+        ...(mapTv ? [{ key: "touchpad", label: "Touchpad", locked: "Not a button on TV" }, { key: "ps", label: "PS", locked: "Kept by the TV" }] : [])],
+      ...(mapTv ? { targets: [...MAP_KEYS, "ps"] } : {}) });
     let mapFinds = 0;
     let upd = { current: "1.0", from_source: false, has_token: false, status: "idle", release: null, error: "" };
     return {
@@ -92,7 +97,7 @@
       game_pin: async () => true, game_hide: async () => true, games_unhide: async () => true,
       controller_info: async () => mapInfoNow(),
       find_button: async () => { const first = mapFinds++ === 0; setTimeout(() => emit(first && /mapfind=ps/.test(location.search) ? { type: "remap_found", button: null, reason: "ps" } : { type: "remap_found", button: "circle", reason: null }), 1200); return { ok: true }; },
-      assign_button: async (button, sends) => { const owner = MAP_KEYS.find((k) => mapSends[k] === sends); if (owner && owner !== button) mapSends[owner] = mapSends[button]; mapSends[button] = sends; return { ok: true, info: mapInfoNow() }; },
+      assign_button: async (button, sends) => { const owner = MAP_KEYS.find((k) => mapSends[k] === sends && !(mapTv && k === "touchpad")); if (owner && owner !== button) mapSends[owner] = mapSends[button]; mapSends[button] = sends; return { ok: true, info: mapInfoNow() }; },
       cancel_remap: async () => true,
       restore_defaults: async () => ({ ok: true, config: cfg }),
       reset_mapping: async () => { MAP_KEYS.forEach((k) => { mapSends[k] = k; }); return { ok: true, info: mapInfoNow() }; },

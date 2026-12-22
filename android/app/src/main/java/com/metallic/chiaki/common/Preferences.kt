@@ -2,6 +2,7 @@
 
 package com.metallic.chiaki.common
 
+import com.metallic.chiaki.session.ButtonMap
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.annotation.StringRes
@@ -100,6 +101,16 @@ class Preferences(context: Context)
 	var swapCrossMoon
 		get() = sharedPreferences.getBoolean(swapCrossMoonKey, false)
 		set(value) { sharedPreferences.edit().putBoolean(swapCrossMoonKey, value).apply() }
+
+	// PSRelay v2.24: button mapping, per controller (session/ButtonMap.kt).
+	fun buttonMap(device: String): Map<String, String> =
+		ButtonMap.parse(runCatching { org.json.JSONObject(sharedPreferences.getString("psr_button_maps", "{}") ?: "{}") }.getOrNull()?.optJSONObject(device))
+	fun setButtonMap(device: String, map: Map<String, String>)
+	{
+		val all = runCatching { org.json.JSONObject(sharedPreferences.getString("psr_button_maps", "{}") ?: "{}") }.getOrElse { org.json.JSONObject() }
+		if(map.isEmpty()) all.remove(device) else all.put(device, ButtonMap.toJson(map))
+		sharedPreferences.edit().putString("psr_button_maps", all.toString()).apply()
+	}
 
 	val resolutionKey get() = resources.getString(R.string.preferences_resolution_key)
 	var resolution

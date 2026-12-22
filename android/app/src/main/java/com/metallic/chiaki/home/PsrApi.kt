@@ -309,7 +309,11 @@ class PsrApi(private val home: HomeActivity)
 		"games_unhide" -> { library.unhideAll(); true }
 		"disconnect" -> { cancelled = true; true }
 		"retry_now" -> { retryNow = true; true }
-		"reconnect", "cancel_remap" -> true
+		"reconnect" -> true
+		"cancel_remap" -> { home.cancelCapture(); true }
+		"find_button" -> home.findButton()
+		"assign_button" -> home.assignButton(args.optString(0), args.optString(1))
+		"reset_mapping" -> home.resetMapping()
 		"psn_state" -> psnState()
 		"psn_sign_in" -> psnSignIn()
 		"psn_phone_start" -> phoneStart()
@@ -317,7 +321,7 @@ class PsrApi(private val home: HomeActivity)
 		"psn_phone_stop" -> { synchronized(lock) { phone?.stop(); phone = null }; true }
 		"psn_sign_out" -> { PsnStore.clear(ctx); psnState() }
 		"psn_consoles" -> psnConsoles()
-		"controller_info" -> JSONObject().put("connected", false)
+		"controller_info" -> home.mappingInfo()
 		// The rest belongs to the Windows app (its engine window, Windows'
 		// controller mapping, the GitHub token, the diagnostics file).
 		else -> err("That isn't available on Android TV yet.")
