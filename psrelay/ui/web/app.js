@@ -1382,6 +1382,7 @@
     if (!$("#modal-map").classList.contains("show")) return;
     // The press may come from another controller than the one shown: show the one pressed.
     const info = await api.controller_info(); if (info && info.connected) MAP.info = info;
+    if (!$("#modal-map").classList.contains("show")) return;  // left the page during that wait: don't listen again
     if (!e.button) {
       // PS (or an input this pad's layout doesn't name) can't be changed: say so and keep listening.
       MAP.note = e.reason === "ps" ? (S.platform === "androidtv" ? `${PADFIG.glyph("ps", "PS")} PS belongs to the TV, so it can't change here. Press another button.` : `${PADFIG.glyph("ps", "PS")} PS stays as it is, so it always reaches the console. Press another button.`) : "PSRelay can't change that input. Press another button.";
