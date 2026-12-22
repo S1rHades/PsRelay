@@ -385,3 +385,5 @@ def test_suggested_bitrate_is_a_menu_choice():
     s = {"played": True, "mbps_p90": 54.0, "loss_avg_pct": 1.2, "settings": {"bitrate_mbps": 100, "codec": "h265"}}
     assert suggested_fix(s) == {"label": "Set bitrate to 50 Mbps", "stream": {"bitrate_mbps": 50}}
     assert any("about 50 Mbps" in tip for tip in grade(s)[1])
+    s["mbps_p90"] = 47.9  # nearest choice 50, not 45 (second review)
+    assert suggested_fix(s)["stream"] == {"bitrate_mbps": 50}

@@ -41,7 +41,7 @@ def test_bitrate_snaps_to_a_menu_step():
     from psrelay.core.config import BITRATE_STEPS, snap_bitrate
 
     assert BITRATE_STEPS[0] == 15 and BITRATE_STEPS[-1] == 100 and 50 in BITRATE_STEPS
-    assert [snap_bitrate(v) for v in (10, 15, 42, 55, 64, 66, 90, 95, 500, "x")] == [15, 15, 40, 50, 60, 70, 80, 100, 100, 40]
+    assert [snap_bitrate(v) for v in (10, 15, 42, 47.9, 55, 64, 66, 90, 95, 500, "x")] == [15, 15, 40, 50, 50, 60, 70, 80, 100, 100, 40]
     for v in BITRATE_STEPS:
         assert StreamSettings(bitrate_mbps=v).normalised().bitrate_mbps == v
 

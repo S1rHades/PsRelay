@@ -700,8 +700,7 @@ for _name, _safe in UI_ACTIONS.items():
 
 
 def _config_for_ui(cfg: AppConfig) -> dict:
-    d = asdict(cfg)
-    return d
+    return asdict(cfg)
 
 
 class Shell:

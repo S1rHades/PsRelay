@@ -28,7 +28,11 @@ BITRATE_MIN, BITRATE_MAX = BITRATE_STEPS[0], BITRATE_STEPS[-1]
 
 def snap_bitrate(value, default: int = 40) -> int:
     """The nearest Bitrate step (the lower one on a tie), so the menus can show it."""
-    b = clamp(value, BITRATE_MIN, BITRATE_MAX, default)
+    try:
+        b = float(value)  # 47.9 is nearest 50: rounding to whole Mbps first would make it 45
+    except (TypeError, ValueError):
+        b = default
+    b = max(BITRATE_MIN, min(BITRATE_MAX, b))
     return min(BITRATE_STEPS, key=lambda x: (abs(x - b), x))
 RESOLUTIONS = (720, 1080)  # what the PS5 is asked for: a PS5 streams at most 1080p (Sony's limit)
 # v1.91: a 1440p/4K request (older "Ask the PS5 for") becomes 1080p + Upscale to
