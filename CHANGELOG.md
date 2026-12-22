@@ -1,6 +1,6 @@
 # Changelog
 
-## v2.24
+## v2.25
 
 **Bitrate up to 100 Mbps**
 
@@ -9,6 +9,16 @@
 - **The Best preset asks for up to 80 Mbps** (was 50). With Auto bitrate on, a connection that can't carry it steps down after a drop, to near what it really carried. High (40) is still the default, and nothing changes for anyone who doesn't pick a higher rate.
 - **Android TV** takes the same steps.
 - Untested on hardware: needs a PS5 stream at 60 to 100 Mbps, at home and through PSN, checking the PS5 target in the log and that the line carries it.
+## v2.24
+
+**Button mapping on Android TV, and drawings for DualShock 4 and Xbox pads**
+
+- **Android TV has Button mapping.** Settings now has a Controller category on the TV with the same page as Windows: press the button you want to change and it lights up on the drawing, then pick what it sends. Whatever sent that job takes the old one, so nothing is lost. Saved per controller, and applied in the stream after the key table, so the Cross and Circle swap setting still works first. The page only listens on the home screen, never during a stream, and the remote's Back button still leaves it.
+- **PS and the touchpad stay with the TV.** The TV keeps PS for its own Home screen and sees the touchpad as a pointer, so those two rows say so and can't be picked. You can still have another button send PS or the touchpad (the page says first that the button's own job then goes to no button), for example Create sending the touchpad click.
+- **DualShock 4 and Xbox-style pads get their own drawing** (our own line drawings, no maker's art or logo), on Windows and the TV. Other pads keep the full-width list.
+- The list no longer repeats a key's name next to its key (it was "L1 L1"), and the choices scroll on the TV so the last row never runs off the page.
+- The stream log's button lines now say what a mapped button sends.
+- Untested on hardware.
 
 ## v2.23
 

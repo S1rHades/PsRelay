@@ -562,8 +562,8 @@ class StreamActivity : AppCompatActivity()
 		val does = when(event.keyCode)
 		{
 			KeyEvent.KEYCODE_BACK -> "opens the stream menu"
-			KeyEvent.KEYCODE_BUTTON_START -> "Options (hold opens the stream menu)"
-			else -> viewModel.input.sendsFor(event.keyCode)
+			KeyEvent.KEYCODE_BUTTON_START -> viewModel.input.sendsFor(event.keyCode, event.device) + " (hold opens the stream menu)"
+			else -> viewModel.input.sendsFor(event.keyCode, event.device)
 		}
 		val d = event.device
 		android.util.Log.i("PSRelay", KeyLog.line(KeyEvent.keyCodeToString(event.keyCode), event.keyCode, event.scanCode,

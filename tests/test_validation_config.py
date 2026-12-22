@@ -36,7 +36,7 @@ def test_stream_settings_clamped():
 
 
 def test_bitrate_snaps_to_a_menu_step():
-    """v2.24: up to 100 Mbps, wider steps above 50; a rate between steps (a
+    """v2.25: up to 100 Mbps, wider steps above 50; a rate between steps (a
     hand-edited config, or the Control Center) lands on the nearest one."""
     from psrelay.core.config import BITRATE_STEPS, snap_bitrate
 

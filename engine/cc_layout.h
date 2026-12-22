@@ -510,7 +510,7 @@ static void cc_live_tiles(CcList *l, const CcState *s)
 
 // A row of steps (Sharpness, Bitrate, Picture); `on` is how many are filled,
 // `cur` the one ringed. Gaps after `pair` steps group them (Picture).
-// v2.24: the Bitrate steps, as in Settings (psrelay/core/config.py BITRATE_STEPS;
+// v2.25: the Bitrate steps, as in Settings (psrelay/core/config.py BITRATE_STEPS;
 // a test keeps the two in step). The PS5 takes up to 100 Mbps at 1080p.
 static const int cc_bitrates[] = { 15, 20, 25, 30, 35, 40, 45, 50, 60, 70, 80, 100 };
 #define CC_BITRATES ((int)(sizeof(cc_bitrates) / sizeof(cc_bitrates[0])))

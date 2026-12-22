@@ -17,7 +17,7 @@ from pathlib import Path
 from .controls import ControlsSettings
 from .validation import clamp, parse_host, parse_mtu
 
-# v2.24: the PS5 takes far more than 50 Mbps at 1080p. It reports a target of
+# v2.25: the PS5 takes far more than 50 Mbps at 1080p. It reports a target of
 # about 97% of what it is asked for (asked 40: 38.8 in every stream log; other
 # people's tests saw 63.1 at 65 and 97.1 at 100, with a cleaner picture). Its
 # encoder spends up to that target in busy scenes, so the old 50 cap also

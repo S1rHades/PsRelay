@@ -218,7 +218,7 @@ def test_draw_list_leaves_headroom(harness):
 
 
 def test_bitrate_steps_match_settings():
-    """v2.24: the Control Center, Settings (both apps) and config.py offer the
+    """v2.25: the Control Center, Settings (both apps) and config.py offer the
     same Bitrate steps, up to 100 Mbps."""
     import re
     from psrelay.core.config import BITRATE_STEPS
@@ -234,7 +234,7 @@ def test_bitrate_steps_match_settings():
 
 
 def test_bitrate_steps_up_to_100_and_back(harness):
-    """v2.24: right from 50 goes to 60, 70, 80 and 100, and stops there; left comes back down."""
+    """v2.25: right from 50 goes to 60, 70, 80 and 100, and stops there; left comes back down."""
     s = keys(harness, "up right right cross" + " right" * 9 + " left")
     assert [x["bitrate"] for x in s[4:13]] == ["35", "40", "45", "50", "60", "70", "80", "100", "100"]
     assert s[13]["bitrate"] == "80"

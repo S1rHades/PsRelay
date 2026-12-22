@@ -1013,6 +1013,8 @@ body.androidtv #game-bg { right: calc(var(--safe-x) + 64px); }
 .mp-row .dim .pf-key { color: var(--text-3); border-color: var(--w5); }
 .mp-tag { justify-self: end; white-space: nowrap; font-size: var(--fs-1); color: var(--accent-2); border: 1px solid var(--accent-2); padding: 0 8px; border-radius: 999px; }
 .mp-side .btn { margin-top: 12px; flex: none; }
+.mp-pick { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; padding: 4px; }  /* v2.24: the TV's taller chips scroll */
+.mp-row.locked { color: var(--text-3); }
 .mp-pick-title { font-size: var(--fs-4); font-weight: 500; margin: 0 0 4px; }
 .mp-pick .mp-grp { margin-left: 0; }
 .mp-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
