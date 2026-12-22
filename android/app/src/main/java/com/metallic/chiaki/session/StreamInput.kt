@@ -41,7 +41,8 @@ class StreamInput(val context: Context, val preferences: Preferences)
 		if(motionControllerState.r2State > 0U)
 			controllerState.r2State = motionControllerState.r2State
 
-		return controllerState or touchControllerState or assistControllerState
+		// v2.24: the controller's button mapping, after the key table (ButtonMap).
+		return ButtonMap.apply(buttonMap, controllerState) or touchControllerState or assistControllerState
 	}
 
 	// PSRelay v2.3: buttons PSRelay presses to open a game (stream/LaunchAssist.kt),
@@ -139,6 +140,10 @@ class StreamInput(val context: Context, val preferences: Preferences)
 	var lastControllerName: String? = null
 		private set
 
+	// v2.24: the mapping of the controller in use (the last one that sent anything).
+	private var buttonMapDevice: String? = null
+	private var buttonMap: Map<String, String> = emptyMap()
+
 	private fun describe(device: InputDevice?)
 	{
 		if(device == null || device.isVirtual)
@@ -146,6 +151,12 @@ class StreamInput(val context: Context, val preferences: Preferences)
 		if(device.sources and (InputDevice.SOURCE_GAMEPAD or InputDevice.SOURCE_JOYSTICK) == 0)
 			return
 		lastControllerName = device.name
+		val key = ButtonMap.deviceKey(device.vendorId, device.productId)
+		if(key != buttonMapDevice)
+		{
+			buttonMapDevice = key
+			buttonMap = preferences.buttonMap(key)
+		}
 		if(!describedDevices.add(device.id))
 			return
 		val axes = device.motionRanges.joinToString(" ") {
@@ -218,50 +229,16 @@ class StreamInput(val context: Context, val preferences: Preferences)
 		return true
 	}
 
-	private fun buttonMaskFor(keyCode: Int): UInt? = when(keyCode)
-	{
-		// dpad handled by MotionEvents
-		//KeyEvent.KEYCODE_DPAD_LEFT -> ControllerState.BUTTON_DPAD_LEFT
-		//KeyEvent.KEYCODE_DPAD_RIGHT -> ControllerState.BUTTON_DPAD_RIGHT
-		//KeyEvent.KEYCODE_DPAD_UP -> ControllerState.BUTTON_DPAD_UP
-		//KeyEvent.KEYCODE_DPAD_DOWN -> ControllerState.BUTTON_DPAD_DOWN
-		KeyEvent.KEYCODE_BUTTON_A -> if(swapCrossMoon) ControllerState.BUTTON_MOON else ControllerState.BUTTON_CROSS
-		KeyEvent.KEYCODE_BUTTON_B -> if(swapCrossMoon) ControllerState.BUTTON_CROSS else ControllerState.BUTTON_MOON
-		KeyEvent.KEYCODE_BUTTON_X -> if(swapCrossMoon) ControllerState.BUTTON_PYRAMID else ControllerState.BUTTON_BOX
-		KeyEvent.KEYCODE_BUTTON_Y -> if(swapCrossMoon) ControllerState.BUTTON_BOX else ControllerState.BUTTON_PYRAMID
-		KeyEvent.KEYCODE_BUTTON_L1 -> ControllerState.BUTTON_L1
-		KeyEvent.KEYCODE_BUTTON_R1 -> ControllerState.BUTTON_R1
-		KeyEvent.KEYCODE_BUTTON_THUMBL -> ControllerState.BUTTON_L3
-		KeyEvent.KEYCODE_BUTTON_THUMBR -> ControllerState.BUTTON_R3
-		KeyEvent.KEYCODE_BUTTON_SELECT -> ControllerState.BUTTON_SHARE
-		KeyEvent.KEYCODE_BUTTON_START -> ControllerState.BUTTON_OPTIONS
-		KeyEvent.KEYCODE_BUTTON_C -> ControllerState.BUTTON_PS
-		KeyEvent.KEYCODE_BUTTON_MODE -> ControllerState.BUTTON_PS
-		else -> null
-	}
+	// The key table (dpad handled above and by MotionEvents), shared with the mapping page.
+	private fun buttonMaskFor(keyCode: Int): UInt? = ButtonMap.buttonFor(keyCode, swapCrossMoon)?.let { ButtonMap.BIT[it] }
 
 	// PSRelay v2.19: what a key does on the PS5, for the button log (KeyLog).
-	fun sendsFor(keyCode: Int): String = when(keyCode)
+	fun sendsFor(keyCode: Int): String
 	{
-		KeyEvent.KEYCODE_BUTTON_L2 -> "L2"
-		KeyEvent.KEYCODE_BUTTON_R2 -> "R2"
-		KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> "D-pad (controller only)"
-		else -> when(buttonMaskFor(keyCode))
-		{
-			null -> "nothing"
-			ControllerState.BUTTON_CROSS -> "Cross"
-			ControllerState.BUTTON_MOON -> "Circle"
-			ControllerState.BUTTON_BOX -> "Square"
-			ControllerState.BUTTON_PYRAMID -> "Triangle"
-			ControllerState.BUTTON_L1 -> "L1"
-			ControllerState.BUTTON_R1 -> "R1"
-			ControllerState.BUTTON_L3 -> "L3"
-			ControllerState.BUTTON_R3 -> "R3"
-			ControllerState.BUTTON_SHARE -> "Create (Share)"
-			ControllerState.BUTTON_OPTIONS -> "Options"
-			ControllerState.BUTTON_PS -> "PS"
-			else -> "a PS5 button" // unreachable; Kotlin needs an else here
-		}
+		val dpad = keyCode in setOf(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN)
+		val button = (if(dpad) null else ButtonMap.physicalFor(keyCode, swapCrossMoon)) ?: return if(dpad) "D-pad (controller only)" else "nothing"
+		val job = ButtonMap.sends(buttonMap, button)
+		return ButtonMap.LABEL.getValue(job) + if(job != button) " (mapped from ${ButtonMap.LABEL.getValue(button)})" else ""
 	}
 
 	fun onGenericMotionEvent(event: MotionEvent): Boolean

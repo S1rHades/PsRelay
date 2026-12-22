@@ -27,6 +27,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.metallic.chiaki.lib.ConnectInfo
 import com.metallic.chiaki.psn.PsnSignInActivity
+import com.metallic.chiaki.session.ButtonMap
 import com.metallic.chiaki.stream.StreamActivity
 import org.json.JSONArray
 import org.json.JSONObject
@@ -230,6 +231,8 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 	override fun dispatchKeyEvent(event: KeyEvent): Boolean
 	{
 		noteDevice(event.device)
+		if(captureKey(event))
+			return true
 		val action = actionFor(event.keyCode) ?: return super.dispatchKeyEvent(event)
 		if(event.action == KeyEvent.ACTION_DOWN && pageReady)
 		{
@@ -251,6 +254,8 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 		if(event.source and InputDevice.SOURCE_JOYSTICK != InputDevice.SOURCE_JOYSTICK || event.action != MotionEvent.ACTION_MOVE)
 			return super.dispatchGenericMotionEvent(event)
 		noteDevice(event.device)
+		if(captureMotion(event))
+			return true
 		val x = event.getAxisValue(MotionEvent.AXIS_HAT_X).let { if(it != 0f) it else event.getAxisValue(MotionEvent.AXIS_X) }
 		val y = event.getAxisValue(MotionEvent.AXIS_HAT_Y).let { if(it != 0f) it else event.getAxisValue(MotionEvent.AXIS_Y) }
 		val dir = when
@@ -274,19 +279,18 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 		return true
 	}
 
+	/** The controller in use: the one last used, then a PlayStation controller, then any other. */
+	private fun currentPad(): InputDevice? = InputDevice.getDeviceIds().toList().sortedBy { id ->
+		val d = InputDevice.getDevice(id)
+		when { id == lastPad -> 0; d?.vendorId == SONY -> 1; else -> 2 }
+	}.mapNotNull { InputDevice.getDevice(it) }.firstOrNull { d ->
+		!d.isVirtual && d.sources and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD
+	}
+
 	/** The connected controller, in the shape the Windows app reports it. */
 	fun controllerInfo(): JSONObject
 	{
-		// The one last used first, then a PlayStation controller, then any other.
-		val ids = InputDevice.getDeviceIds().toList().sortedBy { id ->
-			val d = InputDevice.getDevice(id)
-			when { id == lastPad -> 0; d?.vendorId == SONY -> 1; else -> 2 }
-		}
-		for(id in ids)
-		{
-			val d = InputDevice.getDevice(id) ?: continue
-			if(d.isVirtual || d.sources and InputDevice.SOURCE_GAMEPAD != InputDevice.SOURCE_GAMEPAD)
-				continue
+		currentPad()?.let { d ->
 			val o = JSONObject().put("connected", true).put("name", d.name).put("family", family(d.vendorId, d.productId, d.name)).put("wired", false)
 			var pct: Any = JSONObject.NULL
 			if(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
@@ -301,6 +305,110 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 	}
 
 	private fun controllerChanged() = emit(controllerInfo().put("type", "controller"))
+
+	// ---- button mapping (v2.24), the Windows page's calls ------------------
+	// Listening only happens here on the home screen, never in a stream.
+	private val prefs by lazy { com.metallic.chiaki.common.Preferences(this) }
+	@Volatile private var capturing = false
+	private var swallowUntil = 0L // the found button's release (and bounce) mustn't move the page
+
+	private fun fromPad(source: Int) = source and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD
+
+	/** A controller key while listening is the button found; a remote still moves the page. */
+	private fun captureKey(event: KeyEvent): Boolean
+	{
+		if(!fromPad(event.source))
+			return false
+		if(capturing && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0)
+		{
+			found(ButtonMap.physicalFor(event.keyCode, prefs.swapCrossMoon))
+			return true
+		}
+		return capturing || android.os.SystemClock.uptimeMillis() < swallowUntil
+	}
+
+	/** The D-pad as a hat and triggers as axes count too; the sticks don't. */
+	private fun captureMotion(event: MotionEvent): Boolean
+	{
+		if(!capturing)
+			return android.os.SystemClock.uptimeMillis() < swallowUntil
+		val hx = event.getAxisValue(MotionEvent.AXIS_HAT_X)
+		val hy = event.getAxisValue(MotionEvent.AXIS_HAT_Y)
+		val k = when
+		{
+			hy < -0.5f -> "up"
+			hy > 0.5f -> "down"
+			hx < -0.5f -> "left"
+			hx > 0.5f -> "right"
+			event.getAxisValue(MotionEvent.AXIS_LTRIGGER) > 0.5f || event.getAxisValue(MotionEvent.AXIS_BRAKE) > 0.5f -> "l2"
+			event.getAxisValue(MotionEvent.AXIS_RTRIGGER) > 0.5f || event.getAxisValue(MotionEvent.AXIS_GAS) > 0.5f -> "r2"
+			else -> null
+		}
+		if(k != null)
+			found(k)
+		return true
+	}
+
+	private fun found(k: String?)
+	{
+		capturing = false
+		swallowUntil = android.os.SystemClock.uptimeMillis() + 350
+		val reason = when { k == null -> "unknown"; k in ButtonMap.TV_KEEPS -> "ps"; else -> null }
+		emit(JSONObject().put("type", "remap_found").put("button", if(reason == null) k else JSONObject.NULL).put("reason", reason ?: JSONObject.NULL))
+	}
+
+	private fun padKey(d: InputDevice) = ButtonMap.deviceKey(d.vendorId, d.productId)
+
+	/** One row per button, as Windows: what it sends now. PS and the touchpad are the TV's. */
+	fun mappingInfo(): JSONObject
+	{
+		val d = currentPad() ?: return JSONObject().put("connected", false)
+		val map = prefs.buttonMap(padKey(d))
+		val rows = JSONArray()
+		for(k in ButtonMap.KEYS)
+		{
+			val r = JSONObject().put("key", k).put("label", ButtonMap.LABEL[k])
+			if(k in ButtonMap.TV_KEEPS)
+				r.put("locked", if(k == "ps") "Kept by the TV" else "Not a button on TV")
+			else
+			{
+				val v = ButtonMap.sends(map, k)
+				r.put("sends", v).put("sends_label", ButtonMap.LABEL[v]).put("custom", v != k)
+			}
+			rows.put(r)
+		}
+		return JSONObject().put("connected", true).put("name", d.name).put("vidpid", padKey(d))
+			.put("family", family(d.vendorId, d.productId, d.name)).put("customised", map.isNotEmpty())
+			.put("rows", rows).put("targets", JSONArray(ButtonMap.KEYS))
+	}
+
+	fun findButton(): JSONObject
+	{
+		if(currentPad() == null)
+			return JSONObject().put("ok", false).put("error", "Connect a controller first.")
+		capturing = true
+		return JSONObject().put("ok", true)
+	}
+
+	fun cancelCapture() { capturing = false }
+
+	fun assignButton(button: String, job: String): JSONObject
+	{
+		val d = currentPad() ?: return JSONObject().put("ok", false).put("error", "Connect a controller first.")
+		if(button !in ButtonMap.KEYS || button in ButtonMap.TV_KEEPS || job !in ButtonMap.KEYS)
+			return JSONObject().put("ok", false).put("error", "That button can't be changed.")
+		prefs.setButtonMap(padKey(d), ButtonMap.assign(prefs.buttonMap(padKey(d)), button, job))
+		Log.i(TAG, "ui: button mapping ${padKey(d)}: $button sends $job")
+		return JSONObject().put("ok", true).put("info", mappingInfo())
+	}
+
+	fun resetMapping(): JSONObject
+	{
+		val d = currentPad() ?: return JSONObject().put("ok", false).put("error", "Connect a controller first.")
+		prefs.setButtonMap(padKey(d), emptyMap())
+		Log.i(TAG, "ui: button mapping ${padKey(d)}: restored the default layout")
+		return JSONObject().put("ok", true).put("info", mappingInfo())
+	}
 	override fun onInputDeviceAdded(deviceId: Int) = controllerChanged()
 	override fun onInputDeviceRemoved(deviceId: Int) = controllerChanged()
 	override fun onInputDeviceChanged(deviceId: Int) = controllerChanged()

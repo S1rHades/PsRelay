@@ -20,7 +20,7 @@ def test_page_wiring():
 def test_every_remappable_button_is_on_the_drawing():
     from psrelay.core import controls
     for k in controls.REMAPPABLE + ["ps"]:
-        assert f'{k}: [' in FIG.split("const PT =")[1].split("};")[0], k
+        assert f'{k}: [' in FIG.split("const PT5 =")[1].split("};")[0], k
 
 
 def test_own_drawing_no_logo():
