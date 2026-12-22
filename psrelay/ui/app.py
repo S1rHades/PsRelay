@@ -30,7 +30,7 @@ except Exception as _e:  # pragma: no cover - surfaced to the user in run()
 
 from .. import __version__
 from ..core import chiaki
-from ..core.config import BITRATE_MAX, BITRATE_MIN, BITRATE_STEPS, AppConfig, Console, StreamSettings, WatchdogSettings, snap_bitrate
+from ..core.config import AppConfig, Console, StreamSettings, WatchdogSettings, snap_bitrate
 from ..core.network import LatencyMonitor, discover
 from ..core.runner import StreamSession
 from ..core.validation import parse_host, parse_mtu, parse_pin
@@ -701,7 +701,6 @@ for _name, _safe in UI_ACTIONS.items():
 
 def _config_for_ui(cfg: AppConfig) -> dict:
     d = asdict(cfg)
-    d["limits"] = {"bitrate": [BITRATE_MIN, BITRATE_MAX], "bitrate_steps": list(BITRATE_STEPS), "resolutions": [720, 1080], "fps": [30, 60]}
     return d
 
 

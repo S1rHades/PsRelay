@@ -54,6 +54,7 @@ int main(int argc, char **argv)
 	}
 	if(argc >= 3 && !strcmp(argv[1], "keys"))
 	{
+		if(argc > 3) s.bitrate = atoi(argv[3]); // a rate auto bitrate chose (may sit between choices)
 		char *k = strtok(argv[2], " ");
 		while(k)
 		{

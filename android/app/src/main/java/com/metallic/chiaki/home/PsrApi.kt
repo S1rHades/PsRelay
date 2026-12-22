@@ -201,10 +201,7 @@ class PsrApi(private val home: HomeActivity)
 		tmp.renameTo(cfgFile)
 	}
 
-	private fun configForUi(): JSONObject = synchronized(lock) {
-		JSONObject(cfg.toString()).put("limits", JSONObject()
-			.put("bitrate", JSONArray(listOf(15, 100))).put("bitrate_steps", JSONArray(listOf(15, 20, 25, 30, 35, 40, 45, 50, 60, 70, 80, 100))).put("resolutions", JSONArray(listOf(720, 1080))).put("fps", JSONArray(listOf(30, 60))))
-	}
+	private fun configForUi(): JSONObject = synchronized(lock) { JSONObject(cfg.toString()) }
 
 	private val consoles get() = cfg.getJSONArray("consoles")
 

@@ -48,7 +48,7 @@
       watchdog: { handshake_timeout_s: 25.0, stall_timeout_s: 4.0, stall_min_kbps: 300, hang_timeout_s: 5.0, max_recoveries: 3, recovery_window_s: 120.0 },
       controls: { touchpad_enabled: true, touchpad_combo: "l1_r1_up", touchpad_speed: 30, chiaki_menu_enabled: false, chiaki_menu_combo: "l1_r1_l3_r3", control_center: "ps_hold" },
       consoles: [{ name: "Living Room PS5", host: "192.168.1.20", nickname: "PS5-123" }, { name: "Bedroom PS5", host: "192.168.1.31", nickname: "PS5-456" }],
-      last_console: 0, limits: { bitrate: [15, 100], bitrate_steps: [15, 20, 25, 30, 35, 40, 45, 50, 60, 70, 80, 100], resolutions: [720, 1080], fps: [30, 60] },
+      last_console: 0,
     };
     const emit = (e) => setTimeout(() => PSR.onEvent(e), 0);
     const ipOk = (s) => /^\s*(\d{1,3}\.){3}\d{1,3}\s*$/.test(s) && s.trim().split(".").every((n) => +n <= 255);

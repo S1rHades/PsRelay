@@ -18,7 +18,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .config import app_dir
+from .config import app_dir, snap_bitrate
 
 SESSIONS_FILE = "sessions.jsonl"
 KEEP_SESSIONS = 200  # v2.2: the history page (was 50)
@@ -729,7 +729,7 @@ def suggested_fix(s: dict) -> dict | None:
     p90, want = s.get("mbps_p90"), st.get("bitrate_mbps")
     loss, upm = s.get("loss_avg_pct") or 0, s.get("unrepaired_per_min") or 0
     if p90 and want and want >= 20 and p90 < want * 0.6 and (loss > 0.5 or upm > 0.2):
-        to = max(15, int(round(p90 / 5.0)) * 5)
+        to = snap_bitrate(p90)  # a Bitrate choice, so the button says what it saves
         if to < want:
             return {"label": f"Set bitrate to {to} Mbps", "stream": {"bitrate_mbps": to}}
     local, net = s.get("local_dropped") or 0, s.get("net_lost") or 0
@@ -780,7 +780,7 @@ def grade(s: dict) -> tuple[str, list[str]]:
     lossy = (loss or 0) > 0.5 or (upm or 0) > 0.2
     if p90 and want and want >= 20 and p90 < want * 0.6 and lossy:
         tips.append(f"The PS5 sent at most about {p90:g} Mbps (bitrate set to {want} Mbps) and packets were lost. "
-                    f"Setting the bitrate to about {max(15, int(round(p90 / 5.0)) * 5)} Mbps makes its bursts smaller, "
+                    f"Setting the bitrate to about {snap_bitrate(p90)} Mbps makes its bursts smaller, "
                     "so fewer are lost, with no loss of picture.")
     ur = s.get("audio_underruns")
     if ur and s.get("played_s") and ur / max(1.0, s["played_s"] / 60) > 2:

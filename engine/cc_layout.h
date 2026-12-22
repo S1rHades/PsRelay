@@ -753,9 +753,16 @@ static CcAction cc_adjust(CcState *s, int item, int dir)
 			break;
 		case CC_BITRATE:
 			before = s->bitrate;
+			// The next choice up or down from the rate now, which auto bitrate
+			// may have put between two choices (95 after a drop at 100).
+			for(int k = 0; k < CC_BITRATES; k++)
 			{
-				int bi = cc_bitrate_index(s->bitrate) + dir;
-				s->bitrate = cc_bitrates[bi < 0 ? 0 : bi > CC_BITRATES - 1 ? CC_BITRATES - 1 : bi];
+				int c = cc_bitrates[dir > 0 ? k : CC_BITRATES - 1 - k];
+				if(dir > 0 ? c > before : c < before)
+				{
+					s->bitrate = c;
+					break;
+				}
 			}
 			if(s->bitrate != before)
 				a.what = CC_DO_SET, s->apply_pending |= CC_PENDING_BITRATE;

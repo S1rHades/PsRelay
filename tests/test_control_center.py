@@ -26,8 +26,8 @@ def layout(h, w, ht, focus=None, adjusting=0, end_armed=0, pending=0, family=0):
     return [json.loads(x) for x in subprocess.run(args, capture_output=True, text=True, check=True).stdout.splitlines()]
 
 
-def keys(h, seq):
-    out = subprocess.run([h, "keys", seq], capture_output=True, text=True, check=True).stdout.splitlines()
+def keys(h, seq, bitrate=None):
+    out = subprocess.run([h, "keys", seq] + ([str(bitrate)] if bitrate else []), capture_output=True, text=True, check=True).stdout.splitlines()
     return [dict(kv.split("=") for kv in line.split()[1:]) for line in out]
 
 
@@ -240,3 +240,13 @@ def test_bitrate_steps_up_to_100_and_back(harness):
     assert s[13]["bitrate"] == "80"
     t = texts(layout(harness, 1920, 1200, focus=2))
     assert "15" in t and "50" in t and "100" in t
+
+
+def test_bitrate_between_choices_steps_to_the_next_one(harness):
+    """v2.25 review: auto bitrate can leave the rate between two choices;
+    Left and Right go to the next choice below or above it, never skipping one."""
+    assert [x["bitrate"] for x in keys(harness, "up right right cross left", 65)][-1:] == ["60"]
+    assert [x["bitrate"] for x in keys(harness, "up right right cross right", 65)][-1:] == ["70"]
+    assert [x["bitrate"] for x in keys(harness, "up right right cross left", 95)][-1:] == ["80"]
+    assert [x["bitrate"] for x in keys(harness, "up right right cross right", 95)][-1:] == ["100"]
+    assert [x["bitrate"] for x in keys(harness, "up right right cross left", 15)][-1:] == ["15"]
