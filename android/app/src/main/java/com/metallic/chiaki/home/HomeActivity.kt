@@ -246,7 +246,7 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 	// Sticks and hats (many pads send the D-pad as a hat): one step, then repeats while held.
 	private var held: String? = null
 	private val repeat = object: Runnable {
-		override fun run() { held?.let { nav(it); main.postDelayed(this, 110) } }
+		override fun run() { if(!capturing) held?.let { nav(it); main.postDelayed(this, 110) } }
 	}
 
 	override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean
@@ -332,6 +332,7 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 	{
 		if(!capturing)
 			return android.os.SystemClock.uptimeMillis() < swallowUntil
+		stopRepeat()
 		val hx = event.getAxisValue(MotionEvent.AXIS_HAT_X)
 		val hy = event.getAxisValue(MotionEvent.AXIS_HAT_Y)
 		val k = when
@@ -387,10 +388,13 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 		if(currentPad() == null)
 			return JSONObject().put("ok", false).put("error", "Connect a controller first.")
 		capturing = true
+		main.post { stopRepeat() } // a stick held while Square was pressed mustn't keep moving the page
 		return JSONObject().put("ok", true)
 	}
 
 	fun cancelCapture() { capturing = false }
+
+	private fun stopRepeat() { main.removeCallbacks(repeat); held = null }
 
 	fun assignButton(button: String, job: String): JSONObject
 	{

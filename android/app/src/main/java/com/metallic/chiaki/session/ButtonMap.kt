@@ -93,10 +93,11 @@ object ButtonMap
 	{
 		require(button in KEYS && job in KEYS)
 		val old = sends(map, button)
-		val owner = KEYS.firstOrNull { sends(map, it) == job } ?: job
+		// No button sends `job` (it went to PS or the touchpad earlier): nothing to swap.
+		val owner = KEYS.firstOrNull { sends(map, it) == job }
 		val out = KEYS.associateWith { sends(map, it) }.toMutableMap()
 		out[button] = job
-		if(owner != button && owner !in TV_KEEPS)
+		if(owner != null && owner != button && owner !in TV_KEEPS)
 			out[owner] = old
 		return out.filter { (k, v) -> k != v }
 	}

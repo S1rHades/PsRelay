@@ -44,6 +44,15 @@ class ButtonMapTest
 	}
 
 	@Test
+	fun aJobAlreadyGivenToNoOneIsntTakenFromAnotherButton()
+	{
+		// Create sends the touchpad, so no button sends Create. Cross then taking Create
+		// leaves Create's touchpad mapping alone (the page said "No button sends Cross then").
+		val m = ButtonMap.assign(ButtonMap.assign(emptyMap(), "share", "touchpad"), "cross", "share")
+		assertEquals(mapOf("share" to "touchpad", "cross" to "share"), m)
+	}
+
+	@Test
 	fun pressesMoveToTheJobAfterTheKeyTable()
 	{
 		val m = ButtonMap.assign(ButtonMap.assign(emptyMap(), "share", "touchpad"), "l1", "r2")

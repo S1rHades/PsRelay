@@ -1377,12 +1377,14 @@
     const stage = $("#modal-map .mp-stage");
     if (stage) { stage.querySelector(".pf").outerHTML = mapDrawing(k); const a = stage.querySelector(".mp-ask"); if (a && !MAP.listening) a.innerHTML = `${esc(mapLabel(k))}<small>Cross chooses what it sends. Square finds another button.</small>`; }
   }
-  function mapFound(e) {
+  async function mapFound(e) {
     MAP.listening = false;
     if (!$("#modal-map").classList.contains("show")) return;
+    // The press may come from another controller than the one shown: show the one pressed.
+    const info = await api.controller_info(); if (info && info.connected) MAP.info = info;
     if (!e.button) {
       // PS (or an input this pad's layout doesn't name) can't be changed: say so and keep listening.
-      MAP.note = e.reason === "ps" ? `${PADFIG.glyph("ps", "PS")} PS stays as it is, so it always reaches the console. Press another button.` : "PSRelay can't change that input. Press another button.";
+      MAP.note = e.reason === "ps" ? (S.platform === "androidtv" ? `${PADFIG.glyph("ps", "PS")} PS belongs to the TV, so it can't change here. Press another button.` : `${PADFIG.glyph("ps", "PS")} PS stays as it is, so it always reaches the console. Press another button.`) : "PSRelay can't change that input. Press another button.";
       MAP.listening = true;  // still listening: the note stays and no row takes focus
       renderMapping();
       api.find_button().then((r) => { if (!r.ok) { MAP.listening = false; toast(r.error, "warn"); renderMapping(); } });
@@ -1400,7 +1402,7 @@
     const row = MAP.info.rows.find((r) => r.key === key);
     const owner = (t) => MAP.info.rows.find((r) => r.sends === t);
     const choices = PADFIG.GROUPS.map(([g, ks]) => { const c = ks.filter((k) => (MAP.info.targets ? MAP.info.targets.includes(k) : k !== "ps" && MAP.info.rows.some((r) => r.key === k)));
-      return c.length ? `<div class="mp-grp">${g}</div><div class="mp-grid">${c.map((k) => `<div class="mp-chip" data-focus data-send="${k}" id="mpc-${k}" aria-label="${esc(mapLabel(k))}${row.sends === k ? ", now" : ""}">${PADFIG.glyph(k, esc(mapLabel(k)))}${/^(cross|circle|square|triangle|up|down|left|right)$/.test(k) ? `<span>${esc(mapLabel(k))}</span>` : ""}${row.sends === k ? '<span class="now">now</span>' : ""}</div>`).join("")}</div>` : ""; }).join("");
+      return c.length ? `<div class="mp-grp">${g}</div><div class="mp-grid">${c.map((k) => `<div class="mp-chip" data-focus data-send="${k}" id="mpc-${k}" aria-label="${esc(mapLabel(k))}${row.sends === k ? ", now" : ""}">${mapName(k, mapLabel(k))}${row.sends === k ? '<span class="now">now</span>' : ""}</div>`).join("")}</div>` : ""; }).join("");
     side.innerHTML = `<div class="mp-pick-title">What should ${esc(row.label)} send?</div><p style="margin:0 0 12px;font-size:var(--fs-2)" id="mp-swapnote"></p><div class="mp-pick" data-scroll-col>${choices}</div>`;
     const pick = $(".mp-pick", side);
     const preview = (t) => {

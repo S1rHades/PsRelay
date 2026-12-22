@@ -233,12 +233,13 @@ class StreamInput(val context: Context, val preferences: Preferences)
 	private fun buttonMaskFor(keyCode: Int): UInt? = ButtonMap.buttonFor(keyCode, swapCrossMoon)?.let { ButtonMap.BIT[it] }
 
 	// PSRelay v2.19: what a key does on the PS5, for the button log (KeyLog).
-	fun sendsFor(keyCode: Int): String
+	fun sendsFor(keyCode: Int, device: InputDevice?): String
 	{
+		describe(device) // loads this controller's map, even before its first key reaches dispatchKeyEvent
 		val dpad = keyCode in setOf(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN)
-		val button = (if(dpad) null else ButtonMap.physicalFor(keyCode, swapCrossMoon)) ?: return if(dpad) "D-pad (controller only)" else "nothing"
+		val button = ButtonMap.physicalFor(keyCode, swapCrossMoon) ?: return "nothing"
 		val job = ButtonMap.sends(buttonMap, button)
-		return ButtonMap.LABEL.getValue(job) + if(job != button) " (mapped from ${ButtonMap.LABEL.getValue(button)})" else ""
+		return ButtonMap.LABEL.getValue(job) + (if(job != button) " (mapped from ${ButtonMap.LABEL.getValue(button)})" else "") + if(dpad) ", controller only" else ""
 	}
 
 	fun onGenericMotionEvent(event: MotionEvent): Boolean
