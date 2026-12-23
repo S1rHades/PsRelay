@@ -27,7 +27,7 @@ import kotlin.math.pow
  * new picture is drawn with OpenGL ES in three passes:
  *  1. a copy from the decoder's picture to a texture exactly the stream's size
  *     (the decoder's buffer can be larger, e.g. 1088 lines for 1080p), which
- *     also smooths the bands in dark gradients (v2.30);
+ *     also smooths the bands in dark gradients (v2.31);
  *  2. EASU, FSR's edge-aware upscaler, to the output size, only when the output
  *     is larger than the stream (as on Windows);
  *  3. RCAS, FSR's sharpener, onto the screen.
@@ -38,7 +38,7 @@ import kotlin.math.pow
  * Nothing waits for the screen's refresh (swap interval 0): a picture is drawn
  * the moment the decoder hands it over.
  *
- * v2.31: if the GPU can't keep up (SlowDraws), FSR goes off for the rest of the
+ * v2.32: if the GPU can't keep up (SlowDraws), FSR goes off for the rest of the
  * stream, as on Windows: one plain copy to the screen, on the same surfaces, so
  * the decoder isn't touched and the picture doesn't stop.
  */
@@ -64,7 +64,7 @@ attribute vec2 aPos;
 varying vec2 vUv;
 void main() { vUv = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }
 """
-		// v2.30: the copy also debands, as Windows does since v2.20 (libplacebo's
+		// v2.31: the copy also debands, as Windows does since v2.20 (libplacebo's
 		// deband: radius 16, threshold 0.003, no grain). A dark 8-bit gradient
 		// arrives as flat steps, and RCAS sharpens their edges. Four points
 		// around the pixel, at a random angle and distance, are averaged, and the

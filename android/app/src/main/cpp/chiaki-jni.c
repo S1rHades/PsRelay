@@ -173,6 +173,7 @@ typedef struct android_chiaki_session_t
 	jobject java_session;
 	jclass java_session_class;
 	jmethodID java_session_event_connected_meth;
+	jmethodID java_session_event_cant_display_meth;
 	jmethodID java_session_event_login_pin_request_meth;
 	jmethodID java_session_event_quit_meth;
 	jmethodID java_session_event_rumble_meth;
@@ -202,6 +203,20 @@ typedef struct android_chiaki_session_t
 	AndroidChiakiAudioDecoder audio_decoder;
 	void *audio_output;
 } AndroidChiakiSession;
+
+// PSRelay v2.30: whether the PS5 lets Remote Play show what's on its screen (no
+// for cloud games and some video apps). Nobody listened, which crashed the app.
+static void psrelay_cant_display_cb(void *user, bool cant)
+{
+	AndroidChiakiSession *session = user;
+	session->video_decoder.blocked = cant;
+	JNIEnv *env = attach_thread_jni();
+	if(!env)
+		return;
+	CHIAKI_LOGI(session->log, "PSRelay: the PS5 %s", cant ? "won't let Remote Play show its screen" : "can be shown again");
+	E->CallVoidMethod(env, session->java_session, session->java_session_event_cant_display_meth, (jboolean)cant);
+	(*global_vm)->DetachCurrentThread(global_vm);
+}
 
 static void android_chiaki_event_cb(ChiakiEvent *event, void *user)
 {
@@ -421,6 +436,7 @@ JNIEXPORT void JNICALL JNI_FCN(sessionCreate)(JNIEnv *env, jobject obj, jobject 
 	session->java_session = E->NewGlobalRef(env, java_session);
 	session->java_session_class = E->NewGlobalRef(env, E->GetObjectClass(env, session->java_session));
 	session->java_session_event_connected_meth = E->GetMethodID(env, session->java_session_class, "eventConnected", "()V");
+	session->java_session_event_cant_display_meth = E->GetMethodID(env, session->java_session_class, "eventCantDisplay", "(Z)V");
 	session->java_session_event_login_pin_request_meth = E->GetMethodID(env, session->java_session_class, "eventLoginPinRequest", "(Z)V");
 	session->java_session_event_quit_meth = E->GetMethodID(env, session->java_session_class, "eventQuit", "(ILjava/lang/String;)V");
 	session->java_session_event_rumble_meth = E->GetMethodID(env, session->java_session_class, "eventRumble", "(II)V");
@@ -451,6 +467,8 @@ JNIEXPORT void JNICALL JNI_FCN(sessionCreate)(JNIEnv *env, jobject obj, jobject 
 	session->java_controller_touch_id = E->GetFieldID(env, controller_touch_class, "id", "B");
 
 	chiaki_session_set_event_cb(&session->session, android_chiaki_event_cb, session);
+	ChiakiCtrlDisplaySink display_sink = { .user = session, .cantdisplay_cb = psrelay_cant_display_cb };
+	chiaki_session_ctrl_set_display_sink(&session->session, &display_sink);
 	chiaki_session_set_video_sample_cb(&session->session, android_chiaki_video_decoder_video_sample, &session->video_decoder);
 	session->video_decoder.session = &session->session; // PSRelay: keyframe requests, live round trip
 	session->video_decoder.reconnect_cb = psrelay_picture_reconnect; // v1.80: freeze/silence reconnect

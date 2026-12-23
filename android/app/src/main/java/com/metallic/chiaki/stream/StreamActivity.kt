@@ -75,7 +75,7 @@ class StreamActivity : AppCompatActivity()
 		private const val RECOVERY_TICK_MS = 5000L
 		private const val AWAY_GRACE_MS = 60_000L // v2.28: Home, or PS on a SHIELD: how long the stream waits for you
 		private const val HIDE_UI_TIMEOUT_MS = 2000L
-		/** v2.31: the display mode the last stream asked for (0: none). The home screen keeps it while it reconnects. */
+		/** v2.32: the display mode the last stream asked for (0: none). The home screen keeps it while it reconnects. */
 		var screenModeId = 0
 			private set
 	}
@@ -170,6 +170,10 @@ class StreamActivity : AppCompatActivity()
 		//viewModel.session.attachToTextureView(textureView)
 		viewModel.session.attachToSurfaceView(binding.surfaceView, createFsr(picture, connectInfo))
 		viewModel.session.state.observe(this, Observer { this.stateChanged(it) })
+		viewModel.session.cantDisplay.observe(this, Observer {
+			if(it)
+				android.widget.Toast.makeText(this, getString(R.string.psrelay_cant_display), android.widget.Toast.LENGTH_LONG).show()
+		})
 		adjustStreamViewAspect()
 
 		if(Preferences(this).rumbleEnabled)
@@ -359,7 +363,7 @@ class StreamActivity : AppCompatActivity()
 		}.also { fsr = it }
 	}
 
-	// PSRelay v2.31: a TV at 50 Hz (or 24, 25...) can't show 30 or 60 fps evenly,
+	// PSRelay v2.32: a TV at 50 Hz (or 24, 25...) can't show 30 or 60 fps evenly,
 	// so this screen asks for a rate that can. Android changes it while this
 	// screen connects, and puts the TV's own rate back when it closes. Surface
 	// .setFrameRate wouldn't do: on Android 11 (the SHIELD) it only makes changes
@@ -551,7 +555,7 @@ class StreamActivity : AppCompatActivity()
 				if(dialogContents != StreamQuitDialog)
 				{
 					if(state.reason.isError && !played)
-						failToHome(state.reasonString ?: state.reason.toString())
+						failToHome(if(viewModel.session.cantDisplay.value == true) getString(R.string.psrelay_cant_display) else state.reasonString ?: state.reason.toString())
 					else if(state.reason.isError)
 					{
 						// v1.69: a drop mid-stream reconnects by itself, with the home

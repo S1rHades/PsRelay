@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package com.metallic.chiaki.stream
 
-/** PSRelay v2.31: the Windows engine's rule for a GPU too slow for FSR (step_down
+/** PSRelay v2.32: the Windows engine's rule for a GPU too slow for FSR (step_down
  *  in engine/psrelay_engine.c): the time to draw a picture, smoothed, stays
  *  over 80% of a frame's time for about 3 s. Smoothed, so a single quick picture
  *  doesn't start the count again. */

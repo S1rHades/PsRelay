@@ -8,7 +8,7 @@ import kotlin.math.roundToInt
 data class ScreenMode(val id: Int, val width: Int, val height: Int, val hz: Float)
 
 /**
- * PSRelay v2.31: which refresh rate the TV should run at for a stream.
+ * PSRelay v2.32: which refresh rate the TV should run at for a stream.
  *
  * At 50 Hz a 30 fps game can't be shown evenly: some pictures stay up for one
  * refresh and others for two, which looks like stutter on every camera pan.

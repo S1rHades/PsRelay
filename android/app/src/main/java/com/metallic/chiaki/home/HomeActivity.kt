@@ -115,7 +115,7 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 		}
 	}
 
-	/** v2.31: between two tries of one stream the TV keeps the stream's refresh rate:
+	/** v2.32: between two tries of one stream the TV keeps the stream's refresh rate:
 	 *  going back to its own and changing again would blank it twice. 0 lets go. */
 	fun holdScreenMode(id: Int) = runOnUiThread {
 		if(window.attributes.preferredDisplayModeId != id)
