@@ -6,6 +6,7 @@ test_libchiaki_psn.py."""
 
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -26,8 +27,9 @@ def _run(lib: Path, out: Path, *args: str) -> subprocess.CompletedProcess:
 
 def test_the_message_no_longer_crashes_libchiaki(tmp_path):
     src = _src()
-    if src is None or shutil.which("gcc") is None:
-        pytest.skip("no chiaki-ng source or gcc")
+    if src is None or shutil.which("gcc") is None or sys.platform != "linux":
+        # Linking ctrl.c without the rest of libchiaki needs a Linux linker; CI's Linux job runs this.
+        pytest.skip("no chiaki-ng source or gcc, or not Linux")
     shutil.copytree(src / "lib", tmp_path / "lib")
     ctrl = tmp_path / "lib" / "src" / "ctrl.c"
     m = _patcher()
