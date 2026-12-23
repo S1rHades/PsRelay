@@ -612,7 +612,7 @@ def test_fsr_copy_pass_takes_whole_source_rows():
 
 
 def test_fsr_copy_pass_debands_like_windows():
-    """v2.30: dark gradients are debanded before FSR sharpens them, with
+    """v2.31: dark gradients are debanded before FSR sharpens them, with
     Windows' radius and threshold, and dithered so they don't round back."""
     copy = re.search(r'FRAG_COPY = """(.*?)"""', read(KT / "stream" / "FsrRenderer.kt"), re.S).group(1)
     assert "16.0 * noise(" in copy and "step(vec3(0.003), abs(c - avg))" in copy
@@ -629,3 +629,41 @@ def test_fsr_copy_shader_compiles(tmp_path):
     f.write_text("#version 100\n" + copy)
     r = subprocess.run(["glslangValidator", str(f)], capture_output=True, text=True)
     assert r.returncode == 0, r.stdout
+
+
+def test_leaving_the_stream_keeps_it_for_a_minute():
+    """v2.28: Home (PS on a SHIELD) ended the session, and coming back took a new
+    PSN connection. It now stays 60 s, silent and with nothing pressed."""
+    act = read(KT / "stream" / "StreamActivity.kt")
+    assert "AWAY_GRACE_MS = 60_000L" in act
+    pause = act[act.index("override fun onPause()"):]
+    pause = pause[:pause.index("\n\t}\n")]
+    # A stream that ends still closes at once: the next one starts right after.
+    assert pause.index("isFinishing") < pause.index("session.shutdown()") < pause.index("session.leave()")
+    assert "postDelayed(endAway, AWAY_GRACE_MS)" in pause
+    # The timer doesn't run while the TV sleeps; coming back checks the real time.
+    resume = act[act.index("override fun onResume()"):]
+    resume = resume[:resume.index("\n\t}\n")]
+    late = resume[resume.index("awayMs >= AWAY_GRACE_MS"):resume.index("leftAt = 0L\n\t\tval kept")]
+    assert "endAwayStream()" in late and "return" in late
+    # Connected while away already started the 5 s check: never two of them.
+    assert resume.index("removeCallbacks(recoveryTick)") < resume.index("postDelayed(recoveryTick")
+    # Both ways past the minute close this screen and connect again; closing only
+    # the session made the late "Stopped" event end the next one.
+    timer = act[act.index("private val endAway = Runnable"):]
+    assert timer.index("endAwayStream()") < timer.index("session.shutdown()")
+    end = act[act.index("private fun endAwayStream()"):]
+    assert "reconnect(false" in end[:end.index("\n\t}\n")]
+    assert "if(leftAt != 0L) maxOf(leftAt, playStart)" in act  # time away isn't time played
+    assert "launchAssist?.cancel()" in pause
+    session = read(KT / "session" / "StreamSession.kt")
+    leave = session[session.index("fun leave()"):session.index("fun resume()")]
+    assert "input.releaseAll()" in leave and "setAudioOn(false)" in leave
+
+
+def test_coming_back_is_not_taken_for_a_frozen_picture():
+    """v2.28: nothing is shown while away, so picture_watch's freeze clock must
+    start again before the new decoder's output thread runs, or it reconnects."""
+    dec = read(SRC / "cpp" / "video-decoder.c")
+    body = dec[dec.index("void android_chiaki_video_decoder_set_surface("):]
+    assert body.index("p->shown_at = now_ms();") < body.index("chiaki_thread_create(&decoder->output_thread")

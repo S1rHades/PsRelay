@@ -81,6 +81,7 @@ def list_registered(exe: Path, timeout: float = 6.0) -> list[str]:
             [str(exe), "list"],
             capture_output=True,
             text=True,
+            errors="replace",
             timeout=timeout,
             creationflags=_NO_WINDOW,
         )

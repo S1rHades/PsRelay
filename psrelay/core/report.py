@@ -91,6 +91,9 @@ REASONS: list[tuple[str, str, str, str, str]] = [
 ]
 
 
+VPN_WHY = "This PC is on a VPN, and a VPN can block the direct connection to your PS5"
+
+
 def explain(text: str) -> Ending:
     t = (text or "").strip()
     low = t.lower()
@@ -397,6 +400,7 @@ class StreamReport:
     first_frame: float | None = None
     ended: float | None = None
     stats: list[dict] = field(default_factory=list)
+    run_start: int = 0  # where the current engine run's samples begin in stats
     kbps: list[float] = field(default_factory=list)
     quit_code: int | None = None
     quit_text: str = ""
@@ -423,6 +427,7 @@ class StreamReport:
     ends: list[dict] = field(default_factory=list)  # v1.93: every run's END, oldest first
     stopped_by: str = ""  # v1.93: what in PSRelay ended the stream (Disconnect, Control Center, quit ...)
     network: dict = field(default_factory=dict)  # v1.93: {"kind": "wired"|"wifi"|"other", "link_mbps": ...}
+    vpn_worked: bool = False  # v2.27: a picture came while this PC was on a VPN
     uplink_stalls: int = 0  # v1.93: times nothing sent from here was acknowledged for 2+ s
     stat_times: list[float] = field(default_factory=list)  # v2.2: when each STATS sample came (for the timeline)
     drops: list[list] = field(default_factory=list)  # v2.2: [start, end or None] of each reconnect
@@ -474,10 +479,13 @@ class StreamReport:
                     st[k] += self._base.get(k, 0)
             self.stats.append(st)
             self.stat_times.append(time.time())
+            self.run_start = max(0, self.run_start - max(0, len(self.stats) - 8640))  # it moves with the trim
             del self.stats[:-8640]  # 12 hours of 5 s samples (an hour cut long streams short)
             del self.stat_times[:-8640]
-        elif line.startswith("FIRST_FRAME") and self.first_frame is None:
-            self.first_frame = time.time()
+        elif line.startswith("FIRST_FRAME"):
+            self.vpn_worked = self.vpn_worked or self.network.get("kind") == "vpn"
+            if self.first_frame is None:
+                self.first_frame = time.time()
         elif line.startswith("QUIT "):
             parts = line.split(" ", 2)
             try:
@@ -590,12 +598,21 @@ class StreamReport:
         parts = [f"{title} ({n}\u00d7)" if n > 1 else title for title, n in counts.items()]
         return " Before that: " + "; ".join(parts) + "."
 
+    def vpn_blocked(self) -> bool:
+        """The connection failed on a VPN that never carried a picture. The
+        20 and 21 Dec logs: 0 of 20 connections through one reached a picture,
+        and the messages blamed a router."""
+        return (self.network.get("kind") == "vpn" and self.route == "away" and not self.vpn_worked and self.quit_code not in (None, 0)
+                and (explain(self.quit_text).kind == "network" or "stream connection" in self.quit_text.lower()))
+
     def ending(self) -> Ending:
         if self.user_stopped:
             return Ending("user", "You ended the stream")
         # The engine's own reason is the most precise one.
         if self.quit_code not in (None, 0) and self.quit_text:
             e = explain(self.quit_text)
+            if self.vpn_blocked():
+                e = Ending("network", "Couldn't connect through your VPN", VPN_WHY + ".", "Turn the VPN off, then connect again.")
             if self.final_state == "failed" and self.recoveries:
                 e.detail = f"{e.detail} PSRelay tried to reconnect {self.recoveries} times.{self._earlier()}".strip()
             return e

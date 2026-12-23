@@ -14,7 +14,7 @@
 from __future__ import annotations
 
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 # chiaki-ng button values (bit index + 1), lib/include/chiaki/controller.h
 BUTTONS = {
@@ -40,10 +40,6 @@ MENU_COMBOS = {
     "l1_r1_l3_r3": ("l1", "r1", "l3", "r3"),  # chiaki-ng's default
     "share_options": ("share", "options"),
 }
-
-
-def combo_label(names) -> str:
-    return " + ".join(BUTTON_LABEL[n] for n in names)
 
 
 @dataclass

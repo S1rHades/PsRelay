@@ -882,13 +882,17 @@
     if (ev.key === "F11") { ev.preventDefault(); if (S.cfg) setFullscreen(!S.cfg.fullscreen); }
   });
 
-  let saveTimer = 0;
+  let saveTimer = 0, saveExtra = {}, saveSeq = 0;
   function save(extra) {
     clearTimeout(saveTimer);
+    Object.assign(saveExtra, extra); // two changes within the wait are sent together
+    const seq = ++saveSeq;
     saveTimer = setTimeout(async () => {
-      const res = await api.save_settings({ stream: S.cfg.stream, watchdog: S.cfg.watchdog, ...(extra || {}) });
+      const more = saveExtra;
+      saveExtra = {};
+      const res = await api.save_settings({ stream: S.cfg.stream, watchdog: S.cfg.watchdog, ...more });
       if (!res.ok) return toast(res.error, "warn");
-      S.cfg = res.config;
+      if (seq === saveSeq) S.cfg = res.config; // else something changed meanwhile, and its own save follows
       // v1.88 (UX laws: feedback loops): a short "Saved" tick on the row changed.
       const fr = NAV.top() && NAV.top().focused;
       if (fr && fr.classList.contains("row")) { fr.classList.remove("saved"); void fr.offsetWidth; fr.classList.add("saved"); clearTimeout(fr._savedT); fr._savedT = setTimeout(() => fr.classList.remove("saved"), 1600); }
@@ -1821,7 +1825,8 @@
     // v2.9: every attempt has a number; the shell stamps it on the events of
     // that stream, so a late event from an earlier attempt can't repaint this one.
     const attempt = S.attempt = (S.attempt || 0) + 1;
-    api.connect(index, game ? { id: game.id, name: game.name, home_pos: game.home_pos } : null, attempt, conn.via).then((r) => { if (!r.ok && attempt === S.attempt) failConnect(r.error); });
+    api.connect(index, game ? { id: game.id, name: game.name, home_pos: game.home_pos } : null, attempt, conn.via).then((r) => { if (!r.ok && attempt === S.attempt) failConnect(r.error); })
+      .catch(() => { if (attempt === S.attempt) failConnect("Something went wrong while connecting. Try again."); });
   }
   // The engine's six steps are three for the player: up to waking the PS5 (or
   // signing in to PSN), connecting, and the picture.

@@ -1,6 +1,6 @@
 # Changelog
 
-## v2.30
+## v2.31
 
 **Android TV: smoother dark scenes with FSR**
 
@@ -8,6 +8,43 @@
 - **Measured on four dark film clips, not on a PS5:** at 1.5 and 4 Mbps, the visible-banding score (CAMBI, where about 5 is annoying) fell from 4.1 to 0.4 on average, and the overall quality scores didn't change. Large soft blocks, where the PS5 sent too little detail, are still there: no filter can bring that detail back.
 - **Windows is unchanged.** Five extra filters were tried there on the same clips and none was worth its drawing time.
 - Untested on hardware: needs a stream on the TV with FSR on, checking a dark scene and that the log still shows the full picture rate.
+
+## v2.29
+
+**Bug fixes from reading the whole code**
+
+- **Auto bitrate climbs once per stream.** Closing PSRelay after a stream counted the same stream again, so the learned rate rose another step or more each time, without the line having shown it could carry it.
+- **A reconnect through PSN no longer gives up at the first failed sign-in renewal.** If Sony couldn't be reached for a moment, which is common right after a drop, the stream ended for good. Now that counts as one failed try, and PSRelay tries again.
+- **The connecting screen can't get stuck.** An unexpected error, or a web page from a hotel's Wi-Fi in place of Sony's answer, left it up with no message. "Checking for updates" could stick the same way.
+- **Your settings and consoles are safer.** If another program held the settings file as PSRelay started, the next save replaced it with defaults. PSRelay now tries again, and keeps a copy before it replaces a file it couldn't read. A damaged file no longer stops PSRelay from starting.
+- **Two settings changed quickly are both kept.** A change made while the last one was being saved could be undone.
+- **Check hardware works on Windows in other languages,** where one accented letter could empty its results.
+- **Signing out of PSN clears that account's games from home,** on Windows and Android TV. Signing out while PSRelay is renewing the sign-in no longer signs you back in.
+- **The summary appears before the stream's logs are packed,** which took seconds after a long stream.
+- **Less work while streaming:** the frozen-window check, twice a second, no longer lists every program on the PC.
+- **Old update downloads are deleted.** Each update left its files behind.
+- **Android TV: ending a stream can't hang on the sound decoder.** A sound frame it had no room for left a lock closed, and ending the stream waited for it.
+- **Android TV: the sound comes back when the TV's audio output changes** during a stream, for example when a soundbar or headphones connect. It stayed silent until the next stream.
+- Untested on hardware.
+
+## v2.28
+
+**Android TV: leave the stream for a moment and come straight back**
+
+- **Your stream waits 60 seconds when you leave PSRelay.** Pressing Home, which is also what the PS button does on a SHIELD, used to end the connection, so coming back meant connecting again (about half a minute through PSN). Now the connection stays open for a minute: open PSRelay again and the picture returns with a fresh keyframe. A short note says so when you leave.
+- **While you're away** the sound stops, every button and stick is let go, and no picture is decoded. The game keeps running on the PS5, and the video keeps arriving, so the stream still uses your connection for that minute.
+- **After 60 seconds** the connection ends, and opening PSRelay shows the reconnecting screen and connects again (Circle cancels). If the connection drops while you're away, you come back to the reconnecting screen.
+- **Opening PSRelay from the TV's home screen always returns to the running stream.** If PSRelay had been opened from the installer after an update, it could put a second home screen on top.
+- **A controller that connects or disconnects no longer restarts the stream screen.**
+- Untested on hardware: needs a stream on the TV, at home and through PSN, leaving with PS and coming back before and after a minute.
+
+## v2.27
+
+**PSRelay says when a VPN is in the way**
+
+- **When a connection through PSN fails and this PC is on a VPN, PSRelay now says so** and asks you to turn the VPN off, on the reconnecting screen after the first failed try and on the failed screen. Before, it blamed "a router or firewall" or gave no reason. In the stream logs, none of the 20 connections made through a VPN on 20 and 21 December reached a picture, while 21 of 24 daytime connections on plain Wi-Fi did.
+- **VPNs are recognised whatever their adapter is called.** PSRelay went by the adapter's name, so some VPNs were logged as a cable. It now asks Windows whether there is a real network card behind the adapter, and checks again on every retry, in case you turned a VPN on or off.
+- Windows only. Untested on hardware.
 
 ## v2.26
 
