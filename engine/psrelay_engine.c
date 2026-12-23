@@ -1123,6 +1123,7 @@ static bool hint_built;
 static wchar_t note_text[200];
 static SRWLOCK note_lock = SRWLOCK_INIT;
 static atomic_bool note_new;
+static atomic_bool ps5_blocked; // v2.30: the PS5 won't share what's on its screen; its note stays up until it does
 // Latency test (v1.71): a square in the bottom-right corner, white while any
 // controller button is held (drawn with the next frame), dark otherwise, and
 // above it the last button-to-picture result. Filmed in slow motion next to
@@ -3205,7 +3206,7 @@ static bool present_ex(AVFrame *prev, uint64_t prev_sig, AVFrame *f, uint64_t si
 		double t = now_ms();
 		if(hint_until == 0 && cfg.cc_hint)
 			hint_until = t + 8000.0;
-		if(t < hint_until)
+		if(t < hint_until || atomic_load(&ps5_blocked))
 		{
 			if(!hint_built && cfg.cc_hint)
 			{
@@ -5438,6 +5439,23 @@ static int test_input(void)
 static ChiakiHolepunchSession holepunch;
 static atomic_bool connecting_psn;
 
+// The PS5 says whether Remote Play may show what's on its screen (v2.30). It
+// says no for cloud games and some video apps, when a stream starts or in the
+// middle of one. The session stays up and still takes the controller, so the
+// PS button can leave the game. "BLOCKED" is for PSRelay's own screens.
+static void cant_display_cb(void *user, bool cant)
+{
+	(void)user;
+	if(atomic_exchange(&ps5_blocked, cant) == cant)
+		return; // it repeats itself
+	say("BLOCKED %d", cant);
+	AcquireSRWLockExclusive(&note_lock);
+	wcscpy(note_text, cant ? L"Your PS5 won't let Remote Play show this. Cloud games and some video apps are blocked. Press the PS button to leave it."
+			: L"Your PS5 can be shown again.");
+	ReleaseSRWLockExclusive(&note_lock);
+	note_new = true;
+}
+
 static void event_cb(ChiakiEvent *e, void *user)
 {
 	(void)user;
@@ -6121,6 +6139,8 @@ static DWORD WINAPI session_thread(LPVOID arg)
 	chiaki_session_set_audio_sink(&session, &sink);
 	chiaki_session_set_video_sample_cb(&session, video_sample_cb, &decoder);
 	chiaki_session_set_event_cb(&session, event_cb, NULL);
+	ChiakiCtrlDisplaySink display_sink = { .user = NULL, .cantdisplay_cb = cant_display_cb };
+	chiaki_session_ctrl_set_display_sink(&session, &display_sink);
 	if(ds_on)
 	{
 		ChiakiAudioSink haptics_sink = { .user = NULL, .frame_cb = haptics_frame_cb };

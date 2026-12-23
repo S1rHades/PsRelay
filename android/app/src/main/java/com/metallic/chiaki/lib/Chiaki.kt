@@ -326,6 +326,8 @@ class QuitReason(val value: Int)
 
 sealed class Event
 object ConnectedEvent: Event()
+/** PSRelay v2.30: whether the PS5 lets Remote Play show its screen (not for cloud games and some video apps). */
+data class CantDisplayEvent(val cant: Boolean): Event()
 data class LoginPinRequestEvent(val pinIncorrect: Boolean): Event()
 data class QuitEvent(val reason: QuitReason, val reasonString: String?): Event()
 data class RumbleEvent(val left: UByte, val right: UByte): Event()
@@ -372,6 +374,11 @@ class Session(connectInfo: ConnectInfo, logFile: String?, logVerbose: Boolean)
 	private fun eventConnected()
 	{
 		event(ConnectedEvent)
+	}
+
+	private fun eventCantDisplay(cant: Boolean)
+	{
+		event(CantDisplayEvent(cant))
 	}
 
 	private fun eventLoginPinRequest(pinIncorrect: Boolean)

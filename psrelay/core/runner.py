@@ -52,7 +52,7 @@ class _SharedLog:
     BURST = 5
     WINDOW_S = 2.0
     MAX_BYTES = 64 * 1024 * 1024
-    ALWAYS = ("STATS ", "LATENCY ", "LATTEST ", "READY", "FIRST_FRAME", "QUIT", "END ", "STATUS ", "NOTICE ", "AUTOREFRESH", "[psrelay]", "---")
+    ALWAYS = ("STATS ", "LATENCY ", "LATTEST ", "READY", "FIRST_FRAME", "QUIT", "END ", "STATUS ", "NOTICE ", "BLOCKED ", "AUTOREFRESH", "[psrelay]", "---")
 
     def __init__(self, path: Path, clock: Callable[[], float] = time.monotonic):
         self.f = open(path, "a", encoding="utf-8", errors="replace", buffering=1)
@@ -916,6 +916,14 @@ class StreamSession:
         if line.startswith("NOTICE "):  # something the user should know (engine)
             self.report.feed_line(line)
             self.on_event({"type": "notice", "text": line[7:].strip(), "level": "warn", "long": True})
+            return
+        if line.startswith("BLOCKED "):  # v2.30: the PS5 won't share what's on its screen (a cloud game)
+            self.report.feed_line(line)
+            if self.report.blocked:
+                from .report import BLOCKED_WHY
+
+                self.on_event({"type": "notice", "text": f"{BLOCKED_WHY}. Close it on the PS5, or press the PS button once you're connected",
+                               "level": "warn", "long": True})
             return
         if line.startswith(("CC ", "CCACT ", "CCSET ")):  # the in-stream Control Center
             parts = line.split()
