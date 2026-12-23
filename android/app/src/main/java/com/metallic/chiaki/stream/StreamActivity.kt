@@ -381,7 +381,7 @@ class StreamActivity : AppCompatActivity()
 			{
 				android.hardware.display.DisplayManager.MATCH_CONTENT_FRAMERATE_ALWAYS -> modes
 				android.hardware.display.DisplayManager.MATCH_CONTENT_FRAMERATE_NEVER -> listOf(current)
-				else -> modes.filter { it.id == current.id || seamless.contains(it.hz) }
+				else -> modes.filter { it.id == current.id || seamless.any { hz -> hz == it.hz } }
 			}
 		}
 		val mode = RefreshRate.pick(modes, current, fps)
