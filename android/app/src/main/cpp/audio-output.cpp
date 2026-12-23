@@ -9,6 +9,9 @@
 
 #include <oboe/Oboe.h>
 
+#include <atomic>
+#include <mutex>
+
 #define BUFFER_CHUNK_SIZE 1024
 #define BUFFER_CHUNKS_COUNT 32
 
@@ -34,6 +37,9 @@ struct AudioOutput
 	oboe::ManagedStream stream;
 	AudioOutputCallback stream_callback;
 	AudioBuffer buf;
+	std::mutex mutex; // stream, channels, rate: the network thread and the app's
+	uint32_t channels = 0, rate = 0;
+	std::atomic<bool> on{true};
 
 	AudioOutput() : stream_callback(this) {}
 };
@@ -54,23 +60,24 @@ extern "C" void android_chiaki_audio_output_free(void *audio_output)
 	delete ao;
 }
 
-extern "C" void android_chiaki_audio_output_settings(uint32_t channels, uint32_t rate, void *audio_output)
+// Called with ao->mutex held.
+static void open_stream(AudioOutput *ao)
 {
-	auto ao = reinterpret_cast<AudioOutput *>(audio_output);
-
 	oboe::AudioStreamBuilder builder;
 	builder.setPerformanceMode(oboe::PerformanceMode::LowLatency)
 		->setSharingMode(oboe::SharingMode::Exclusive)
 		->setFormat(oboe::AudioFormat::I16)
-		->setChannelCount(channels)
-		->setSampleRate(rate)
+		->setChannelCount(ao->channels)
+		->setSampleRate(ao->rate)
 		->setCallback(&ao->stream_callback);
 
 	auto result = builder.openManagedStream(ao->stream);
-	if(result == oboe::Result::OK)
-		CHIAKI_LOGI(ao->log, "Audio Output opened Oboe stream");
-	else
+	if(result != oboe::Result::OK)
+	{
 		CHIAKI_LOGE(ao->log, "Audio Output failed to open Oboe stream: %s", oboe::convertToText(result));
+		return;
+	}
+	CHIAKI_LOGI(ao->log, "Audio Output opened Oboe stream");
 
 	result = ao->stream->start();
 	if(result == oboe::Result::OK)
@@ -79,9 +86,37 @@ extern "C" void android_chiaki_audio_output_settings(uint32_t channels, uint32_t
 		CHIAKI_LOGE(ao->log, "Audio Output failed to start Oboe stream: %s", oboe::convertToText(result));
 }
 
+extern "C" void android_chiaki_audio_output_settings(uint32_t channels, uint32_t rate, void *audio_output)
+{
+	auto ao = reinterpret_cast<AudioOutput *>(audio_output);
+	std::lock_guard<std::mutex> lock(ao->mutex);
+	ao->channels = channels;
+	ao->rate = rate;
+	if(ao->on)
+		open_stream(ao);
+}
+
+// PSRelay v2.28: off while the app is in the background. The stream is closed,
+// not paused: another app may take the output or change its format meanwhile,
+// and Android then ends a paused stream for good.
+extern "C" void android_chiaki_audio_output_set_on(void *audio_output, bool on)
+{
+	auto ao = reinterpret_cast<AudioOutput *>(audio_output);
+	std::lock_guard<std::mutex> lock(ao->mutex);
+	if(ao->on == on)
+		return;
+	ao->on = on;
+	if(!on)
+		ao->stream = nullptr;
+	else if(ao->rate) // 0: the PS5 hasn't said the format yet
+		open_stream(ao);
+}
+
 extern "C" void android_chiaki_audio_output_frame(int16_t *buf, size_t samples_count, void *audio_output)
 {
 	auto ao = reinterpret_cast<AudioOutput *>(audio_output);
+	if(!ao->on)
+		return;
 
 	size_t buf_size = samples_count * sizeof(int16_t);
 	size_t pushed = ao->buf.Push(reinterpret_cast<uint8_t *>(buf), buf_size);

@@ -57,15 +57,19 @@ class StreamSession(val connectInfo: ConnectInfo, val logManager: LogManager, va
 		//surfaceTexture?.release()
 	}
 
-	fun pause()
+	/** PSRelay v2.28: the app went to the background: the session stays, silent and with nothing pressed. */
+	fun leave()
 	{
-		shutdown()
+		input.releaseAll()
+		session?.setAudioOn(false)
 	}
 
 	fun resume()
 	{
-		if(session != null)
+		session?.let {
+			it.setAudioOn(true)
 			return
+		}
 		try
 		{
 			val session = Session(connectInfo, logManager.createNewFile().file.absolutePath, logVerbose)
