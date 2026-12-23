@@ -22,8 +22,8 @@ def _handler(anchor, n=600):
 
 
 def test_circle_while_reconnecting_does_not_end_the_stream():
-    i = APP.index('$("#rc-end")')
-    block = APP[i:i + 700]
+    i = APP.index('["rc-end"')
+    block = APP[i:i + 1200]
     m = re.search(r"onBack: \(\) => ([^}]*)\}", block)
     assert m and "disconnect" not in m.group(1) and "toast" in m.group(1)
     assert '["circle", "End stream"]' not in APP
@@ -42,7 +42,7 @@ def test_destructive_actions_ask_first_with_cancel_focused():
 
 def test_one_vocabulary():
     assert "Hide glitches" not in APP and "Wi-Fi performance mode" not in APP
-    assert 'label: "Recovery"' in APP and 'label: "Wi-Fi mode"' in APP
+    assert 'label: "Recovery"' in APP and 'label: "Pause Wi-Fi scans"' in APP
     assert 'L"Overlay"' in CC and 'L"Stats"' not in CC
 
 
@@ -53,7 +53,6 @@ def test_volume_in_settings():
 
 def test_control_center_help_is_true():
     assert "about a second" not in HTML and "(or <b>PS</b>)" not in HTML
-    assert "just over half a second" in HTML
 
 
 def test_switch_pads_get_their_own_hints():
@@ -65,7 +64,6 @@ def test_l1_r1_and_settings_memory():
     h = _handler("function openSettings(", 2400)
     assert 'a === "l1" || a === "r1"' in h
     assert "lastRow" in h and "initial: lastRow" in h
-    assert HTML.count('class="applies"') == 2
 
 
 def test_motion():

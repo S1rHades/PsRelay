@@ -226,7 +226,7 @@ def _open(url: str, token: str, accept: str, timeout: float = 15):
         if e.code == 404 and not token:
             raise UpdateError(
                 "Can't see PSRelay's releases. The GitHub repository is private, so add a read-only "
-                "GitHub token in Settings → System → Update access."
+                "GitHub token in Settings → PSRelay → Update access."
             ) from e
         if e.code in (401, 403, 404) and token:
             raise UpdateError("GitHub refused the saved token. It may have expired or lack 'Contents: read' access.") from e

@@ -154,7 +154,7 @@ def _json(req, attempts: int = 3) -> dict:
             if e.code in (400, 401, 403) and req.full_url.startswith(AUTH_BASE):
                 raise PSNError(f"Sony refused the sign-in ({e.code}{': ' + detail if detail else ''}). Try signing in again.") from e
             raise PSNError(f"Sony answered with an error ({e.code}{': ' + detail if detail else ''}). Try again; "
-                           "if it keeps happening, sign in again in Settings → Consoles & Pairing.") from e
+                           "if it keeps happening, sign in again: press Up on home, then PlayStation account.") from e
         except (urllib.error.URLError, TimeoutError, OSError) as e:
             last = e
             reason = getattr(e, "reason", e)
@@ -163,7 +163,7 @@ def _json(req, attempts: int = 3) -> dict:
                 time.sleep(1.0 * attempt)
     reason = getattr(last, "reason", last)
     raise PSNError(f"Couldn't reach Sony's servers after {attempts} tries ({reason}). Your internet works, so the route "
-                   "to Sony may be blocked or very slow: a diagnostics report (Settings → System) shows which.") from last
+                   "to Sony may be blocked or very slow: a diagnostics report (Settings → PSRelay) shows which.") from last
 
 
 def exchange_code(code: str) -> dict:
@@ -250,13 +250,13 @@ def _ensure_fresh(acc: Account, margin_s: float) -> Account:
     if acc.auth_token and acc.expires_at - margin_s > time.time():
         return acc
     if not acc.refresh_token:
-        raise PSNError("Your PSN sign-in has expired. Sign in again in Settings → Consoles & Pairing.")
+        raise PSNError("Your PSN sign-in has expired. Sign in again: press Up on home, then PlayStation account.")
     tok = refresh(acc.refresh_token)
     acc.auth_token = str(tok.get("access_token") or "")
     acc.refresh_token = str(tok.get("refresh_token") or acc.refresh_token)
     acc.expires_at = time.time() + int(tok.get("expires_in") or 0)
     if not acc.auth_token:
-        raise PSNError("Your PSN sign-in has expired. Sign in again in Settings → Consoles & Pairing.")
+        raise PSNError("Your PSN sign-in has expired. Sign in again: press Up on home, then PlayStation account.")
     save(acc)
     return acc
 

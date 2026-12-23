@@ -7,7 +7,7 @@
   Its own streaming engine, behind an interface modelled on the PS5 system menu.
 </p>
 
-<p align="center"><img src="docs/screenshots/home.jpg" width="80%" alt="PSRelay's home screen: two console cards and Add Console along the top, the focused console's name in large type with its status, quality and stream settings, a row of game tiles starting with Console home, and controller prompts along the bottom"></p>
+<p align="center"><img src="docs/screenshots/home.jpg" width="80%" alt="PSRelay's home screen: the last played game's art across the whole screen, its name in large type with Play, a row of games under it, the last stream, and the PS5 in use at the top"></p>
 
 > [!IMPORTANT]
 > **Status: an active personal project.** The Windows app streams from a real PS5 at home and through PSN, and every release is built and checked automatically. Many recent changes have only been checked by those tests, and the [changelog](CHANGELOG.md) says so for each release. The Android TV app is still being verified on real hardware.
@@ -51,28 +51,27 @@ It has two parts: a native **streaming engine** that receives, decodes and draws
 | In-stream menu | Control Center (hold Options) | Stream menu (hold Options, or Back) |
 | Status | Streams from a real PS5 at home and through PSN | Builds and starts in CI; real-hardware testing in progress |
 
-<p align="center"><img src="docs/screenshots/android-tv.jpg" width="70%" alt="The Android TV layout of the home screen at 1920 by 1080, with larger type and the same console cards and game row"></p>
+<p align="center"><img src="docs/screenshots/android-tv.jpg" width="70%" alt="The Android TV layout of the home screen at 1920 by 1080, with larger type"></p>
 
 ## Features
 
 ### Home: your consoles, your games, your streams
 
-- **A console row and a game row.** Focus a console and your games sit under it, most recent first, read from your PSN trophy list. **Console home** wakes the console and stops at its home screen. **Play** on a game takes you to it on the console's home screen (Remote Play has no "start this game" command, so PSRelay presses the buttons you would). L1 and R1 switch consoles.
-- **Recent streams.** Under the game row, your last three streams each show a grade, how long you played, a small bitrate chart and the key numbers. Cross opens the details.
+- **Your last game first.** PSRelay opens on the game you played last, with its art across the screen, so Cross plays it. Your other games follow in the same row, read from your PSN trophy list, and **PS5 home** wakes the PS5 and stops at its home screen. Remote Play has no "start this game" command, so PSRelay presses the buttons you would.
+- **Your PS5s, in one panel.** Up opens it: switch PS5, rename or remove one, or add another. L1 and R1 switch straight from the home screen.
+- **Your last stream** sits under the games. Cross opens Stream history.
 
-<p align="center"><img src="docs/screenshots/recent-streams.jpg" width="80%" alt="The home screen scrolled down to Recent streams: three full-width tiles, each with a grade ring, the date, how long the stream lasted, a bitrate chart, frame rate, round trip and reconnects"></p>
+- **Stream history** shows every stream from the last 30 days, grouped by day, with time played, grades and round trip. L1 and R1 filter between all streams, through PSN and home network.
 
-- **Stream history.** "See all" opens every stream from the last 30 days, grouped by day, with time played, grades and round trip. L1 and R1 filter between all streams, through PSN and home network.
-
-<p align="center"><img src="docs/screenshots/stream-history.jpg" width="80%" alt="The Stream history page: a 30-day summary on the left with time played, grades and a round-trip chart, and a list of streams by day on the right, with All, Through PSN and Home network filters at the top"></p>
+<p align="center"><img src="docs/screenshots/stream-history.jpg" width="80%" alt="The Stream history page: a 30-day summary on the left and a list of streams by day on the right"></p>
 
 ### Connecting
 
-- **A launch screen like a console's.** Six steps fill in as they happen, a large clock shows the time next to how long this console usually takes, and tiles show your network, picture settings, controller battery and how your last stream went.
+- **One screen from start to finish.** Connecting, reconnecting and a failed connection share one layout: the game's art, a large message, the steps, and the buttons in the same place. When it fails, the step that stopped turns red and the message says what to do.
 - **Waking from rest mode**, at home and through PSN.
 - **When PSRelay starts: Connect** (off by default) connects to the console you played last after a 5-second countdown you can cancel.
 
-<p align="center"><img src="docs/screenshots/connecting.jpg" width="80%" alt="The launch screen: Connecting to Living Room PS5, six step capsules with the fourth, Waking your PS5, in progress, an elapsed-time ring reading 0:02 usually about 6 s, and tiles for network, picture, controller and the last stream"></p>
+<p align="center"><img src="docs/screenshots/connecting.jpg" width="80%" alt="The connecting screen: the game's art, a large message, the steps with the current one in progress, and the elapsed time"></p>
 
 ### Streaming
 
@@ -92,15 +91,15 @@ It has two parts: a native **streaming engine** that receives, decodes and draws
 
 ### Control Center and stream summary (Windows)
 
-- **Control Center** (hold Options during a stream): live tiles for a one-minute score, frame rate, bitrate, latency and lost frames; Volume, Sharpness, Bitrate and Picture; and Resume, Reconnect, Overlay, Wi-Fi mode, Recovery, Full screen, Mic and End stream. Each toggle says its state in words.
+- **Control Center** (hold Options during a stream): one line says whether the stream is smooth, with frame rate, delay, bitrate and lost frames under it; then Volume, Sharpness, Bitrate and Picture; then Resume, Reconnect, Overlay, Wi-Fi mode, Recovery, Full screen, Microphone and End stream. The game stays clear above it. If the stream is breaking up, it opens with a lower bitrate ready: Cross applies it.
 
-<p align="center"><img src="docs/screenshots/control-center.jpg" width="80%" alt="The in-stream Control Center over a blurred game: a row of five live tiles (score 70 Fair, frame rate 59.8, bitrate 10.8 of 40 Mbps, latency 94 ms, 2 lost frames), an Adjust row with Volume, Sharpness, Bitrate and Picture, and a dock of eight buttons from Resume to End stream"></p>
+<p align="center"><img src="docs/screenshots/control-center.jpg" width="80%" alt="The in-stream Control Center: the game stays clear above; below it a line saying Smooth, four live numbers with their last minute, sliders for Volume, Sharpness, Bitrate and Picture, and eight round buttons from Resume to End stream"></p>
 
 <p align="center"><sub>Rendered from the engine's own layout code; on Windows the icons are drawn with the system's icon font.</sub></p>
 
 - **Stream summary** when a stream ends: one verdict, a minute-by-minute bitrate chart with rough patches and reconnects marked, and tiles for frame rate, round trip, freezes and bitrate. Square shows every number and Save Report.
 
-<p align="center"><img src="docs/screenshots/stream-summary.jpg" width="80%" alt="The stream summary: a Good grade ring, the title 48 min of smooth play, a minute-by-minute bitrate chart with rough patches shaded and a reconnect marked, a strip of coloured cells for each minute, and four tiles for frame rate, round trip, freezes and bitrate"></p>
+<p align="center"><img src="docs/screenshots/stream-summary.jpg" width="80%" alt="The stream summary: the game's art, one large verdict, a minute-by-minute strip and four numbers"></p>
 
 ### Controller-first
 
@@ -142,15 +141,15 @@ Your consoles and settings live in `%APPDATA%\PSRelay`, outside the app folder, 
 
 1. Download `PSRelay-v2.X-androidtv.apk` from [Releases](../../releases).
 2. Install it with the Downloader app, or with `adb install`.
-3. Later versions are offered inside the app, under **Settings → System → Software update**. Android asks once to let PSRelay install them.
+3. Later versions are offered inside the app, under **Settings → PSRelay → Software update**. Android asks once to let PSRelay install them.
 
 ### Updating
 
-PSRelay checks for a new release a few seconds after it starts. To install it, go to **Settings → System → Software update**. Updating is disabled while you're streaming.
+PSRelay checks for a new release a few seconds after it starts. To install it, go to **Settings → PSRelay → Software update**. Updating is disabled while you're streaming.
 
 ## Adding a console (pairing)
 
-On the home screen, choose **Add Console** and follow the three steps:
+On the home screen, choose **Add a PS5** (Up from the games opens Your PS5s) and follow the three steps:
 
 <p align="center"><img src="docs/screenshots/pairing.jpg" width="70%" alt="Pair a Console, step 1 of 3: Sign in to PlayStation Network, with Sign In and Use a Link Code Instead buttons"></p>
 
@@ -171,7 +170,7 @@ Buttons work by position, so "Cross" means the bottom face button on any pad (A 
 | ○ Circle | Back | Goes to the PS5 |
 | △ Triangle | Move focus to the Settings gear (then Cross opens it) | Goes to the PS5 |
 | □ Square | The focused console's or game's menu | Goes to the PS5 |
-| L1 / R1 | Switch consoles on the game row; filter Stream history | Goes to the PS5 |
+| L1 / R1 | Switch PS5 on the home screen; filter Stream history | Goes to the PS5 |
 | Options (Start) | Switch full screen (Windows) | Short press goes to the PS5. **Hold about 0.6 s** for the Control Center (Windows) or the stream menu (Android TV) |
 | PS | – | PS5 home, as usual |
 
@@ -181,39 +180,37 @@ On a keyboard, the arrow keys move, Enter confirms, and Esc or Backspace goes ba
 
 Settings is a full page, with categories on the left and their contents on the right:
 
-<p align="center"><img src="docs/screenshots/settings.jpg" width="80%" alt="The Settings page with Streaming selected: Quality, Frame rate, Video codec, Picture fit, Latency mode, Recommended settings for this PC and Picture tuning"></p>
+<p align="center"><img src="docs/screenshots/settings.jpg" width="80%" alt="The Settings page with Picture selected, one of four categories"></p>
 
 | Category | What's there |
 |---|---|
-| **Streaming** | Quality, frame rate, codec, HDR output, picture fit, latency mode, recommended settings for this PC. *Picture tuning* holds resolution, bitrate and auto bitrate, upscaling and FSR, colour, recovery, overlay, lowest lag, frame generation and the latency test |
-| **Network** | Wi-Fi mode, video decoder, and *Timeouts and MTU* (MTU, stall detection, connection timeout, auto-reconnect attempts) |
-| **Controller & Sound** | Button mapping, volume, microphone, DualSense features, motion controls |
-| **Consoles & Pairing** | Your consoles, your PlayStation account, looking for consoles on the network, when PSRelay starts |
-| **Appearance** | Colour, background, app icon (Blueprint, Midnight or Paper), Reduce motion, menu sounds |
-| **System** | Diagnostics report, share stream logs, software update, restore defaults |
+| **Picture** | Quality, sharpness, HDR, colour, picture shape, and a test of this PC and connection. *More picture settings* holds the video format, resolution, bitrate, scaling and the decoder |
+| **Smoothness** | Feel (shooters, most games or story games), frame rate, lowering the bitrate by itself, pausing Wi-Fi scans, reconnecting. *More connection settings* holds lowest lag, recovery, frame pacing, frame generation, timeouts and MTU |
+| **Controller and sound** | Button mapping, volume, microphone, DualSense features, motion controls |
+| **PSRelay** | When PSRelay starts, full screen, colour, background, app icon, reduce motion, menu sounds, software update, sharing stream logs, diagnostics report, restore defaults |
 
 The defaults are 1080p, 60 fps, HEVC, 30 Mbps with auto bitrate, Balanced latency and FSR 1.0 on Windows. The Android TV app shows only the settings that apply there.
 
 ## Troubleshooting
 
-Start with **Settings → Streaming → Recommended settings for this PC**, and change one thing at a time.
+Start with **Settings → Picture → Test this PC and connection**, and change one thing at a time.
 
 | Symptom | Try |
 |---|---|
 | Blocky or smeared picture in fast motion | Raise the bitrate in 5 Mbps steps, or try 30 fps (each frame gets twice the data) |
-| The picture breaks up or freezes on Wi-Fi | Lower the bitrate, use 5 GHz, turn on **Wi-Fi mode**, and put the PS5 on a cable if you can |
-| The picture looks soft | Use **Picture fit: Fit**, and keep **FSR 1.0** on |
-| Input feels late | Set **Latency mode** to Lowest lag (it may tear) and check the round trip in the overlay |
+| The picture breaks up or freezes on Wi-Fi | Lower the bitrate, use 5 GHz, turn on **Pause Wi-Fi scans**, and put the PS5 on a cable if you can |
+| The picture looks soft | Set **Shape** to Fit, and keep **FSR 1.0** on |
+| Input feels late | Set **Feel** to Shooters, or turn on **Lowest lag** (it may tear), and check the round trip in the overlay |
 | Black screen or decoder errors | Update your graphics driver. As a last resort, set **Video decoder** to Software |
 | The stream never starts through a VPN or some routers | Set **Network MTU** to 1450. Needs admin, and resets when you restart |
 | Connecting through PSN from rest mode takes a while | That's normal. A waking PS5 can take a minute or two to join |
 | PSRelay won't start after extracting | Make sure the whole `PSRelay` folder was extracted, not just the `.exe` |
 
-If something still goes wrong, create a **Diagnostics report** (Settings → System). It's saved to your Desktop and copied, ready to attach to an [issue](../../issues). Logs are in `%APPDATA%\PSRelay\logs\` and are kept for 14 days, up to 200 MB in total.
+If something still goes wrong, create a **Diagnostics report** (Settings → PSRelay). It's saved to your Desktop and copied, ready to attach to an [issue](../../issues). Logs are in `%APPDATA%\PSRelay\logs\` and are kept for 14 days, up to 200 MB in total.
 
 ## Privacy: stream logs
 
-On first launch PSRelay asks whether to share anonymous stream logs. It's your choice: **Share Stream Logs** and **Don't Share** look the same, and PSRelay works either way. You can change it later in **Settings → System → Share stream logs**; turning it off also deletes logs still waiting to be sent.
+After your first stream PSRelay asks whether to share anonymous stream logs. It's your choice, both answers look the same, and PSRelay works either way. You can change it later in **Settings → PSRelay → Share stream logs**; turning it off also deletes logs still waiting to be sent.
 
 If you share, each stream's logs are sent after the stream ends (never during one) to a GitHub repository kept by PSRelay's developer, to find and fix problems. The key that uploads them is inside the app, so someone who takes the app apart could read (or delete) the logs there too: that's why only anonymised logs are sent. Console keys, PSN tokens and account details, emails, console and PC names, your Windows user name, and IP and MAC addresses are removed on your device first. What's kept is how the stream went, your settings and your hardware. Each PC or TV is known only by a random ID.
 

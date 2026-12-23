@@ -57,7 +57,7 @@ REASONS: list[tuple[str, str, str, str, str]] = [
     (r"remote has disconnected", "console", "Your PS5 stopped the stream",
      "The console closed the connection: it may have gone into rest mode or lost its network.", "Check the PS5 is on and connected, then connect again."),
     (r"connection refused", "error", "Your PS5 refused the connection",
-     "It may be busy pairing with another device, or this PC's pairing was removed on the PS5.", "If this keeps happening, pair the console again (Settings → Consoles & Pairing)."),
+     "It may be busy pairing with another device, or this PC's pairing was removed on the PS5.", "If this keeps happening, pair the console again (press Up on home, then Add a PS5)."),
     (r"ctrl failed to connect|unknown ctrl error", "network", "Couldn't reach your PS5",
      "The console didn't answer. It may be off, asleep without network wake-up, or a firewall is in the way.", "Check the PS5 is on, or in rest mode with Stay Connected to the Internet turned on."),
     (r"didn't answer through psn", "console", "Your PS5 didn't answer through PSN",
@@ -70,9 +70,9 @@ REASONS: list[tuple[str, str, str, str, str]] = [
     (r"couldn't connect to your ps5 through psn", "network", "Couldn't connect to your PS5 through PSN",
      "PSN didn't complete the connection to your PS5.", "Try again. If it keeps failing, save a diagnostics report and share it."),
     (r"login pin", "error", "This PS5 asks for a login PIN",
-     "PSRelay's engine can't enter the PIN yet.", "Turn off the PIN on the PS5, or use chiaki-ng (Settings → Streaming → Streaming engine)."),
+     "PSRelay's engine can't enter the PIN yet.", "turn off the PIN on the PS5."),
     (r"vulkan isn't available", "error", "Your graphics driver doesn't support Vulkan",
-     "", "Update the graphics driver, or switch Settings → Streaming → Streaming engine to chiaki-ng."),
+     "", "Update the graphics driver."),
     # v1.86: libchiaki quit with no reason ("Unknown") when the PS5 never
     # confirmed the switch to the stream (7 Dec, the internet losing 6-11%).
     (r"didn't confirm the start of the stream|couldn't send the start of the stream|failed while the stream was starting|^unknown$",
@@ -80,13 +80,13 @@ REASONS: list[tuple[str, str, str, str, str]] = [
      "Messages between this PC and your PS5 got lost while the stream was being set up.",
      "PSRelay retries by itself. If it keeps happening, your internet connection may be losing packets: restart the router, or try a cable or another network."),
     (r"stream stalled", "network", "The connection stopped delivering video",
-     "No video arrived for a few seconds. That's usually Wi-Fi interference or a busy network.", "Use 5 GHz Wi-Fi or a cable, or choose Quality: Balanced (Settings → Streaming)."),
+     "No video arrived for a few seconds. That's usually Wi-Fi interference or a busy network.", "Use 5 GHz Wi-Fi or a cable, or choose Quality: Balanced (Settings → Picture)."),
     (r"no video arrived", "network", "The console didn't start sending video",
      "The connection opened, but no picture followed.", "Check the PS5 is on and not busy with an update, then connect again."),
     (r"stopped responding", "crash", "The stream window froze",
      "", "If it happens again, save a diagnostics report and share it."),
     (r"stopped unexpectedly|exited unexpectedly", "crash", "The streaming engine crashed",
-     "", "Save a diagnostics report (Settings → System) and share it, so it can be fixed."),
+     "", "Save a diagnostics report (Settings → PSRelay) and share it, so it can be fixed."),
     (r"couldn't start", "error", "The stream couldn't start", "", ""),
 ]
 
@@ -97,7 +97,7 @@ def explain(text: str) -> Ending:
     for pat, kind, title, detail, tip in REASONS:
         if re.search(pat, low):
             return Ending(kind, title, detail or t, tip)
-    return Ending("error", "The stream ended with an error", t, "Save a diagnostics report (Settings → System) and share it.")
+    return Ending("error", "The stream ended with an error", t, "Save a diagnostics report (Settings → PSRelay) and share it.")
 
 
 class RateCeilingWatch:
@@ -768,7 +768,7 @@ def grade(s: dict) -> tuple[str, list[str]]:
                     "and avoid opening other windows over the stream.")
     if (s.get("settings") or {}).get("codec") == "h264" and s.get("played"):
         tips.append("H.264 from the PS5 comes in more slices than the decoder is built for, which can show as artifacts. "
-                    "HEVC (Settings → Streaming → Video codec) avoids that and looks sharper at the same bitrate.")
+                    "HEVC (Settings → Picture → More picture settings) avoids that and looks sharper at the same bitrate.")
     if s.get("wifi_band") == "2.4 GHz":
         score -= 5
         tips.append("This PC was on 2.4 GHz Wi-Fi, which is slower and more crowded than 5 GHz. "

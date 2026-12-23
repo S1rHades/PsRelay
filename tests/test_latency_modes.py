@@ -44,8 +44,8 @@ def test_custom_mix_survives_a_save_and_load(tmp_path):
 
 
 def test_one_row_per_setting():
-    # Occam: the mode row sits on the first page; Lowest lag itself moved under Picture tuning.
+    # Occam: the mode row sits on the first page; Lowest lag itself sits under More connection settings.
     present = [l for l in JS.splitlines() if 'key: "present"' in l]
-    assert len(present) == 1 and 'adv: "tune"' in present[0]
+    assert len(present) == 1 and 'adv: "netadv"' in present[0]
     mode = next(l for l in JS.splitlines() if 'key: "lag_mode"' in l)
     assert "adv:" not in mode and "pc: true" in mode

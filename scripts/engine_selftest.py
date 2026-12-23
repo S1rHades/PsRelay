@@ -53,20 +53,19 @@ def check_control_center(path):
                 b += (r > 200 and g > 200 and bl > 200) or (r < 70 and 80 < g < 150 and bl > 170)
         return b / max(1, n)
 
-    # Where things are: the 1920 x 1200 design, scaled to fit and centred
+    # Where things are: the 1920 x 1080 design, scaled to fit and centred
     # (as cc_layout.h does; the runner's window may be smaller than asked).
-    sc = min(w / 1920, h / 1200)
-    ox, oy = (w - 1920 * sc) / 2, (h - 1200 * sc) / 2
+    sc = min(w / 1920, h / 1080)
+    ox, oy = (w - 1920 * sc) / 2, (h - 1080 * sc) / 2
 
     def area(x0, x1, y0, y1, f=bright):
         return f((ox + x0 * sc) / w, (ox + x1 * sc) / w, (oy + y0 * sc) / h, (oy + y1 * sc) / h)
 
-    header = area(180, 560, 90, 125)    # console name
-    cards = area(120, 1800, 636, 886, drawn)   # card text and slider fills
-    # v2.2: the live tiles sit at 380-630; the band between the header and
-    # them is left empty, so the game shows through there.
-    live = area(120, 1800, 380, 630)    # the "Right now" tiles' words and numbers
-    middle = area(120, 1800, 160, 320)  # empty: the game shows through here
+    header = area(96, 480, 48, 84)     # the game or console name
+    cards = area(96, 1824, 685, 797, drawn)   # card text and slider fills
+    # The band between the header and the lower half is left empty: the game shows through.
+    live = area(96, 1824, 481, 665)    # the live tiles' words and numbers
+    middle = area(96, 1824, 170, 360)  # empty: the game shows through here
     print(f"control center {w}x{h}: header {header:.3f} cards {cards:.3f} live {live:.3f} middle {middle:.3f}")
     # The picture itself, small and compressed, so it can be looked at from the log.
     import base64, zlib

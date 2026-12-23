@@ -69,15 +69,6 @@ def test_page_load_pushes_a_pad_found_earlier():
 
 
 def test_game_row_is_as_wide_as_the_screen_and_rows_measure_from_their_edge():
-    assert re.search(r"\.hero-row \.actions \{[^}]*min-width: 0;[^}]*max-width: 100%", CSS)
     assert re.search(r"\.games \{[^}]*min-width: 0", CSS)
     assert "[data-scroll-row] { position: relative; }" in CSS
     assert "[data-scroll-col] { scroll-padding" in CSS
-
-
-def test_art_panel_lives_in_the_home_screen_and_is_fitted():
-    html = (WEB / "index.html").read_text(encoding="utf-8")
-    home = html[html.index('id="screen-consoles"'):html.index("</section>", html.index('id="screen-consoles"'))]
-    assert 'id="game-bg"' in home
-    assert "position: fixed" not in CSS[CSS.index("#game-bg {"):CSS.index("}", CSS.index("#game-bg {"))]
-    assert "function fitArt()" in APP and 'classList.toggle("lifted"' in APP

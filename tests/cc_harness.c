@@ -1,6 +1,7 @@
 // Test harness for engine/cc_layout.h (compiled by tests/test_control_center.py).
 //   cc_harness layout W H [focus] [adjusting] [end_armed] [apply_pending] [pad_family]
 //                                               -> the display list as JSON lines
+//   cc_harness open [lossy]                     -> what the menu opens on, and Cross
 //   cc_harness keys "down right cross ..."      -> state after each key
 //   cc_harness click W H x y                    -> the action a click gives
 #include "../engine/cc_layout.h"
@@ -15,9 +16,9 @@ static void init(CcState *s)
 	wcscpy(s->console, L"Living Room PS5"); wcscpy(s->route, L"Streaming through PSN · 1080p 60 · HEVC");
 	wcscpy(s->pad, L"DualSense"); wcscpy(s->band, L"5 GHz"); wcscpy(s->clock, L"21:47");
 	// v2.2: a minute of history, with a short dip and one lossy second.
-	s->fps_target = 60; s->pc_ms = 32;
+	s->fps_target = 60;
 	for(int i = 0; i < 60; i++)
-		cc_history_push(s, i == 41 ? 51.0 : 59.6 + (i % 3) * 0.1, 9.0 + (i % 7) * 0.6 - (i > 38 && i < 42 ? 5.0 : 0.0), i >= 47 ? 2 : 0);
+		cc_history_push(s, i == 41 ? 51.0 : 59.6 + (i % 3) * 0.1, 9.0 + (i % 7) * 0.6 - (i > 38 && i < 42 ? 5.0 : 0.0), 94, i >= 47 ? 2 : 0);
 }
 
 static void json_text(const wchar_t *t)
@@ -50,6 +51,21 @@ int main(int argc, char **argv)
 		}
 		for(int i = 0; i < l.nhit; i++)
 			printf("{\"hit\":%d,\"part\":%d,\"x\":%.2f,\"y\":%.2f,\"w\":%.2f,\"h\":%.2f}\n", l.hit[i].item, l.hit[i].part, l.hit[i].x, l.hit[i].y, l.hit[i].w, l.hit[i].h);
+		return 0;
+	}
+	if(argc >= 2 && !strcmp(argv[1], "open"))
+	{
+		if(argc > 2) // frames lost in 5 more seconds
+			for(int i = 0; i < 5; i++)
+				cc_history_push(&s, 59, 9, 94, 4 + i * 2);
+		if(argc > 3) s.bitrate = atoi(argv[3]);
+		cc_open(&s);
+		int focus = s.focus, fix = s.fix;
+		cc_build(&s, 1920, 1080, &l);
+		CcAction a = cc_key(&s, "cross");
+		printf("focus=%d fix=%d what=%d bitrate=%d\n", focus, fix, a.what, s.bitrate);
+		for(int i = 0; i < l.n; i++)
+			if(l.d[i].kind == CC_TEXT) { json_text(l.d[i].text); printf("\n"); }
 		return 0;
 	}
 	if(argc >= 3 && !strcmp(argv[1], "keys"))

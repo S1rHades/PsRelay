@@ -1,5 +1,18 @@
 # Changelog
 
+## v2.26
+
+**New menus: your last game first**
+
+- **Home opens on the game you played last,** with its art across the whole screen, so Cross plays it. The rest of your games follow in the same row, and your last stream sits under them.
+- **Your PS5s have one panel.** Press Up from the games to switch PS5, rename or remove one, or add another. This was split between the home screen and Settings.
+- **Connecting, reconnecting, a failed connection and the summary after a stream share one design.** The message, steps, numbers and buttons stay in the same places. When a connection fails, the step that stopped turns red.
+- **The Control Center leaves the top of your game clear,** and the game behind it is no longer blurred. One line says whether the stream is smooth, above frame rate, delay, bitrate and lost frames. If the stream is breaking up, it opens on Bitrate with the next lower step ready: Cross applies it and reconnects.
+- **Settings has four pages instead of six:** Picture, Smoothness, Controller and sound, and PSRelay. Rarely used settings sit behind "More" on their page. Your settings are kept.
+- **A shorter first start.** PSRelay goes straight to adding your PS5, and asks about sharing stream logs after your first stream.
+- **Android TV** gets the new home, PS5 panel, connecting screens and Settings. Its in-stream menu is unchanged, and it still has no stream summary or history.
+- Untested on hardware.
+
 ## v2.25
 
 **Bitrate up to 100 Mbps**

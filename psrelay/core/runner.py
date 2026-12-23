@@ -301,11 +301,12 @@ class StreamSession:
     AWAY_HANDSHAKE_S = 150.0
     PSN_JOIN_WAIT_S = 20  # v1.82: the PS5's time to join a PSN session (the try after a no-answer: 50 s)
 
-    def __init__(self, cfg: AppConfig, console: Console, on_event: Callable[[dict], None], psn_account=None, launch: dict | None = None):
+    def __init__(self, cfg: AppConfig, console: Console, on_event: Callable[[dict], None], psn_account=None, launch: dict | None = None, via_psn: bool = False):
         self.cfg = cfg
         self.console = console
         self.on_event = on_event
         self.psn_account = psn_account  # psn.Account when signed in, else None
+        self.route = "psn" if via_psn else getattr(console, "route", "auto")  # via_psn: this stream only
         self.watchdog: Watchdog | None = None
         self.exe: Path | None = None
         self.mode = "home"  # "home": direct on the LAN; "away": through PSN
@@ -322,7 +323,7 @@ class StreamSession:
         if s.exp_launch_rtt_ms or s.exp_start_bitrate or s.exp_bitrate_nudge:  # an A/B test: record which arm this stream was
             self.report.settings["experiment"] = {"launch_rtt_ms": s.exp_launch_rtt_ms, "start_bitrate": s.exp_start_bitrate,
                                                   "bitrate_nudge": s.exp_bitrate_nudge}
-        if console.psn_only or getattr(console, "route", "auto") == "psn":
+        if console.psn_only or self.route == "psn":
             self.report.route = "away"  # even if it fails before a route is chosen
         self.wifi = None  # Wi-Fi performance mode while the stream runs
         # Cancel while connecting: finding, waking and PSN sign-in take many
@@ -571,7 +572,7 @@ class StreamSession:
 
         self._step(1)
         self._step(2)
-        route = getattr(self.console, "route", "auto")
+        route = self.route
         if route == "psn":
             # Chosen in the console's options: straight to PSN, no search of
             # the home network first.
@@ -630,12 +631,12 @@ class StreamSession:
 
         host = self._registered_host()
         if not host or host.get("psn_only") or len(host.get("rp_key", b"")) != 16:
-            self._fail(f"{self.console.name} needs pairing on this network first: Settings → Consoles & Pairing → Pair a Console.")
+            self._fail(f"{self.console.name} needs pairing on this network first: press Up on home, then Add a PS5.")
             return
         self._launch(engine.build_command(self._exe), self.cfg.watchdog,
                      stdin_text=lambda: engine.connect_config(self.console, host, self._stream(), self._engine_extra()))
 
-    RESIGN = ("To play through PSN, sign in to PSN once more in Settings → Consoles & Pairing. "
+    RESIGN = ("To play through PSN, sign in to PSN once more: press Up on home, then PlayStation account. "
               "Sign-ins from before v1.13 are missing the PC ID that PSN connections need.")
 
     def _find_on_lan(self, network):
@@ -655,7 +656,7 @@ class StreamSession:
 
         acc = self.psn_account
         if not acc:
-            self._fail("Sign in to PSN (Settings → Consoles & Pairing) to connect from outside your home network.")
+            self._fail("Sign in to PSN (press Up on home, then PlayStation account) to connect from outside your home network.")
             return
         if not acc.remote_ready:
             self._fail(self.RESIGN)
@@ -813,6 +814,7 @@ class StreamSession:
                 "menu_hold_ms": int(self.cfg.ps_long_press_ms or 600),
                 "overlay": OVERLAY_MODES.index(s.overlay),
                 # The in-stream Control Center's header and switches.
+                "cc_game": self.assist.target.get("name", "") if self.assist else "",
                 "cc_console": self.console.name,
                 "cc_route": f"{where} \u00b7 {s.resolution}p {s.fps} \u00b7 {codec}",
                 "cc_band": (self.wifi.band if self.wifi and self.wifi.band else ""),

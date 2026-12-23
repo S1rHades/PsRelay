@@ -1,6 +1,6 @@
 """One text report for sharing when something goes wrong.
 
-Settings → System → Diagnostics report saves it to the Desktop (and can copy
+Settings → PSRelay → Diagnostics report saves it to the Desktop (and can copy
 it), so it can be attached or pasted into a chat. It has everything needed to
 diagnose a problem: versions, PC and network details, settings, the last
 streams' summaries and the tail of each log. Secrets are removed: console
@@ -166,7 +166,7 @@ def build(cfg, psn_account=None, chiaki_exe=None) -> str:
     add("")
     add("== Recent streams (newest last) ==")
     for s in report.recent(8):
-        add(json.dumps(s, ensure_ascii=True))
+        add(json.dumps({k: v for k, v in s.items() if k != "game"}, ensure_ascii=True))  # what you play stays here
     for title, pattern in (("PSRelay log", "psrelay*.log"), ("Engine log", "engine-*.log"), ("chiaki-ng log", "chiaki-*.log")):
         p = _latest(pattern)
         add("")

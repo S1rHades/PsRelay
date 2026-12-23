@@ -20,9 +20,9 @@ def test_no_tracked_capitals_or_dashed_edges():
 
 
 def test_remove_is_last_and_icons_are_drawn():
-    i = APP.index('id="opt-connect"')
+    i = APP.index("function openOptions(")
     assert APP.index('id="opt-cancel"', i) < APP.index('id="opt-remove"', i)
-    assert "\\u2699" not in APP and "const STEP_ICON = [" in APP and "svgI(" in APP
+    assert "\\u2699" not in APP
 
 
 def test_game_tiles_scale_instead_of_resizing():

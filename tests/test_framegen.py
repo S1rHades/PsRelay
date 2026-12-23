@@ -36,10 +36,10 @@ def test_in_the_stream_summary():
     assert study_settings(StreamSettings(frame_gen="linear").normalised())["frame_gen"] == "linear"
 
 
-def test_settings_row_under_picture_tuning():
+def test_settings_row_under_more_connection_settings():
     js = (ROOT / "psrelay/ui/web/app.js").read_text(encoding="utf-8")
     row = next(l for l in js.splitlines() if 'key: "frame_gen"' in l)
-    assert 'adv: "tune"' in row and "pc: true" in row
+    assert 'adv: "netadv"' in row and "pc: true" in row
     assert '["off", "Off"], ["linear", "On"]' in row  # Off then On, like every switch
     assert "17 ms" in row  # the cost is said where the choice is made
 

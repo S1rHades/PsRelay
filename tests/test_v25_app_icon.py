@@ -43,14 +43,13 @@ def test_blueprint_is_the_default_and_bad_values_fall_back(tmp_path):
 
 def test_setting_row_and_live_swap():
     assert '"app_icon"' in APP and '["blueprint", "Blueprint"]' in APP
-    assert 'pick(["accent", "background", "app_icon"' in APP
-    assert "img.mark" in THEMES and 'id="brand-mark"' in HTML and 'id="conn-mark"' in HTML
+    assert "img.mark" in THEMES and 'id="brand-mark"' in HTML
 
 
 def test_draw_on_respects_reduce_motion_and_plays_before_streams():
     body = THEMES[THEMES.index("function drawOn("):]
     assert "reduce-motion" in body[:400] and "prefers-reduced-motion" in body[:400]
-    assert 'THEME.drawOn($("#conn-mark"))' in APP
+    assert 'THEME.drawOn($("#brand-mark"))' in APP
     for f in APP_ICONS:
         svg = (WEB / f"logo-{f}-draw.svg").read_text(encoding="utf-8")
         assert "prefers-reduced-motion" in svg

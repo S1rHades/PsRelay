@@ -32,7 +32,7 @@ back, and what happens after the swap (the display's next refresh and the
 screen's own processing). That's what the latency test and the phone video
 are for.
 
-## 2. The latency test (Settings → Streaming → More streaming options → Latency test)
+## 2. The latency test (Settings → PSRelay → Latency test)
 
 Turn it on before the stream. It adds very little work (a few timestamps a
 frame and a file written once a second by a low-priority thread), but leave

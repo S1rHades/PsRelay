@@ -38,7 +38,7 @@ def test_everything_fits_on_screen(harness, size):
     for d in items:
         x, y = d["x"], d["y"]
         ww, hh = d.get("w", 0), d.get("h", 0)
-        pad = d.get("stroke", 0) + 6
+        pad = (d.get("stroke", 0) if d.get("kind") == 1 else 0) + 6
         assert -pad <= x and x + ww <= w + pad, d
         assert -pad <= y and y + hh <= h + pad, d
         if d.get("kind") == 2:  # text: its top must leave room for the text itself
@@ -83,8 +83,7 @@ def test_anything_else_cancels_end_stream(harness):
 
 def test_down_from_a_card_never_lands_on_end_stream(harness):
     # Cards: 0 Volume, 1 FSR, 2 Bitrate, 3 Picture. Buttons: 4 Resume, 5 Reconnect, 7 Wi-Fi, 9 Full screen.
-    # v2.2: Volume -> Reconnect, Sharpness -> Wi-Fi mode; Bitrate and Picture -> Reconnect (it applies them).
-    # v2.15: the dock spans the tiles, so Volume -> Resume and Sharpness -> Overlay (straight down).
+    # Straight down, except that Bitrate and Picture go to Reconnect (it applies them).
     downs = {"": "4", "right ": "6", "right right ": "5", "right right right ": "5"}
     for path, want in downs.items():
         s = keys(harness, "up " + path + "down")
@@ -106,29 +105,28 @@ def texts(items):
 
 
 def test_captions_say_what_to_do(harness):
-    t = texts(layout(harness, 1920, 1200, focus=2, pending=1))
-    assert t.count("Reconnect to apply") == 1 and "Next reconnect" in t   # Bitrate waits, Picture says when it applies
+    t = texts(layout(harness, 1920, 1080, focus=2, pending=1))
+    assert t.count("Reconnect to apply") == 1 and "Bitrate limit" not in t   # Bitrate waits and says so in its caption
     assert "Apply now" in t and "Reconnect" not in t                     # v1.88: the button says it too
-    assert "Apply now" not in texts(layout(harness, 1920, 1200, focus=2))
-    t = texts(layout(harness, 1920, 1200, focus=11, end_armed=1))
+    assert "Apply now" not in texts(layout(harness, 1920, 1080, focus=2))
+    t = texts(layout(harness, 1920, 1080, focus=11, end_armed=1))
     assert "Press again" in t and "End stream" in t and "Cancel" in t   # label, and the Cross hint
-    t = texts(layout(harness, 1920, 1200, focus=4))
+    t = texts(layout(harness, 1920, 1080, focus=4))
     assert "Overlay" in t and "Top" in t                                # v1.92: the state on its own line
 
 
 @pytest.mark.parametrize("family,ok,back", [(1, "A", "B"), (2, "A", "B"), (3, "B", "A")])
 def test_button_hints_match_the_controller(harness, family, ok, back):
-    items = layout(harness, 1920, 1200, focus=4, family=family)
+    items = layout(harness, 1920, 1080, focus=4, family=family)
     t = texts(items)
-    i = t.index("Select")
-    assert t[i - 1] == ok and t[i + 1] == back
+    assert t[t.index("Select") - 1] == ok and t[t.index("Back to the game") - 1] == back
 
 
 def test_bigger_text_doesnt_collide(harness):
     """Round-button labels at their widest (focused, bold) stay clear of their
     neighbours, estimating 0.56 em per character."""
-    items = layout(harness, 1920, 1200, focus=8)
-    labels = [d for d in items if d.get("kind") == 2 and abs(d["y"] - 1044) < 4]
+    items = layout(harness, 1920, 1080, focus=8)
+    labels = [d for d in items if d.get("kind") == 2 and abs(d["y"] - 912) < 4]
     assert len(labels) == 8
     spans = sorted((d["x"] - len(d["text"]) * d["size"] * 0.28, d["x"] + len(d["text"]) * d["size"] * 0.28) for d in labels)
     for a, b in zip(spans, spans[1:]):
@@ -140,11 +138,10 @@ def test_mic_button_sits_before_end_stream(harness):
     # engine (what=5); the engine shows the result when the mic is open.
     s = keys(harness, "right right right right right right cross")
     assert s[5]["focus"] == "10" and s[6]["what"] == "5" and s[6]["item"] == "10"
-    t = texts(layout(harness, 1920, 1200, focus=10))
-    assert "Mic" in t and "Muted" in t
-    assert click(harness, 1920, 1200, 1442, 984)["what"] == "5"
-    # v2.15: the dock is as wide as the tiles, so Mic sits under the last tile
-    # (Picture); down from Picture goes to Reconnect, which applies it.
+    t = texts(layout(harness, 1920, 1080, focus=10))
+    assert "Microphone" in t and "Muted" in t
+    assert click(harness, 1920, 1080, 1520, 862)["what"] == "5"
+    # Mic sits under the last tile (Picture); down from Picture goes to Reconnect, which applies it.
     s = keys(harness, "right right right right right right up down")
     assert s[-2]["focus"] == "3" and s[-1]["focus"] == "5"
 
@@ -164,16 +161,16 @@ def click(h, w, ht, x, y):
 
 
 def test_mouse_click_outside_closes_inside_acts(harness):
-    assert click(harness, 1920, 1200, 960, 250)["what"] == "2"      # the dimmed game area
-    assert click(harness, 1920, 1200, 960, 120)["what"] == "0"      # the header is part of the menu
-    assert click(harness, 1920, 1200, 960, 500)["what"] == "0"      # v2.2: so are the live tiles
-    step = click(harness, 1920, 1200, 988 + 364 * 4.5 / 12, 780)    # Bitrate's 5th of 12 steps: 35 Mbps
+    assert click(harness, 1920, 1080, 960, 250)["what"] == "2"      # the dimmed game area
+    assert click(harness, 1920, 1080, 960, 100)["what"] == "0"      # the header is part of the menu
+    assert click(harness, 1920, 1080, 960, 560)["what"] == "0"      # so are the live tiles
+    step = click(harness, 1920, 1080, 1000 + 358 * 4.5 / 12, 766)    # Bitrate's 5th of 12 steps: 35 Mbps
     assert step["what"] == "5" and step["bitrate"] == "35"
-    vol = click(harness, 1920, 1200, 148 + 344 * 0.8, 800)          # 80% along the volume bar
+    vol = click(harness, 1920, 1080, 126 + 358 * 0.8, 766)          # 80% along the volume bar
     assert vol["volume"] == "80"
-    end = click(harness, 1920, 1200, 1670, 984)                     # End stream: asks first
+    end = click(harness, 1920, 1080, 1745, 862)                     # End stream: asks first
     assert end["what"] == "1" and end["end_armed"] == "1"
-    assert subprocess.run([harness, "click", "1920", "1200", "1670", "984", "twice"], capture_output=True,
+    assert subprocess.run([harness, "click", "1920", "1080", "1745", "862", "twice"], capture_output=True,
                           text=True, check=True).stdout.startswith("what=4")
 
 
@@ -191,17 +188,10 @@ def test_preview_renders(harness, tmp_path):
 
 
 def test_live_tiles_show_the_last_minute(harness):
-    """v2.2: the score ring (number inside, grade word under it), one fps bar
-    a second, the latency band in words, lost frames in the last 30 s."""
-    t = texts(layout(harness, 1920, 1200, focus=4))
-    assert "of 100" in t and any(g in t for g in ("Excellent", "Good", "Fair", "Poor"))
-    assert any(x.startswith("OK \u00b7") for x in t) and "Great" in t and "Slow" in t
-    assert any(x in t for x in ("none, last 30 s", "some, last 30 s", "many, last 30 s")) and "1 min ago" in t
-    # The grade word sits under the ring, not inside it (v2.1's overflow lesson).
-    items = layout(harness, 1920, 1200, focus=4)
-    word = next(d for d in items if d.get("kind") == 2 and d["text"] in ("Excellent", "Good", "Fair", "Poor"))
-    ring_dots = [d for d in items if d.get("kind") == 0 and abs(d["w"] - 10) < 0.5 and d["x"] < 450 and d["y"] < 600]
-    assert len(ring_dots) == 36 and word["y"] > max(d["y"] for d in ring_dots) - 30
+    """v2.26: one line says how the stream is going; four numbers under it, each with its last minute."""
+    t = texts(layout(harness, 1920, 1080, focus=4))
+    assert "Smooth" in t and "2 frames lost in the last minute" in t
+    assert all(x in t for x in ("Frame rate", "59.8", "Delay", "94", "Bitrate", "10.8", "Frames lost", "in a minute"))
 
 
 def test_live_tiles_are_not_focus_stops(harness):
@@ -213,8 +203,26 @@ def test_live_tiles_are_not_focus_stops(harness):
 def test_draw_list_leaves_headroom(harness):
     # v2.13: cc_add() drops shapes past CC_MAX_DRAW (520) without a word, so
     # keep the fullest layout (live tiles with a minute of history) well under it.
-    items = [d for d in layout(harness, 1920, 1200, focus=4) if "kind" in d]
+    items = [d for d in layout(harness, 1920, 1080, focus=4) if "kind" in d]
     assert len(items) <= 480, len(items)
+
+
+def opened(h, *args):
+    out = subprocess.run([h, "open", *args], capture_output=True, text=True, check=True).stdout.splitlines()
+    return dict(kv.split("=") for kv in out[0].split()), [json.loads(x) for x in out[1:]]
+
+
+def test_a_stream_that_breaks_up_opens_on_a_lower_bitrate(harness):
+    """v2.26: frames lost in several seconds of the last minute: the menu opens on
+    Bitrate with the next lower step ready, and Cross applies it and reconnects."""
+    s, t = opened(harness)
+    assert s["focus"] == "4" and s["fix"] == "0"              # smooth: on Resume, as always
+    s, t = opened(harness, "lossy")
+    assert s == {"focus": "2", "fix": "25", "what": "3", "bitrate": "25"}
+    assert "Breaking up" in t and "30 to 25 Mbps" in t and "Lower and reconnect" in t
+    assert "12 frames lost. A lower bitrate should steady it" in t
+    s, t = opened(harness, "lossy", "15")                     # nothing lower to offer
+    assert s["focus"] == "4" and s["fix"] == "0" and "12 frames lost" in t
 
 
 def test_bitrate_steps_match_settings():
@@ -238,8 +246,6 @@ def test_bitrate_steps_up_to_100_and_back(harness):
     s = keys(harness, "up right right cross" + " right" * 9 + " left")
     assert [x["bitrate"] for x in s[4:13]] == ["35", "40", "45", "50", "60", "70", "80", "100", "100"]
     assert s[13]["bitrate"] == "80"
-    t = texts(layout(harness, 1920, 1200, focus=2))
-    assert "15" in t and "50" in t and "100" in t
 
 
 def test_bitrate_between_choices_steps_to_the_next_one(harness):

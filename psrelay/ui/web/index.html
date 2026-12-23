@@ -15,36 +15,32 @@
 <canvas id="ambient"></canvas>
 
 <div class="app">
+  <!-- The focused game's art: a soft wash over the page, and the picture itself top right. -->
+  <canvas class="wash" id="game-wash" aria-hidden="true"></canvas>
+  <canvas id="game-bg" aria-hidden="true"></canvas>
   <header class="topbar">
+    <!-- v2.26: the PS5 in use, where the brand was. Up on the game row opens "Your PS5s" too. -->
+    <span class="ps5-pill" id="ps5-pill" data-focus role="button"></span>
     <div class="brand"><img src="logo.svg" alt="" class="mark" id="brand-mark"><span>PS<b>Relay</b></span></div>
     <div class="status">
-      <span class="badge" id="net-badge" title="Network to console"><span id="net-ico"></span><span class="dot"></span><span id="net-text">—</span></span>
       <span class="battery" id="battery" title="Controller"></span>
       <span class="clock" id="clock">--:--</span>
-      <span class="icon-btn" id="fs-icon" title="Full screen (F11)"></span>
       <span class="icon-btn" id="gear-icon" title="Settings"></span>
     </div>
   </header>
 
   <main class="screens">
-    <!-- Consoles: the launch screen. Hick's Law: consoles + one primary action, nothing else. -->
+    <!-- Home (v2.26): the last game is already picked, its art fills the screen. -->
     <section class="screen active" id="screen-consoles">
-      <!-- The focused game's art (v2.13 panel). v2.23: part of the home screen, so it
-           moves with it and is sized to end above the game row (it used to sit
-           fixed over the row and Recent streams in a small window). -->
-      <canvas id="game-bg" aria-hidden="true"></canvas>
-      <div class="section-title">Your consoles <span class="count" id="console-count"></span></div>
-      <div class="carousel" id="carousel" data-scroll-row data-mem="consoles"></div>
       <div class="hero" id="hero">
         <h1 id="hero-name">&nbsp;</h1>
         <div class="meta" id="hero-meta"></div>
-        <div class="hero-row">
-          <div class="actions" id="hero-actions"></div>
-          <div class="hero-hint" id="hero-hint"></div>
-        </div>
-        <!-- v2.2: the last three streams, then See all (the history page). -->
-        <div class="recent" id="hero-last" hidden></div>
+        <div class="play-line"><span class="btn play" id="hero-play" role="button"></span><span class="hero-hint" id="hero-hint"></span></div>
       </div>
+      <div class="games" id="games" data-scroll-row data-mem="games"></div>
+      <div id="hero-last"></div>
+      <!-- No PS5 yet: adding one is the first thing on screen. -->
+      <div class="welcome" id="welcome" hidden></div>
     </section>
 
   </main>
@@ -60,41 +56,19 @@
   </header>
   <div class="set-body">
     <nav class="set-nav" id="set-nav" data-nav-group>
-      <div class="set-cat" data-focus data-cat="streaming"><span class="set-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M10 9l4 2-4 2z" fill="currentColor"/><path d="M8 20h8"/></svg></span>Streaming</div>
-      <div class="set-cat" data-focus data-cat="network"><span class="set-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.5a9.5 9.5 0 0 1 13 0M8.8 16a4.8 4.8 0 0 1 6.4 0"/><circle cx="12" cy="19.3" r="1" fill="currentColor"/></svg></span>Network</div>
+      <div class="set-cat" data-focus data-cat="picture"><span class="set-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M10 9l4 2-4 2z" fill="currentColor"/><path d="M8 20h8"/></svg></span>Picture</div>
+      <div class="set-cat" data-focus data-cat="smooth"><span class="set-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12c3-7 6-7 10 0s7 7 10 0"/></svg></span>Smoothness</div>
       <div class="set-cat" data-focus data-cat="controls"><span class="set-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 8h10a4 4 0 0 1 4 4l.6 4.2a2 2 0 0 1-3.5 1.5L16 15H8l-2.1 2.7a2 2 0 0 1-3.5-1.5L3 12a4 4 0 0 1 4-4z"/><path d="M8 10.5v3M6.5 12h3"/><circle cx="16" cy="11" r=".7" fill="currentColor"/><circle cx="17.6" cy="12.8" r=".7" fill="currentColor"/></svg></span>Controller and sound</div>
-      <div class="set-cat" data-focus data-cat="consoles"><span class="set-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="3" width="6" height="18" rx="1.5"/><path d="M14 11h3.5a2.5 2.5 0 0 1 2.5 2.5V21h-6"/></svg></span>Consoles and pairing</div>
-      <div class="set-cat" data-focus data-cat="appearance"><span class="set-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg></span>Appearance</div>
-      <div class="set-cat" data-focus data-cat="system"><span class="set-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg></span>System</div>
+      <div class="set-cat" data-focus data-cat="system"><span class="set-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg></span>PSRelay</div>
     </nav>
     <div class="set-panels" data-scroll-col data-nav-group>
-      <div class="set-panel" data-panel="streaming">
-        <h2>Streaming</h2><p class="lead">Pick a Quality and PSRelay handles the rest. Everything else is under <b>Picture tuning</b>.</p>
-        <p class="applies">Changes save by themselves and apply to your next stream.</p>
-        <div class="list" id="stream-list"></div>
-      </div>
-      <div class="set-panel" data-panel="network" hidden>
-        <h2>Network</h2><p class="lead">The defaults suit most home networks. Change these only if you see stutter or drop-outs.</p>
-        <p class="applies">Changes save by themselves and apply to your next stream.</p>
-        <div class="list" id="net-list"></div>
-      </div>
-      <div class="set-panel" data-panel="controls" hidden>
-        <h2>Controller and sound</h2><p class="lead">While streaming, hold <b>Options</b> for just over half a second to open the Control Center; a short press still reaches the game. Button mappings are applied inside PSRelay's engine, so they add no input delay.</p>
-        <div class="list" id="ctrl-list"></div>
-      </div>
-      <div class="set-panel" data-panel="consoles" hidden>
-        <h2>Consoles and pairing</h2><p class="lead">Your consoles and pairing a new one. Pairing on your network uses the built-in chiaki-ng; streaming is always PSRelay's own engine.</p>
-        <div class="list" id="cons-list"></div>
-      </div>
-      <div class="set-panel" data-panel="appearance" hidden>
-        <h2>Appearance</h2><p class="lead">PSRelay's colour and background. Blue with the animated background is the original look. Still backgrounds don't animate at all.</p>
-        <div class="list" id="look-list"></div>
-      </div>
-      <div class="set-panel" data-panel="system" hidden>
-        <h2>System</h2><p class="lead">Updates and app settings.</p>
-        <div class="list" id="sys-list"></div>
-      </div>
+      <div class="set-panel" data-panel="picture"><h2>Picture</h2><div class="list" id="pic-list"></div></div>
+      <div class="set-panel" data-panel="smooth" hidden><h2>Smoothness</h2><div class="list" id="smooth-list"></div></div>
+      <div class="set-panel" data-panel="controls" hidden><h2>Controller and sound</h2><div class="list" id="ctrl-list"></div></div>
+      <div class="set-panel" data-panel="system" hidden><h2>PSRelay</h2><div class="list" id="sys-list"></div></div>
     </div>
+    <!-- What the focused row does, with a picture when one helps, and when a change takes effect. -->
+    <aside class="set-side" id="set-side" aria-live="polite"></aside>
   </div>
 </section>
 
@@ -109,37 +83,31 @@
 <div class="scrim modal-scrim" id="modal-scrim"></div>
 <!-- Launching a stream: full screen, like a PS5 game launch -->
 <div class="modal launch" id="modal-connect" role="dialog" aria-modal="true" aria-label="Connecting">
-  <div class="launch-body">
-    <img src="logo.svg" alt="" class="mark launch-mark" id="conn-mark">
-    <div class="launch-kicker" id="conn-kicker">Remote Play</div>
-    <h2 id="conn-title">Connecting</h2>
-    <div class="conn-now" id="conn-now" aria-live="polite"></div>
-    <ol class="steps caps" id="conn-steps"></ol>
-    <div class="conn-detail" id="conn-detail"></div>
-    <div class="conn-tiles" id="conn-tiles"></div>
-    <div class="conn-foot"><div class="actions" id="conn-actions"></div><div class="launch-tip" id="conn-tip"></div></div>
+  <canvas class="wash" aria-hidden="true"></canvas>
+  <div class="sh-head" id="conn-head"></div>
+  <div class="launch-main">
+    <div class="launch-pic" id="conn-pic" aria-hidden="true"></div>
+    <div class="launch-say">
+      <h2 id="conn-title">Connecting</h2>
+      <p class="conn-text" id="conn-text" aria-live="polite"></p>
+      <ol class="conn-steps" id="conn-steps"></ol>
+      <div class="actions" id="conn-actions"></div>
+    </div>
   </div>
-  <!-- v2.2: one big clock (elapsed, or the reconnect countdown) in a dot ring. -->
-  <div class="conn-clock" id="conn-clock" aria-hidden="true">
-    <div class="conn-ring" id="conn-ring"></div>
-    <div class="conn-clock-in"><small id="conn-clock-cap">elapsed</small><b id="conn-elapsed">0:00</b><span id="conn-usual"></span></div>
-  </div>
-  <div class="launch-foot"><div class="progress"><i id="conn-bar"></i></div></div>
+  <div class="launch-tip" id="conn-tip"></div>
 </div>
-<!-- v1.87: first launch only. Sharing stream logs, agreed once; no way past it otherwise. -->
+<!-- Sharing stream logs: asked once, after the first stream (v2.26). -->
 <div class="modal launch consent" id="modal-consent" role="dialog" aria-label="Stream logs"></div>
-<div class="modal" id="modal-add" role="dialog" aria-label="Add a console"></div>
+<div class="modal side" id="modal-ps5s" role="dialog" aria-modal="true" aria-label="Your PS5s"></div>
 <div class="modal" id="modal-options" role="dialog" aria-label="Console options"></div>
 <div class="modal" id="modal-update" role="dialog" aria-label="Software update"></div>
 <div class="modal" id="modal-check" role="dialog" aria-label="Recommended settings for this PC"></div>
-<div class="modal launch consent" id="modal-lan" role="dialog" aria-modal="true" aria-label="Look for consoles on this network"></div>
+<div class="modal launch consent" id="modal-lan" role="dialog" aria-modal="true" aria-label="Look for PS5s on this network"></div>
 <div class="modal launch phone" id="modal-phone" role="dialog" aria-label="Sign in with your phone"></div>
 <div class="modal" id="modal-autostart" role="dialog" aria-label="Connecting on start"></div>
 <div class="modal" id="modal-map" role="dialog" aria-label="Button mapping"></div>
-<div class="modal debrief page" id="modal-debrief" role="dialog" aria-label="Stream summary"></div>
-<!-- v2.2: one stream's details (from Recent streams or the history), and every stream. -->
-<div class="modal sheet" id="modal-stream" role="dialog" aria-label="Stream details"></div>
-<div class="modal page history" id="modal-history" role="dialog" aria-label="Stream history"></div>
+<div class="modal launch debrief" id="modal-debrief" role="dialog" aria-label="Stream summary"></div>
+<div class="modal launch history" id="modal-history" role="dialog" aria-label="Your streams"></div>
 <div class="modal" id="modal-game" role="dialog" aria-label="Game options"></div>
 <div class="modal page history" id="modal-games" role="dialog" aria-label="All games"></div>
 <div class="modal confirm" id="modal-confirm" role="alertdialog" aria-label="Are you sure?"></div>
