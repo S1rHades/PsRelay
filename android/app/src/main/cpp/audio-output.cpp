@@ -10,6 +10,7 @@
 #include <oboe/Oboe.h>
 
 #include <atomic>
+#include <chrono>
 #include <mutex>
 
 #define BUFFER_CHUNK_SIZE 1024
@@ -40,6 +41,8 @@ struct AudioOutput
 	std::mutex mutex; // stream, channels, rate: the network thread and the app's
 	uint32_t channels = 0, rate = 0;
 	std::atomic<bool> on{true};
+	std::atomic<bool> lost{false}; // no working stream: audio_output_frame opens it again
+	std::chrono::steady_clock::time_point retry_at; // with the mutex
 
 	AudioOutput() : stream_callback(this) {}
 };
@@ -63,6 +66,13 @@ extern "C" void android_chiaki_audio_output_free(void *audio_output)
 // Called with ao->mutex held.
 static void open_stream(AudioOutput *ao)
 {
+	ao->lost = false; // first: the new stream may report an error at once
+	ao->retry_at = std::chrono::steady_clock::now() + std::chrono::seconds(1); // one try a second at most
+	// Sound left from the old stream would keep the new one that much late, for good.
+	ao->stream = nullptr; // so that nothing else reads the buffer
+	uint8_t old[BUFFER_CHUNK_SIZE];
+	while(ao->buf.Pop(old, sizeof(old))) {}
+
 	oboe::AudioStreamBuilder builder;
 	builder.setPerformanceMode(oboe::PerformanceMode::LowLatency)
 		->setSharingMode(oboe::SharingMode::Exclusive)
@@ -74,6 +84,7 @@ static void open_stream(AudioOutput *ao)
 	auto result = builder.openManagedStream(ao->stream);
 	if(result != oboe::Result::OK)
 	{
+		ao->lost = true;
 		CHIAKI_LOGE(ao->log, "Audio Output failed to open Oboe stream: %s", oboe::convertToText(result));
 		return;
 	}
@@ -83,7 +94,10 @@ static void open_stream(AudioOutput *ao)
 	if(result == oboe::Result::OK)
 		CHIAKI_LOGI(ao->log, "Audio Output started Oboe stream");
 	else
+	{
+		ao->lost = true;
 		CHIAKI_LOGE(ao->log, "Audio Output failed to start Oboe stream: %s", oboe::convertToText(result));
+	}
 }
 
 extern "C" void android_chiaki_audio_output_settings(uint32_t channels, uint32_t rate, void *audio_output)
@@ -117,6 +131,14 @@ extern "C" void android_chiaki_audio_output_frame(int16_t *buf, size_t samples_c
 	auto ao = reinterpret_cast<AudioOutput *>(audio_output);
 	if(!ao->on)
 		return;
+	if(ao->lost)
+	{
+		std::lock_guard<std::mutex> lock(ao->mutex);
+		if(ao->on && ao->lost && std::chrono::steady_clock::now() >= ao->retry_at)
+			open_stream(ao);
+		if(ao->lost)
+			return;
+	}
 
 	size_t buf_size = samples_count * sizeof(int16_t);
 	size_t pushed = ao->buf.Push(reinterpret_cast<uint8_t *>(buf), buf_size);
@@ -156,4 +178,8 @@ void AudioOutputCallback::onErrorBeforeClose(oboe::AudioStream *stream, oboe::Re
 void AudioOutputCallback::onErrorAfterClose(oboe::AudioStream *stream, oboe::Result error)
 {
 	CHIAKI_LOGE(audio_output->log, "Oboe reported error after close: %s", oboe::convertToText(error));
+	// The TV's audio output changed (a soundbar or headphones, say) and Android
+	// ended the stream. Opened again on the decoder's thread, not in here: that
+	// deletes this stream.
+	audio_output->lost = true;
 }

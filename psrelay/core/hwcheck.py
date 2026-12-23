@@ -88,7 +88,7 @@ def detect_gpus() -> list[GPU]:
     try:
         out = subprocess.run(
             ["powershell", "-NoProfile", "-Command", "(Get-CimInstance Win32_VideoController).Name"],
-            capture_output=True, text=True, timeout=8, creationflags=CREATE_NO_WINDOW,
+            capture_output=True, text=True, errors="replace", timeout=8, creationflags=CREATE_NO_WINDOW,
         ).stdout
     except (OSError, subprocess.TimeoutExpired):
         return []
@@ -169,7 +169,7 @@ def detect_link(host: str) -> Link:
     if sys.platform == "win32":
         try:
             text = subprocess.run(
-                ["netsh", "wlan", "show", "interfaces"], capture_output=True, text=True, timeout=5,
+                ["netsh", "wlan", "show", "interfaces"], capture_output=True, text=True, errors="replace", timeout=5,
                 creationflags=CREATE_NO_WINDOW,
             ).stdout
             wlan = parse_netsh_wlan(text)

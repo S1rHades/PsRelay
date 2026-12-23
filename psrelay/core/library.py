@@ -155,6 +155,7 @@ class Library:
         self._fetch, self._fetch_bytes = fetch, fetch_bytes
         self._lock = threading.Lock()
         self._busy = False
+        self._account = 0  # bumped by forget_account()
         self.data = self._load("games.json", {"games": [], "updated": 0, "error": "", "scope": False})
         self.seen = self._load("seen.json", {})  # {console name: {titleId: {name, last_seen}}}
         self.prefs = self._load("prefs.json", {"pinned": [], "hidden": [], "trophies": {}})
@@ -213,6 +214,9 @@ class Library:
             return
         with self._lock:
             c = self.seen.setdefault(console, {})
+            old = c.get(title_id) or {}
+            if old.get("name") == name and 0 <= time.time() - old.get("last_seen", 0) < 60:
+                return  # every look at the network finds it again: once a minute is enough
             c[title_id] = {"name": name, "last_seen": time.time()}
             self._save("seen.json", self.seen)
 
@@ -255,14 +259,26 @@ class Library:
             if self._busy:
                 return
             self._busy = True
+            account = self._account
         try:
             games = parse_titles(self._fetch(TITLES_URL.format(limit=100), token))
+            if account != self._account:
+                return  # signed out meanwhile
             self.data = {"games": games, "updated": time.time(), "error": "", "scope": False}
         except LibraryError as e:
             self.data = {**self.data, "error": str(e), "scope": e.scope, "tried": time.time()}
         finally:
             self._save("games.json", self.data)
             self._busy = False
+
+    def forget_account(self) -> None:
+        """Signed out, or signed in again: that account's games and trophies
+        go (they stayed on the row). Games seen running here stay."""
+        self._account += 1
+        self.data = {"games": [], "updated": 0, "error": "", "scope": False}
+        self._save("games.json", self.data)
+        self.prefs["trophies"] = {}
+        self._save("prefs.json", self.prefs)
 
     def game(self, game_id: str) -> dict | None:
         return next((g for g in self.data.get("games") or [] if g["id"] == game_id), None)
@@ -313,7 +329,3 @@ class Library:
             source = "seen" if out else "none"
         return {"source": source, "signed_in": signed_in, "games": out, "updated": self.data.get("updated") or 0,
                 "error": self.data.get("error", ""), "scope": bool(self.data.get("scope")), "hidden": len(self.prefs["hidden"])}
-
-    def art_for(self, game_id: str) -> str:
-        g = self.game(game_id)
-        return self.art(g["icon_url"]) if g else ""

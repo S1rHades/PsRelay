@@ -240,8 +240,12 @@ def _open(url: str, token: str, accept: str, timeout: float = 15):
 
 def check(token: str = "") -> tuple[Release | None, bool]:
     """Returns (latest release, is it newer than this build)."""
-    with _open(API, token, "application/vnd.github+json") as r:
-        data = json.loads(r.read().decode("utf-8"))
+    try:
+        with _open(API, token, "application/vnd.github+json") as r:
+            data = json.loads(r.read().decode("utf-8"))
+    except (ValueError, http.client.HTTPException, OSError) as e:  # a sign-in page of a public Wi-Fi, a cut connection
+        _log_warning("GitHub's answer couldn't be read: %r", e)
+        raise UpdateError("GitHub's answer couldn't be read. Check your internet connection and try again.") from e
     rel = parse_release(data)
     if rel is None:
         return None, False
@@ -354,6 +358,16 @@ def download_parts(rel: Release, dest_dir: Path, token: str = "", progress: Call
         target = new_build / name
         _safe_extract(files[name], target)
     return new_build, carry
+
+
+def clear_downloads(folder: Path) -> None:
+    """The zips earlier updates left behind (nothing deleted them, so every
+    release added its own). Called at start, when no download is running."""
+    for p in [*folder.glob("*.zip"), *folder.glob("*.part")]:
+        try:
+            p.unlink()
+        except OSError:
+            pass  # in use: next start
 
 
 def _safe_extract(zip_path: Path, target: Path) -> None:

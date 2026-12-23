@@ -400,6 +400,7 @@ class StreamReport:
     first_frame: float | None = None
     ended: float | None = None
     stats: list[dict] = field(default_factory=list)
+    run_start: int = 0  # where the current engine run's samples begin in stats
     kbps: list[float] = field(default_factory=list)
     quit_code: int | None = None
     quit_text: str = ""
@@ -478,6 +479,7 @@ class StreamReport:
                     st[k] += self._base.get(k, 0)
             self.stats.append(st)
             self.stat_times.append(time.time())
+            self.run_start = max(0, self.run_start - max(0, len(self.stats) - 8640))  # it moves with the trim
             del self.stats[:-8640]  # 12 hours of 5 s samples (an hour cut long streams short)
             del self.stat_times[:-8640]
         elif line.startswith("FIRST_FRAME"):

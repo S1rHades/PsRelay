@@ -249,7 +249,13 @@ class Watchdog:
             with self._lock:
                 if gen == self._gen and not self._stopped:
                     self.handle = None
-                    self._set(State.FAILED, f"Couldn't start the streaming engine: {e}")
+                    if getattr(e, "transient", False):
+                        # Sony couldn't be reached to renew the PSN token: the
+                        # internet is often still down right after a drop, so
+                        # that's one more failed try, not the end.
+                        self._fault(str(e).rstrip("."))
+                    else:
+                        self._set(State.FAILED, f"Couldn't start the streaming engine: {e}")
             return
         with self._lock:
             ok = gen == self._gen and not self._stopped
