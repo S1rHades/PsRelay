@@ -86,10 +86,13 @@ int main()
 	android_chiaki_audio_output_settings(2, 48000, ao);
 	frame(); CHECK(opens == 1 && plays());
 
+	pcm[0] = 1; // sound sent before the loss is reported: old by the time it's opened again
+	for(int i = 0; i < 5; i++) frame();
+	pcm[0] = 7;
 	cb->onErrorAfterClose(nullptr, Result::ErrorDisconnected);
 	CHECK(opens == 1); // not from Oboe's own thread
 	wait();
-	frame(); frame(); CHECK(opens == 2 && plays());
+	frame(); CHECK(opens == 2 && plays());
 
 	for(bool *fails : { &open_fails, &start_fails }) {
 		int before = opens; *fails = true;

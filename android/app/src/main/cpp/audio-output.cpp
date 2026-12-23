@@ -68,6 +68,11 @@ static void open_stream(AudioOutput *ao)
 {
 	ao->lost = false; // first: the new stream may report an error at once
 	ao->retry_at = std::chrono::steady_clock::now() + std::chrono::seconds(1); // one try a second at most
+	// Sound left from the old stream would keep the new one that much late, for good.
+	ao->stream = nullptr; // so that nothing else reads the buffer
+	uint8_t old[BUFFER_CHUNK_SIZE];
+	while(ao->buf.Pop(old, sizeof(old))) {}
+
 	oboe::AudioStreamBuilder builder;
 	builder.setPerformanceMode(oboe::PerformanceMode::LowLatency)
 		->setSharingMode(oboe::SharingMode::Exclusive)
