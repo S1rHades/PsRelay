@@ -209,16 +209,22 @@ class StreamActivity : AppCompatActivity()
 		// The handler's clock stops while the TV sleeps: after a longer sleep the
 		// PS5 is long gone, so connect again instead of showing a dead picture.
 		val awayMs = if(leftAt == 0L) 0L else android.os.SystemClock.elapsedRealtime() - leftAt
-		leftAt = 0L
 		if(awayMs >= AWAY_GRACE_MS)
-			viewModel.session.shutdown()
+		{
+			endAwayStream() // onPause closes the session
+			return
+		}
+		leftAt = 0L
 		val kept = viewModel.session.session != null
 		viewModel.session.resume()
 		if(kept)
 		{
 			android.util.Log.i("PSRelay", "back in the stream after %.1f s away: same session".format(awayMs / 1000.0))
 			if(recovery != null)
+			{
+				uiVisibilityHandler.removeCallbacks(recoveryTick) // connected while away: already started
 				uiVisibilityHandler.postDelayed(recoveryTick, RECOVERY_TICK_MS)
+			}
 		}
 	}
 
@@ -228,8 +234,25 @@ class StreamActivity : AppCompatActivity()
 	// pressed; the picture stops with the surface and starts again with it.
 	private var leftAt = 0L
 	private val endAway = Runnable {
-		android.util.Log.i("PSRelay", "away for ${AWAY_GRACE_MS / 1000} s: ending the session")
+		endAwayStream()
 		viewModel.session.shutdown()
+	}
+
+	// This screen closes too: closing only the session would tell it, a moment
+	// later, that the PS5 had ended the stream. The home screen connects again
+	// when you're back.
+	private fun endAwayStream()
+	{
+		endBy = "app: away ${AWAY_GRACE_MS / 1000} s"
+		reconnect(false, "You were away for more than ${AWAY_GRACE_MS / 1000} seconds")
+	}
+
+	override fun onStop()
+	{
+		super.onStop()
+		// Again: a stick still held can send a last value after onPause.
+		if(::viewModel.isInitialized)
+			viewModel.input.releaseAll()
 	}
 
 	override fun onPause()
@@ -242,6 +265,7 @@ class StreamActivity : AppCompatActivity()
 			viewModel.session.shutdown()
 			return
 		}
+		launchAssist?.cancel() // don't press buttons nobody is watching
 		viewModel.session.leave()
 		leftAt = android.os.SystemClock.elapsedRealtime()
 		uiVisibilityHandler.postDelayed(endAway, AWAY_GRACE_MS)
@@ -373,7 +397,9 @@ class StreamActivity : AppCompatActivity()
 		if(played && ::viewModel.isInitialized)
 		{
 			val c = viewModel.session.counters()
-			val playedS = (android.os.SystemClock.elapsedRealtime() - playStart) / 1000.0
+			// v2.28: time away isn't time played (auto bitrate steps up on it).
+			val until = if(leftAt != 0L) maxOf(leftAt, playStart) else android.os.SystemClock.elapsedRealtime()
+			val playedS = (until - playStart) / 1000.0
 			setResult(if(endReconnect) RESULT_RECONNECT else RESULT_OK, Intent()
 				.putExtra(EXTRA_PLAYED, true).putExtra(EXTRA_PLAYED_S, playedS).putExtra(EXTRA_UNREPAIRED, c[0])
 				.putExtra(EXTRA_CONNECT_S, (playStart - createdAt) / 1000.0)

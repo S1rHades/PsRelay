@@ -619,7 +619,19 @@ def test_leaving_the_stream_keeps_it_for_a_minute():
     assert "postDelayed(endAway, AWAY_GRACE_MS)" in pause
     # The timer doesn't run while the TV sleeps; coming back checks the real time.
     resume = act[act.index("override fun onResume()"):]
-    assert "awayMs >= AWAY_GRACE_MS" in resume[:resume.index("\n\t}\n")]
+    resume = resume[:resume.index("\n\t}\n")]
+    late = resume[resume.index("awayMs >= AWAY_GRACE_MS"):resume.index("leftAt = 0L\n\t\tval kept")]
+    assert "endAwayStream()" in late and "return" in late
+    # Connected while away already started the 5 s check: never two of them.
+    assert resume.index("removeCallbacks(recoveryTick)") < resume.index("postDelayed(recoveryTick")
+    # Both ways past the minute close this screen and connect again; closing only
+    # the session made the late "Stopped" event end the next one.
+    timer = act[act.index("private val endAway = Runnable"):]
+    assert timer.index("endAwayStream()") < timer.index("session.shutdown()")
+    end = act[act.index("private fun endAwayStream()"):]
+    assert "reconnect(false" in end[:end.index("\n\t}\n")]
+    assert "if(leftAt != 0L) maxOf(leftAt, playStart)" in act  # time away isn't time played
+    assert "launchAssist?.cancel()" in pause
     session = read(KT / "session" / "StreamSession.kt")
     leave = session[session.index("fun leave()"):session.index("fun resume()")]
     assert "input.releaseAll()" in leave and "setAudioOn(false)" in leave
