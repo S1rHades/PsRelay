@@ -4,9 +4,9 @@
 
 **Android TV: smoother motion**
 
-- **The TV's refresh rate now fits the game.** A TV running at 50 or 24 Hz can't show 30 or 60 frames a second evenly, so camera pans stutter. PSRelay now asks such a TV for 59.94 or 60 Hz while you stream, at the same resolution, and the TV's own rate comes back afterwards. The screen may go black for a second or two as it changes, usually while the stream is still connecting.
-- **A TV already at 60 Hz sees no change,** because 30 and 60 fps already fit. On Android 12 and later, nothing changes either if "Match content frame rate" is set to Never.
-- **FSR turns itself off on a box that's too slow for it,** as on Windows: after about 3 seconds in a row in which each picture took more than 80% of its time to draw. A short message says so, the picture doesn't stop, and your setting is kept for the next stream.
+- **The TV's refresh rate now fits the game.** A TV running at 50 or 24 Hz can't show 30 or 60 frames a second evenly, so camera pans stutter. PSRelay now asks such a TV for 59.94 or 60 Hz while you stream, at the same resolution, and the TV's own rate comes back afterwards. The screen may go black for a second or two as it changes, usually while the stream is still connecting. It keeps that rate through a reconnect.
+- **A TV already at 60 Hz sees no change,** because 30 and 60 fps already fit. On Android 12 and later, PSRelay follows the TV's "Match content frame rate" setting: only Always allows a change that blanks the screen.
+- **FSR turns itself off on a box that's too slow for it,** as on Windows: after about 3 seconds in which drawing took more than 80% of the time each picture has. A short message says so, the picture doesn't stop, and your setting is kept for the next stream.
 - **The stream log now shows** the TV's refresh rates, the one in use, and how long FSR takes for each picture.
 - Untested on hardware.
 

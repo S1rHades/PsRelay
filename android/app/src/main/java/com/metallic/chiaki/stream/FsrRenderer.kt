@@ -236,7 +236,7 @@ varying vec2 vUv;
 			drawMsSum = 0.0
 			drawMsMax = 0.0
 			Log.i(TAG, String.format(Locale.US, "PSRelay FSR 1.0: %dx%d -> %dx%d (%s), sharpening %.2f stops, grain filter %s",
-				videoW, videoH, outW, outH, if(upscale) "EASU + RCAS" else "RCAS only, nothing to upscale", sharpness, if(denoise) "on" else "off"))
+				videoW, videoH, outW, outH, if(plain) "off, too slow earlier in this stream" else if(upscale) "EASU + RCAS" else "RCAS only, nothing to upscale", sharpness, if(denoise) "on" else "off"))
 			return input
 		}
 		catch(e: Exception)

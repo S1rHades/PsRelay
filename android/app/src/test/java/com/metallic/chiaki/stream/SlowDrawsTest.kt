@@ -5,7 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The same cases as tests/test_step_down.py for the Windows engine. */
+/** The rule is the Windows engine's: tests/test_step_down.py. */
 class SlowDrawsTest
 {
 	private val slow = 15.0 // a 60 fps frame is 16.7 ms: over 13.3 is slow
@@ -15,14 +15,20 @@ class SlowDrawsTest
 	{
 		val d = SlowDraws(60)
 		repeat(180) { assertFalse(d.add(slow)) }
-		assertTrue(d.add(slow))
+		assertTrue((1..30).any { d.add(slow) }) // the average needs a moment to rise
 	}
 
-	@Test fun oneFastPictureStartsAgain()
+	@Test fun oneQuickPictureInAHundredDoesntKeepFsrOn()
 	{
 		val d = SlowDraws(60)
-		repeat(150) { d.add(slow) }
-		assertFalse(d.add(fast))
+		assertTrue((1..400).any { d.add(if(it % 100 == 0) 13.0 else 17.0) })
+	}
+
+	@Test fun aFastSpellStartsAgain()
+	{
+		val d = SlowDraws(60)
+		repeat(150) { assertFalse(d.add(slow)) }
+		repeat(30) { assertFalse(d.add(fast)) }
 		repeat(180) { assertFalse(d.add(slow)) }
 	}
 

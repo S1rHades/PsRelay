@@ -633,9 +633,13 @@ class PsrApi(private val home: HomeActivity)
 		home.emit(JSONObject().put("type", "progress").put("step", step).put("steps", JSONArray(steps)).put("detail", detail))
 	}
 
-	private fun watchdog(state: String, reason: String, recoveries: Int = 0, retryIn: Double = 0.0, manual: Boolean = false) =
+	private fun watchdog(state: String, reason: String, recoveries: Int = 0, retryIn: Double = 0.0, manual: Boolean = false)
+	{
+		if(state == "failed" || state == "stopped")
+			home.holdScreenMode(0) // no other try follows
 		home.emit(JSONObject().put("type", "watchdog").put("state", state).put("reason", reason).put("recoveries", recoveries)
 			.put("retry_in", retryIn).put("inbound_kbps", 0).put("manual", manual))
+	}
 
 	private fun failed(reason: String)
 	{

@@ -637,6 +637,16 @@ def test_fsr_steps_down_by_the_windows_rule():
     rule = read(KT / "stream" / "SlowDraws.kt")
     assert "draw_ms > frame_ms * 0.8" in read(ENGINE) and "1000.0 / fps * 0.8" in rule
     assert "++*slow_draws > fps * 3" in read(ENGINE) and "slow > fps * 3" in rule
+    assert "draw_ms * 0.9 + frame_gpu_ms * 0.1" in read(ENGINE) and "avgMs * 0.9 + drawMs * 0.1" in rule
+
+
+def test_the_refresh_rate_is_held_between_tries_and_let_go_after():
+    """v2.31: a reconnect mustn't blank a 50 Hz TV twice, and home gets the TV's own rate back."""
+    home = read(KT / "home" / "HomeActivity.kt")
+    assert "holdScreenMode(if(again || r.resultCode == StreamActivity.RESULT_FAILED) StreamActivity.screenModeId else 0)" in home
+    api = read(KT / "home" / "PsrApi.kt")
+    wd = api[api.index("private fun watchdog("):]
+    assert 'if(state == "failed" || state == "stopped")\n\t\t\thome.holdScreenMode(0)' in wd[:wd.index("home.emit(")]
 
 
 def test_leaving_the_stream_keeps_it_for_a_minute():

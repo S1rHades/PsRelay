@@ -75,6 +75,9 @@ class StreamActivity : AppCompatActivity()
 		private const val RECOVERY_TICK_MS = 5000L
 		private const val AWAY_GRACE_MS = 60_000L // v2.28: Home, or PS on a SHIELD: how long the stream waits for you
 		private const val HIDE_UI_TIMEOUT_MS = 2000L
+		/** v2.31: the display mode the last stream asked for (0: none). The home screen keeps it while it reconnects. */
+		var screenModeId = 0
+			private set
 	}
 
 	private lateinit var viewModel: StreamViewModel
@@ -363,29 +366,36 @@ class StreamActivity : AppCompatActivity()
 	// that don't blank the screen, and over HDMI they all do.
 	private fun matchRefreshRate(fps: Int)
 	{
-		if(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
-		{
-			val displays = getSystemService(android.hardware.display.DisplayManager::class.java)
-			if(displays.matchContentFrameRateUserPreference == android.hardware.display.DisplayManager.MATCH_CONTENT_FRAMERATE_NEVER)
-			{
-				android.util.Log.i("PSRelay", "PSRelay screen: left at %.2f Hz, Android's Match content frame rate is Never".format(screenHz()))
-				return
-			}
-		}
+		screenModeId = 0
 		@Suppress("DEPRECATION")
 		val display = windowManager.defaultDisplay
 		fun Display.Mode.toScreenMode() = ScreenMode(modeId, physicalWidth, physicalHeight, refreshRate)
-		val modes = display.supportedModes.map { it.toScreenMode() }
 		val current = display.mode.toScreenMode()
+		var modes = display.supportedModes.map { it.toScreenMode() }
+		if(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+		{
+			// Android 12+ has a setting for this, Match content frame rate:
+			// Always, only when the screen doesn't blank, or Never.
+			val seamless = display.mode.alternativeRefreshRates
+			modes = when(getSystemService(android.hardware.display.DisplayManager::class.java).matchContentFrameRateUserPreference)
+			{
+				android.hardware.display.DisplayManager.MATCH_CONTENT_FRAMERATE_ALWAYS -> modes
+				android.hardware.display.DisplayManager.MATCH_CONTENT_FRAMERATE_NEVER -> listOf(current)
+				else -> modes.filter { it.id == current.id || seamless.contains(it.hz) }
+			}
+		}
 		val mode = RefreshRate.pick(modes, current, fps)
-		android.util.Log.i("PSRelay", "PSRelay screen: %dx%d at %.2f Hz, stream %d fps: %s (it offers %s Hz)".format(
+		android.util.Log.i("PSRelay", "PSRelay screen: %dx%d at %.2f Hz, stream %d fps: %s (may use %s Hz)".format(
 			current.width, current.height, current.hz, fps,
-			if(mode == null) "no even refresh rate" else if(mode.id == current.id) "even, kept" else "asking for %.2f Hz".format(mode.hz),
+			if(mode == null) "no even refresh rate it may use" else if(mode.id == current.id) "even, kept" else "asking for %.2f Hz".format(mode.hz),
 			modes.filter { it.width == current.width && it.height == current.height }.joinToString { "%.2f".format(it.hz) }))
 		// Also when it's kept: after a reconnect the TV may still be on its way
 		// back to its own rate.
 		if(mode != null)
+		{
+			screenModeId = mode.id
 			window.attributes = window.attributes.also { it.preferredDisplayModeId = mode.id }
+		}
 	}
 
 	@Suppress("DEPRECATION")

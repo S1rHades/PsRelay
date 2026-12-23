@@ -92,6 +92,7 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 		val d = r.data
 		val played = d?.getBooleanExtra(StreamActivity.EXTRA_PLAYED, false) ?: false
 		val again = r.resultCode == StreamActivity.RESULT_RECONNECT
+		holdScreenMode(if(again || r.resultCode == StreamActivity.RESULT_FAILED) StreamActivity.screenModeId else 0)
 		val reason = if(r.resultCode == StreamActivity.RESULT_FAILED || again) d?.getStringExtra(StreamActivity.EXTRA_REASON) else null
 		val end = PsrApi.StreamEnd(played, reason, d?.getDoubleExtra(StreamActivity.EXTRA_PLAYED_S, 0.0) ?: 0.0,
 			d?.getLongExtra(StreamActivity.EXTRA_UNREPAIRED, 0L) ?: 0L, d?.getBooleanExtra(StreamActivity.EXTRA_DROP, false) ?: false, again,
@@ -112,6 +113,13 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 				.put("end", end.toString()).put("settings", api.studySettings).toString(1)
 			worker.execute { com.metallic.chiaki.common.LogUpload.queueStream(this, logStart, logEnd, summary, com.metallic.chiaki.common.LogManager(this), api.consoleNames) }
 		}
+	}
+
+	/** v2.31: between two tries of one stream the TV keeps the stream's refresh rate:
+	 *  going back to its own and changing again would blank it twice. 0 lets go. */
+	fun holdScreenMode(id: Int) = runOnUiThread {
+		if(window.attributes.preferredDisplayModeId != id)
+			window.attributes = window.attributes.also { it.preferredDisplayModeId = id }
 	}
 
 	private val psnLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
