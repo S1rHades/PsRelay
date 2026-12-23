@@ -123,6 +123,7 @@
     <string name="preferences_codec_key">stream_codec</string>
     <string name="psrelay_cant_display">Your PS5 won\'t let Remote Play show this. Cloud games and some video apps are blocked. Close it on the PS5.</string>
     <string name="psrelay_away_note">Your stream waits %1$d seconds. Open PSRelay to go back.</string>
+    <string name="psrelay_fsr_too_slow">This device couldn\'t keep up with FSR 1.0, so PSRelay uses Standard scaling for this stream.</string>
     <string name="psrelay_stream_menu_title">PSRelay</string>
     <string name="psrelay_stream_menu_title_controller">PSRelay · %1$s</string>
     <string name="psrelay_stream_menu_back_to_game">Resume</string>

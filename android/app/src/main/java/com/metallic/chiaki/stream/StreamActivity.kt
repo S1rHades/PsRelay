@@ -75,6 +75,9 @@ class StreamActivity : AppCompatActivity()
 		private const val RECOVERY_TICK_MS = 5000L
 		private const val AWAY_GRACE_MS = 60_000L // v2.28: Home, or PS on a SHIELD: how long the stream waits for you
 		private const val HIDE_UI_TIMEOUT_MS = 2000L
+		/** v2.32: the display mode the last stream asked for (0: none). The home screen keeps it while it reconnects. */
+		var screenModeId = 0
+			private set
 	}
 
 	private lateinit var viewModel: StreamViewModel
@@ -163,6 +166,7 @@ class StreamActivity : AppCompatActivity()
 			showOverlay()
 		}
 
+		matchRefreshRate(connectInfo.videoProfile.maxFPS)
 		//viewModel.session.attachToTextureView(textureView)
 		viewModel.session.attachToSurfaceView(binding.surfaceView, createFsr(picture, connectInfo))
 		viewModel.session.state.observe(this, Observer { this.stateChanged(it) })
@@ -354,8 +358,52 @@ class StreamActivity : AppCompatActivity()
 		val mode = windowManager.defaultDisplay.mode
 		val (w, h) = FsrRenderer.outputSize(profile.width, profile.height, mode.physicalWidth, mode.physicalHeight, picture.upscaleTo)
 		binding.surfaceView.holder.setFixedSize(w, h)
-		return FsrRenderer(profile.width, profile.height, picture.fsrSharpness, picture.fsrDenoise).also { fsr = it }
+		return FsrRenderer(profile.width, profile.height, picture.fsrSharpness, picture.fsrDenoise, profile.maxFPS) {
+			runOnUiThread { android.widget.Toast.makeText(this, R.string.psrelay_fsr_too_slow, android.widget.Toast.LENGTH_LONG).show() }
+		}.also { fsr = it }
 	}
+
+	// PSRelay v2.32: a TV at 50 Hz (or 24, 25...) can't show 30 or 60 fps evenly,
+	// so this screen asks for a rate that can. Android changes it while this
+	// screen connects, and puts the TV's own rate back when it closes. Surface
+	// .setFrameRate wouldn't do: on Android 11 (the SHIELD) it only makes changes
+	// that don't blank the screen, and over HDMI they all do.
+	private fun matchRefreshRate(fps: Int)
+	{
+		screenModeId = 0
+		@Suppress("DEPRECATION")
+		val display = windowManager.defaultDisplay
+		fun Display.Mode.toScreenMode() = ScreenMode(modeId, physicalWidth, physicalHeight, refreshRate)
+		val current = display.mode.toScreenMode()
+		var modes = display.supportedModes.map { it.toScreenMode() }
+		if(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+		{
+			// Android 12+ has a setting for this, Match content frame rate:
+			// Always, only when the screen doesn't blank, or Never.
+			val seamless = display.mode.alternativeRefreshRates
+			modes = when(getSystemService(android.hardware.display.DisplayManager::class.java).matchContentFrameRateUserPreference)
+			{
+				android.hardware.display.DisplayManager.MATCH_CONTENT_FRAMERATE_ALWAYS -> modes
+				android.hardware.display.DisplayManager.MATCH_CONTENT_FRAMERATE_NEVER -> listOf(current)
+				else -> modes.filter { it.id == current.id || seamless.any { hz -> hz == it.hz } }
+			}
+		}
+		val mode = RefreshRate.pick(modes, current, fps)
+		android.util.Log.i("PSRelay", "PSRelay screen: %dx%d at %.2f Hz, stream %d fps: %s (may use %s Hz)".format(
+			current.width, current.height, current.hz, fps,
+			if(mode == null) "no even refresh rate it may use" else if(mode.id == current.id) "even, kept" else "asking for %.2f Hz".format(mode.hz),
+			modes.filter { it.width == current.width && it.height == current.height }.joinToString { "%.2f".format(it.hz) }))
+		// Also when it's kept: after a reconnect the TV may still be on its way
+		// back to its own rate.
+		if(mode != null)
+		{
+			screenModeId = mode.id
+			window.attributes = window.attributes.also { it.preferredDisplayModeId = mode.id }
+		}
+	}
+
+	@Suppress("DEPRECATION")
+	private fun screenHz() = windowManager.defaultDisplay.mode.refreshRate
 
 	override fun onDestroy()
 	{
@@ -494,7 +542,7 @@ class StreamActivity : AppCompatActivity()
 			}
 			played = true
 			playStart = android.os.SystemClock.elapsedRealtime()
-			android.util.Log.i("PSRelay", "Connected after %.1f s".format((playStart - createdAt) / 1000.0))
+			android.util.Log.i("PSRelay", "Connected after %.1f s, screen at %.2f Hz".format((playStart - createdAt) / 1000.0, screenHz()))
 			setResult(RESULT_OK, Intent().putExtra(EXTRA_PLAYED, true))
 		}
 		if(state == StreamStateConnected)
