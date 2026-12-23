@@ -853,6 +853,8 @@ class StreamSession:
                 net.update({"band": link.band, "signal_pct": link.signal_pct, "rx_mbps": link.rx_mbps})
         except Exception as e:
             net = {"kind": "unknown", "error": type(e).__name__}
+        if net == self.report.network:
+            return
         self.report.network = net
         log.info("Network for this stream: %s", ", ".join(f"{k} {v}" for k, v in net.items() if v is not None))
 
@@ -956,6 +958,9 @@ class StreamSession:
             log.info("Stream %s: %s (engine: %s)", st.state.value, st.reason, self.report.quit_text)
         else:
             log.info("Stream %s: %s", st.state.value, st.reason)
+        if st.state == State.STARTING and st.recoveries:
+            # A VPN may have been turned on or off since the last try.
+            threading.Thread(target=self._note_network, name="psrelay-netkind", daemon=True).start()
         if st.state == State.STREAMING:
             self._step(5)
             set_own_priority(background=True)
@@ -974,6 +979,10 @@ class StreamSession:
                 evt["played_s"] = round(time.time() - ff) if ff else 0
             except Exception:
                 pass
+            if self.report.vpn_blocked():
+                from .report import VPN_WHY
+
+                evt["reason"] = f"{VPN_WHY}. Turn it off, then choose Try now"
         if st.state in (State.STOPPED, State.FAILED):
             evt["ending"] = self.report.ending().as_dict()
         self.on_event(evt)

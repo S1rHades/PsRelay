@@ -91,6 +91,9 @@ REASONS: list[tuple[str, str, str, str, str]] = [
 ]
 
 
+VPN_WHY = "This PC is on a VPN, and a VPN can block the direct connection to your PS5"
+
+
 def explain(text: str) -> Ending:
     t = (text or "").strip()
     low = t.lower()
@@ -590,12 +593,21 @@ class StreamReport:
         parts = [f"{title} ({n}\u00d7)" if n > 1 else title for title, n in counts.items()]
         return " Before that: " + "; ".join(parts) + "."
 
+    def vpn_blocked(self) -> bool:
+        """The connection failed before any picture, with this PC on a VPN. The
+        20 and 21 Dec logs: 0 of 20 connections through one reached a picture,
+        and the messages blamed a router."""
+        return (self.network.get("kind") == "vpn" and self.route == "away" and not self.played and self.quit_code not in (None, 0)
+                and (explain(self.quit_text).kind == "network" or "stream connection" in self.quit_text.lower()))
+
     def ending(self) -> Ending:
         if self.user_stopped:
             return Ending("user", "You ended the stream")
         # The engine's own reason is the most precise one.
         if self.quit_code not in (None, 0) and self.quit_text:
             e = explain(self.quit_text)
+            if self.vpn_blocked():
+                e = Ending("network", "Couldn't connect through your VPN", VPN_WHY + ".", "Turn the VPN off, then connect again.")
             if self.final_state == "failed" and self.recoveries:
                 e.detail = f"{e.detail} PSRelay tried to reconnect {self.recoveries} times.{self._earlier()}".strip()
             return e

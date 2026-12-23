@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.27
+
+**PSRelay says when a VPN is in the way**
+
+- **When a connection through PSN fails and this PC is on a VPN, PSRelay now says so** and asks you to turn the VPN off, on the reconnecting screen after the first failed try and on the failed screen. Before, it blamed "a router or firewall" or gave no reason. In the stream logs, none of the 20 connections made through a VPN on 20 and 21 December reached a picture, while 21 of 24 daytime connections on plain Wi-Fi did.
+- **VPNs are recognised whatever their adapter is called.** PSRelay went by the adapter's name, so some VPNs were logged as a cable. It now asks Windows whether there is a real network card behind the adapter, and checks again on every retry, in case you turned a VPN on or off.
+- Windows only. Untested on hardware.
+
 ## v2.26
 
 **New menus: your last game first**
