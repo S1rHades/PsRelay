@@ -166,6 +166,10 @@ class StreamActivity : AppCompatActivity()
 		//viewModel.session.attachToTextureView(textureView)
 		viewModel.session.attachToSurfaceView(binding.surfaceView, createFsr(picture, connectInfo))
 		viewModel.session.state.observe(this, Observer { this.stateChanged(it) })
+		viewModel.session.cantDisplay.observe(this, Observer {
+			if(it)
+				android.widget.Toast.makeText(this, getString(R.string.psrelay_cant_display), android.widget.Toast.LENGTH_LONG).show()
+		})
 		adjustStreamViewAspect()
 
 		if(Preferences(this).rumbleEnabled)
@@ -503,7 +507,7 @@ class StreamActivity : AppCompatActivity()
 				if(dialogContents != StreamQuitDialog)
 				{
 					if(state.reason.isError && !played)
-						failToHome(state.reasonString ?: state.reason.toString())
+						failToHome(if(viewModel.session.cantDisplay.value == true) getString(R.string.psrelay_cant_display) else state.reasonString ?: state.reason.toString())
 					else if(state.reason.isError)
 					{
 						// v1.69: a drop mid-stream reconnects by itself, with the home

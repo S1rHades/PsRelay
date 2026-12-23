@@ -1,5 +1,14 @@
 # Changelog
 
+## v2.30
+
+**A cloud game on the PS5 no longer crashes the stream**
+
+- **PSRelay stays connected when the PS5 won't share its screen.** The PS5 blocks Remote Play from showing cloud games and some video apps, and tells the app so. PSRelay didn't handle that message: the streaming engine crashed the moment a cloud game started, and crashed again on nearly every reconnect while the game was open (23 Dec logs). The same gap was in the Android TV app.
+- **It says what's happening instead.** A note at the bottom of the picture says the PS5 is blocking it, until the PS5 allows it again (a short message on Android TV). If the PS5 stops sending video meanwhile, PSRelay keeps the connection for as long as the PS5 still answers through PSN. If connecting fails while the PS5 is blocking, the failed screen says that too.
+- **The cloud game itself still can't be shown:** the PS5 decides that. The controller stays connected, so on Windows the PS button should take you back to the PS5's home screen.
+- Untested on hardware: needs a PS5 with a cloud game open, connecting before and after it starts.
+
 ## v2.29
 
 **Bug fixes from reading the whole code**

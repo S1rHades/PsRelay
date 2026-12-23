@@ -27,6 +27,8 @@ class StreamSession(val connectInfo: ConnectInfo, val logManager: LogManager, va
 	val state: LiveData<StreamState> get() = _state
 	private val _rumbleState = MutableLiveData<RumbleEvent>(RumbleEvent(0U, 0U))
 	val rumbleState: LiveData<RumbleEvent> get() = _rumbleState
+	private val _cantDisplay = MutableLiveData(false)
+	val cantDisplay: LiveData<Boolean> get() = _cantDisplay
 
 	private var surfaceTexture: SurfaceTexture? = null
 	private var surface: Surface? = null
@@ -74,6 +76,7 @@ class StreamSession(val connectInfo: ConnectInfo, val logManager: LogManager, va
 		{
 			val session = Session(connectInfo, logManager.createNewFile().file.absolutePath, logVerbose)
 			_state.value = StreamStateConnecting
+			_cantDisplay.value = false
 			session.eventCallback = this::eventCallback
 			session.setRecovery(recovery)
 			session.start()
@@ -105,6 +108,7 @@ class StreamSession(val connectInfo: ConnectInfo, val logManager: LogManager, va
 				)
 			)
 			is RumbleEvent -> _rumbleState.postValue(event)
+			is CantDisplayEvent -> if(_cantDisplay.value != event.cant) _cantDisplay.postValue(event.cant)
 		}
 	}
 

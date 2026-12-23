@@ -36,6 +36,7 @@ typedef struct android_chiaki_video_decoder_t
 	// PSRelay v1.80: the picture froze or nothing came from the PS5 for the
 	// Windows engine's limits (picture_watch's PW_RECONNECT): the app reconnects.
 	// Called once per stream, from the decoder's output thread.
+	volatile bool blocked; // PSRelay v2.30: the PS5 won't share its screen, so no picture isn't a fault
 	void (*reconnect_cb)(const char *reason, void *user);
 	void *reconnect_user;
 } AndroidChiakiVideoDecoder;
