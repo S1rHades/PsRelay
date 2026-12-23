@@ -100,7 +100,7 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 			d?.getBooleanExtra(StreamActivity.EXTRA_REFRESH, false) ?: false)
 		// v1.87: this stream's logs to the private logs repository, sent between streams.
 		// The mark is taken before a reconnect can start the next stream.
-		val logStart = com.metallic.chiaki.common.LogUpload.takeMark()
+		val logStart = com.metallic.chiaki.common.LogUpload.takeMark(this)
 		val logEnd = System.currentTimeMillis()
 		worker.execute { api.streamEnded(end) }
 		if(api.logsConsent)
@@ -141,6 +141,14 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 			it.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
 		}
 		api = PsrApi(this)
+		// v2.32: PSRelay died during its last stream: that stream's logs, which
+		// nothing had queued, with how it died. Only with log sharing on.
+		com.metallic.chiaki.common.LogUpload.takeDied(this)?.let { (start, how) ->
+			Log.w(TAG, "PSRelay died during its last stream: $how")
+			val now = System.currentTimeMillis()
+			val summary = org.json.JSONObject().put("ended_by", "died: $how").put("settings", api.studySettings).toString(1)
+			if(api.logsConsent) worker.execute { com.metallic.chiaki.common.LogUpload.queueStream(this, start, now, summary, com.metallic.chiaki.common.LogManager(this), api.consoleNames, died = true) }
+		}
 		webView = WebView(this)
 		webView.setBackgroundColor(Color.parseColor("#05070d"))
 		webView.settings.javaScriptEnabled = true
@@ -223,7 +231,7 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 
 	fun openPsnSignIn() = psnLauncher.launch(Intent(this, PsnSignInActivity::class.java))
 
-	fun startStream(info: ConnectInfo, picture: com.metallic.chiaki.stream.PictureSettings, refreshNotBefore: Long = 0L, launchGame: String? = null) = com.metallic.chiaki.common.LogUpload.markStream().let { streamLauncher.launch(Intent(this, StreamActivity::class.java)
+	fun startStream(info: ConnectInfo, picture: com.metallic.chiaki.stream.PictureSettings, refreshNotBefore: Long = 0L, launchGame: String? = null) = com.metallic.chiaki.common.LogUpload.markStream(this).let { streamLauncher.launch(Intent(this, StreamActivity::class.java)
 		.putExtra(StreamActivity.EXTRA_CONNECT_INFO, info).putExtra(StreamActivity.EXTRA_FIT, picture.fit)
 		.putExtra(StreamActivity.EXTRA_PICTURE, picture).putExtra(StreamActivity.EXTRA_REFRESH_NOT_BEFORE, refreshNotBefore)
 		.putExtra(StreamActivity.EXTRA_LAUNCH_GAME, launchGame)) }

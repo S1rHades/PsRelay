@@ -425,6 +425,7 @@ class StreamReport:
     latency_tests: list[dict] = field(default_factory=list)  # v1.71: latency test results (LATTEST)
     end: dict | None = None  # v1.93: the last engine run's END line (who ended it, the link at that moment)
     ends: list[dict] = field(default_factory=list)  # v1.93: every run's END, oldest first
+    crashes: list[str] = field(default_factory=list)  # v2.32: the engine's CRASH lines: what and where (engine/crash.h)
     stopped_by: str = ""  # v1.93: what in PSRelay ended the stream (Disconnect, Control Center, quit ...)
     network: dict = field(default_factory=dict)  # v1.93: {"kind": "wired"|"wifi"|"other", "link_mbps": ...}
     vpn_worked: bool = False  # v2.27: a picture came while this PC was on a VPN
@@ -451,6 +452,9 @@ class StreamReport:
             self.run_start = len(self.stats)  # this run's first STATS sample (auto bitrate's drop rule)
             self._base = {k: self._base.get(k, 0) + self._last.get(k, 0) for k in self.RUN_TOTALS}
             self._last = {}
+            return
+        if line.startswith("CRASH code="):
+            self.crashes.append(line[6:])
             return
         end = parse_end(line)
         if end is not None:
@@ -708,6 +712,7 @@ class StreamReport:
             "end": self.end,
             "ends_by": [e.get("who") for e in self.ends[-20:]],
             "stopped_by": self.stopped_by or None,
+            "crashes": self.crashes[-10:],
             "network": self.network or None,
             # v1.93: the worst moments of the stream, which the averages hide.
             "worst": _worst(self.stats),
