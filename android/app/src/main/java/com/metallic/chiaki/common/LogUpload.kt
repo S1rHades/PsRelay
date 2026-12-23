@@ -148,6 +148,9 @@ object LogUpload
 		try { markFile(ctx).writeText("$markMs") } catch(_: IOException) {}
 	}
 
+	/** The stream ended in the ordinary way, even if the home screen (in the background) hasn't been told yet. */
+	fun streamEnded(ctx: Context) { markFile(ctx).delete() }
+
 	private fun tail(f: File, max: Long): String
 	{
 		val size = f.length()
@@ -210,7 +213,7 @@ object LogUpload
 
 	/** After a stream: bundle its logs and queue them. Never throws; call off the main thread. */
 	/** The stream that just ended: when it started (0: not marked), now cleared. Main thread. */
-	fun takeMark(ctx: Context): Long = markMs.also { markMs = 0; markFile(ctx).delete() }
+	fun takeMark(ctx: Context): Long = markMs.also { markMs = 0; streamEnded(ctx) }
 
 	fun queueStream(ctx: Context, start: Long, end: Long, summary: String, logs: LogManager, consoles: List<String> = emptyList(), died: Boolean = false)
 	{

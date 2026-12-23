@@ -52,7 +52,7 @@ class _SharedLog:
     BURST = 5
     WINDOW_S = 2.0
     MAX_BYTES = 64 * 1024 * 1024
-    ALWAYS = ("STATS ", "LATENCY ", "LATTEST ", "READY", "FIRST_FRAME", "QUIT", "END ", "STATUS ", "NOTICE ", "AUTOREFRESH", "[psrelay]", "---")
+    ALWAYS = ("STATS ", "LATENCY ", "LATTEST ", "READY", "FIRST_FRAME", "QUIT", "END ", "CRASH ", "STATUS ", "NOTICE ", "AUTOREFRESH", "[psrelay]", "---")
 
     def __init__(self, path: Path, clock: Callable[[], float] = time.monotonic):
         self.f = open(path, "a", encoding="utf-8", errors="replace", buffering=1)

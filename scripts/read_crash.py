@@ -8,6 +8,7 @@ The exe must be the one that crashed: take it from that version's release zip
 Ubuntu it's in binutils-mingw-w64-x86-64. Other files' offsets stay as they
 are (their DLLs carry no names).
 """
+import gzip
 import re
 import shutil
 import struct
@@ -59,4 +60,6 @@ if __name__ == "__main__":
     if sys.argv[2] == "--selftest":
         selftest(exe)
     else:
-        print("\n".join(names(exe, Path(sys.argv[2]).read_text(encoding="utf-8", errors="replace"))))
+        log = Path(sys.argv[2])  # uploaded logs over 256 KB are gzipped
+        with (gzip.open if log.suffix == ".gz" else open)(log, "rt", encoding="utf-8", errors="replace") as f:
+            print("\n".join(names(exe, f.read())) or "No CRASH lines in this log.")

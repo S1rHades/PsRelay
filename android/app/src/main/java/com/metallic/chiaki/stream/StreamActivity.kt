@@ -393,6 +393,7 @@ class StreamActivity : AppCompatActivity()
 	// Every way out of a stream that played reports how it went (auto bitrate).
 	override fun finish()
 	{
+		com.metallic.chiaki.common.LogUpload.streamEnded(this)
 		android.util.Log.i("PSRelay", "Stream ended: ${endBy.ifEmpty { "unknown" }}${if(played) "" else " (before the first picture)"}")
 		if(played && ::viewModel.isInitialized)
 		{
