@@ -579,6 +579,15 @@ static long uplink_ack_quiet_ms(void)
 	uint64_t now = chiaki_time_now_monotonic_ms(), at = psrelay_link_last_ack_ms;
 	return now > at ? (long)(now - at) : 0;
 }
+static atomic_bool ps5_blocked; // the PS5 won't share what's on its screen (cant_display_cb); its note stays up until it does
+// While the PS5 blocks its picture (v2.30) it may send no video at all. Then no
+// new picture isn't a fault, as long as it still acknowledges what's sent.
+#define BLOCKED_ACK_MS 15000 // its control heartbeats come every 5 s
+static bool blocked_but_there(void)
+{
+	uint64_t now = chiaki_time_now_monotonic_ms(), at = psrelay_link_last_ack_ms;
+	return atomic_load(&ps5_blocked) && at && now < at + BLOCKED_ACK_MS;
+}
 static void stat_max(volatile LONG *slot, long v)
 {
 	if(v > *slot)
@@ -1123,7 +1132,6 @@ static bool hint_built;
 static wchar_t note_text[200];
 static SRWLOCK note_lock = SRWLOCK_INIT;
 static atomic_bool note_new;
-static atomic_bool ps5_blocked; // v2.30: the PS5 won't share what's on its screen; its note stays up until it does
 // Latency test (v1.71): a square in the bottom-right corner, white while any
 // controller button is held (drawn with the next frame), dark otherwise, and
 // above it the last button-to-picture result. Filmed in slow motion next to
@@ -3567,7 +3575,7 @@ static DWORD WINAPI render_thread(LPVOID arg)
 			want_idr = true; // the decode thread sends it, at most once a second, even with no frame to decode
 			WakeConditionVariable(&dq_cond);
 		}
-		else if(pw == PW_RECONNECT)
+		else if(pw == PW_RECONNECT && !blocked_but_there())
 			// (last_shown_ms is when a decoded picture last arrived: frames
 			// that arrive but can't be shown, e.g. while minimised, aren't a freeze)
 		{
@@ -3591,14 +3599,15 @@ static DWORD WINAPI render_thread(LPVOID arg)
 			if(cfg.test_freeze_cc && frames_rendered >= 3 && !cc_visible && !cc_redraws && now_ms() - last_present > 300.0)
 				cc_set_open(true); // test: the stream has frozen; open the menu
 			if(redraw_src && frames_rendered > 0 && !IsIconic(hwnd)
-					&& cc_redraw_needed(cc_visible, atomic_load(&cc_dirty), cc_closing, now_ms() - cc_anim_t0, now_ms() - last_present, frame_ms))
+					&& ((atomic_load(&ps5_blocked) && atomic_load(&note_new)) // its note, over the last picture
+						|| cc_redraw_needed(cc_visible, atomic_load(&cc_dirty), cc_closing, now_ms() - cc_anim_t0, now_ms() - last_present, frame_ms)))
 			{
 				wait_until(cc_redraw_due(cc_redraw_at, frame_ms)); // at most one a frame time
 				if(present_ex(NULL, 0, redraw_src, 0, 1.0f))
 				{
 					cc_redraws++;
 					if(cc_redraws == 1)
-						fprintf(stderr, "[psrelay] Control Center drawn over the last picture (no new picture for %.1f s)\n",
+						fprintf(stderr, "[psrelay] menu or note drawn over the last picture (no new picture for %.1f s)\n",
 								(now_ms() - last_present) / 1000.0);
 				}
 				cc_redraw_at = now_ms();
@@ -6315,6 +6324,8 @@ static DWORD WINAPI command_thread(LPVOID arg)
 		}
 		// The Control Center: PSRelay's own controller reader saw the hold
 		// gesture, or a setting changed outside it.
+		else if(!strncmp(line, "NOTE ", 5) && atomic_load(&ps5_blocked))
+			fprintf(stderr, "[psrelay] note not shown (the PS5 is blocking the picture): %s\n", line + 5);
 		else if(!strncmp(line, "NOTE ", 5))
 		{
 			AcquireSRWLockExclusive(&note_lock);

@@ -919,6 +919,8 @@ class StreamSession:
             return
         if line.startswith("BLOCKED "):  # v2.30: the PS5 won't share what's on its screen (a cloud game)
             self.report.feed_line(line)
+            if self.watchdog and self.watchdog.handle is not None:
+                self.watchdog.handle.blocked = self.report.blocked  # no video isn't a stall then
             if self.report.blocked:
                 from .report import BLOCKED_WHY
 

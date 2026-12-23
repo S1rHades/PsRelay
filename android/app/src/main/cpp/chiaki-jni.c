@@ -209,6 +209,7 @@ typedef struct android_chiaki_session_t
 static void psrelay_cant_display_cb(void *user, bool cant)
 {
 	AndroidChiakiSession *session = user;
+	session->video_decoder.blocked = cant;
 	JNIEnv *env = attach_thread_jni();
 	if(!env)
 		return;

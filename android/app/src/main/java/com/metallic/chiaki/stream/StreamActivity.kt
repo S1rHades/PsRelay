@@ -507,7 +507,7 @@ class StreamActivity : AppCompatActivity()
 				if(dialogContents != StreamQuitDialog)
 				{
 					if(state.reason.isError && !played)
-						failToHome(state.reasonString ?: state.reason.toString())
+						failToHome(if(viewModel.session.cantDisplay.value == true) getString(R.string.psrelay_cant_display) else state.reasonString ?: state.reason.toString())
 					else if(state.reason.isError)
 					{
 						// v1.69: a drop mid-stream reconnects by itself, with the home

@@ -693,6 +693,9 @@ static void psrelay_watch(AndroidChiakiVideoDecoder *decoder)
 		CHIAKI_LOGI(decoder->log, "PSRelay: frames arrive but none can be decoded for %.1f s: asking for a keyframe", (t - last_in) / 1000.0);
 		request_idr_limited(decoder);
 	}
+	else if(pw == PW_RECONNECT && decoder->blocked && psrelay_link_last_ack_ms
+			&& chiaki_time_now_monotonic_ms() < psrelay_link_last_ack_ms + 15000)
+		; // v2.30, as the engine's blocked_but_there: the PS5 is there, it just won't share its screen
 	else if(pw == PW_RECONNECT && !p->reconnect_asked)
 	{
 		p->reconnect_asked = true;
