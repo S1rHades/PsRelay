@@ -3607,7 +3607,7 @@ static DWORD WINAPI render_thread(LPVOID arg)
 				{
 					cc_redraws++;
 					if(cc_redraws == 1)
-						fprintf(stderr, "[psrelay] menu or note drawn over the last picture (no new picture for %.1f s)\n",
+						fprintf(stderr, "[psrelay] %s drawn over the last picture (no new picture for %.1f s)\n", cc_visible ? "Control Center" : "note",
 								(now_ms() - last_present) / 1000.0);
 				}
 				cc_redraw_at = now_ms();
