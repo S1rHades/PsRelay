@@ -608,7 +608,7 @@ def test_fsr_copy_pass_takes_whole_source_rows():
 
 
 def test_fsr_copy_pass_debands_like_windows():
-    """v2.29: dark gradients are debanded before FSR sharpens them, with
+    """v2.30: dark gradients are debanded before FSR sharpens them, with
     Windows' radius and threshold, and dithered so they don't round back."""
     copy = re.search(r'FRAG_COPY = """(.*?)"""', read(KT / "stream" / "FsrRenderer.kt"), re.S).group(1)
     assert "16.0 * noise(" in copy and "step(vec3(0.003), abs(c - avg))" in copy

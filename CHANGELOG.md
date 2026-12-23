@@ -1,6 +1,6 @@
 # Changelog
 
-## v2.29
+## v2.30
 
 **Android TV: smoother dark scenes with FSR**
 
