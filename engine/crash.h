@@ -39,7 +39,7 @@ static const char *crash_where(DWORD64 pc, char *out, size_t size)
 {
 	HMODULE m = NULL;
 	char path[MAX_PATH] = "";
-	if(!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)(uintptr_t)pc, &m)
+	if(!pc || !GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)(uintptr_t)pc, &m)
 			|| !GetModuleFileNameA(m, path, sizeof(path)))
 		snprintf(out, size, "?+0x%llx", (unsigned long long)pc);
 	else
@@ -61,7 +61,7 @@ static void crash_report(DWORD code, const CONTEXT *at, const char *what)
 		CONTEXT c = *at;
 		char where[MAX_PATH + 24];
 		crash_line("\nCRASH code=0x%08lX %s run_s=%.0f %s\n", code, crash_where(c.Rip, where, sizeof(where)), crash_run_s(), what);
-		for(int i = 0; i < 40 && c.Rip; i++)
+		for(int i = 0; i < 40 && (i == 0 || c.Rip); i++) // the first can be 0: a call to a null function pointer
 		{
 			crash_line("CRASH #%d %s\n", i, crash_where(c.Rip, where, sizeof(where)));
 			DWORD64 base, frame;
@@ -109,19 +109,22 @@ static void crash_install(void)
 	signal(SIGABRT, crash_abort);
 }
 
-// --test-crash main|thread|abort (CI, scripts/read_crash.py --selftest).
-static __attribute__((noinline)) void test_crash_here(bool by_abort)
+// --test-crash main|thread|call|abort (CI, scripts/read_crash.py --selftest).
+static __attribute__((noinline)) void test_crash_here(const char *how)
 {
-	if(by_abort)
-		abort();
 	int *volatile nowhere = NULL;
+	void (*volatile no_function)(void) = NULL;
+	if(!strcmp(how, "abort"))
+		abort();
+	if(!strcmp(how, "call"))
+		no_function();
 	*(volatile int *)nowhere = 1;
 }
 
 static DWORD WINAPI test_crash_thread(LPVOID arg)
 {
 	(void)arg;
-	test_crash_here(false);
+	test_crash_here("thread");
 	return 0;
 }
 
@@ -130,6 +133,6 @@ static int test_crash(const char *how)
 	if(!strcmp(how, "thread"))
 		WaitForSingleObject(CreateThread(NULL, 0, test_crash_thread, NULL, 0, NULL), INFINITE);
 	else
-		test_crash_here(!strcmp(how, "abort"));
+		test_crash_here(how);
 	return 0;
 }

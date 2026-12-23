@@ -49,7 +49,7 @@ def names(exe: Path, log: str) -> list[str]:
 
 
 def selftest(exe: Path) -> None:
-    for how, code in (("main", 0xC0000005), ("thread", 0xC0000005), ("abort", 3)):
+    for how, code in (("main", 0xC0000005), ("thread", 0xC0000005), ("call", 0xC0000005), ("abort", 3)):
         p = subprocess.run([str(exe), "--test-crash", how], capture_output=True, text=True, timeout=60)
         got = "\n".join(names(exe, p.stdout))
         print(f"-- {how}: exit {p.returncode:#x}\n{got}")
