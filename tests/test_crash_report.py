@@ -1,4 +1,4 @@
-"""v2.32: when the engine crashes, the log says where (engine/crash.h). The
+"""v2.33: when the engine crashes, the log says where (engine/crash.h). The
 crash itself is tested in CI: scripts/read_crash.py --selftest (Windows) and
 scripts/android_smoketest.sh (Android TV)."""
 

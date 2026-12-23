@@ -1,6 +1,6 @@
 # Changelog
 
-## v2.32
+## v2.33
 
 **A crash now says where it happened**
 

@@ -134,6 +134,6 @@ runs:
         # Microphone: a tone through the capture path and Opus at libchiaki's 40-byte frames, the mic button and light.
         ./dist/engine/psrelay-engine.exe --test-mic | tee mic.txt
         grep -q MIC_OK mic.txt
-        # v2.32: a crash says where it was: on the main thread, on another one, calling a null function, and through abort().
+        # v2.33: a crash says where it was: on the main thread, on another one, calling a null function, and through abort().
         python scripts/read_crash.py ./dist/engine/psrelay-engine.exe --selftest
 

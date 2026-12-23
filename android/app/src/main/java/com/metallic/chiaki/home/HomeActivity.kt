@@ -141,7 +141,7 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 			it.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
 		}
 		api = PsrApi(this)
-		// v2.32: PSRelay died during its last stream: that stream's logs, which
+		// v2.33: PSRelay died during its last stream: that stream's logs, which
 		// nothing had queued, with how it died. Only with log sharing on.
 		com.metallic.chiaki.common.LogUpload.takeDied(this)?.let { (start, how) ->
 			Log.w(TAG, "PSRelay died during its last stream: $how")

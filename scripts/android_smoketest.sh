@@ -74,7 +74,7 @@ fi
 if ! grep -q "PSRelay is already open: going back to it" logcat.txt; then
 	echo "Coming back from Home opened a second home screen:"; adb shell dumpsys activity activities | grep -E "Hist|HomeActivity" | head -20; exit 1
 fi
-# v2.32: PSRelay killed by a crash in native code during a stream (its mark
+# v2.33: PSRelay killed by a crash in native code during a stream (its mark
 # file is there) says so at the next start.
 adb root > /dev/null && sleep 3 && adb wait-for-device
 F=/data/data/$PKG/files

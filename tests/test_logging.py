@@ -49,7 +49,7 @@ def test_a_day_past_the_cap_keeps_only_psrelays_own_lines(tmp_path):
     log.size = _SharedLog.MAX_BYTES
     log.write("[chiaki +1.0] Missing reference\n")
     log.write("QUIT 2 The picture froze\n")
-    for i in range(20):  # v2.32: a crash's whole stack, though its lines look alike
+    for i in range(20):  # v2.33: a crash's whole stack, though its lines look alike
         log.write(f"CRASH #{i} psrelay-engine.exe+0x{i}\n")
     log.f.flush()
     text = (tmp_path / "e.log").read_text()

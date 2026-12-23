@@ -140,7 +140,7 @@ object LogUpload
 	// ---- bundling ------------------------------------------------------------------
 	private fun markFile(ctx: Context) = File(ctx.filesDir, "stream-mark")
 
-	/** A stream is starting: what it writes from here is its own. v2.32: kept in
+	/** A stream is starting: what it writes from here is its own. v2.33: kept in
 	 *  a file too. Still there when PSRelay starts, it died during that stream. */
 	fun markStream(ctx: Context)
 	{
@@ -164,7 +164,7 @@ object LogUpload
 		}
 	}
 
-	/** v2.32: the stream PSRelay died in (a crash in the app or in libchiaki takes
+	/** v2.33: the stream PSRelay died in (a crash in the app or in libchiaki takes
 	 *  the whole app with it): when it started and how it ended. Null when none. Once. */
 	fun takeDied(ctx: Context): Pair<Long, String>?
 	{
