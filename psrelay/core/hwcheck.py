@@ -123,6 +123,29 @@ def parse_netsh_wlan(text: str) -> dict:
     return out
 
 
+def parse_adapter(text: str) -> bool:
+    """True for a VPN's adapter, from "<HardwareInterface>|<description>" (a VPN
+    names its adapter as it likes: on 20 Dec one was logged as "ethernet").
+    Hyper-V's virtual switch and a phone's internet over Bluetooth have no
+    network card of their own either, but aren't one."""
+    hardware, _, desc = text.strip().partition("|")
+    return bool(_VPN_HINT.search(desc)) or (hardware.lower() == "false" and not re.search("hyper-v|bluetooth", desc, re.I))
+
+
+def adapter_info(iface: str) -> str:
+    """Get-NetAdapter doesn't list VPNs made in Windows Settings: a name it
+    doesn't know is "False|". Empty when the command itself fails."""
+    try:
+        return subprocess.run(
+            ["powershell", "-NoProfile", "-Command",
+             "$a = Get-NetAdapter -ErrorAction Stop | Where-Object Name -eq $env:PSRELAY_IFACE | Select-Object -First 1; '{0}|{1}' -f [bool]$a.HardwareInterface, $a.InterfaceDescription"],
+            capture_output=True, text=True, errors="replace", timeout=15, creationflags=CREATE_NO_WINDOW,
+            env={**os.environ, "PSRELAY_IFACE": iface},
+        ).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
 def detect_link(host: str) -> Link:
     from .network import interface_for
 
@@ -156,7 +179,7 @@ def detect_link(host: str) -> Link:
         link.kind = "wifi"
         link.band, link.signal_pct, link.rx_mbps = wlan.get("band"), wlan.get("signal_pct"), wlan.get("rx_mbps")
     else:
-        link.kind = "ethernet"
+        link.kind = "vpn" if sys.platform == "win32" and parse_adapter(adapter_info(iface)) else "ethernet"
     return link
 
 
