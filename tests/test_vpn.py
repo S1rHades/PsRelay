@@ -30,7 +30,7 @@ def test_an_adapter_without_hardware_is_a_vpn_whatever_its_name():
 
 def test_link_kind_asks_about_an_adapter_with_a_plain_name(monkeypatch):
     monkeypatch.setattr("psrelay.core.network.interface_for", lambda host: "Acme")
-    monkeypatch.setattr(hwcheck.sys, "platform", "win32")
+    monkeypatch.setattr(hwcheck, "sys", type("Sys", (), {"platform": "win32"}))
     monkeypatch.setattr(hwcheck.subprocess, "run", lambda *a, **k: type("R", (), {"stdout": ""}))
     for info, kind in (("False|Acme Secure Link", "vpn"), ("True|Realtek PCIe GbE", "ethernet")):
         monkeypatch.setattr(hwcheck, "adapter_info", lambda iface, v=info: v)
