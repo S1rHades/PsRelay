@@ -89,6 +89,17 @@ class GameLibrary(context: Context)
 		}
 	}
 
+	/** A renamed console keeps the games seen running on it. */
+	fun rename(old: String, new: String)
+	{
+		synchronized(lock) {
+			val c = seen.optJSONObject(old) ?: return
+			if(old == new) return
+			seen.remove(old); seen.put(new, c)
+			save("seen.json", seen)
+		}
+	}
+
 	fun pin(id: String) { synchronized(lock) { putList("pinned", listOf(id) + list("pinned").filter { it != id }); putList("hidden", list("hidden").filter { it != id }) } }
 	fun hide(id: String) { synchronized(lock) { putList("hidden", list("hidden").filter { it != id } + id); putList("pinned", list("pinned").filter { it != id }) } }
 	fun unhideAll() { synchronized(lock) { putList("hidden", listOf()) } }

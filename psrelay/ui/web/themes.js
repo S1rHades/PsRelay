@@ -36,7 +36,7 @@
     Object.keys(BACKGROUNDS).forEach((k) => b.classList.remove(`bgart-${k}`));
     b.classList.add(`bgart-${bgKey}`);
     b.classList.toggle("bg-still", BACKGROUNDS[bgKey].still);
-    // v1.92 (field guide: WCAG 2.3.3, motion): Settings > Appearance > Reduce
+    // v1.92 (field guide: WCAG 2.3.3, motion): Settings > PSRelay > Reduce
     // motion, for TVs and PCs whose system setting isn't reachable or isn't set.
     b.classList.toggle("reduce-motion", !!(cfg && cfg.reduce_motion));
     if (window.AMBIENT) { AMBIENT.stop(); if (!BACKGROUNDS[bgKey].still) AMBIENT.start(); }
@@ -44,7 +44,7 @@
     document.querySelectorAll("img.mark").forEach((img) => { if (!img.dataset.drawing) img.src = `logo-${icon}.svg`; });
   }
 
-  // v2.5: the relay-switch mark. Settings > Appearance > App icon picks the
+  // v2.5: the relay-switch mark. Settings > PSRelay > App icon picks the
   // finish; Draw-on (1.4 s: the circuit draws, the switch snaps shut, the
   // contact lights) plays on the top-bar mark once at start and on the launch
   // screen when connecting starts. It's a few SVG strokes in an <img>, done

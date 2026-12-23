@@ -7,7 +7,7 @@
   window.__mockSessions = () => mockSessions();
   function mockSessions() {
     const now = Date.now() / 1000, out = [];
-    const mk = (agoH, min, route, grade, dip, drops) => {
+    const mk = (agoH, min, route, grade, dip, drops, game) => {
       const mb = [], fp = [], lo = [];
       for (let i = 0; i < min; i++) {
         const rough = dip && i >= dip[0] && i < dip[1];
@@ -15,14 +15,14 @@
         fp.push(rough ? 52 : 60); lo.push(rough ? 6 : (i % 17 === 0 ? 1 : 0));
       }
       const t0 = new Date((now - agoH * 3600) * 1000), z = (n) => String(n).padStart(2, "0");
-      return { started: `${t0.getFullYear()}-${z(t0.getMonth() + 1)}-${z(t0.getDate())} ${z(t0.getHours())}:${z(t0.getMinutes())}:00`, played_s: min * 60, console: "Living Room PS5", route, grade,
+      return { started: `${t0.getFullYear()}-${z(t0.getMonth() + 1)}-${z(t0.getDate())} ${z(t0.getHours())}:${z(t0.getMinutes())}:00`, played_s: min * 60, console: "Living Room PS5", route, grade, ...(game ? { game } : {}),
         fps_avg: grade === "Excellent" ? 59.8 : 57.1, fps_min: 48, rtt_ms: route === "away" ? 62 : 14, mbps_avg: 23.4,
         ps_target_mbps: 30, unrepaired_per_min: grade === "Excellent" ? 0.1 : 0.9, frames_lost: 41, reconnects: drops.length,
         settings: { codec: "h265", bitrate_mbps: 30, resolution: 1080, fps: 60 },
         timeline: { step_min: 1, mbps: mb, aim: mb.map(() => 30), fps: fp, rtt: mb.map(() => (route === "away" ? 62 : 14)), lost: lo, drops } };
     };
-    out.push(mk(2, 48, "away", "Good", [21, 25], [{ at_s: 1380, len_s: 9 }]));
-    out.push(mk(26, 95, "home", "Excellent", null, []));
+    out.push(mk(2, 48, "away", "Good", [21, 25], [{ at_s: 1380, len_s: 9 }], { id: "NPWR00", name: "Ember Coast" }));
+    out.push(mk(26, 95, "home", "Excellent", null, [], { id: "NPWR01", name: "Neon Drift" }));
     out.push(mk(50, 33, "away", "Fair", [8, 16], [{ at_s: 600, len_s: 14 }, { at_s: 900, len_s: 7 }]));
     for (let k = 0; k < 6; k++) out.push(mk(80 + k * 30, 20 + k * 9, k % 2 ? "home" : "away", ["Excellent", "Good", "Fair"][k % 3], k % 3 === 2 ? [4, 7] : null, []));
     return out;
@@ -54,7 +54,8 @@
     const ipOk = (s) => /^\s*(\d{1,3}\.){3}\d{1,3}\s*$/.test(s) && s.trim().split(".").every((n) => +n <= 255);
     let timers = [];
     let mockRegistered = ["PS5-123", "PS5-456"];
-    let psnState = { signed_in: false };
+    let psnState = /[?&]psn\b/.test(location.search) ? { signed_in: true, online_id: "Player_One", account_id: "KgAAAAAAAAA=", remote_ready: true } : { signed_in: false };
+    if (/[?&]noconsoles\b/.test(location.search)) cfg.consoles = []; // a new install: the welcome
     if (/[?&]autostart\b/.test(location.search)) cfg.on_start = "connect";
     // v2.18: one row per physical button, with what it sends now. ?mapfind=ps makes the first press PS.
     const MAP_KEYS = ["cross", "circle", "square", "triangle", "up", "down", "left", "right", "l1", "r1", "l2", "r2", "l3", "r3", "share", "options", "touchpad"];
@@ -77,6 +78,7 @@
       validate_pin: async (s) => { const d = s.replace(/\D/g, ""); return d.length === 8 ? { value: d, error: null } : { value: null, error: `The PIN has 8 digits; you entered ${d.length}.` }; },
       add_console: async (name, host, nick) => { cfg.consoles.push({ name: name || nick, host, nickname: nick }); return { ok: true, config: cfg }; },
       remove_console: async (i) => { cfg.consoles.splice(i, 1); return cfg; },
+      rename_console: async (i, name) => { cfg.consoles[i].name = name.trim(); return { ok: true, config: cfg }; },
       set_logs_consent: async (ok) => { cfg.logs_consent = ok === true; cfg.logs_answered = true; return cfg; },
       set_lan_search: async (ok) => { cfg.lan_search = ok ? "yes" : "no"; return cfg; },
       set_console_route: async (i, r) => { if (cfg.consoles[i] && (r !== "home" || cfg.consoles[i].host)) cfg.consoles[i].route = r; return cfg; },

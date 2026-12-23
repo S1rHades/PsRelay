@@ -172,11 +172,11 @@ object PsnAuth
 		if(acc.accessToken.isNotEmpty() && acc.expiresAt - marginMs > System.currentTimeMillis())
 			return acc
 		if(acc.refreshToken.isEmpty())
-			throw PsnException("Your PSN sign-in has expired. Sign in again in Settings → Consoles & Pairing.")
+			throw PsnException("Your PSN sign-in has expired. Sign in again: press Up on home, then PlayStation account.")
 		val tok = request("$AUTH_BASE/token", form("grant_type" to "refresh_token", "refresh_token" to acc.refreshToken, "scope" to SCOPE, "redirect_uri" to REDIRECT_URI))
 		val access = tok.optString("access_token")
 		if(access.isEmpty())
-			throw PsnException("Your PSN sign-in has expired. Sign in again in Settings → Consoles & Pairing.")
+			throw PsnException("Your PSN sign-in has expired. Sign in again: press Up on home, then PlayStation account.")
 		return acc.copy(accessToken = access, refreshToken = tok.optString("refresh_token").ifEmpty { acc.refreshToken },
 			expiresAt = System.currentTimeMillis() + tok.optLong("expires_in") * 1000)
 	}

@@ -289,8 +289,10 @@ def test_fsr_output_size_rules():
 
 def test_tv_settings_offer_fsr_and_recovery():
     app = read(ROOT / "psrelay" / "ui" / "web" / "app.js")
-    for key in ("upscale", "upscale_to", "fsr_sharpness", "fsr_denoise", "recovery"):
+    for key in ("upscale", "upscale_to", "recovery"):
         assert re.search(r'\{ tv: true, key: "' + key + '"', app), key
+    for key in ("fsr_sharpness", "fsr_denoise"):  # one row for both
+        assert app.count('{ key: "' + key + '"') == 1, key
     assert '["fsr", "FSR 1.0"]' in app
     assert '!(row.tv && S.platform !== "androidtv")' in app
     pic = read(KT / "stream" / "PictureSettings.kt")

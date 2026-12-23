@@ -134,7 +134,7 @@ typedef struct {
 	bool exp_bitrate_nudge;  // v1.71: try Takion's DEBUG/BITRATE message when the PS5's target stays low (see nudge_decide)
 	// Control Center: what PSRelay knows that the engine doesn't (UTF-8), and
 	// settings shown there.
-	char cc_console[128], cc_route[192], cc_band[32];
+	char cc_game[192], cc_console[128], cc_route[192], cc_band[32];
 	bool cc_wifi, cc_fullscreen;
 	int cc_volume; // 0..100
 	// Saved button mappings: vid/pid ("0x054c:0x0ce6") and an SDL mapping
@@ -154,7 +154,6 @@ typedef struct {
 	const char *test_dump;
 	int test_dump_w, test_dump_h; // test only (--test-dump-size): draw the dump at this size, fitted as a stream window is (else the frame's own size, 1:1)
 	const char *test_cc; // open the Control Center and save what it drew (PPM)
-	bool test_blur;      // --test-dump saves the Control Center's frosted background instead
 	int test_display_hz; // --test-display-hz N: the screen's refresh rate as N Hz (frame generation tests)
 	int test_dump_hdr;   // --test-dump-hdr N: draw the dump as HDR10 (PQ) for a screen of N nits, as an HDR swapchain would get it
 	const char *test_freeze_cc; // v2.22: stop feeding after 3 frames, open the Control Center on the frozen picture, save what it drew (PPM)
@@ -253,6 +252,7 @@ static void read_stdin_config(void)
 		else if(!strcmp(k, "latency_test")) cfg.latency_test = atoi(v) != 0;
 		else if(!strcmp(k, "frame_gen")) cfg.frame_gen = !strcmp(v, "linear");
 		else if(!strcmp(k, "latency_csv")) snprintf(cfg.latency_csv, sizeof(cfg.latency_csv), "%s", v);
+		else if(!strcmp(k, "cc_game")) snprintf(cfg.cc_game, sizeof(cfg.cc_game), "%s", v);
 		else if(!strcmp(k, "cc_console")) snprintf(cfg.cc_console, sizeof(cfg.cc_console), "%s", v);
 		else if(!strcmp(k, "cc_route")) snprintf(cfg.cc_route, sizeof(cfg.cc_route), "%s", v);
 		else if(!strcmp(k, "cc_band")) snprintf(cfg.cc_band, sizeof(cfg.cc_band), "%s", v);
@@ -287,7 +287,7 @@ static void log_sizes(const char *when, int sw, int sh);
 // While PSRelay's Control Center is open ("NAV 1" from PSRelay), the
 // controller drives the menu: presses go to PSRelay as "NAVKEY <action>", the
 // PS5 gets an idle pad (the game doesn't move behind the menu), and the
-// stream is drawn blurred and dimmed behind the menu.
+// stream keeps playing behind the menu.
 static atomic_bool nav_mode;
 static atomic_bool running = true;
 static atomic_int win_w, win_h;
@@ -1715,7 +1715,6 @@ static void hdr_target(struct pl_frame *target, bool stream_hdr)
 // ---------------------------------------------------------------------------
 // Presenting
 // ---------------------------------------------------------------------------
-static bool render_blurred(const struct pl_frame *img, struct pl_frame *target);
 static bool render_picture(const struct pl_frame *img, struct pl_frame *target);
 
 // Frame generation (v1.94, framegen.h): while .on, render_picture() draws a
@@ -1821,7 +1820,7 @@ static bool dump_frame_mix(AVFrame *prev, AVFrame *f, const char *path)
 		target.crop = (pl_rect2df){ 0, 0, (float)w, (float)h };
 		if(cfg.test_dump_w > 0 && !cfg.stretch)
 			pl_rect2df_aspect_copy(&target.crop, &img.crop, 0.0f); // as a stream window: Fit letterboxes
-		if(cfg.test_blur ? render_blurred(&img, &target) : render_picture(&img, &target)) // as a stream draws it
+		if(render_picture(&img, &target)) // as a stream draws it
 		{
 			size_t px = hdr_dump ? 8 : 4;
 			uint8_t *buf = malloc((size_t)w * h * px);
@@ -2174,73 +2173,6 @@ static void set_upscale(int level)
 
 // Returns false if the frame couldn't be shown (it's skipped, never drawn black).
 static bool no_image; // set by present_ex(): the swapchain gave no image to draw into
-static pl_tex blur_tex;
-
-// Frosted glass behind the Control Center (v1.43). v1.29-1.42 shrank the
-// picture straight to 1/8 size with the fastest scaler (it skips pixels:
-// jagged, shimmering edges) and stretched that back with a short filter
-// (visible blotches). Now it shrinks in three steps, to 1/4, 1/12 and 1/32,
-// each with a gaussian filter that averages every pixel (smooth, no
-// shimmer), into 16-bit textures (no banding in dark scenes), then scales
-// back up smoothly with dithering, slightly dimmed and desaturated like the
-// PS5's own menus. Three small passes, only while the menu is open.
-static pl_tex blur_tex2, blur_tex3;
-
-static bool blur_target(pl_gpu gpu, pl_tex *tex, int w, int h, struct pl_frame *out)
-{
-	if(!*tex || (*tex)->params.w != w || (*tex)->params.h != h)
-	{
-		pl_tex_destroy(gpu, tex);
-		pl_fmt fmt = pl_find_named_fmt(gpu, "rgba16f");
-		if(!fmt || !(fmt->caps & PL_FMT_CAP_RENDERABLE))
-			fmt = pl_find_named_fmt(gpu, "rgba8");
-		if(fmt)
-			*tex = pl_tex_create(gpu, pl_tex_params(.w = w, .h = h, .format = fmt, .renderable = true, .sampleable = true));
-		if(!*tex)
-			return false;
-	}
-	*out = (struct pl_frame) {
-		.num_planes = 1,
-		.planes = {{ .texture = *tex, .components = 4, .component_mapping = {0, 1, 2, 3} }},
-		.repr = pl_color_repr_rgb,
-		.color = pl_color_space_srgb,
-		.crop = { 0, 0, (float)w, (float)h },
-	};
-	return true;
-}
-
-static bool render_blurred(const struct pl_frame *img, struct pl_frame *target)
-{
-	pl_gpu gpu = vk->gpu;
-	int w = (int)fabsf(pl_rect_w(target->crop)), h = (int)fabsf(pl_rect_h(target->crop));
-	int w1 = w / 4 > 32 ? w / 4 : 32, h1 = h / 4 > 32 ? h / 4 : 32;
-	int w2 = w / 12 > 16 ? w / 12 : 16, h2 = h / 12 > 16 ? h / 12 : 16;
-	int w3 = w / 32 > 8 ? w / 32 : 8, h3 = h / 32 > 8 ? h / 32 : 8;
-	struct pl_frame mid, small, tiny;
-	if(!blur_target(gpu, &blur_tex, w1, h1, &mid) || !blur_target(gpu, &blur_tex2, w2, h2, &small)
-			|| !blur_target(gpu, &blur_tex3, w3, h3, &tiny))
-		return pl_render_image(renderer, img, target, &render_params);
-	// Shrinking: a gaussian downscaler averages the whole footprint of each
-	// output pixel (anti-aliased), unlike the fast path's bilinear taps.
-	struct pl_render_params down = pl_render_default_params;
-	down.downscaler = &pl_filter_gaussian;
-	down.upscaler = &pl_filter_gaussian;
-	down.peak_detect_params = NULL;
-	down.dither_params = NULL;  // not needed at 16 bits
-	down.sigmoid_params = NULL;
-	if(!pl_render_image(renderer, img, &mid, &down) || !pl_render_image(renderer, &mid, &small, &down)
-			|| !pl_render_image(renderer, &small, &tiny, &down))
-		return false;
-	struct pl_color_adjustment adj = pl_color_adjustment_neutral;
-	adj.brightness = -0.18f;
-	adj.saturation = 0.85f;
-	struct pl_render_params up = pl_render_default_params;
-	up.upscaler = &pl_filter_gaussian; // the tiny image is already smooth: no ringing, no blotches
-	up.color_adjustment = &adj;
-	up.peak_detect_params = NULL;
-	up.sigmoid_params = NULL;
-	return pl_render_image(renderer, &tiny, target, &up); // dithered by default: smooth dark gradients
-}
 
 // "Upscale to" 2K/4K (v1.46): the PS5 still sends 1080p and
 // FSR (EASU + RCAS) upscales it here. Since v1.51 it upscales to the window,
@@ -2332,7 +2264,7 @@ static bool render_picture(const struct pl_frame *img, struct pl_frame *target)
 
 // ---------------------------------------------------------------------------
 // Control Center (v1.35): PSRelay's in-stream menu, drawn by the engine into
-// the stream window itself, over the blurred and dimmed game. Hold Options
+// the stream window itself, over the lower part of the game. Hold Options
 // (Start / Menu on other controllers; Esc or F1 on a keyboard) to open it; Circle, Options, Esc or a click outside it
 // close it. The layout, focus and values live in cc_layout.h; this part
 // draws the display list into a texture (rounded shapes here, text and icons
@@ -2390,6 +2322,7 @@ static void cc_init(void)
 	cc.recovery = cfg.recovery;
 	cc.fullscreen = cfg.cc_fullscreen;
 	cc.mic = cfg.mic ? 0 : 3;
+	cc_widen(cc.game, 64, cfg.cc_game);
 	cc_widen(cc.console, 64, cfg.cc_console[0] ? cfg.cc_console : "PS5");
 	cc_widen(cc.route, 96, cfg.cc_route);
 	cc_widen(cc.band, 16, cfg.cc_band);
@@ -2414,15 +2347,13 @@ static void cc_set_open(bool open)
 	bool was = cc_visible && !cc_closing;
 	if(open && !was)
 	{
-		cc.focus = CC_RESUME;
-		cc.adjusting = false;
-		cc.end_armed = false;
+		cc_open(&cc);
 		cc_end_was_armed = false;
 		BOOL anim = TRUE;
 		cc_animate = !SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &anim, 0) || anim;
 		cc_closing = false;
 		cc_visible = true;
-		nav_mode = true; // the game gets an idle pad; the picture blurs
+		nav_mode = true; // the game gets an idle pad
 		cc_anim_t0 = now_ms();
 		cc_relayout();
 	}
@@ -2465,6 +2396,8 @@ static void cc_do(CcAction a)
 	if(a.what == CC_DO_RECONNECT)
 	{
 		AcquireSRWLockExclusive(&cc_lock);
+		if(a.item == CC_BITRATE) // the lower bitrate offered while the stream was breaking up
+			say("CCSET bitrate %d", cc.bitrate);
 		cc.apply_pending = 0; // the reconnect applies them
 		ReleaseSRWLockExclusive(&cc_lock);
 		cc_set_open(false);
@@ -2734,20 +2667,18 @@ static void cc_live(double fps, double mbps, double rtt, int lost, int target_kb
 	// v2.2: the last minute is kept whether the menu is open or not (a few
 	// hundred bytes, once a second), so its tiles have history when it opens.
 	AcquireSRWLockExclusive(&cc_lock);
-	cc_history_push(&cc, fps, mbps, lost);
+	cc_history_push(&cc, fps, mbps, rtt, lost);
+	cc.fps_target = cfg.fps > 0 ? cfg.fps : 60;
+	cc.fps = fps;
+	cc.mbps = mbps;
+	cc.rtt = rtt;
+	cc.ps_target = target_kbps / 1000.0;
+	cc.asked = cfg.bitrate_kbps / 1000;
 	if(!cc_is_open())
 	{
 		ReleaseSRWLockExclusive(&cc_lock);
 		return;
 	}
-	cc.pc_ms = pc_ms_avg;
-	cc.fps_target = cfg.fps > 0 ? cfg.fps : 60;
-	cc.fps = fps;
-	cc.mbps = mbps;
-	cc.rtt = rtt;
-	cc.lost = lost;
-	cc.ps_target = target_kbps / 1000.0;
-	cc.asked = cfg.bitrate_kbps / 1000;
 	if(cc.end_armed && now_ms() - cc_end_armed_ms > 3000)
 	{
 		cc.end_armed = false; // not confirmed: back to "End stream"
@@ -2800,6 +2731,18 @@ static void cc_rows(const CcDraw *d, float *y0, float *y1)
 
 static void cc_shape(const CcDraw *d)
 {
+	if(d->kind == CC_SHADE)
+	{
+		float from = d->rgba & 0xFF;
+		for(int y = (int)d->y > cc_clip_y0 ? (int)d->y : cc_clip_y0; y < (int)(d->y + d->h) && y < cc_clip_y1; y++)
+		{
+			// The first thing on cleared rows: written, not blended (cheap at 4K).
+			uint8_t c[4] = {d->rgba >> 24, d->rgba >> 16, d->rgba >> 8, (uint8_t)(from + (d->stroke - from) * (y - d->y) / d->h + 0.5f)};
+			for(int x = 0; x < cc_pw; x++)
+				memcpy(cc_px + ((size_t)y * cc_pw + x) * 4, c, 4);
+		}
+		return;
+	}
 	float grow = d->kind == CC_RING ? d->stroke : 0;
 	int x0 = (int)floorf(d->x - grow - 1), y0 = (int)floorf(d->y - grow - 1);
 	int x1 = (int)ceilf(d->x + d->w + grow + 1), y1 = (int)ceilf(d->y + d->h + grow + 1);
@@ -3002,7 +2945,7 @@ static void cc_refresh(pl_gpu g, int w, int h)
 		cc_rows(d, &a, &b);
 		if(b < y0 || a > y1)
 			continue; // nothing of it in the rows being drawn
-		if(d->kind == CC_FILL || d->kind == CC_RING)
+		if(d->kind == CC_FILL || d->kind == CC_RING || d->kind == CC_SHADE)
 			cc_shape(d);
 		else if(dc)
 			cc_glyphs(d, dc);
@@ -3301,8 +3244,8 @@ static bool present_ex(AVFrame *prev, uint64_t prev_sig, AVFrame *f, uint64_t si
 		target.overlays = ovs;
 		target.num_overlays = nov;
 	}
-	// The Control Center, over the (blurred) picture, sliding in and out.
-	struct pl_overlay_part cc_part;
+	// The Control Center, over the picture, sliding in and out.
+	struct pl_overlay_part cc_part[2];
 	struct pl_overlay cc_ov;
 	if(cc_visible && swf.fbo)
 	{
@@ -3311,9 +3254,14 @@ static bool present_ex(AVFrame *prev, uint64_t prev_sig, AVFrame *f, uint64_t si
 		float dy = 0;
 		if(cc_slide(&dy) && cc_tex && cc_tex->params.w == tw && cc_tex->params.h == th)
 		{
-			cc_part = (struct pl_overlay_part) {
+			cc_part[0] = (struct pl_overlay_part) {
 				.src = {0, 0, (float)tw, (float)th},
 				.dst = {0, dy, (float)tw, (float)th + dy},
+			};
+			// Sliding: the shade's top row fills the gap above it.
+			cc_part[1] = (struct pl_overlay_part) {
+				.src = {0, 0, (float)tw, 1},
+				.dst = {0, 0, (float)tw, dy},
 			};
 			cc_ov = (struct pl_overlay) {
 				.tex = cc_tex,
@@ -3321,8 +3269,8 @@ static bool present_ex(AVFrame *prev, uint64_t prev_sig, AVFrame *f, uint64_t si
 				.coords = PL_OVERLAY_COORDS_DST_FRAME,
 				.repr = pl_color_repr_rgb,
 				.color = pl_color_space_srgb,
-				.parts = &cc_part,
-				.num_parts = 1,
+				.parts = cc_part,
+				.num_parts = dy > 0 ? 2 : 1,
 			};
 			cc_ov.repr.alpha = PL_ALPHA_INDEPENDENT;
 			target.overlays = &cc_ov;
@@ -3338,7 +3286,7 @@ static bool present_ex(AVFrame *prev, uint64_t prev_sig, AVFrame *f, uint64_t si
 		fg_mix.cur_sig = sig;
 		fg_mix.t = t;
 	}
-	bool drawn = nav_mode ? render_blurred(&img, &target) : render_picture(&img, &target);
+	bool drawn = render_picture(&img, &target);
 	fg_mix.on = false;
 	// Timers report the previous run of each pass; 0 means no timer support.
 	last_gpu_ms = gpu_draw_ns ? gpu_draw_ns / 1e6 : -1;
@@ -3861,9 +3809,8 @@ static DWORD WINAPI render_thread(LPVOID arg)
 		// a laptop's integrated graphics)? Drawing would fall behind: step
 		// down one level, once per level. Only on real GPU timings: the time
 		// present() takes includes waiting for vsync, which isn't slowness.
-		// While the Control Center is open the picture is drawn blurred (four
-		// passes): that's the menu's cost, not the upscaler's, and it must not
-		// step the upscaling down for the rest of the stream (v1.57).
+		// While the Control Center is open its own drawing is the menu's cost,
+		// not the upscaler's, and it must not step the upscaling down for the rest of the stream (v1.57).
 		if(nav_mode)
 			slow_draws = 0;
 		else if(last_gpu_ms >= 0)
@@ -6390,7 +6337,7 @@ static DWORD WINAPI command_thread(LPVOID arg)
 		else if(sscanf(line, "NAV %d", &v) == 1 && !cc_visible) // older PSRelay windows
 		{
 			if((v != 0) != nav_mode)
-				fprintf(stderr, "[psrelay] Control Center %s (stream %s)\n", v ? "open" : "closed", v ? "blurred behind it" : "drawn normally again");
+				fprintf(stderr, "[psrelay] Control Center %s\n", v ? "open" : "closed");
 			nav_mode = v != 0;
 		}
 	}
@@ -6490,7 +6437,6 @@ int main(int argc, char **argv)
 		else if(!strcmp(a, "--test-dump") && v) { cfg.test_dump = v; i++; }
 		else if(!strcmp(a, "--test-dump-size") && v) { sscanf(v, "%dx%d", &cfg.test_dump_w, &cfg.test_dump_h); i++; }
 		else if(!strcmp(a, "--test-cc") && v) { cfg.test_cc = v; i++; }
-		else if(!strcmp(a, "--test-blur")) cfg.test_blur = true;
 		else if(!strcmp(a, "--hdr") && v) { cfg.hdr_output = strcmp(v, "off") != 0; i++; }
 		else if(!strcmp(a, "--test-display-hdr") && v) { test_display_hdr_nits = atoi(v); i++; }
 		else if(!strcmp(a, "--test-dump-hdr") && v) { cfg.test_dump_hdr = atoi(v); i++; }
@@ -6660,9 +6606,6 @@ int main(int argc, char **argv)
 		pl_tex_destroy(vk->gpu, &plane_tex[i]);
 		pl_tex_destroy(vk->gpu, &fg_plane_tex[i]);
 	}
-	pl_tex_destroy(vk->gpu, &blur_tex);
-	pl_tex_destroy(vk->gpu, &blur_tex2);
-	pl_tex_destroy(vk->gpu, &blur_tex3);
 	pl_tex_destroy(vk->gpu, &strip_tex);
 	pl_tex_destroy(vk->gpu, &cc_tex);
 	pl_tex_destroy(vk->gpu, &hint_tex);

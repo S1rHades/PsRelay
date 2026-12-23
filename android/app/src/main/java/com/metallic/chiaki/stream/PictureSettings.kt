@@ -5,7 +5,7 @@ import android.os.Parcelable
 import kotlinx.parcelize.Parcelize
 import org.json.JSONObject
 
-/** PSRelay v1.67: the picture settings the stream uses, from Settings → Streaming (same keys as Windows). */
+/** PSRelay v1.67: the picture settings the stream uses, from Settings → Picture (same keys as Windows). */
 @Parcelize
 data class PictureSettings(
 	val fit: String = "fit",

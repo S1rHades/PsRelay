@@ -25,7 +25,7 @@ app on a PC or a TV.
 | 8 | Similarity | Same thing, same control, same wording, same order: every on/off switch is Off then On; one setting has one row; one stream menu design on both platforms. |
 | 9 | Common region | Related items share a panel or card; a group that matters gets a visible boundary, not only a small heading. |
 | 10 | Visual hierarchy | The most useful fact is biggest and first (status before an IP address, a verdict before numbers). Help text is dimmer and smaller than its label. |
-| 11 | Progressive disclosure | Essentials first; tuning one step away ("Picture tuning", "Advanced", Square for details). Rows that only matter with another setting appear only with it. |
+| 11 | Progressive disclosure | Essentials first; tuning one step away ("More picture settings", Square for details). Rows that only matter with another setting appear only with it. |
 | 12 | Recognition over recall | The prompt bar shows the buttons for the controller in hand on every screen. Gestures that can't be seen (hold Options) are written on screen where they're used. |
 | 13 | Von Restorff effect | One thing stands out per screen: the primary action, a pending change, a warning. Nothing pops up over full-page screens (setup, pairing, connecting). |
 | 14 | Peak-end rule | Ends matter most: the stream summary leads with a verdict in words; first launch feels like the start of setup, not a wall of terms. |
@@ -97,7 +97,7 @@ app on a PC or a TV.
 - **Dark patterns.** No forced action, nagging, obstruction, sneaking or
   confirmshaming; yes and no carry the same weight. The test: would the player
   thank you for this nudge if they could see it? Stream log sharing is a real
-  choice (v1.92), changeable in Settings > System.
+  choice (v1.92), changeable in Settings > PSRelay.
 
 Never trade stream performance for any of this: nothing here may run while a
 stream plays (CLAUDE.md, UI rules).

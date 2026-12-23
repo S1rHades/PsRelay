@@ -21,12 +21,9 @@ def test_colour_literals_only_go_down():
 
 def test_control_center_words():
     assert "RIGHT NOW" not in CC and 'L"ADJUST"' not in CC
-    assert 'L"Mbps, %d asked"' in CC
-    assert 'L"none, last 30 s"' in CC and 'L"some, last 30 s"' in CC
+    assert 'L"No frames lost in the last minute"' in CC  # words, not only a colour
 
 
 def test_polish():
     assert "notesHtml(notes)" in APP  # release notes rendered, not raw Markdown
     assert "Not measured" in APP and 'class="mp-count"' in APP
-    assert ".ring .db-word { font-size: var(--fs-4)" in CSS
-    assert ".modal.sheet.show { box-shadow: 0 0 0 100vmax" in CSS

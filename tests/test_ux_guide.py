@@ -43,7 +43,6 @@ def test_control_center_colours_are_the_web_tokens():
     assert cc("CC_ACCENT") == _token("accent-2").lstrip("#").lower()
     assert "CC_GREEN" not in CC  # one "on" colour
     assert cc("CC_GOOD") == _token("good").lstrip("#").lower()
-    assert cc("CC_BAD") == _token("bad").lstrip("#").lower()
 
 
 def test_android_colours_are_the_web_tokens():
@@ -63,8 +62,8 @@ def test_android_colours_are_the_web_tokens():
 
 
 def test_control_center_toggles_say_their_state_in_words():
-    assert "cc_text(l, cx, CC_CTRL_Y + CC_CTRL_D + 42, CC_STATE" in CC
-    assert "#define CC_CAPTION 20" in CC
+    assert "cc_text(l, cx, CC_CTRL_Y + CC_CTRL_D + 41, CC_STATE" in CC
+    assert "#define CC_CAPTION 24" in CC
     for st in ('L"Off", L"Top", L"Side"', 'L"Off", L"On", L"Strong"', 'L"Muted", L"On"'):
         assert st in CC
 
@@ -90,12 +89,12 @@ def test_logs_are_a_real_choice():
     assert "Share stream logs" in body and "Don't share" in body and "works the same either way" in body
     assert body.count('class="btn equal"') == 2 and "btn primary" not in body
     assert "Quit PSRelay" not in body and "answer(false)" in body
-    assert 'key: "logs_consent"' in APP  # Settings > System
+    assert 'key: "logs_consent"' in APP  # Settings > PSRelay
     py = (ROOT / "psrelay" / "ui" / "app.py").read_text(encoding="utf-8")
     assert "cfg.logs_answered = True" in py and "logupload.clear_queue()" in py
-    assert "if not self.cfg.logs_answered:" in py
+    assert "if (!logsAnswered() && api.set_logs_consent) askLogsConsent();" in APP  # after the first stream
     kt = (KT / "home" / "PsrApi.kt").read_text(encoding="utf-8")
-    assert "logsAnswered" in kt and "LogUpload.clearQueue" in kt
+    assert '"logs_answered"' in kt and "LogUpload.clearQueue" in kt
 
 
 def test_logs_consent_keeps_earlier_answers(tmp_path):

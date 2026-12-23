@@ -59,7 +59,7 @@ static inline FgMode fg_mode(bool asked, double display_hz, int fps)
 
 // Blend this new frame with the one shown before it? Only when the previous
 // frame was shown, arrived about one frame time earlier, and nothing else
-// (the Control Center's blurred menu) is drawn instead of the picture.
+// (the Control Center) is drawn instead of the picture.
 static inline bool fg_should_blend(FgMode mode, bool have_prev, double prev_arrival_ms, double arrival_ms,
 		double frame_ms, bool menu_open)
 {

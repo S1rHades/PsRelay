@@ -2,7 +2,7 @@
 Control Center (icons approximated; Windows draws them with Segoe MDL2 Assets).
 Usage: python tests/cc_preview.py <harness> W H out.png [background.png] [focus] [adjusting] [end_armed] [pending] [family]"""
 import json, subprocess, sys
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageDraw, ImageFont
 
 ICONS = {"play": "▶", "refresh": "↻", "stats": "☰", "wifi": "≈", "shield": "◐", "fullscreen": "⛶",
          "power": "⏻", "volume": "♪", "mute": "×", "sharp": "◆", "plus": "+", "minus": "−",
@@ -22,14 +22,20 @@ def render(harness, W, H, out, bg=None, focus=None, adjusting=None, end_armed=0,
         args += [str(focus), str(int(bool(adjusting))), str(end_armed), str(pending), str(family)]
     items = [json.loads(x) for x in subprocess.run(args, capture_output=True, text=True, check=True).stdout.splitlines()]
     base = Image.open(bg).convert("RGB").resize((W, H)) if bg else Image.new("RGB", (W, H), (30, 60, 70))
-    base = base.filter(ImageFilter.GaussianBlur(28)).point(lambda p: int(p * 0.62))  # the engine's blurred, dimmed stream
     layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     S = 2  # supersample shapes
     for d in items:
         if "hit" in d:
             continue
         k = d["kind"]
-        if k in (0, 1):
+        if k == 4:  # a shade: alpha runs from rgba's to `stroke` down the rectangle
+            r, g, b, a0 = rgba(d["rgba"])
+            sh = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+            pen = ImageDraw.Draw(sh)
+            for y in range(int(d["y"]), int(d["y"] + d["h"])):
+                pen.line([(0, y), (W, y)], fill=(r, g, b, int(a0 + (d["stroke"] - a0) * (y - d["y"]) / d["h"])))
+            layer = Image.alpha_composite(layer, sh)
+        elif k in (0, 1):
             sh = Image.new("RGBA", (W * S, H * S), (0, 0, 0, 0))
             g = ImageDraw.Draw(sh)
             x, y, w, h, r = (d[a] * S for a in ("x", "y", "w", "h", "r"))

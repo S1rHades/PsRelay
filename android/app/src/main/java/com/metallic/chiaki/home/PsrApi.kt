@@ -43,7 +43,7 @@ class PsrApi(private val home: HomeActivity)
 		// v1.93: page calls that are user actions -> which arguments may be logged (by position)
 		private val UI_ACTIONS = mapOf(
 			"connect" to listOf(0), "disconnect" to listOf(0), "reconnect" to listOf(0), "retry_now" to listOf(),
-			"set_console_route" to listOf(0, 1), "remove_console" to listOf(0), "add_console" to listOf(), "add_psn_console" to listOf(),
+			"set_console_route" to listOf(0, 1), "remove_console" to listOf(0), "rename_console" to listOf(0), "add_console" to listOf(), "add_psn_console" to listOf(),
 			"pair_console" to listOf(), "discover" to listOf(), "set_lan_search" to listOf(0), "set_logs_consent" to listOf(0),
 			"save_settings" to listOf(), "apply_settings" to listOf(), "restore_defaults" to listOf(), "check_update" to listOf(),
 			"install_update" to listOf(), "psn_sign_in" to listOf(), "psn_phone_start" to listOf(), "psn_sign_out" to listOf(),
@@ -205,10 +205,9 @@ class PsrApi(private val home: HomeActivity)
 
 	private val consoles get() = cfg.getJSONArray("consoles")
 
-	/** v1.87: the user agreed to share stream logs. v1.92: a real choice, so
-	 *  logsAnswered (either answer) is what lets PSRelay be used. */
+	/** v1.87: the user agreed to share stream logs. v1.92: a real choice;
+	 *  v2.26: asked after the first stream, not before it. */
 	val logsConsent get() = synchronized(lock) { cfg.optBoolean("logs_consent", false) }
-	val logsAnswered get() = synchronized(lock) { cfg.optBoolean("logs_answered", false) || cfg.optBoolean("logs_consent", false) }
 
 	/** Console names, removed from uploaded logs. */
 	val consoleNames: List<String> get() = synchronized(lock) {
@@ -257,6 +256,24 @@ class PsrApi(private val home: HomeActivity)
 			if(i in 0 until consoles.length()) { consoles.remove(i); cfg.put("last_console", 0); save() }
 			configForUi()
 		}
+		"rename_console" -> synchronized(lock) {
+			val i = args.optInt(0, -1)
+			val name = args.optString(1).trim().split(Regex("\\s+")).joinToString(" ").take(40)
+			val taken = (0 until consoles.length()).any { it != i && consoles.getJSONObject(it).optString("name") == name }
+			when
+			{
+				name.isEmpty() -> err("Type a name first.")
+				i !in 0 until consoles.length() -> err("That PS5 isn't in the list any more.")
+				taken -> err("Another PS5 already has that name.") // streams and games are kept by name
+				else ->
+				{
+					val c = consoles.getJSONObject(i)
+					library.rename(c.optString("name"), name)
+					c.put("name", name); save()
+					ok().put("config", configForUi())
+				}
+			}
+		}
 		"set_console_route" -> synchronized(lock) {
 			val i = args.optInt(0, -1)
 			val route = args.optString(1)
@@ -296,7 +313,7 @@ class PsrApi(private val home: HomeActivity)
 		"get_update_state" -> updateState()
 		"check_update" -> checkUpdate()
 		"install_update" -> installUpdate()
-		"connect" -> connect(args.optInt(0, -1), args.optJSONObject(1))
+		"connect" -> connect(args.optInt(0, -1), args.optJSONObject(1), args.optString(3) == "psn")
 		// v2.3: the game row (GameLibrary.kt; psrelay/core/library.py on Windows)
 		"games" -> games(args.optInt(0, -1))
 		"games_refresh" -> { refreshGames(true); true }
@@ -438,7 +455,7 @@ class PsrApi(private val home: HomeActivity)
 		val (p, e2) = parsePin(pin)
 		if(p == null) return err(e2!!)
 		val acc = PsnStore.load(ctx)
-			?: return err("Sign in to PSN first: pairing needs your PSN account. Choose Sign In, or Settings → Consoles & Pairing.")
+			?: return err("Sign in to PSN first: pairing needs your PSN account. Press Up on home, then PlayStation account.")
 		val log = ChiakiLog(ChiakiLog.Level.ALL.value and ChiakiLog.Level.VERBOSE.value.inv()) { level, text -> Log.i(TAG, ChiakiLog.formatLog(level, text)) }
 		val result = CompletableFuture<RegistEvent>()
 		val regist = try
@@ -833,18 +850,16 @@ class PsrApi(private val home: HomeActivity)
 	/** v2.3: the game picked on the row ({id, name, home_pos}), opened after the picture is up. */
 	@Volatile private var launchGame: JSONObject? = null
 
-	private fun connect(index: Int, game: JSONObject? = null): JSONObject
+	private fun connect(index: Int, game: JSONObject? = null, viaPsn: Boolean = false): JSONObject
 	{
 		if(connecting || streaming)
 			return err("A stream is already running.")
-		if(!logsAnswered)
-			return err("Answer the stream logs question first (PSRelay's first page).")
 		val console = synchronized(lock) {
 			if(index !in 0 until consoles.length())
 				return err("Pick a console first.")
 			cfg.put("last_console", index)
 			save()
-			JSONObject(consoles.getJSONObject(index).toString())
+			JSONObject(consoles.getJSONObject(index).toString()).also { if(viaPsn) it.put("route", "psn") } // this stream only
 		}
 		connecting = true
 		cancelled = false
@@ -918,8 +933,8 @@ class PsrApi(private val home: HomeActivity)
 		progress(3, AWAY_STEPS)
 		val acc = try { PsnStore.fresh(ctx) } catch(e: PsnAuth.PsnException) { return failed(e.message ?: "PSN sign-in failed.") }
 		if(acc == null || !acc.remoteReady)
-			return failed(if(host.isNotEmpty()) "Your PS5 didn't answer on this network. To play it from anywhere, sign in to PSN in Settings → Consoles & Pairing."
-				else "Sign in to PSN in Settings → Consoles & Pairing to play this console.")
+			return failed(if(host.isNotEmpty()) "Your PS5 didn't answer on this network. To play it from anywhere, sign in to PSN: press Up on home, then PlayStation account."
+				else "Sign in to PSN to play this console: press Up on home, then PlayStation account.")
 		var duid = console.optString("duid")
 		if(duid.isEmpty())
 		{

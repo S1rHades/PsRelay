@@ -11,24 +11,32 @@ const path = require("path");
 const URL = "file://" + path.resolve(__dirname, "../../psrelay/ui/web/index.html").replace(/\\/g, "/");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// Each screen: how to get there. `answer` = also answer the two first-run pages.
+// Each screen: how to get there. `answer: false` leaves the home-network question open; `q`: more of the mock's switches.
+const SUMMARY = (page) => page.evaluate(() => { const s = window.__mockSessions()[0]; s.ending = { kind: "normal", title: "You ended the stream" }; PSR.onEvent({ type: "debrief", summary: s }); });
 const SCREENS = {
-  "first run": { answer: false, go: async () => {} },
+  "home network question": { answer: false, go: async () => {} },
+  welcome: { answer: false, q: "&noconsoles&nogames&nohist", go: async () => {} },
   home: { go: async () => {} },
-  "home, game row": { go: async (k) => { await k("ArrowDown"); await k("ArrowRight", 2); } },
-  "console options": { go: async (k) => { await k("s"); } },
+  "home, last tile": { go: async (k) => { await k("ArrowRight", 12); } },
+  "home, last stream": { go: async (k) => { await k("ArrowDown"); } },
+  "home, no games": { q: "&nogames", go: async () => {} },
+  "all games": { go: async (k) => { await k("ArrowRight", 12); await k("Enter"); } },
+  "game options": { go: async (k) => { await k("s"); } },
+  "your PS5s": { go: async (k) => { await k("ArrowUp"); } },
+  "your PS5s, last row": { go: async (k) => { await k("ArrowUp"); await k("ArrowDown", 6); } },
+  "PS5 options": { go: async (k) => { await k("ArrowUp"); await k("s"); } },
+  pairing: { go: async (k) => { await k("ArrowUp"); await k("ArrowDown", 2); await k("Enter"); } },
   settings: { go: async (k) => { await k("t"); await k("Enter"); } },
+  "settings, picture, last row": { go: async (k) => { await k("t"); await k("Enter", 2); await k("ArrowDown", 12); } },
+  "settings, smoothness": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown"); await k("ArrowRight"); } },
   "settings, controller": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown", 2); await k("ArrowRight"); } },
-  pairing: { go: async (k) => { await k("ArrowRight", 2); await k("Enter"); } },
-  // v2.23: the row scrolls to its last tile (it used to stay put, the end past the window).
-  "home, game row end": { go: async (k) => { await k("ArrowDown"); await k("ArrowRight", 12); } },
-  "stream history, last": { go: async (k) => { await k("ArrowDown", 5); await k("Enter"); await sleep(300); await k("ArrowDown", 8); } },
-  "home, see all": { go: async (k) => { await k("ArrowDown", 5); } },
+  "settings, PSRelay, last row": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown", 3); await k("ArrowRight"); await k("ArrowDown", 14); } },
+  "stream history, last": { go: async (k) => { await k("ArrowDown"); await k("Enter"); await sleep(300); await k("ArrowDown", 8); } },
   connecting: { go: async (k, page) => { await k("Enter"); await sleep(1200); } },
   "connect failed": { go: async (k, page) => { await k("Enter"); await sleep(2500); await page.evaluate(() => PSR.onEvent({ type: "watchdog", state: "failed", reason: "The PS5 did not answer", ending: { kind: "error", title: "Couldn't reach Living Room PS5" } })); } },
   reconnecting: { go: async (k, page) => { await page.evaluate(() => { PSR.onEvent({ type: "stream_mode", on: true }); PSR.onEvent({ type: "watchdog", state: "recovering", reason: "The network went quiet for 4 s", retry_in: 7, recoveries: 1, played_s: 1380, recent_mbps: Array.from({ length: 60 }, (_, i) => 24 + 4 * Math.sin(i / 5)) }); }); } },
-  summary: { go: async (k, page) => { await page.evaluate(() => { const s = window.__mockSessions()[0]; s.ending = { kind: "normal", title: "You ended the stream" }; PSR.onEvent({ type: "debrief", summary: s }); }); } },
-  "summary, all numbers": { go: async (k, page) => { await page.evaluate(() => { const s = window.__mockSessions()[0]; s.ending = { kind: "normal", title: "You ended the stream" }; PSR.onEvent({ type: "debrief", summary: s }); }); await sleep(400); await k("s"); } },
+  summary: { go: async (k, page) => { await SUMMARY(page); } },
+  "summary, all numbers": { go: async (k, page) => { await SUMMARY(page); await sleep(400); await k("s"); } },
 };
 
 // Screens known to fail today, fixed in a later release. Each entry names
@@ -64,12 +72,6 @@ async function check(page, tv) {
           if (cutX || cutY) { out.push(`focused “${(f.textContent || f.id).trim().slice(0, 30)}” is cut off by its ${e.id || e.className.split(" ")[0]}`); break; }
         }
       }
-    }
-    // v2.23: the game art panel never sits over the game row.
-    const art = document.getElementById("game-bg"), games = document.getElementById("games");
-    if (art && games && getComputedStyle(art).display !== "none" && parseFloat(getComputedStyle(art).opacity) > 0.5) {
-      const a = box(art), g = box(games.querySelector(".g-tile") || games);
-      if (a.b > g.t + 1 && a.t < g.b && document.querySelector("#screen-consoles.active") && !document.querySelector(".modal.show, .settings-page.show")) out.push("the game art panel overlaps the game row");
     }
     const open = [...document.querySelectorAll(".modal.show")].pop();
     if (open) {
@@ -108,10 +110,10 @@ async function check(page, tv) {
       const page = await browser.newPage({ viewport: tv ? { width: 1920, height: 1080 } : small ? { width: 960, height: 570 } : { width: 1536, height: 960 } });
       const errors = [];
       page.on("pageerror", (e) => errors.push(e.message));
-      await page.goto(URL + (tv ? "?tv" : "?pc") + "#mock");
+      await page.goto(URL + (tv ? "?tv" : "?pc") + (s.q || "") + "#mock");
       await sleep(1300);
       const k = async (key, n = 1) => { for (let i = 0; i < n; i++) { await page.keyboard.press(key); await sleep(220); } };
-      if (s.answer !== false) { await k("Enter"); await sleep(150); await k("Enter"); await sleep(500); }
+      if (s.answer !== false) { await k("Enter"); await sleep(500); }
       await s.go(k, page);
       await sleep(500);
       const probs = [...errors.map((e) => "script error: " + e), ...(await check(page, tv))];
@@ -124,16 +126,16 @@ async function check(page, tv) {
   }
   // Walks: D-pad paths that must land where the player expects (v2.9, H1/H3).
   const WALKS = [
-    ["Up from the third game returns to your console", ["ArrowDown", "ArrowRight", "ArrowRight", "ArrowUp"], "card-0"],
-    ["Down again returns to that game", ["ArrowDown", "ArrowRight", "ArrowRight", "ArrowUp", "ArrowDown"], (id) => /^game-/.test(id)],
-    ["Up from a recent stream returns to the game you left", ["ArrowDown", "ArrowRight", "ArrowDown", "ArrowRight", "ArrowUp"], (id, first) => id === first],
+    ["Up opens Your PS5s on the one in use", ["ArrowRight", "ArrowRight", "ArrowUp"], "ps5-0"],
+    ["Circle there returns to the game you left", ["ArrowRight", "ArrowRight", "ArrowUp", "Escape"], (id, first) => id === first],
+    ["Up from the last stream returns to the game you left", ["ArrowRight", "ArrowRight", "ArrowDown", "ArrowUp"], (id, first) => id === first],
   ];
   for (const tv of [false, true]) {
     for (const [name, keys, want] of WALKS) {
       const page = await browser.newPage({ viewport: tv ? { width: 1920, height: 1080 } : { width: 1536, height: 960 } });
       await page.goto(URL + (tv ? "?tv" : "?pc") + "#mock");
       await sleep(1300);
-      for (const key of ["Enter", "Enter"]) { await page.keyboard.press(key); await sleep(350); }
+      await page.keyboard.press("Enter");
       await sleep(500);
       let first = null;
       for (const [i, key] of keys.entries()) {
@@ -148,6 +150,30 @@ async function check(page, tv) {
       await page.close();
     }
   }
+  // The log question comes once, after a stream: on the TV, which has no
+  // summary page, as soon as the stream has ended. And Play again never
+  // wakes another PS5 than the one the stream was on.
+  const check1 = async (name, tv, run) => {
+    const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
+    await page.goto(URL + (tv ? "?tv" : "?pc") + "#mock"); await sleep(1300);
+    await page.keyboard.press("Enter"); await sleep(500);
+    const ok = await run(page);
+    console.log(`${ok ? "ok   " : "FAIL "} ${name}`);
+    if (!ok) fails.push(name);
+    await page.close();
+  };
+  const shown = (page, id) => page.evaluate((id) => document.querySelector(id).classList.contains("show"), id);
+  await check1("tv: asks about logs after the first stream", true, async (page) => {
+    const before = await shown(page, "#modal-consent");
+    await page.evaluate(() => { PSR.onEvent({ type: "stream_mode", on: true }); PSR.onEvent({ type: "stream_mode", on: false }); PSR.onEvent({ type: "watchdog", state: "stopped", reason: "Stream ended" }); });
+    await sleep(700);
+    return !before && await shown(page, "#modal-consent");
+  });
+  await check1("pc: Play again on a PS5 that's gone starts nothing", false, async (page) => {
+    await page.evaluate(() => { const s = window.__mockSessions()[0]; s.console = "Old name"; s.ending = { kind: "normal" }; PSR.onEvent({ type: "debrief", summary: s }); });
+    await sleep(500); await page.keyboard.press("ArrowRight"); await sleep(250); await page.keyboard.press("Enter"); await sleep(700);
+    return !(await shown(page, "#modal-debrief")) && !(await shown(page, "#modal-connect"));
+  });
   await browser.close();
   if (fails.length || fixed.length) { console.error("\n" + [...fails, ...fixed].join("\n")); process.exit(1); }
 })();

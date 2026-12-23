@@ -216,6 +216,13 @@ class Library:
             c[title_id] = {"name": name, "last_seen": time.time()}
             self._save("seen.json", self.seen)
 
+    def rename(self, old: str, new: str) -> None:
+        """A renamed console keeps the games seen running on it."""
+        with self._lock:
+            if old in self.seen and old != new:
+                self.seen[new] = self.seen.pop(old)
+                self._save("seen.json", self.seen)
+
     # row prefs
     def pin(self, game_id: str) -> None:
         p = self.prefs["pinned"]

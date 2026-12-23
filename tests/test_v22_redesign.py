@@ -51,20 +51,17 @@ def test_summary_carries_the_timeline_and_history_keeps_200():
     assert '"timeline": self.timeline()' in (ROOT / "psrelay" / "core" / "report.py").read_text(encoding="utf-8")
 
 
-def test_home_shows_three_recent_streams_then_see_all():
-    assert re.search(r"\.slice\(0, 3\)", APP) and 'id="recent-all"' in APP
-    assert "See all" in APP and 'id="hero-last"' in HTML
-    assert "homeDown(" in APP  # going down slides the home screen up
+def test_home_shows_the_last_stream():
+    assert 'id="hero-last"' in HTML and "function lastStreamLine()" in APP and "openHistory()" in APP
 
 
 def test_new_screens_have_styles():
-    for cls in (".s-tile", ".s-row", ".modal.sheet", ".modal.page.history", ".tl-box", ".st-grid",
-                ".steps.caps", ".conn-clock", ".conn-tiles", ".ring", ".chart .aim", ".chart .drop"):
+    for cls in (".s-row", ".chart .aim", ".chart .drop"):
         assert cls in CSS, cls
 
 
 def test_reconnect_holds_the_game():
-    assert "Holding your game" in APP and "keeps running on" in APP
+    assert "Your game is still running on the PS5" in APP
     assert "recent_mbps" in (ROOT / "psrelay" / "core" / "runner.py").read_text(encoding="utf-8")
 
 

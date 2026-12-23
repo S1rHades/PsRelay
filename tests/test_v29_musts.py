@@ -18,8 +18,8 @@ class _Shell:
 def test_every_event_of_a_connect_carries_its_attempt_number():
     src = Path(ui_app.__file__).read_text(encoding="utf-8")
     # Api.connect passes the page's number on; Shell.connect stamps it.
-    assert "def connect(self, index, game=None, attempt=0):" in src
-    assert "def connect(self, index: int, game: dict | None = None, attempt: int = 0):" in src
+    assert "def connect(self, index, game=None, attempt=0, via=\"\"):" in src
+    assert "def connect(self, index: int, game: dict | None = None, attempt: int = 0, via: str = \"\"):" in src
     assert 'evt = {**evt, "attempt": _attempt}' in src
 
 
@@ -35,16 +35,10 @@ def test_the_page_drops_events_from_an_earlier_attempt():
 def test_rows_remember_where_focus_left_them():
     nav = (WEB / "nav.js").read_text(encoding="utf-8")
     assert "function remember(layer, from, to)" in nav and "function recall(layer, cur, target, all)" in nav
-    for row in ('data-mem="consoles"', 'data-mem="games"', 'data-mem="recent"'):
-        assert row in (WEB / "index.html").read_text(encoding="utf-8") + (WEB / "app.js").read_text(encoding="utf-8")
+    assert 'data-mem="games"' in (WEB / "index.html").read_text(encoding="utf-8")
     assert 'NAV.forget("games")' in (WEB / "app.js").read_text(encoding="utf-8")
 
 
 def test_full_pages_pin_their_actions_and_fit_the_tv():
     css = (WEB / "style.css").read_text(encoding="utf-8")
-    assert ".modal.debrief .actions:last-child { position: sticky;" in css
     assert ".modal.launch.consent .actions { position: sticky;" in css
-    assert "body.androidtv .modal.launch { justify-content: flex-start;" in css
-    js = (WEB / "app.js").read_text(encoding="utf-8")
-    assert "dotRing(420" not in js and "launchRing()" in js
-    assert 'id="db-more-actions"' not in js  # Save report sits in the pinned row now

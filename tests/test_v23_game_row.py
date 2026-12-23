@@ -154,7 +154,7 @@ def test_runner_wires_the_assist():
 
 # ---- the page ------------------------------------------------------------------------
 def test_row_keeps_console_home_first_with_the_connect_id():
-    assert 'class="g-tile g-home" data-focus id="btn-connect"' in APP and "Console home" in APP
+    assert 'class="g-tile g-home" data-focus id="btn-connect"' in APP and "PS5 home" in APP
     assert "ROW_MAX = 8" in APP and 'id="games-all"' in APP and "openAllGames" in APP
     assert 'id="game-bg"' in HTML and 'id="modal-game"' in HTML and 'id="modal-games"' in HTML
     assert "api.connect(index, game ?" in APP  # Play passes the game; Console home doesn't

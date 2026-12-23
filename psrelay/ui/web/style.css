@@ -85,9 +85,12 @@ html, body { height: 100%; margin: 0; }
    panel, while small windows keep today's size. Full-screen layers divide
    viewport units by --z, so they still fill the screen exactly. */
 :root { --z: 1; }
-@media (min-height: 1000px) { :root { --z: 1.2; } }
-@media (min-height: 1400px) { :root { --z: 1.5; } }
-@media (min-height: 2000px) { :root { --z: 2; } }
+@media (min-height: 1000px) { :root { --z: 1.2; } 
+}
+@media (min-height: 1400px) { :root { --z: 1.5; } 
+}
+@media (min-height: 2000px) { :root { --z: 2; } 
+}
 body { zoom: var(--z); }
 body {
   background: var(--ink-1);
@@ -119,22 +122,9 @@ body.streaming #ambient { display: none; }
 .brand img { width: 34px; height: 34px; border-radius: 9px; box-shadow: 0 4px 14px var(--k2); }
 .brand span { font-size: var(--fs-3); font-weight: 500; letter-spacing: -0.2px; }
 .brand span b { font-weight: 500; color: var(--accent-2); }
-.tabs { display: flex; align-items: center; gap: 28px; }
-.tabs .hint { opacity: 0.6; }
-.tab {
-  font-size: var(--fs-3); font-weight: 500; color: var(--text-3); letter-spacing: 0.2px;
-  padding: 8px 2px; position: relative; transition: color var(--t) var(--ease);
-}
-.tab.active { color: var(--text); }
-.tab.active::after {
-  content: ""; position: absolute; left: 0; right: 0; bottom: -2px; height: 3px; border-radius: 3px;
-  background: var(--text); transform-origin: left; animation: grow var(--t-slow) var(--ease-out);
-}
 @keyframes grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 
 .status { display: flex; align-items: center; gap: 20px; font-size: var(--fs-2); color: var(--text-2); }
-.status .badge { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border-radius: 999px; background: var(--glass); border: 1px solid var(--glass-border); font-variant-numeric: tabular-nums; }
-.status .badge svg { width: 16px; height: 16px; opacity: 0.85; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); }
 .dot.good { background: var(--good); box-shadow: 0 0 8px var(--good); }
 .dot.warn { background: var(--warn); box-shadow: 0 0 8px var(--warn); }
@@ -159,9 +149,6 @@ body.streaming #ambient { display: none; }
 .screen.active { opacity: 1; transform: none; pointer-events: auto; }
 .screen.left { transform: translateX(-24px); }
 
-.section-title { font-size: var(--fs-2); font-weight: 500; color: var(--text-2); margin: 8px 0 16px; display: flex; align-items: center; gap: 12px; }
-.section-title .count { font-size: var(--fs-1); letter-spacing: 0; padding: 2px 8px; border-radius: 999px; background: var(--glass); color: var(--text-2); }
-
 /* ---------- Focus ring (shared by every focusable) ---------- */
 /* One focus style everywhere: a white ring with a soft glow in the chosen
    colour. Ring and scale share one duration and curve, so they move as one;
@@ -179,22 +166,6 @@ body.streaming #ambient { display: none; }
 
 /* ---------- Console carousel ---------- */
 /* Padding larger than the focus glow's spread, so the focused card is never clipped. */
-.carousel { display: flex; gap: 24px; padding: 32px 40px 36px; margin: 0 -40px; overflow-x: hidden; scroll-behavior: smooth; }
-.card {
-  flex: 0 0 auto; width: 220px; height: 220px; border-radius: var(--radius);
-  background: var(--ink-2);  /* v2.13: solid, no glass */
-  border: 1px solid var(--glass-border);
-  display: flex; flex-direction: column; justify-content: space-between; padding: 20px;
-  transform-origin: center bottom;
-}
-.card.focused { transform: scale(1.06); }
-.card .console-art { width: 100%; flex: 1; display: grid; place-items: center; }
-.card .console-art svg { width: 104px; height: 104px; filter: drop-shadow(0 10px 18px var(--k2)); }
-.card .console-art .ps5-art { width: 118px; height: 118px; object-fit: contain; filter: drop-shadow(0 10px 18px var(--k2)); }
-.card .name { font-size: var(--fs-3); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.card .sub { font-size: var(--fs-1); color: var(--text-2); display: flex; align-items: center; gap: 8px; margin-top: 4px; }
-.card.add { background: var(--w2); align-items: center; justify-content: center; text-align: center; gap: 12px; }
-.card.add .plus { font-size: 54px; /* an icon, not text */ font-weight: 200; line-height: 1; color: var(--text-2); }
 
 .hero { margin-top: 8px; display: flex; flex-direction: column; gap: 16px; max-width: none; }
 .hero h1 { font-size: var(--fs-6); font-weight: 500; margin: 0; letter-spacing: -1px; line-height: 1.05; }
@@ -268,9 +239,6 @@ body.streaming #ambient { display: none; }
 .set-panel .list { max-width: 920px; }
 /* A list that scrolls inside a dialog: room for the focus ring, so the
    focused row isn't cut to a line at the list's edges. */
-.list.scroll-list { overflow-y: auto; scrollbar-width: none; padding: 8px; margin: -8px; scroll-padding: 8px 0; }
-.row .badge-pill { white-space: nowrap; font-size: var(--fs-1); padding: 4px 12px; border-radius: 999px; background: var(--good-a); color: var(--good); }
-.row .badge-pill.warn { background: var(--warn-a); color: var(--warn); }
 
 /* ---------- Pairing page ---------- */
 #pair { z-index: 22; }
@@ -308,8 +276,6 @@ body.streaming #ambient { display: none; }
 /* A confirmation over another dialog: only the question shows. */
 .modal.show.under { opacity: 0; pointer-events: none; }
 .modal.confirm { z-index: 33; width: min(620px, 92vw); }
-.set-panel .applies { margin: -12px 0 20px; font-size: var(--fs-2); color: var(--accent-2); }
-.set-panel .applies::before { content: "\2713  "; }
 /* Edge nudge: a press with nowhere to go bumps the focused item. */
 @keyframes nudge-up { 50% { translate: 0 -4px; } }
 @keyframes nudge-down { 50% { translate: 0 4px; } }
@@ -337,20 +303,9 @@ body.streaming #ambient { display: none; }
 .chips { display: flex; flex-wrap: wrap; gap: 12px; margin: 8px 0 4px; }
 .chip { padding: 12px 20px; border-radius: 999px; background: var(--glass-strong); font-size: var(--fs-2); border: 1px solid var(--glass-border); }
 .chip.on { background: var(--accent); color: var(--white); font-weight: 500; }
-
-/* Stepper (Goal-Gradient: visible progress toward "Streaming") */
-.steps { list-style: none; margin: 12px 0 12px; padding: 0; display: flex; flex-direction: column; gap: 12px; }
-.steps li { display: flex; align-items: center; gap: 16px; color: var(--text-3); font-size: var(--fs-3); transition: color var(--t); }
-.steps li .n { width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--w5); display: grid; place-items: center; font-size: var(--fs-1); }
-.steps li.done { color: var(--text-2); }
-.steps li.done .n { background: var(--good); border-color: var(--good); color: var(--ink-0); }
-.steps li.now { color: var(--text); }
-.steps li.now .n { border-color: var(--accent-2); animation: pulse 1.6s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: 0.45; } }
 .progress { height: 6px; border-radius: 6px; background: var(--w3); overflow: hidden; margin-top: 20px; }
 .progress i { display: block; height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent-2)); transform-origin: left; transform: scaleX(0); transition: transform var(--t-slow) var(--ease-out); }
-.conn-detail { min-height: 22px; color: var(--text-2); font-size: var(--fs-2); margin-top: 12px; }
-.conn-detail.bad { color: var(--bad); }
 .launch-tip { margin-top: 28px; color: var(--text-2); font-size: var(--fs-3); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .launch-tip .glyph, .launch-tip svg { vertical-align: middle; }
 
@@ -363,14 +318,9 @@ body.streaming #ambient { display: none; }
 }
 .modal.launch.show { transform: none; }
 .launch-body { width: min(1040px, 82vw); margin: 0 0 0 9vw; }
-.launch-mark { display: block; width: 56px; height: 56px; margin-bottom: 16px; border-radius: 14px; box-shadow: 0 6px 20px var(--k2); }
 .launch-kicker { font-size: var(--fs-2); font-weight: 400; color: var(--text-2); margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }
 .launch-kicker:empty { display: none; }
 .modal.launch h2 { font-size: clamp(30px, 4vw, 48px); font-weight: 400; margin: 0 0 8px; }
-.modal.launch .steps li { font-size: var(--fs-3); }
-.launch-foot { position: absolute; left: 9vw; right: 9vw; bottom: 9vh; display: flex; align-items: center; gap: 20px; }
-.launch-foot .progress { flex: 1; margin: 0; height: 4px; }
-.launch-time { color: var(--text-3); font-size: var(--fs-2); font-variant-numeric: tabular-nums; min-width: 48px; text-align: right; }
 
 /* ---------- On-screen keyboard ---------- */
 .osk { position: fixed; left: 50%; bottom: 80px; z-index: 41; transform: translate(-50%, 30px); opacity: 0; pointer-events: none;
@@ -401,6 +351,7 @@ body.streaming #ambient { display: none; }
   *, *::before, *::after { animation: none !important; transition-duration: 1ms !important; }
   /* The edge nudge becomes a brief brightness flash instead of movement. */
   .nudge-up, .nudge-down, .nudge-left, .nudge-right { filter: brightness(1.35); }
+
 }
 
 /* ---- Prompts double as buttons (mouse, or no controller) ---------------- */
@@ -436,39 +387,10 @@ body.streaming.in-app { background: var(--ink-0); }
 body.streaming.in-app .app, body.streaming.in-app .prompts, body.streaming.in-app .modal, body.streaming.in-app .scrim { visibility: hidden; }
 /* Reconnecting during a stream: the launch screen shows in the stream's place. */
 body.streaming.in-app.reconnecting #modal-connect, body.streaming.in-app.reconnecting .prompts { visibility: visible; }
-#fs-icon svg { width: 20px; height: 20px; }
 
 /* ---- End-of-stream summary ---------------------------------------------- */
-.modal.debrief { width: min(980px, 92vw); padding: 32px 36px 28px; }
-.db-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; }
-.db-kicker { font-size: var(--fs-2); font-weight: 400; color: var(--text-2); margin-bottom: 8px; }
-.db-meta { color: var(--text-2); font-size: var(--fs-2); }
-.db-grade { display: grid; place-items: center; min-width: 132px; padding: 12px 20px; border-radius: 16px; background: var(--glass); border: 1px solid var(--glass-border); text-align: center; }
-.db-grade span { font-size: var(--fs-4); font-weight: 500; }
-.db-grade small { font-size: var(--fs-1); color: var(--text-2); margin-top: 2px; }
-.db-grade.g-excellent span, .db-grade.g-good span { color: var(--good); }
-.db-grade.g-fair span { color: var(--warn); }
-.db-grade.g-poor span { color: var(--bad); }
-.db-end { display: flex; gap: 16px; align-items: flex-start; margin: 24px 0 20px; padding: 16px 20px; border-radius: 16px; background: var(--glass); border: 1px solid var(--glass-border); border-left: 4px solid var(--good); }
-.db-end.k-console { border-left-color: var(--accent-2); }
-.db-end.k-network { border-left-color: var(--warn); }
-.db-end.k-error, .db-end.k-crash { border-left-color: var(--bad); }
-.db-end-ico { width: 34px; height: 34px; flex: none; border-radius: 50%; display: grid; place-items: center; font-weight: 500; background: var(--good-a); color: var(--good); }
-.k-console .db-end-ico { background: var(--blue-a1); color: var(--accent-2); }
-.k-network .db-end-ico { background: var(--warn-a); color: var(--warn); }
-.k-error .db-end-ico, .k-crash .db-end-ico { background: var(--bad-a); color: var(--bad); }
-.db-end-title { font-size: var(--fs-3); font-weight: 500; }
-.db-end-detail { color: var(--text-2); margin-top: 4px; line-height: 1.45; }
-.db-end-tip { margin-top: 8px; font-size: var(--fs-2); color: var(--text); }
-.db-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
-.db-tile { padding: 16px 16px; border-radius: var(--radius); background: var(--ink-2); border: 1px solid var(--w3); }
 .db-label { font-size: var(--fs-1); color: var(--text-2); letter-spacing: 0.3px; }
-.db-value { font-size: var(--fs-4); font-weight: 500; margin-top: 4px; font-variant-numeric: tabular-nums; }
 .db-sub { font-size: var(--fs-1); color: var(--text-3); margin-top: 2px; }
-.db-tile.good .db-value { color: var(--good); }
-.db-tile.warn .db-value { color: var(--warn); }
-.db-tile.bad .db-value { color: var(--bad); }
-.db-tips { margin: 16px 0 0; padding-left: 20px; color: var(--text-2); line-height: 1.5; font-size: var(--fs-2); }
 .conn-tip { margin-top: 12px; color: var(--text); font-size: var(--fs-2); }
 
 /* ---- Backgrounds (body.bgart-*; the same classes draw the picker previews) --- */
@@ -500,26 +422,17 @@ body.bg-still #ambient { display: none; }
    let the stream summary scroll instead of running into them. */
 @media (max-height: 760px) {
   .app { grid-template-rows: 64px 1fr 56px; }
-  .carousel { padding: 20px 40px 20px; gap: 20px; }
-  .card { width: 178px; height: 178px; padding: 16px; }
-  .card .console-art .ps5-art { width: 92px; height: 92px; }
-  .card .console-art svg { width: 84px; height: 84px; }
-  .card .name { font-size: var(--fs-2); }
   .hero { gap: 12px; margin-top: 2px; }
   .hero h1 { font-size: var(--fs-5); }
   .hero .actions { margin-top: 4px; }
   .btn { height: 50px; min-width: 170px; font-size: var(--fs-3); }
-  .section-title { margin: 2px 0 8px; }
   .prompts { height: 56px; }
-  .modal.debrief { padding: 20px 28px 20px; max-height: calc(calc(100vh / var(--z)) - 72px); overflow-y: auto; scrollbar-width: none; }
-  .modal.debrief .db-end { margin: 16px 0 12px; padding: 12px 16px; }
-  .db-tile { padding: 12px 12px; }
-  .db-value { font-size: var(--fs-4); }
   .modal:not(.launch) { max-height: calc(calc(100vh / var(--z)) - 72px); overflow-y: auto; scrollbar-width: none; }
   .pcard { width: 196px; height: 196px; padding: 16px; }
   .pcard-art svg { width: 64px; height: 64px; }
   .pair-body { padding-top: 4px; padding-bottom: 72px; }
   .psteps { padding-bottom: 12px; }
+
 }
 
 /* v1.88 (UX laws: Miller, progressive disclosure, visual hierarchy): help is
@@ -527,38 +440,10 @@ body.bg-still #ambient { display: none; }
 .row:not(.focused) .help { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
 .set-ico svg { width: 22px; height: 22px; display: block; margin: 0 auto; }
 .pcard-art.big svg { width: 44px; height: 44px; }
-/* The Control Center hint and the last stream's grade share one row, so the
-   home screen fits a 1280 x 800 window and a TV without clipping either. */
-.hero-foot { margin-top: 24px; display: flex; align-items: center; gap: 24px; flex-wrap: nowrap; min-width: 0; }
-.hero-foot .hero-hint { flex: none; }
 .hero-hint { color: var(--text-2); font-size: var(--fs-3); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .hero-hint b { color: var(--text); }
 .chip .dot { display: inline-block; margin-right: 8px; vertical-align: 1px; }
 .pstep.alt-path { margin-left: auto; color: var(--text-3); font-size: var(--fs-2); }
-/* v1.88 stream summary: a grade ring and the verdict in words lead. */
-.db-head { justify-content: flex-start; align-items: center; }
-.db-title h2 { margin: 2px 0 8px; }
-.db-ring { --c: var(--text-2); flex: none; width: 128px; height: 128px; border-radius: 50%; display: grid; place-items: center;
-  background: conic-gradient(var(--c) calc(var(--p) * 360deg), var(--w3) 0); }
-.db-ring > div { width: 104px; height: 104px; padding: 0 8px; box-sizing: border-box; border-radius: 50%; background: var(--ink-2); display: grid; place-content: center; text-align: center; }
-/* v2.1: "Excellent" at the value size ran past the ring; the body size fits every grade. */
-.db-ring span { font-size: var(--fs-3); font-weight: 500; color: var(--c); white-space: nowrap; }
-.db-ring small { font-size: var(--fs-1); color: var(--text-3); }
-.db-ring.g-excellent, .db-ring.g-good { --c: var(--good); }
-.db-ring.g-fair { --c: var(--warn); }
-.db-ring.g-poor { --c: var(--bad); }
-.db-grid { margin-top: 20px; }
-.db-more { margin-top: 12px; }
-.db-hint { margin: 12px 0 0; color: var(--text-3); font-size: var(--fs-2); display: flex; align-items: center; gap: 8px; }
-.db-hint .glyph { width: 20px; height: 20px; }
-.db-hint[hidden], .db-more[hidden] { display: none; }
-.hero-last { min-width: 0; white-space: nowrap; display: inline-flex; gap: 16px; align-items: center; padding: 12px 20px; border-radius: 14px; background: var(--glass); border: 1px solid var(--glass-border); font-size: var(--fs-2); color: var(--text-2); }
-.hero-last[hidden] { display: none; }
-.hero-last b { font-size: var(--fs-3); flex: none; }
-.hero-last span { overflow: hidden; text-overflow: ellipsis; }
-.hero-last b.g-excellent, .hero-last b.g-good { color: var(--good); }
-.hero-last b.g-fair { color: var(--warn); }
-.hero-last b.g-poor { color: var(--bad); }
 /* v1.87: the first-launch page about stream logs (full window, above everything). */
 .modal.launch.consent { z-index: 40; overflow-y: auto; justify-content: flex-start; padding: 7vh 0; }
 .consent .launch-body { width: min(1100px, 84vw); }
@@ -569,13 +454,12 @@ body.bg-still #ambient { display: none; }
 .consent .cbox.safe h3 { color: var(--good); }
 .consent .cgrid li { margin-bottom: 8px; }
 .consent .clead { font-size: var(--fs-3); color: var(--text-2); max-width: 900px; }
-.consent-steps { padding: 0 0 24px; }
-@media (max-width: 1100px) { .consent .cgrid { grid-template-columns: 1fr; } }
+@media (max-width: 1100px) { .consent .cgrid { grid-template-columns: 1fr; } 
+}
 .consent .cgrid h3 { margin: 0 0 8px; font-size: var(--fs-3); font-weight: 500; color: var(--text); }
 .consent .cgrid p, .consent .cgrid li { font-size: var(--fs-2); color: var(--text-2); line-height: 1.5; margin: 0; }
 .consent .cgrid ul { margin: 0; padding-left: 20px; }
 .consent .must { color: var(--text); font-size: var(--fs-3); margin-top: 20px; }
-.consent.refused .must { color: var(--bad); }
 /* v1.88: the "Saved" tick on a changed row (feedback loops). */
 .row { position: relative; }
 /* v2.1: beside the row's name, where nothing else is drawn. In the row's
@@ -611,15 +495,10 @@ body.bg-still #ambient { display: none; }
 .toast.near.show { transform: none; }
 /* Interaction states: Cross gives a visible press within 100 ms. */
 [data-focus].pressed { transform: scale(0.97) !important; filter: brightness(1.18); transition: transform 60ms ease-out, filter 60ms ease-out; }
-/* Settings > Appearance > Reduce motion: the same as the system setting. */
+/* Settings > PSRelay > Reduce motion: the same as the system setting. */
 body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after { animation: none !important; transition-duration: 1ms !important; }
 body.reduce-motion .nudge-up, body.reduce-motion .nudge-down, body.reduce-motion .nudge-left, body.reduce-motion .nudge-right { filter: brightness(1.35); }
 body.reduce-motion [data-focus].pressed { transform: none !important; }
-/* WCAG 1.4.1: amber and red numbers say so in a word too. */
-.db-word { display: inline-flex; align-items: center; gap: 4px; font-weight: 500; }
-.db-tile.warn .db-word { color: var(--warn); } .db-tile.bad .db-word { color: var(--bad); }
-.db-word svg { width: 12px; height: 12px; }
-.db-more-actions { margin-top: 12px; }
 .btn.done-note { background: var(--good-a); border-color: var(--good-a2); color: var(--good); cursor: default; }
 /* Dark patterns: both answers on the logs page carry the same weight. */
 .btn.equal { min-width: 260px; }
@@ -627,9 +506,6 @@ body.reduce-motion [data-focus].pressed { transform: none !important; }
 .psteps { position: relative; }
 .pstep + .pstep:not(.alt-path)::before { content: ""; width: 26px; height: 2px; margin-right: 2px; margin-left: -18px; background: var(--w5); border-radius: 2px; }
 .pstep.done + .pstep::before { background: var(--good); }
-.steps li { position: relative; }
-.steps li + li::before { content: ""; position: absolute; left: 13px; top: -12px; width: 2px; height: 12px; background: var(--w5); }
-.steps li.done + li::before { background: var(--good); }
 /* 10-foot UI (field guide: platforms, TV): on Android TV the whole interface
    is 1.4x on a 1080p screen (was 1.2x), so the smallest labels are readable
    from the sofa, and everything sits inside the TV's safe area (Android TV:
@@ -649,25 +525,13 @@ body.androidtv .pair-body { padding-left: var(--safe-x); padding-right: var(--sa
 body.androidtv .notify { right: var(--safe-x); }
 body.androidtv .toast { right: var(--safe-x); }
 
-.actions[hidden], .db-hint[hidden] { display: none !important; }
+.actions[hidden] { display: none !important; }
 
 /* ==== v2.2: the glass-dashboard redesign (the user's plan, 11 Dec) ====== */
 /* Dot rings: one verdict, or a clock. Dots light in the grade's colour. */
-.ring { position: relative; display: inline-grid; place-items: center; flex: none; }
-.ring svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-.ring circle { fill: var(--w4); }
-.ring.g-excellent circle.on, .ring.g-good circle.on { fill: var(--good); }
-.ring.g-fair circle.on { fill: var(--warn); }
-.ring.g-poor circle.on { fill: var(--bad); }
-.ring.g-accent circle.on { fill: var(--accent); }
-.ring-in { position: relative; display: grid; place-items: center; text-align: center; line-height: 1.1; }
-.ring-in b { font-size: var(--fs-4); }
-.ring.g-excellent .ring-in b, .ring.g-good .ring-in b { color: var(--good); }
-.ring.g-fair .ring-in b { color: var(--warn); }
-.ring.g-poor .ring-in b { color: var(--bad); }
 b.g-excellent, b.g-good, .good { color: var(--good); }
-b.g-fair, .warn { color: var(--warn); }
-b.g-poor, .bad { color: var(--bad); }
+.warn { color: var(--warn); }
+.bad { color: var(--bad); }
 .db-sub b.good, .db-sub b.warn, .db-sub b.bad { font-weight: 500; }
 /* The minute-by-minute chart. */
 .chart { display: block; width: 100%; overflow: visible; }
@@ -677,140 +541,21 @@ b.g-poor, .bad { color: var(--bad); }
 .chart .rough { fill: var(--warn-a); }
 .chart .drop { stroke: var(--bad); stroke-width: 2; }
 .axis { display: flex; justify-content: space-between; font-size: var(--fs-1); color: var(--text-3); margin-top: 8px; font-variant-numeric: tabular-nums; }
-.strip { display: flex; gap: 4px; flex: 1; min-width: 0; }
-.strip i { flex: 1; height: 12px; border-radius: 3px; background: var(--good-a2); }
-.strip i.warn { background: var(--warn); } .strip i.bad { background: var(--bad); } .strip i.none { background: var(--w3); }
-.tl-box { padding: 20px 24px; border-radius: var(--radius); background: var(--ink-2); border: 1px solid var(--w3); margin: 20px 0 16px; }
-.tl-box.empty { color: var(--text-3); font-size: var(--fs-2); }
-.tl-head { display: flex; justify-content: space-between; gap: 16px; font-size: var(--fs-2); color: var(--text-2); margin-bottom: 16px; flex-wrap: wrap; }
-.legend { display: inline-flex; align-items: center; gap: 8px; color: var(--text-3); font-size: var(--fs-1); }
-.legend i { display: inline-block; width: 18px; height: 10px; margin-left: 8px; border-radius: 2px; }
-.legend .k-aim { height: 0; border-top: 2px dashed var(--w7); border-radius: 0; }
-.legend .k-rough { background: var(--warn-a2); } .legend .k-drop { width: 3px; background: var(--bad); }
-.tl-strip { display: flex; align-items: center; gap: 16px; margin-top: 16px; font-size: var(--fs-1); color: var(--text-3); }
 .drops { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 12px; font-size: var(--fs-2); color: var(--text-2); }
 .drops .mark { display: inline-block; width: 3px; height: 12px; background: var(--bad); margin-right: 8px; vertical-align: -1px; }
-.st-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
-.st-tile { padding: 16px 20px; border-radius: var(--radius); background: var(--ink-2); border: 1px solid var(--w3); }
-.st-val { font-size: var(--fs-5); font-weight: 500; margin: 8px 0 4px; font-variant-numeric: tabular-nums; }
-.st-val small { font-size: var(--fs-3); font-weight: 500; color: var(--text-2); margin-left: 8px; }
-.pills { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
 .pill { display: inline-flex; align-items: center; padding: 8px 16px; border-radius: 999px; background: var(--glass); border: 1px solid var(--glass-border); font-size: var(--fs-2); color: var(--text-2); }
 .pill.sel { background: var(--accent); color: var(--white); border-color: var(--accent); font-weight: 500; }
 
 /* Launching and reconnecting: words and steps left, one big clock right. */
 .modal.launch .launch-body { position: relative; z-index: 1; width: min(980px, calc(54vw / var(--z))); margin-left: calc(9vw / var(--z)); }
-.modal.launch h2#conn-title { font-size: clamp(32px, 3.4vw, 56px); font-weight: 500; letter-spacing: -1px; margin: 0 0 16px; }
-.conn-now { display: flex; flex-direction: column; gap: 4px; min-height: 52px; margin-bottom: 24px; }
-.conn-now b { font-size: var(--fs-4); } .conn-now span { color: var(--text-2); font-size: var(--fs-3); }
-.modal.launch .conn-now { min-height: 0; margin-bottom: 32px; }
-/* v2.13 Night relay: round steps joined by the relay link; the current
-   step is ringed in light blue, the last (the picture) in the contact amber. */
-.steps.caps { display: flex; flex-direction: row; gap: 0; padding: 0; margin: 0 0 32px; list-style: none; counter-reset: none; }
-.steps.caps li { position: relative; flex: 1 1 0; display: flex; flex-direction: column; justify-content: flex-start; align-items: center; gap: 8px; min-width: 0; padding: 0; color: var(--text-3); font-size: var(--fs-2); }
-.steps.caps li::after { display: none !important; }
-.steps.caps li::before { display: none; }
-.steps.caps li + li::before { display: block; content: ""; position: absolute; top: 20px; left: calc(-50% + 28px); right: calc(50% + 28px); width: auto; height: 0; background: none; border-top: 2px dashed var(--w5); } /* the relay link */
-.steps.caps li.done + li::before { border-top-color: var(--tx-3); } /* the relay link */
-.steps.caps .cap { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font-size: 18px; /* an icon, not text */ background: var(--ink-2); border: 1.5px solid var(--w5); color: var(--tx-3); }
-.steps.caps li.done .cap { color: var(--good); border-color: var(--good-a2); }
-.steps.caps li.done { color: var(--text-2); }
-.steps.caps li.now { color: var(--text); font-weight: 500; }
-.steps.caps li.now .cap { border: 2px solid var(--accent-2); color: var(--tx-1); }
-.steps.caps li:last-child .cap { border-color: var(--contact); color: var(--contact); }
-.steps.caps .cap-l { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-.conn-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin: 28px 0 24px; }
-.conn-tiles:empty { display: none; }
-.c-tile { padding: 16px 20px; border-radius: 20px; background: var(--k4); border: 1px solid var(--w4); min-width: 0; }
-.c-val { font-size: var(--fs-4); font-weight: 500; margin: 8px 0 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.c-val small { font-size: var(--fs-2); color: var(--text-2); margin-left: 4px; font-weight: 500; }
-.c-val.sm { font-size: var(--fs-3); }
-.c-last { display: flex; align-items: center; gap: 16px; }
-.c-wide { grid-column: 1 / -1; }
-.c-wide .db-label { display: flex; justify-content: space-between; margin-bottom: 12px; }
-.c-bat { display: block; height: 6px; border-radius: 3px; background: var(--w4); margin: 8px 0 8px; overflow: hidden; }
-.c-bat i { display: block; height: 100%; background: var(--good); }
-.conn-foot { display: flex; align-items: center; gap: 28px; flex-wrap: wrap; }
-.conn-foot .launch-tip { margin-top: 0; }
-.conn-clock { position: absolute; right: calc(8vw / var(--z)); top: 50%; transform: translateY(-55%); width: 420px; height: 420px; display: grid; place-items: center; }
-.conn-ring { position: absolute; inset: 0; }
-.conn-clock-in { position: relative; display: flex; flex-direction: column; align-items: center; gap: 8px; }
-.conn-clock-in small { font-size: var(--fs-3); color: var(--text-2); }
-.conn-clock-in b { font-size: calc(var(--fs-6) * 2); /* the clock's numerals */ font-weight: 500; letter-spacing: -2px; line-height: 1; font-variant-numeric: tabular-nums; }
-.conn-clock-in span { font-size: var(--fs-3); color: var(--text-2); }
-.modal.launch .launch-foot { display: none; }
-@media (max-width: 1250px), (max-height: 760px) { .conn-clock { width: 300px; height: 300px; right: 5vw; } .conn-clock .ring { transform: scale(0.714); } .conn-clock-in b { font-size: calc(var(--fs-6) * 1.4); } }
-body.reduce-motion .steps.caps .cap { transition: none; }
 
 /* The stream summary: a full page. */
-.modal.debrief.page { width: min(1640px, calc(92vw / var(--z))); max-height: calc(calc(100vh / var(--z)) - 40px); overflow-y: auto; scrollbar-width: none; padding: 32px 40px 28px; }
-.modal.debrief.page .db-head { gap: 36px; }
-.modal.debrief.page { background: var(--ink-1); border-color: transparent; }  /* v2.13: a page, not a card holding cards */
-.modal.debrief.page .db-title h2 { font-size: clamp(30px, 3.4vw, 52px); font-weight: 500; letter-spacing: -0.6px; }
-.ring .db-word { font-size: var(--fs-4); font-weight: 500; } /* v2.13: the ring's word only; a tile's word stays small */
-.ring.g-excellent .db-word, .ring.g-good .db-word { color: var(--good); }
-.ring.g-fair .db-word { color: var(--warn); } .ring.g-poor .db-word { color: var(--bad); }
-.ring-in small { font-size: var(--fs-1); color: var(--text-3); }
-.db-more { margin-top: 16px; }
-
-/* Home: Recent streams, three tiles and See all. */
-.hero-row { display: flex; align-items: center; gap: 28px; flex-wrap: wrap; margin-top: 8px; }
-.hero-row .actions { margin-top: 0; }
-.recent { margin-top: 24px; }
-.recent[hidden] { display: none; }
-.recent-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 12px; }
-.recent-head .section-title { margin: 0; }
-.recent-sum { font-size: var(--fs-2); color: var(--text-3); }
-.recent-row { display: flex; flex-direction: column; gap: 12px; }
-.s-tile, .s-row { position: relative; border-radius: 20px; background: var(--k4); border: 1px solid var(--w4); outline: none;
-  transition: transform var(--t-fast) var(--ease-out), box-shadow var(--t-fast) var(--ease-out); }
-/* One stream per row, one after the other (the user's mockup, 11 Dec):
-   ring, words, the bitrate line, the numbers, then "Details". */
-.s-tile { display: grid; grid-template-columns: auto minmax(240px, 360px) minmax(0, 1fr) auto auto; align-items: center; gap: 24px; padding: 12px 24px; }
-.s-tile .s-spark { min-width: 0; }
-.s-tile .s-route { margin-top: 2px; }
-.s-more { font-size: var(--fs-2); font-weight: 500; color: var(--text-2); white-space: nowrap; }
-.s-tile.focused .s-more { color: var(--text); }
-.sheet-head .s-more { visibility: hidden; }
-.s-when { font-size: var(--fs-2); color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.s-title { font-size: var(--fs-4); font-weight: 500; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.s-nums { display: flex; gap: 16px; }
-.s-nums span { display: flex; flex-direction: column; align-items: flex-end; min-width: 40px; }
-.s-nums b { font-size: var(--fs-4); font-weight: 500; font-variant-numeric: tabular-nums; }
-.s-nums small { font-size: var(--fs-1); color: var(--text-3); }
-.s-tile.focused, .s-row.focused { box-shadow: 0 0 0 4px var(--white), 0 0 0 12px var(--blue-a2); transform: scale(1.008); }
-.recent-all { display: flex; justify-content: center; margin-top: 16px; }
-/* One stream's details: a sheet that opens from its tile. */
-.modal.sheet { width: min(1720px, calc(94vw / var(--z))); padding: 0; background: var(--k5); border-radius: 24px; max-height: calc(calc(100vh / var(--z)) - 120px); overflow-y: auto; scrollbar-width: none; }
-.sheet-head { position: relative; }
-.sheet-head .s-tile { border-radius: 24px 24px 0 0; }
-.sheet-hide { position: absolute; right: 26px; top: 20px; font-size: var(--fs-3); font-weight: 500; }
-.sheet-body { padding: 4px 24px 20px; }
-.sheet-foot { padding: 0 24px 16px; font-size: var(--fs-2); color: var(--text-3); }
-.sheet-foot:empty { display: none; }
 /* Every stream: a full page. */
-.modal.page.history { width: min(1720px, calc(94vw / var(--z))); height: calc(calc(100vh / var(--z)) - 120px); padding: 28px 36px; display: flex; flex-direction: column; }
 .h-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 20px; margin-bottom: 24px; }
 .h-head h2 { font-size: var(--fs-5); margin: 8px 0 0; }
 .h-filter { display: flex; align-items: center; gap: 8px; }
 .h-body { display: grid; grid-template-columns: 400px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 24px; min-height: 0; flex: 1; } /* v2.23: the list scrolls inside the page (on TV it ran past the page's foot) */
-.h-sum { padding: 24px 24px; border-radius: 22px; background: var(--k4); border: 1px solid var(--w4); align-self: start; }
-.h-big { font-size: var(--fs-5); font-weight: 500; margin: 8px 0 4px; }
-.h-gap { margin-top: 24px; margin-bottom: 8px; }
-.h-mix { display: flex; gap: 4px; height: 14px; border-radius: 7px; overflow: hidden; background: var(--w3); }
-.h-mix i.g-excellent { background: var(--good); } .h-mix i.g-good { background: var(--good); } .h-mix i.g-fair { background: var(--warn); } .h-mix i.g-poor { background: var(--bad); }
-.h-mix-key { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 16px; margin-top: 8px; font-size: var(--fs-2); color: var(--text-2); }
-.h-rec b { font-size: var(--fs-4); }
 .h-list { overflow-y: auto; scrollbar-width: none; padding: 16px 16px 40px 16px; }
-.h-day { font-size: var(--fs-2); font-weight: 500; color: var(--text-3); margin: 16px 0 8px; }
-.h-day:first-child { margin-top: 0; }
-.s-row { display: grid; grid-template-columns: auto 220px 130px minmax(0, 1fr) auto; align-items: center; gap: 16px; padding: 12px 20px; margin-bottom: 8px; }
-.s-row .s-title { font-size: var(--fs-3); }
-.s-route { font-size: var(--fs-2); color: var(--text-3); }
-.h-empty { color: var(--text-3); padding: 40px 0; }
-body.reduce-motion .s-tile, body.reduce-motion .s-row { transition: none; }
-.sheet-head .s-tile.focused { box-shadow: none; transform: none; }
-.c-last { gap: 12px; } .c-last .db-label { white-space: nowrap; }
 
 /* ---------------------------------------------------------------- v2.3: the game row
    Console home first, then games (square tiles, the focused one bigger with
@@ -821,18 +566,7 @@ body.reduce-motion .s-tile, body.reduce-motion .s-row { transition: none; }
 /* v2.23: inside the home screen (moves with it); app.js fitArt() sets its top
    and size so it ends above the game row, and --art-room keeps the console
    row and the title clear of it. Too little room: hidden. */
-#game-bg { position: absolute; right: 64px; top: 36px; width: min(380px, 26vw); height: auto; aspect-ratio: 1; z-index: -1; pointer-events: none; opacity: 0;
-  border-radius: var(--radius-lg); background: var(--ink-2); transition: opacity var(--t) var(--ease); }
-#game-bg.show { opacity: 1; }
-#game-bg.tight { display: none; }
-#game-bg.lifted { opacity: 0; }
-#screen-consoles .carousel { margin-right: var(--art-clip, -40px); }
 .hero h1, .hero .meta { max-width: var(--art-max, none); }
-body.streaming #game-bg { display: none; }
-/* v2.23: the row is as wide as the screen, never as wide as its games (it
-   grew to fit them all, so it couldn't scroll and the last ones sat past
-   the window's edge). */
-.hero-row .actions { min-width: 0; max-width: 100%; }
 .games { display: flex; align-items: flex-end; gap: 20px; padding: 20px 40px 24px; margin: 0 -40px; overflow-x: hidden; scroll-behavior: smooth; min-height: 248px; min-width: 0; flex: 1 1 auto; }
 /* Rows measure their items from their own edge (nav.js scrolls by offsetLeft). */
 [data-scroll-row] { position: relative; }
@@ -846,56 +580,29 @@ body.streaming #game-bg { display: none; }
 .g-name { position: absolute; left: 0; right: 0; bottom: 0; padding: 32px 12px 12px; font-size: var(--fs-2); font-weight: 500; line-height: 1.2;
   background: linear-gradient(180deg, var(--k1), var(--k5)); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .g-tile:not(.focused) img ~ .g-name { opacity: 0; } /* art speaks for itself; the name shows on focus and under the row */
-.g-badge { position: absolute; top: 8px; left: 8px; padding: 4px 8px; border-radius: 999px; background: var(--k4); font-size: var(--fs-1); font-weight: 500; }
 .g-home { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center; background: var(--k4); }
-.g-home .g-ico { width: 64px; height: 64px; border-radius: 20px; display: grid; place-items: center; background: var(--blue-a1); border: 2px solid var(--blue-a2); color: var(--accent-2); }
-.g-home .g-ico svg { width: 36px; height: 36px; }
-.g-home-l { font-size: var(--fs-3); font-weight: 500; }
-.g-home-s { font-size: var(--fs-1); color: var(--text-2); }
 .g-ghost { background: var(--w2); border-color: transparent; box-shadow: none; }
-.g-all { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 12px; background: var(--k4); }
-.g-all img, .g-all .g-plain { position: relative; width: 100%; height: 100%; border-radius: 12px; object-fit: cover; }
-.g-all b { display: grid; place-items: center; border-radius: 12px; background: var(--w3); font-size: var(--fs-4); }
 .g-offer { width: 320px; padding: 20px; display: flex; flex-direction: column; justify-content: center; gap: 8px; background: var(--blue-a1); border: 1px solid var(--blue-a2); }
 .g-offer.focused { width: 340px; }
 .g-offer b { font-size: var(--fs-3); }
 .g-offer span { font-size: var(--fs-2); color: var(--text-2); line-height: 1.4; }
-.hero.on-game .meta { gap: 40px; align-items: flex-start; }
-.g-stat { display: flex; flex-direction: column; gap: 4px; }
-.g-stat .k { font-size: var(--fs-1); color: var(--text-3); }
-.g-stat .v { font-size: var(--fs-4); color: var(--text); font-weight: 500; display: flex; align-items: center; gap: 8px; }
 .g-bar { width: 120px; height: 6px; border-radius: 4px; background: var(--w4); overflow: hidden; }
 .g-bar i { display: block; height: 100%; background: var(--accent-2); border-radius: 4px; }
-.g-cup { width: 20px; height: 20px; border-radius: 50%; background: linear-gradient(135deg, var(--contact), var(--warn)); display: inline-block; }
 .g-note { color: var(--text-3); font-size: var(--fs-2); line-height: 1.5; margin: 16px 4px 0; max-width: 560px; }
 #modal-game .launch-kicker { margin: 0 4px 12px; }
 .g-grid { display: grid; grid-template-columns: repeat(auto-fill, 168px); gap: 24px; padding: 16px 8px 40px; overflow: hidden; align-content: start; }
 .g-grid .g-tile.focused { transform: none; }
 .g-grid .g-tile:not(.focused) img ~ .g-name, .g-grid .g-tile .g-name { opacity: 1; }
-body.reduce-motion #game-bg, body.reduce-motion .g-tile { transition: none; }
+body.reduce-motion .g-tile { transition: none; }
 body.androidtv .games { padding-left: var(--safe-x); padding-right: var(--safe-x); margin: 0 calc(-1 * var(--safe-x)); }
 
 /* v2.9 (menu review C1, R1, D1, W1): full pages keep their actions on screen.
    Summary and first run: the action row is pinned to the bottom of the page
    while the rest scrolls (Square's "all numbers" used to push it off). */
-.modal.debrief .actions:last-child { position: sticky; bottom: -28px; z-index: 2; margin-bottom: -28px; padding: 16px 0 28px; background: linear-gradient(to bottom, transparent, var(--bg-2, var(--ink-1)) 30%); }
-.modal.launch.consent .actions { position: sticky; bottom: -7vh; z-index: 2; padding: 16px 0 calc(7vh + 8px); margin-bottom: -7vh; background: linear-gradient(to bottom, transparent, var(--ink-0) 30%); }
-/* Android TV (1.4x zoom): one layout for launch, reconnect and first run:
-   content from the safe area's top, a smaller clock, one-line title. */
-body.androidtv .modal.launch { justify-content: flex-start; padding-top: calc(var(--safe-y) + 8px); }
-body.androidtv .modal.launch .launch-body { width: calc(58vw / var(--z)); margin-left: var(--safe-x); }
+.modal.launch.consent .actions { position: sticky; bottom: -7vh; z-index: 2; padding: 16px 0 calc(7vh + 8px); margin-bottom: -7vh; background: linear-gradient(to bottom, transparent, var(--ink-1) 30%); }
+/* Android TV (1.4x zoom): the first-run questions use the whole safe area. */
 body.androidtv .modal.launch.consent .launch-body { width: calc(100vw / var(--z) - 2 * var(--safe-x)); }
-body.androidtv .launch-mark { width: 40px; height: 40px; margin-bottom: 8px; }
-body.androidtv .modal.launch h2#conn-title { font-size: var(--fs-5); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 body.androidtv .modal.launch.consent h2 { font-size: var(--fs-5); margin: 8px 0; }
-body.androidtv .conn-clock { width: 280px; height: 280px; right: var(--safe-x); }
-body.androidtv .conn-clock-in b { font-size: calc(var(--fs-6) * 1.4); }
-body.androidtv .conn-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 16px 0; }
-body.androidtv .c-tile { padding: 12px 16px; }
-body.androidtv .consent .cgrid { gap: 12px; margin: 12px 0 4px; }
-body.androidtv .consent .cbox { padding: 12px 16px; }
-body.androidtv .modal.launch.consent { padding-bottom: 0; }
-body.androidtv .modal.debrief.page { max-height: calc(100vh / var(--z) - 2 * var(--safe-y) - 56px); margin-top: calc(var(--safe-y) * -0.5); }
 
 /* v2.10: notices sit in the top bar as a small pill, centred between the
    logo and the status chips, so they never cover a row or a card. */
@@ -907,35 +614,16 @@ body.androidtv .modal.debrief.page { max-height: calc(100vh / var(--z) - 2 * var
 .notify .n-title { font-size: var(--fs-2); }
 .notify .n-sub { display: none; }
 body.androidtv .notify { top: calc(var(--safe-y) - 12px); right: auto; }
-/* The connect tracker's icons are drawn (they were text characters). */
-.steps.caps .cap svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 /* v2.11: a row being chosen in: its choices get the focus ring. */
 .row.picking .value { outline: 2px solid var(--white); outline-offset: 6px; border-radius: 999px; }
-/* v2.13: polish from the menu review. */
-.modal.sheet.show { box-shadow: 0 0 0 100vmax var(--k4); } /* the rows behind the details sheet stay dark */
-.db-na { font-size: var(--fs-3); font-weight: 500; color: var(--text-3); }
 .mp-count { font-size: var(--fs-2); font-weight: 500; color: var(--text-3); margin-left: 12px; }
 
 /* ---- v2.13 Night relay: Home ------------------------------------------------ */
-.relay { width: 22px; height: 11px; flex: none; vertical-align: -1px; fill: none; stroke: var(--tx-2); stroke-width: 2; stroke-linecap: round; }
-.relay circle { fill: var(--tx-2); stroke: none; }
-.relay.on circle.c { fill: var(--contact); }
-.relay.open circle.c { fill: none; stroke: var(--tx-3); stroke-width: 1.5; }
-.chip.spec span + span { margin-left: 12px; }
 .fig path { fill: var(--ink-1); stroke: var(--tx-3); stroke-width: 1.2; vector-effect: non-scaling-stroke; stroke-linejoin: round; stroke-linecap: round; }
 .fig .nf { fill: none; }
 .fig .sil { stroke: var(--tx-2); }
 .fig .lo { stroke: var(--ink-4); }
 .fig .hi { stroke: var(--accent-2); }
-.empty-fig { display: block; width: 320px; margin: 0 0 16px; }
-#hero-meta:has(.empty-fig) { flex-direction: column; align-items: flex-start; }
-.empty-fig .fig { width: 100%; height: auto; display: block; }
-.empty-note { display: flex; align-items: center; gap: 20px; margin-top: 24px; padding: 16px 24px; border-radius: var(--radius); background: var(--ink-2); max-width: 640px; }
-.empty-note .fig { width: 112px; height: auto; flex: none; }
-.empty-note b { display: block; font-weight: 500; font-size: var(--fs-3); }
-.empty-note span { color: var(--tx-2); font-size: var(--fs-2); }
-.steps li.fail .cap, .steps li.fail .n { border-color: var(--bad-fill); color: var(--bad); }
-.steps li.fail .cap-l { color: var(--bad); }
 /* v2.13: the stream-logs choice fits one TV screen at x1.5. */
 body.androidtv .modal.launch.consent { padding: 3vh 0; }
 body.androidtv .consent h2 { margin-bottom: 8px; }
@@ -945,21 +633,11 @@ body.androidtv .consent .cgrid li { margin-bottom: 4px; }
 body.androidtv .consent h2 { font-size: var(--fs-4); }
 body.androidtv .consent .clead { font-size: var(--fs-2); }
 body.androidtv .consent .cgrid li { margin: 0; line-height: 1.35; }
-body.androidtv .consent-steps { padding-bottom: 12px; }
-/* v2.13: the connect clock's solid arc */
-.ring.arc circle { fill: none; stroke-linecap: round; }
-.ring.arc .trk { stroke: var(--ink-3); }
-.ring.arc .val { stroke: var(--accent-2); transition: stroke-dasharray var(--t) var(--ease); }
-.ring.arc.g-fair .val { stroke: var(--warn); }
-.ring.arc.g-poor .val { stroke: var(--bad-fill); }
-/* v2.13: TV home fits the console row, the name and the game row on one screen at x1.5. */
-body.androidtv .card { width: 148px; height: 168px; padding: 12px; }
-body.androidtv .card .console-art .ps5-art { width: 72px; height: 72px; }
-body.androidtv #game-bg { right: calc(var(--safe-x) + 64px); }
 /* v2.13: pairing's sign-in page says what happens next, so its right half isn't empty. */
 .next-tile { position: absolute; right: 56px; top: 96px; width: min(360px, 30vw); padding: 20px 24px; border-radius: var(--radius); background: var(--ink-2); border: 1px solid var(--w3); }
 .next-tile ol { margin: 8px 0 0; padding-left: 20px; color: var(--text-2); font-size: var(--fs-2); line-height: 1.6; }
-@media (max-width: 1100px) { .next-tile { position: static; width: auto; margin-top: 24px; } }
+@media (max-width: 1100px) { .next-tile { position: static; width: auto; margin-top: 24px; } 
+}
 /* v2.13: a failed connect's advice as one tile */
 .conn-tip.try { margin: 16px 0 8px; padding: 16px 20px; border-radius: var(--radius); background: var(--ink-2); border: 1px solid var(--w3); color: var(--text); max-width: 760px; }
 .conn-tip.try .db-label { margin-bottom: 4px; }
@@ -1037,7 +715,210 @@ body.androidtv .modal.page.map { padding: var(--safe-y) var(--safe-x); }
   .row { padding: 12px 16px; gap: 16px; }
   .row .label { white-space: nowrap; }
   .seg span { padding: 8px 12px; }
+
 }
-/* v2.23: on TV (1.5x) the 30-day summary is tighter so it ends inside the page. */
-body.androidtv .h-sum { padding: 16px 20px; }
-body.androidtv .h-sum .h-gap { margin-top: 16px; }
+
+/* ==== v2.26: the improved menus ==========================================
+   Home, Your PS5s, Settings and the stream screens share the parts below:
+   the game's colours behind the page, one header, one big line, one kind of
+   number box. The wash is a 16 x 9 canvas stretched, never a live blur. */
+[hidden] { display: none !important; }
+.ico { width: 24px; height: 24px; flex: none; }
+.dot.rest { background: none; box-shadow: inset 0 0 0 2px var(--warn); }
+canvas.wash { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; pointer-events: none; transition: opacity var(--t-slow) var(--ease); }
+canvas.wash.show { opacity: 0.34; }
+#game-wash { z-index: -1; }
+.app { z-index: 1; }
+#game-bg { position: absolute; right: 0; top: 0; z-index: -1; height: min(74%, 46vw); aspect-ratio: 1.25; object-fit: cover; opacity: 0; pointer-events: none; transition: opacity var(--t-slow) var(--ease);
+  -webkit-mask-image: linear-gradient(90deg, transparent, var(--ink-0) 55%), linear-gradient(0deg, transparent 4%, var(--ink-0) 50%); -webkit-mask-composite: source-in; mask-composite: intersect; }
+#game-bg.show { opacity: 0.85; }
+body.streaming #game-bg, body.streaming .app .wash { display: none; }
+
+/* ---- Home */
+.ps5-pill { display: inline-flex; align-items: center; gap: 12px; height: 48px; padding: 0 20px 0 16px; border-radius: 999px; background: var(--k3); border: 1px solid var(--w4); font-size: var(--fs-3); }
+.ps5-pill b { font-weight: 600; }
+.ps5-pill .st { display: inline-flex; align-items: center; gap: 8px; color: var(--text-2); font-size: var(--fs-2); }
+#screen-consoles { display: flex; flex-direction: column; justify-content: flex-end; padding-bottom: 12px; }
+.hero { margin: 0; gap: 12px; }
+.hero h1 { font-size: clamp(var(--fs-6), 6.2vh, 72px); font-size: clamp(var(--fs-6), calc(9.5vh / var(--z)), 72px); font-weight: 600; letter-spacing: -1.5px; max-width: 62%; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; padding-bottom: 4px; }
+.hero .meta { min-height: 24px; gap: 16px; font-size: var(--fs-3); }
+.play-line { display: flex; align-items: center; gap: 24px; margin-top: 8px; }
+.btn.play { background: var(--white); color: var(--ink-1); min-width: 168px; cursor: pointer; }
+.btn.play .glyph { filter: brightness(0.6); width: 26px; height: 26px; }
+.g-bar { width: 104px; }
+.g-bar i { transform-origin: left; }
+.games { flex: none; align-items: center; gap: 20px; min-height: 0; padding: 32px 44px 24px; margin: 0 -44px; }
+.g-tile { width: 118px; height: 118px; border-radius: 16px; }
+.g-tile.focused { transform: none; margin: 0; box-shadow: 0 0 0 4px var(--ink-0); }
+.g-home { font-size: var(--fs-2); font-weight: 500; color: var(--text-2); }
+.g-home.focused { color: var(--text); }
+.g-home .ico { width: 32px; height: 32px; }
+.games .g-tile img ~ .g-name { display: none; } /* the big title says it */
+.g-offer, .g-offer.focused { width: 300px; padding: 16px; gap: 4px; }
+.g-offer span { font-size: var(--fs-1); }
+.last { display: flex; align-items: center; gap: 16px; height: 68px; padding: 0 24px; border-radius: var(--radius); background: var(--k3); border: 1px solid var(--w3); font-size: var(--fs-3); color: var(--text-2); }
+.last.none { color: var(--text-3); }
+.last b { font-weight: 600; }
+.last .chart { width: 240px; margin-left: auto; }
+.last .all { display: inline-flex; align-items: center; gap: 8px; color: var(--text); white-space: nowrap; }
+.last .all .ico { width: 18px; height: 18px; }
+.last span { white-space: nowrap; }
+
+/* ---- No PS5 yet */
+.welcome { flex: 1; display: grid; grid-template-columns: minmax(0, 620px) minmax(0, 1fr); align-items: center; gap: 64px; }
+.welcome h1 { font-size: var(--fs-6); font-weight: 600; letter-spacing: -1px; margin: 0 0 8px; }
+.welcome p { color: var(--text-2); font-size: var(--fs-4); margin: 0 0 32px; }
+.welcome img { justify-self: center; width: min(320px, 24vw); }
+.welcome .row { justify-content: flex-start; }
+.row > .ico { color: var(--text-2); }
+.row > .ico ~ .value { margin-left: auto; }
+.welcome .row .value .ico { width: 18px; height: 18px; }
+
+/* ---- Your PS5s: a panel at the left, over home */
+.modal.side { left: 0; top: 0; width: 560px; height: calc(100vh / var(--z)); max-height: none; padding: 48px 32px 80px 44px; border-radius: 0; border-width: 0 1px 0 0; background: var(--ink-1); transform: translateX(-24px); display: flex; flex-direction: column; }
+.modal.side.show { transform: none; }
+.modal.side h2 { margin: 0 0 16px 8px; }
+.modal.side .list { gap: 8px; }
+#ps5-list { overflow-y: auto; scrollbar-width: none; padding: 8px; }
+#ps5-list hr { width: 100%; border: 0; border-top: 1px solid var(--w3); margin: 8px 0; }
+.modal.side .row { min-height: 60px; flex: none; }
+.modal.side .row > .label { flex: 1; }
+.modal.side .value .seg span { padding: 4px 12px; }
+.row.ps5 { display: block; padding: 16px 20px; background: none; }
+.row.ps5.focused { background: var(--ink-3); }
+.modal.side .row:not(.focused) .help { display: none; }
+#eng-list .label { white-space: nowrap; }
+.p-top { display: flex; align-items: center; gap: 16px; }
+.p-top .value { margin-left: auto; gap: 8px; }
+.p-more { display: none; margin-top: 16px; }
+.row.ps5.focused .p-more { display: block; }
+.p-route { display: flex; align-items: center; justify-content: space-between; color: var(--text-2); }
+.p-more .help { margin-top: 12px; }
+
+/* ---- Settings: name and value in the rows, the words at the side */
+.set-body { grid-template-columns: 236px minmax(0, 1fr) 340px; gap: 28px; }
+.set-panel .list { gap: 8px; }
+.set-panel .row { min-height: 58px; padding: 8px 20px; }
+.set-panel .row .label { white-space: nowrap; }
+.set-panel .row.wide { flex-direction: column; align-items: stretch; gap: 8px; padding: 12px 20px 16px; }
+.seg.cards { width: 100%; background: none; box-shadow: none; padding: 0; gap: 12px; }
+.seg.cards > span { flex: 1 1 0; min-width: 0; border-radius: var(--radius-sm); padding: 12px 16px; background: var(--ink-0); box-shadow: inset 0 0 0 1px var(--w3); font-size: var(--fs-3); font-weight: 500; color: var(--text); white-space: normal; }
+.seg.cards > span.on { background: var(--accent); }
+.seg.cards small { display: block; margin-top: 4px; font-size: var(--fs-1); font-weight: 400; color: var(--text-2); line-height: 1.4; }
+.seg.cards .on small { color: var(--white); }
+.set-side { padding-top: 60px; min-width: 0; }
+.set-side h3 { font-size: var(--fs-4); font-weight: 500; margin: 0 0 8px; }
+.set-side p { color: var(--text-2); font-size: var(--fs-2); line-height: 1.55; margin: 0 0 12px; }
+.set-side .when { color: var(--accent-2); }
+.sp { position: relative; margin-bottom: 20px; border-radius: var(--radius); overflow: hidden; background: var(--ink-0); }
+.sp.split { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; height: 180px; }
+.sp.split img { width: 100%; height: 180px; object-fit: cover; min-width: 0; }
+.sp.split.color img + img { filter: saturate(1.3) contrast(1.06); }
+.sp.split span { position: absolute; bottom: 8px; left: 12px; font-size: var(--fs-1); font-weight: 600; padding: 4px 8px; border-radius: 8px; background: var(--k4); }
+.sp.split span + span { left: auto; right: 12px; }
+.sp.fits { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; padding: 16px; font-size: var(--fs-1); text-align: center; color: var(--text-3); }
+.sp.fits .on { color: var(--text); }
+.sp.fits span { display: grid; place-items: center; aspect-ratio: 1.45; margin-bottom: 8px; border: 2px solid var(--w5); border-radius: 8px; overflow: hidden; background: var(--ink-0); }
+.sp.fits .on span { border-color: var(--accent-2); }
+.sp.fits img { width: 100%; height: 76%; object-fit: cover; }
+.sp.fits .stretch img { height: 100%; object-fit: fill; }
+.sp.lanes { padding: 16px; display: grid; gap: 12px; font-size: var(--fs-1); color: var(--text-3); }
+.sp.lanes .on { color: var(--text); }
+.sp.lanes i { position: relative; display: block; height: 24px; margin-top: 4px; border-radius: 6px; background: var(--ink-2); }
+.sp.lanes b { position: absolute; top: 4px; bottom: 4px; width: 4px; border-radius: 2px; background: var(--w5); }
+.sp.lanes .on b { background: var(--accent-2); }
+
+/* ---- Connecting, reconnecting, failed, after a stream: one layout */
+.sh-head { position: absolute; left: 64px; right: 64px; top: 32px; display: flex; align-items: center; gap: 16px; font-size: var(--fs-3); }
+.sh-head .battery { margin-left: auto; color: var(--text-2); }
+.sh-name b { display: block; font-weight: 600; }
+.sh-name span { color: var(--text-2); font-size: var(--fs-2); }
+.thumb { position: relative; width: 52px; height: 52px; flex: none; border-radius: 12px; overflow: hidden; background: var(--ink-3); display: block; }
+.thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.thumb .own, .launch-pic .own { object-fit: contain; padding: 12%; }
+.modal.launch h2 { font-weight: 600; letter-spacing: -1px; }
+.launch-main { position: relative; display: grid; grid-template-columns: 320px minmax(0, 760px); gap: 60px; align-items: center; margin: 0 64px; }
+.launch-pic { position: relative; width: 320px; aspect-ratio: 1; border-radius: 28px; overflow: hidden; background: var(--ink-2); transition: filter var(--t-slow) var(--ease); }
+.launch-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.fail .launch-pic { filter: saturate(0.35) brightness(0.75); }
+.modal.launch p.conn-text { font-size: var(--fs-4); line-height: 1.4; min-height: 2.8em; margin: 0 0 24px; font-variant-numeric: tabular-nums; }
+.conn-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.conn-steps i { display: block; height: 10px; border-radius: 5px; background: var(--w4); overflow: hidden; }
+.conn-steps i::before { content: ""; display: block; height: 100%; border-radius: 5px; background: var(--accent-2); transform-origin: left; transform: scaleX(0); transition: transform var(--t-slow) var(--ease); }
+.conn-steps .done i::before, .conn-steps .fail i::before { transform: none; }
+.conn-steps .now i::before { transform: scaleX(0.5); }
+.conn-steps span { display: block; margin-top: 12px; color: var(--text-3); font-size: var(--fs-3); }
+.conn-steps small { font-size: var(--fs-2); font-weight: 400; }
+.conn-steps .done span { color: var(--text-2); }
+.conn-steps .now span, .conn-steps .fail span { color: var(--text); font-weight: 600; }
+.rc .conn-steps .now i::before { background: var(--warn); }
+.conn-steps .fail i::before { background: var(--bad-fill); }
+.modal.launch .launch-tip { position: fixed; left: 64px; bottom: 20px; margin: 0; z-index: 51; font-size: var(--fs-2); }
+.modal .actions .btn { min-width: 160px; }
+
+.n-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.n-tile { padding: 16px 20px; border-radius: var(--radius); background: var(--k3); border: 1px solid var(--w3); min-width: 0; }
+.n-tile .k { display: flex; justify-content: space-between; gap: 8px; font-size: var(--fs-2); color: var(--text-2); white-space: nowrap; }
+.n-tile .k b { font-weight: 500; }
+.n-tile .n { margin-top: 4px; font-size: var(--fs-5); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.n-tile small { font-size: var(--fs-2); font-weight: 400; color: var(--text-2); }
+.n-tile .na { font-size: var(--fs-3); font-weight: 500; color: var(--text-3); }
+.g-excellent, .g-good { color: var(--good); } .g-fair { color: var(--warn); } .g-poor { color: var(--bad); }
+.modal .say { font-size: var(--fs-3); margin: 0 0 16px; max-width: 75ch; }
+.modal .say.tip { margin: 12px 0 0; }
+.s-page { position: relative; margin: 104px 64px 72px; }
+.s-chart { margin-bottom: 20px; }
+.s-chart .axis { position: relative; font-size: var(--fs-2); }
+.s-chart .axis b { position: absolute; transform: translateX(-50%); font-weight: 500; white-space: nowrap; }
+
+/* ---- Your streams */
+.modal.launch.history { justify-content: flex-start; padding: 40px 64px 72px; }
+.history > div { position: relative; }
+.history .h-head { width: 100%; align-items: center; margin-bottom: 16px; }
+.history .h-head h2 { font-size: var(--fs-5); margin: 0; }
+.history .h-head p { margin: 0; }
+.history .h-body { grid-template-columns: 380px minmax(0, 1fr); gap: 44px; }
+.history .h-list { padding: 8px; margin-left: -8px; display: flex; flex-direction: column; gap: 8px; }
+.s-row { flex: none; justify-content: flex-start; background: var(--k3); }
+.s-row .value { margin-left: auto; }
+.s-row .label::after { content: none; } /* a stream has nothing to save */
+.s-row .label { white-space: nowrap; }
+.s-row .thumb { width: 44px; height: 44px; }
+.h-one { min-width: 0; }
+.h-one h2 { font-size: var(--fs-6); }
+
+@media (max-width: 1180px) {
+  .set-body { grid-template-columns: 180px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; padding-bottom: 64px; gap: 8px 20px; }
+  .set-nav { grid-row: 1 / -1; }
+  .set-side { padding: 0 8px; min-height: 92px; }
+  .set-side h3, .set-side .sp { display: none; } .set-side p { margin: 0 0 4px; }
+  .launch-main { grid-template-columns: 200px minmax(0, 1fr); gap: 32px; margin: 0 40px; } .launch-pic { width: 200px; }
+  .sh-head { left: 40px; right: 40px; top: 20px; } .modal.launch .launch-tip { left: 40px; }
+  .s-page { margin: 80px 40px 56px; } .modal.launch.history { padding: 24px 40px 64px; }
+  .history .h-body { grid-template-columns: 280px minmax(0, 1fr); gap: 20px; }
+  .history .n-tiles, .s-page .n-tiles { gap: 8px; } .n-tile { padding: 8px 12px; } .n-tile .n { font-size: var(--fs-4); }
+  .welcome { gap: 24px; grid-template-columns: minmax(0, 560px) minmax(0, 1fr); }
+}
+@media (max-height: 640px) {
+  .hero .meta { font-size: var(--fs-2); } .play-line { margin-top: 0; } .games { padding: 20px 44px 16px; } .g-tile { width: 104px; height: 104px; } .last { height: 56px; }
+  .welcome p { margin-bottom: 16px; }
+  .s-page .chart, .history .chart { height: 84px !important; } /* over the height drawn into it */ .s-row { padding: 8px 12px; gap: 12px; }
+}
+/* TV: the same screens inside its safe area, at 1.5x. */
+body.androidtv .games { padding: 20px var(--safe-x); }
+body.androidtv .hero h1 { font-size: var(--fs-6); }
+body.androidtv .last { height: 60px; }
+body.androidtv #screen-consoles { padding-bottom: 20px; }
+body.androidtv .modal.side { padding: calc(var(--safe-y) + 8px) 24px 72px var(--safe-x); }
+body.androidtv .set-body { grid-template-columns: 190px minmax(0, 1fr) 270px; gap: 20px; }
+body.androidtv .set-side { padding-top: 52px; }
+body.androidtv .modal.launch { padding: 0; justify-content: center; }
+body.androidtv .modal.launch.history { justify-content: flex-start; padding: var(--safe-y) var(--safe-x) 72px; }
+body.androidtv .launch-main { margin: 24px var(--safe-x) 0; grid-template-columns: 260px minmax(0, 1fr); gap: 40px; } body.androidtv .launch-pic { width: 260px; }
+body.androidtv .sh-head { left: var(--safe-x); right: var(--safe-x); top: var(--safe-y); }
+body.androidtv .modal.launch .launch-tip { left: var(--safe-x); bottom: 34px; }
+body.androidtv .s-page { margin: 100px var(--safe-x) 64px; }
+body.androidtv .modal.launch h2 { font-size: var(--fs-6); }
+body.androidtv .history .h-head h2 { font-size: var(--fs-5); }
+body.androidtv .history .h-body { grid-template-columns: 330px minmax(0, 1fr); gap: 24px; }
+body.androidtv .n-tile { padding: 12px 16px; }

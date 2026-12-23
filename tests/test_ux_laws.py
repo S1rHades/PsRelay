@@ -24,11 +24,11 @@ def test_rule_is_written_down():
 
 
 def test_quality_preset_leads_and_tuning_is_one_step_down():
-    rows = _rows("STREAM_ROWS")
+    rows = _rows("PIC_ROWS")
     keys = re.findall(r'key: "(\w+)"', rows)
     assert keys[0] == "preset"
     tune = keys.index("tune")
-    # Before Picture tuning: a short list (Miller / Hick); everything after it is folded.
+    # Before More picture settings: a short list (Miller / Hick); everything after it is folded.
     assert len(set(keys[:tune])) <= 7
     for line in rows.splitlines()[rows.splitlines().index(next(l for l in rows.splitlines() if 'key: "tune"' in l)) + 1:]:
         if "key:" in line:
@@ -47,7 +47,7 @@ def test_one_resolution_row_and_switches_list_off_first():
 
 
 def test_sound_and_controller_rows_live_in_controller_and_sound():
-    st, ctrl = _rows("STREAM_ROWS"), _rows("CTRL_ROWS")
+    st, ctrl = _rows("PIC_ROWS") + _rows("SMOOTH_ROWS"), _rows("CTRL_ROWS")
     for k in ("volume", "mic", "mic_start", "dualsense", "motion"):
         assert f'key: "{k}"' in ctrl and f'key: "{k}"' not in st, k
     assert 'data-cat="controls"' in HTML and "Controller and sound" in HTML
@@ -56,13 +56,13 @@ def test_sound_and_controller_rows_live_in_controller_and_sound():
 def test_leftovers_only_when_needed():
     assert re.search(r'key: "update_access".*when: \(\) => !!\(S\.update\.has_token \|\| S\.update\.status === "error"\)', APP)
     assert re.search(r'key: "chiaki_path".*when: \(\) => !S\.chiakiBundled', APP)
-    for k in ("mtu", "stall_timeout_s", "handshake_timeout_s", "max_recoveries"):
+    for k in ("mtu", "stall_timeout_s", "handshake_timeout_s"):
         assert re.search(r'key: "%s".*adv: "netadv" \}' % k, APP), k
 
 
 def test_icons_are_drawn_not_characters():
     nav = HTML[HTML.index('id="set-nav"'):HTML.index("</nav>")]
-    assert nav.count("<svg") == 6
+    assert nav.count("<svg") == 4
     for ch in "▶≋✚▣✦⚙":
         assert ch not in nav
     assert '<div class="pcard-art big">⌨</div>' not in APP
@@ -82,12 +82,11 @@ def test_nothing_pops_over_full_pages():
 
 
 def test_home_status_first_hint_and_last_stream():
-    # v2.3: the console's lines moved to paintConsoleHero (the game row repaints them)
-    i = APP.index("function paintConsoleHero(")
-    hero = APP[i:APP.index("const base = {", i)]
-    assert "consoleStatus(c)" in hero and "esc(c.host)" not in hero
-    assert "ccTip()" in hero and "lastStreamLine()" in hero
-    assert 'id="hero-hint"' in HTML and 'id="hero-last"' in HTML
+    i = APP.index("function paintStatuses(")
+    pill = APP[i:APP.index("function renderWelcome(", i)]
+    assert "consoleStatus(c)" in pill and "esc(c.host)" not in pill
+    assert 'id="ps5-pill"' in HTML and 'id="hero-last"' in HTML
+    assert '$("#conn-tip").innerHTML = ccTip()' in APP  # the Control Center hint, while connecting
     py = (ROOT / "psrelay" / "ui" / "app.py").read_text(encoding="utf-8")
     assert '"last_session": self._last_session()' in py
 
@@ -102,16 +101,15 @@ def test_pairing_tracker_follows_the_path():
 def test_summary_leads_with_the_verdict_and_hides_the_rest_behind_square():
     i = APP.index("function showDebrief(")
     body = APP[i:APP.index("function openBackgrounds(", i)]
-    assert "of smooth play" in body and 'id="db-more" hidden' in body
-    assert '["square", "All numbers"]' in body and 'initial: "#db-done"' in body
-    assert body.index('id="db-again"') < body.index('id="db-done"')   # Play again first, focus on Done
+    assert "all = false" in body and '"Every number"' in body and 'initial: "#db-done"' in body
+    assert body.index('id="db-done"') < body.index('id="db-again"')   # a stray Cross never starts a stream
 
 
 def test_first_launch_is_step_one_of_setup():
     i = APP.index("function askLogsConsent(")
     body = APP[i:APP.index("function openOptions(", i)]
-    assert "Stream logs" in body and "Add your PS5" in body and 'class="cbox safe"' in body
-    assert "if (!S.cfg.consoles.length) openAdd();" in APP
+    assert 'class="cbox safe"' in body
+    assert "function renderWelcome()" in APP and 'id="welcome"' in HTML  # adding a PS5 comes first, logs after a stream
 
 
 def test_tv_stream_menu_matches_windows():
@@ -141,7 +139,7 @@ def test_wake_and_connect_on_start_is_optional_with_a_countdown():
     assert 'key: "on_start"' in app and '[["home", "Stay on home"], ["connect", "Connect"]]' in app
     auto = app.split("function autoConnect()")[1].split("\n  }\n")[0]
     assert "left = 5" in auto and 'onBack: () => done(false)' in auto  # Circle stays on Home
-    assert "logsAnswered()" in auto and "available" in auto  # never before the logs answer or over an update
+    assert "available" in auto  # never over an update
     assert "if (!S.connecting) askLanSearch(false)" in app
     kt = (ROOT / "android/app/src/main/java/com/metallic/chiaki/home/PsrApi.kt").read_text(encoding="utf-8")
     assert '"on_start"' in kt

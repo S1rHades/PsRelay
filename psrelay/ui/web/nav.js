@@ -86,7 +86,7 @@
     clearTimeout(el._pressT); el._pressT = setTimeout(() => el.classList.remove("pressed"), 140);
   }
 
-  // Optional menu sounds (Settings > Appearance, off by default). A short
+  // Optional menu sounds (Settings > PSRelay, off by default). A short
   // synthesised tick, so there's no audio file to ship. Never while streaming.
   let actx = null;
   function click(kind) {

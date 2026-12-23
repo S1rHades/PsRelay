@@ -194,6 +194,21 @@ class Api:
             cfg.save()
         return _config_for_ui(cfg)
 
+    def rename_console(self, index, name):
+        cfg = self._shell.cfg
+        name = " ".join(str(name or "").split())[:40]
+        if not name:
+            return {"ok": False, "error": "Type a name first."}
+        if not 0 <= index < len(cfg.consoles):
+            return {"ok": False, "error": "That PS5 isn't in the list any more."}
+        c = cfg.consoles[index]
+        if any(o is not c and o.name == name for o in cfg.consoles):  # streams and games are kept by name
+            return {"ok": False, "error": "Another PS5 already has that name."}
+        self._shell.library().rename(c.name, name)
+        c.name = name
+        cfg.save()
+        return {"ok": True, "config": _config_for_ui(cfg)}
+
     def set_console_route(self, index, route):
         """Connect via: "auto", "home" (home network only) or "psn" (PSN only)."""
         from ..core.config import CONSOLE_ROUTES
@@ -303,7 +318,7 @@ class Api:
         """chiaki-ng does the PIN registration itself; open its main window."""
         exe = self._shell.chiaki_exe
         if not exe:
-            return {"ok": False, "error": "chiaki-ng wasn't found. Set its folder in Settings → Consoles & Pairing → Pairing helper."}
+            return {"ok": False, "error": "chiaki-ng wasn't found. Press Up on home, then Pairing helper, to set its folder."}
         import subprocess
 
         subprocess.Popen([str(exe)])
@@ -382,7 +397,7 @@ class Api:
                 "reasons": rec.reasons, "warnings": rec.warnings}
 
     def restore_defaults(self):
-        """Settings → System → Restore defaults: stream and reconnect settings
+        """Settings → PSRelay → Restore defaults: stream and reconnect settings
         as on a new install, straight from the dataclasses (nothing forgotten)."""
         cfg = self._shell.cfg
         cfg.stream = StreamSettings().normalised()
@@ -454,16 +469,17 @@ class Api:
         return True
 
     # ---- streaming ---------------------------------------------------------
-    def connect(self, index, game=None, attempt=0):
+    def connect(self, index, game=None, attempt=0, via=""):
         """game: {id, name, home_pos} to open a game after the picture is up
         (v2.3), or None for the console's home screen (what Connect always did).
         attempt: the page's number for this try (v2.9), stamped on every event
-        of this stream so the page can drop late events from an earlier try."""
+        of this stream so the page can drop late events from an earlier try.
+        via: "psn" to go through PSN this once, whatever the PS5 is set to."""
         try:
             attempt = int(attempt)
         except (TypeError, ValueError):
             attempt = 0
-        return self._shell.connect(index, game if isinstance(game, dict) else None, attempt)
+        return self._shell.connect(index, game if isinstance(game, dict) else None, attempt, via)
 
     def disconnect(self, why: str = ""):
         # v1.93: the page says which button ("stream menu", "cancel connecting" ...).
@@ -658,7 +674,7 @@ def set_window_icon(finish: str) -> bool:
 UI_ACTIONS = {
     "connect": ("index",), "disconnect": ("why",), "reconnect": ("why",), "retry_now": (),
     "set_fullscreen": ("on",), "set_overlay": ("mode",), "set_console_route": ("index", "route"),
-    "remove_console": ("index",), "add_console": (), "add_psn_console": (), "pair_console": ("use_window",),
+    "remove_console": ("index",), "rename_console": ("index",), "add_console": (), "add_psn_console": (), "pair_console": ("use_window",),
     "discover": ("full",), "set_lan_search": ("allowed",), "set_logs_consent": ("agreed",),
     "save_settings": (), "apply_settings": (), "restore_defaults": (), "run_hw_check": (),
     "check_update": (), "install_update": (), "psn_sign_in": (), "psn_sign_out": (),
@@ -950,11 +966,9 @@ class Shell:
             pass
 
     # ---- streaming ---------------------------------------------------------
-    def connect(self, index: int, game: dict | None = None, attempt: int = 0):
+    def connect(self, index: int, game: dict | None = None, attempt: int = 0, via: str = ""):
         if self.session and self.session.active:
             return {"ok": False, "error": "A stream is already running."}
-        if not self.cfg.logs_answered:
-            return {"ok": False, "error": "Answer the stream logs question first (PSRelay's first page)."}
         if not 0 <= index < len(self.cfg.consoles):
             return {"ok": False, "error": "Pick a console first."}
         console = self.cfg.consoles[index]
@@ -966,8 +980,9 @@ class Shell:
                 evt = {**evt, "attempt": _attempt}
             self._on_stream_event(evt)
 
-        self.session = StreamSession(self.cfg, console, on_event, psn_account=self._psn_account or None,
-                                     launch=self._launch_plan(console, game))
+        plan = self._launch_plan(console, game)
+        self.session = StreamSession(self.cfg, console, on_event, psn_account=self._psn_account or None, launch=plan, via_psn=via == "psn")
+        self.session._game = {"id": plan["id"], "name": plan["name"]} if plan else None
         # No ping to the console during the stream: its result only showed in
         # the home screen's status bar, which isn't on screen while streaming
         # (and the engine measures the connection itself).
@@ -1118,7 +1133,10 @@ class Shell:
 
         try:
             summary = s.report.summary()
-            report.save(summary)
+            # The game is kept here for the summary and the history only: _upload_logs gets the summary without it.
+            game = getattr(s, "_game", None)
+            shown = {**summary, "game": game} if game else summary
+            report.save(shown)
             e = summary["ending"]
             log.info("Stream summary: %s, played %ss, %s fps avg, %s Mbps, %s reconnects, grade %s",
                      e["title"], summary["played_s"], summary["fps_avg"], summary["mbps_avg"], summary["reconnects"], summary["grade"])
@@ -1127,7 +1145,7 @@ class Shell:
             return
         self._upload_logs(s, summary)
         if summary["played"]:
-            self._push(self.main, {"type": "debrief", "summary": summary})
+            self._push(self.main, {"type": "debrief", "summary": shown})
 
     def _upload_logs(self, s, summary: dict):
         """v1.87: queue this stream's logs for the private logs repository
