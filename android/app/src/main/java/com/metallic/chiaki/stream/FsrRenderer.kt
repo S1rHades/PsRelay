@@ -26,7 +26,8 @@ import kotlin.math.pow
  * The hardware decoder draws into a SurfaceTexture instead of the screen. Each
  * new picture is drawn with OpenGL ES in three passes:
  *  1. a copy from the decoder's picture to a texture exactly the stream's size
- *     (the decoder's buffer can be larger, e.g. 1088 lines for 1080p);
+ *     (the decoder's buffer can be larger, e.g. 1088 lines for 1080p), which
+ *     also smooths the bands in dark gradients (v2.31);
  *  2. EASU, FSR's edge-aware upscaler, to the output size, only when the output
  *     is larger than the stream (as on Windows);
  *  3. RCAS, FSR's sharpener, onto the screen.
@@ -58,12 +59,35 @@ attribute vec2 aPos;
 varying vec2 vUv;
 void main() { vUv = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }
 """
+		// v2.31: the copy also debands, as Windows does since v2.20 (libplacebo's
+		// deband: radius 16, threshold 0.003, no grain). A dark 8-bit gradient
+		// arrives as flat steps, and RCAS sharpens their edges. Four points
+		// around the pixel, at a random angle and distance, are averaged, and the
+		// average is used only where it is within 3/4 of an 8-bit step of the
+		// pixel, so edges and texture stay. The result falls between two 8-bit
+		// values, so it is dithered by up to half a step or it would round back
+		// to the same bands. The pattern is the same every frame: no shimmer.
+		// noise(g.yx), not a shifted noise(g): shifting only adds a constant, which
+		// tied the angle, distance and dither together and left half of it out.
 		private const val FRAG_COPY = """#extension GL_OES_EGL_image_external : require
 precision highp float;
 uniform samplerExternalOES tex;
 uniform mat4 uTex;
+uniform vec2 pt;
 varying vec2 vUv;
-void main() { gl_FragColor = texture2D(tex, (uTex * vec4(vUv, 0.0, 1.0)).xy); }
+vec3 px(vec2 uv) { return texture2D(tex, (uTex * vec4(clamp(uv, 0.0, 1.0), 0.0, 1.0)).xy).rgb; }
+float noise(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+void main() {
+  vec2 g = gl_FragCoord.xy;
+  float angle = 6.2831853 * noise(g);
+  vec2 o = 16.0 * noise(g.yx) * vec2(cos(angle), sin(angle));
+  vec2 q = vec2(-o.y, o.x) * pt;
+  o *= pt;
+  vec3 c = px(vUv);
+  vec3 avg = 0.25 * (px(vUv + o) + px(vUv - o) + px(vUv + q) + px(vUv - q));
+  c = mix(avg, c, step(vec3(0.003), abs(c - avg)));
+  gl_FragColor = vec4(c + (noise(g + vec2(5.0, 3.0)) - 0.5) / 255.0, 1.0);
+}
 """
 		// libplacebo's names for the hooked picture, so the Windows shader code runs as is.
 		private const val PRELUDE = """precision highp float;
@@ -220,6 +244,7 @@ varying vec2 vUv;
 			GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, oesTex)
 			GLES20.glUniform1i(GLES20.glGetUniformLocation(copyProg, "tex"), 0)
 			GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(copyProg, "uTex"), 1, false, texMatrix, 0)
+			GLES20.glUniform2f(GLES20.glGetUniformLocation(copyProg, "pt"), 1f / videoW, 1f / videoH)
 			quad(copyProg)
 
 			// 2. EASU to the output size
