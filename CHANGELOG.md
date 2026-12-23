@@ -15,6 +15,7 @@
 - **Less work while streaming:** the frozen-window check, twice a second, no longer lists every program on the PC.
 - **Old update downloads are deleted.** Each update left its files behind.
 - **Android TV: ending a stream can't hang on the sound decoder.** A sound frame it had no room for left a lock closed, and ending the stream waited for it.
+- **Android TV: the sound comes back when the TV's audio output changes** during a stream, for example when a soundbar or headphones connect. It stayed silent until the next stream.
 - Untested on hardware.
 
 ## v2.28
