@@ -335,7 +335,9 @@ class AppConfig:
         except OSError as e:
             cfg = cls()
             cfg._unread = True  # the file may be fine: save() keeps a copy before replacing it
-            cfg.load_problem = f"PSRelay couldn't read its settings file ({e.strerror or e}). It's using the defaults for now."
+            cfg.load_problem = (f"PSRelay couldn't read its settings file ({e.strerror or e}). "
+                                "Close and reopen PSRelay to try again. If you change a setting first, "
+                                "your old settings are kept as a config.bad file next to it.")
             return cfg
         try:
             raw = json.loads(blob.decode("utf-8"))

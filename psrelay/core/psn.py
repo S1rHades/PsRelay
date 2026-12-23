@@ -252,25 +252,28 @@ def ensure_fresh(acc: Account, margin_s: float = 120) -> Account:
 
     One refresh at a time: a reconnect (watchdog thread) and the UI can both
     ask, and Sony may replace the refresh token on each use."""
+    before = _sign_outs  # read before the wait: signing out during it counts too
     with _REFRESH_LOCK:
-        return _ensure_fresh(acc, margin_s)
-
-
-def _ensure_fresh(acc: Account, margin_s: float) -> Account:
-    if acc.auth_token and acc.expires_at - margin_s > time.time():
+        renewed = _renew_if_needed(acc, margin_s)
+        if before != _sign_outs:
+            raise PSNError("You signed out of PSN.")
+        if renewed:
+            save(acc)
         return acc
+
+
+def _renew_if_needed(acc: Account, margin_s: float) -> bool:
+    if acc.auth_token and acc.expires_at - margin_s > time.time():
+        return False
     if not acc.refresh_token:
         raise PSNError("Your PSN sign-in has expired. Sign in again: press Up on home, then PlayStation account.")
-    before = _sign_outs
     tok = refresh(acc.refresh_token)
     acc.auth_token = str(tok.get("access_token") or "")
     acc.refresh_token = str(tok.get("refresh_token") or acc.refresh_token)
     acc.expires_at = time.time() + int(tok.get("expires_in") or 0)
     if not acc.auth_token:
         raise PSNError("Your PSN sign-in has expired. Sign in again: press Up on home, then PlayStation account.")
-    if before == _sign_outs:
-        save(acc)
-    return acc
+    return True
 
 
 # ---- storage (encrypted with DPAPI on Windows) -----------------------------

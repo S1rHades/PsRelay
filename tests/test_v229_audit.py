@@ -172,7 +172,27 @@ def test_signing_out_wins_over_a_refresh_in_flight(tmp_path, monkeypatch):
         return {"access_token": "new", "expires_in": 3600}
 
     monkeypatch.setattr(psn, "refresh", refresh)
-    psn.ensure_fresh(acc)
+    with pytest.raises(psn.PSNError, match="signed out"):
+        psn.ensure_fresh(acc)  # so the caller doesn't fetch that account's games either
+    assert psn.load() is None
+
+
+def test_signing_out_wins_over_a_refresh_waiting_for_another(tmp_path, monkeypatch):
+    monkeypatch.setattr(psn, "app_dir", lambda: tmp_path)
+    monkeypatch.setattr(psn, "refresh", lambda token: {"access_token": "new", "expires_in": 3600})
+    acc = psn.Account(online_id="a", account_id="b", user_id="1", refresh_token="r", signed_in_at=0, auth_token="", expires_at=0)
+    psn.save(acc)
+
+    class Busy:  # signed out while the other refresh still holds the lock
+        def __enter__(self):
+            psn.sign_out()
+
+        def __exit__(self, *a):
+            return False
+
+    monkeypatch.setattr(psn, "_REFRESH_LOCK", Busy())
+    with pytest.raises(psn.PSNError, match="signed out"):
+        psn.ensure_fresh(acc)
     assert psn.load() is None
 
 
@@ -200,7 +220,7 @@ def test_a_locked_settings_file_is_kept_before_it_is_replaced(tmp_path, monkeypa
     monkeypatch.setattr(Path, "read_bytes", locked)
     cfg = AppConfig.load(p)
     monkeypatch.setattr(Path, "read_bytes", real)
-    assert cfg.load_problem and not cfg.consoles
+    assert "config.bad" in cfg.load_problem and not cfg.consoles
     cfg.save(p)
     kept = list(tmp_path.glob("config.bad-*.json"))
     assert len(kept) == 1 and json.loads(kept[0].read_text("utf-8"))["consoles"]

@@ -117,10 +117,7 @@ class Api:
 
     def get_telemetry(self):
         s = self._shell
-        out = {"battery": s.gamepad.battery if s.gamepad else {"connected": False}}
-        if s.session and s.session.watchdog:
-            out["watchdog"] = s.session.watchdog.status.as_dict()
-        return out
+        return {"battery": s.gamepad.battery if s.gamepad else {"connected": False}}
 
     # ---- consoles ----------------------------------------------------------
     def validate_host(self, raw):
