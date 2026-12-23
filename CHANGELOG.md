@@ -17,6 +17,17 @@
 - **Android TV: ending a stream can't hang on the sound decoder.** A sound frame it had no room for left a lock closed, and ending the stream waited for it.
 - Untested on hardware.
 
+## v2.28
+
+**Android TV: leave the stream for a moment and come straight back**
+
+- **Your stream waits 60 seconds when you leave PSRelay.** Pressing Home, which is also what the PS button does on a SHIELD, used to end the connection, so coming back meant connecting again (about half a minute through PSN). Now the connection stays open for a minute: open PSRelay again and the picture returns with a fresh keyframe. A short note says so when you leave.
+- **While you're away** the sound stops, every button and stick is let go, and no picture is decoded. The game keeps running on the PS5, and the video keeps arriving, so the stream still uses your connection for that minute.
+- **After 60 seconds** the connection ends, and opening PSRelay shows the reconnecting screen and connects again (Circle cancels). If the connection drops while you're away, you come back to the reconnecting screen.
+- **Opening PSRelay from the TV's home screen always returns to the running stream.** If PSRelay had been opened from the installer after an update, it could put a second home screen on top.
+- **A controller that connects or disconnects no longer restarts the stream screen.**
+- Untested on hardware: needs a stream on the TV, at home and through PSN, leaving with PS and coming back before and after a minute.
+
 ## v2.27
 
 **PSRelay says when a VPN is in the way**

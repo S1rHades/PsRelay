@@ -61,6 +61,19 @@ adb logcat -d > logcat.txt || true
 if grep -E "FATAL EXCEPTION" logcat.txt | grep -q .; then
 	echo "PSRelay crashed after a key press:"; grep -E -A20 "FATAL EXCEPTION" logcat.txt | head -40; exit 1
 fi
+# v2.28: Home, then the TV launcher's own intent (LAUNCHER above): PSRelay comes
+# back as it was, not as a second home screen on top (of a running stream).
+adb shell input keyevent KEYCODE_HOME
+sleep 2
+adb shell am start -a android.intent.action.MAIN -c android.intent.category.LEANBACK_LAUNCHER -f 0x10200000 -n "$PKG/com.metallic.chiaki.home.HomeActivity" > /dev/null
+sleep 4
+adb logcat -d > logcat.txt || true
+if grep -E "FATAL EXCEPTION" logcat.txt | grep -q . || [ "$(adb shell pidof "$PKG" | tr -d '\r')" != "$PID" ]; then
+	echo "PSRelay crashed coming back from Home:"; grep -E -A20 "FATAL EXCEPTION" logcat.txt | head -40; exit 1
+fi
+if ! grep -q "PSRelay is already open: going back to it" logcat.txt; then
+	echo "Coming back from Home opened a second home screen:"; adb shell dumpsys activity activities | grep -E "Hist|HomeActivity" | head -20; exit 1
+fi
 # PSRelay's libchiaki fixes are compiled in (a log line patch_libchiaki.py adds).
 # (Through a file: grep -q quitting early would break the pipe under pipefail.)
 unzip -p "$APK" lib/x86_64/libchiaki-jni.so > libchiaki-jni.so
