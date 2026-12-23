@@ -5,7 +5,7 @@
 **Android TV: smoother dark scenes with FSR**
 
 - **Dark skies and shadows show fewer bands on the TV.** With Sharpening & scaling on FSR 1.0, faint steps in dark gradients were sharpened along with the picture. The TV now smooths them first, as Windows has since v2.20. Edges and texture are left alone, and there's no new setting.
-- **Measured on four dark film clips, not on a PS5:** at 1.5 and 4 Mbps, the visible-banding score (CAMBI, where about 5 is annoying) fell from 4.1 to 0.5 on average, and the overall quality scores didn't change. Large soft blocks, where the PS5 sent too little detail, are still there: no filter can bring that detail back.
+- **Measured on four dark film clips, not on a PS5:** at 1.5 and 4 Mbps, the visible-banding score (CAMBI, where about 5 is annoying) fell from 4.1 to 0.4 on average, and the overall quality scores didn't change. Large soft blocks, where the PS5 sent too little detail, are still there: no filter can bring that detail back.
 - **Windows is unchanged.** Five extra filters were tried there on the same clips and none was worth its drawing time.
 - Untested on hardware: needs a stream on the TV with FSR on, checking a dark scene and that the log still shows the full picture rate.
 

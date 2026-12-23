@@ -67,6 +67,8 @@ void main() { vUv = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }
 		// pixel, so edges and texture stay. The result falls between two 8-bit
 		// values, so it is dithered by up to half a step or it would round back
 		// to the same bands. The pattern is the same every frame: no shimmer.
+		// noise(g.yx), not a shifted noise(g): shifting only adds a constant, which
+		// tied the angle, distance and dither together and left half of it out.
 		private const val FRAG_COPY = """#extension GL_OES_EGL_image_external : require
 precision highp float;
 uniform samplerExternalOES tex;
@@ -78,7 +80,7 @@ float noise(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.
 void main() {
   vec2 g = gl_FragCoord.xy;
   float angle = 6.2831853 * noise(g);
-  vec2 o = 16.0 * noise(g + vec2(37.0, 17.0)) * vec2(cos(angle), sin(angle));
+  vec2 o = 16.0 * noise(g.yx) * vec2(cos(angle), sin(angle));
   vec2 q = vec2(-o.y, o.x) * pt;
   o *= pt;
   vec3 c = px(vUv);
