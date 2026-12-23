@@ -607,8 +607,8 @@ def test_fsr_copy_pass_takes_whole_source_rows():
     """v2.17 (ponytail audit 6): nearest filtering in the copy pass, so the
     picture isn't softened before FSR."""
     r = read(KT / "stream" / "FsrRenderer.kt")
-    oes = [l for l in r.splitlines() if "GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_M" in l]
-    assert len(oes) == 2 and all("GL_NEAREST" in l for l in oes)
+    # v2.31: linear only once FSR is off and this pass does the enlarging.
+    assert "oesFilter(if(plain && upscale) GLES20.GL_LINEAR else GLES20.GL_NEAREST)" in r
 
 
 def test_fsr_copy_pass_debands_like_windows():
@@ -624,11 +624,19 @@ def test_fsr_copy_pass_debands_like_windows():
 @pytest.mark.skipif(not shutil.which("glslangValidator"), reason="needs glslangValidator")
 def test_fsr_copy_shader_compiles(tmp_path):
     """The TV compiles it when a stream starts; a mistake would only turn FSR off there."""
-    copy = re.search(r'FRAG_COPY = """(.*?)"""', read(KT / "stream" / "FsrRenderer.kt"), re.S).group(1)
-    f = tmp_path / "copy.frag"
-    f.write_text("#version 100\n" + copy)
-    r = subprocess.run(["glslangValidator", str(f)], capture_output=True, text=True)
-    assert r.returncode == 0, r.stdout
+    for name in ("FRAG_COPY", "FRAG_PLAIN"):
+        src = re.search(name + r' = """(.*?)"""', read(KT / "stream" / "FsrRenderer.kt"), re.S).group(1)
+        f = tmp_path / (name + ".frag")
+        f.write_text("#version 100\n" + src)
+        r = subprocess.run(["glslangValidator", str(f)], capture_output=True, text=True)
+        assert r.returncode == 0, r.stdout
+
+
+def test_fsr_steps_down_by_the_windows_rule():
+    """v2.31: same limits as step_down in the engine (its behaviour is tested in SlowDrawsTest.kt)."""
+    rule = read(KT / "stream" / "SlowDraws.kt")
+    assert "draw_ms > frame_ms * 0.8" in read(ENGINE) and "1000.0 / fps * 0.8" in rule
+    assert "++*slow_draws > fps * 3" in read(ENGINE) and "slow > fps * 3" in rule
 
 
 def test_leaving_the_stream_keeps_it_for_a_minute():
