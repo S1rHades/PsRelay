@@ -136,7 +136,7 @@ def test_learned_rates_survive_a_save(tmp_path):
     from psrelay.core.config import AppConfig, Console
 
     cfg = AppConfig()
-    cfg.consoles = [Console("PS5", "192.168.1.20", "PS5-1", auto_home_mbps=25, auto_away_mbps=99)]
+    cfg.consoles = [Console("PS5", "192.168.1.20", "PS5-1", auto_home_mbps=25, auto_away_mbps=120)]
     cfg.save(tmp_path / "c.json")
     back = AppConfig.load(tmp_path / "c.json")
     assert back.consoles[0].auto_home_mbps == 25 and back.consoles[0].auto_away_mbps == 0  # out of range: unlearned

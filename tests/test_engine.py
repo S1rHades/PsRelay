@@ -465,3 +465,15 @@ def test_1440p_asked_streams_1080p_upscaled_to_2k(monkeypatch):
             assert (d["width"], d["height"], d["upscale_to"]) == (1920, 1080, 1440)
         assert not any(e.get("type") == "notice" for e in events)  # no "doesn't stream 1440p" note
 
+
+
+def test_auto_rate_between_choices_is_sent_as_it_is():
+    """v2.25 review: auto bitrate's 95 after a drop at 100 must reach the PS5
+    as 95, not snapped back to the menu's 100 (the rate that just failed)."""
+    from psrelay.core.config import StreamSettings
+    from psrelay.core.engine import _stream_lines
+
+    assert _stream_lines(StreamSettings(bitrate_mbps=95))["bitrate_kbps"] == 95000
+    assert _stream_lines(StreamSettings(bitrate_mbps=75))["bitrate_kbps"] == 75000
+    assert _stream_lines(StreamSettings(bitrate_mbps=500))["bitrate_kbps"] == 100000
+    assert _stream_lines(StreamSettings(bitrate_mbps=5))["bitrate_kbps"] == 15000

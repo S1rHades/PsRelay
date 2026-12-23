@@ -667,17 +667,19 @@
   // They set resolution, bitrate and upscaling; frame rate,
   // codec and Lowest lag are rows of their own and no preset touches them.
   // Settings that match no preset show as Custom, so nothing changes by itself.
+  // v2.25: the PS5 takes up to 100 Mbps at 1080p (config.py BITRATE_STEPS, kept in step by a test).
+  const BITRATE_STEPS = [15, 20, 25, 30, 35, 40, 45, 50, 60, 70, 80, 100];
   const PRESET_KEYS = ["balanced", "high", "best"];
   const PRESET_NAMES = { balanced: "Balanced", high: "High", best: "Best", custom: "Custom" };
   const PRESET_HELP = {
     balanced: "Steady on busy Wi-Fi or a slower PC: 1080p at up to 25 Mbps, plain sharpening.",
     high: "Sharp 1080p at up to 40 Mbps, stepping down by itself on a weak link. Right for most homes and PSN.",
-    best: "The most detail: up to 50 Mbps with FSR upscaling. Needs a strong connection.",
+    best: "The most detail: up to 80 Mbps with FSR upscaling. Needs a strong connection; auto bitrate steps down if it can't carry it.",
     custom: "Your own mix, set under Picture tuning. Try a preset: Custom brings your mix back.",
   };
   function presetValues(k) {
     const tv = S.platform === "androidtv";
-    const v = { balanced: { bitrate_mbps: 25, upscale: "sharp" }, high: { bitrate_mbps: 40, upscale: tv ? "sharp" : "fsr" }, best: { bitrate_mbps: 50, upscale: "fsr" } }[k];
+    const v = { balanced: { bitrate_mbps: 25, upscale: "sharp" }, high: { bitrate_mbps: 40, upscale: tv ? "sharp" : "fsr" }, best: { bitrate_mbps: 80, upscale: "fsr" } }[k];
     return { resolution: 1080, bitrate_auto: true, upscale_to: "screen", ...v };
   }
   // v1.92 (field guide: error prevention and recovery): choosing a preset
@@ -736,7 +738,7 @@
     { pc: true, key: "hwcheck", label: "Recommended settings for this PC", help: "Tests your graphics chip and your connection to the PS5, then suggests settings. You choose whether to use them.", kind: "check" },
     { kind: "expander", key: "tune", label: "Picture tuning", help: "Resolution, bitrate, upscaling, sharpening, colour, recovery and lag, one by one." },
     { key: "resolution", label: "Stream resolution", help: "What the PS5 sends. 1080p is the most a PS5 streams, to any app. For a 2K picture, use Upscale to.", kind: "seg", options: [[720, "720p"], [1080, "1080p"]], adv: "tune" },
-    { key: "bitrate_mbps", get label() { return S.cfg && S.cfg.stream.bitrate_auto ? "Bitrate (at most)" : "Bitrate"; }, get help() { return S.cfg && S.cfg.stream.bitrate_auto ? "Auto bitrate never asks for more than this. Higher is sharper." : "Higher is sharper. Lower it if the picture breaks up on Wi-Fi."; }, kind: "range", min: 15, max: 50, step: 5, fmt: (v) => `${v} Mbps`, adv: "tune" },
+    { key: "bitrate_mbps", get label() { return S.cfg && S.cfg.stream.bitrate_auto ? "Bitrate (at most)" : "Bitrate"; }, get help() { return S.cfg && S.cfg.stream.bitrate_auto ? "Auto bitrate never asks for more than this. Higher is sharper: the PS5 takes up to 100 Mbps and spends it in busy scenes, if your connection carries it." : "Higher is sharper: the PS5 takes up to 100 Mbps and spends it in busy scenes. Lower it if the picture breaks up."; }, kind: "range", values: BITRATE_STEPS, fmt: (v) => `${v} Mbps`, adv: "tune" },
     { key: "bitrate_auto", label: "Auto bitrate", help: "Learns the highest bitrate your connection holds, per console, at home and through PSN: a drop steps it down 5 Mbps for the reconnect, long clean streams step it back up. Never above the Bitrate setting, never below 15.", short: "Learns the most your connection holds, per console.", kind: "seg", options: [[false, "Off"], [true, "On"]], adv: "tune" },
     { pc: true, key: "upscale_to", label: "Upscale to", help: "Upscales the PS5's 1080p to 2K with FSR, never larger than your screen: on a smaller screen it upscales to the screen's size, the most it can show. Steps down by itself if your graphics chip can't keep up.", short: "Upscales the PS5's 1080p with FSR.", kind: "seg", options: [["screen", "Screen"], ["1440", "2K"]], adv: "tune" },
     { pc: true, key: "upscale", label: "Sharpening & scaling", help: "FSR 1.0 is AMD's upscaler and sharpener: the crispest. Steps down by itself on a slow graphics chip.", short: "FSR is AMD's upscaler and sharpener: the crispest.", kind: "seg", options: [["off", "Off"], ["sharp", "Sharp"], ["enhanced", "Enhanced"], ["fsr", "FSR 1.0"]], adv: "tune" },

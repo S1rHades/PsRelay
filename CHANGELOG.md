@@ -1,5 +1,15 @@
 # Changelog
 
+## v2.25
+
+**Bitrate up to 100 Mbps**
+
+- **The Bitrate setting now goes up to 100 Mbps** (was 50), in Settings > Streaming > Picture tuning and in the Control Center: 15 to 50 in steps of 5 as before, then 60, 70, 80 and 100. The PS5 takes far more than 50 at 1080p. It reports a target of about 97% of what it's asked for (asked 40, it said 38.8 in every stream log we have), and other people's tests saw 63 Mbps at 65 and 97 at 100, with a cleaner picture.
+- **Why it matters:** in the 19 Dec logs the PS5's encoder used 25 to 34 Mbps in busy scenes against its 38.8 target, so the old cap was also capping the picture. Quiet or dark scenes still use what the PS5 thinks they need: a higher Bitrate gives the busy scenes more room, and it can't make a still scene spend more.
+- **The Best preset asks for up to 80 Mbps** (was 50). With Auto bitrate on, a connection that can't carry it steps down after a drop, to near what it really carried. High (40) is still the default, and nothing changes for anyone who doesn't pick a higher rate. If you used Best before, Settings now shows Custom at 50: pick Best again to get 80.
+- **Auto bitrate asks for exactly the rate it chose,** also between the menu's choices (95 after a drop at 100), and the Control Center steps from there to the next choice up or down. The summary's "Set bitrate" button offers one of the menu's choices, so it saves what it says.
+- **Android TV** takes the same steps.
+- Untested on hardware: needs a PS5 stream at 60 to 100 Mbps, at home and through PSN, checking the PS5 target in the log and that the line carries it.
 ## v2.24
 
 **Button mapping on Android TV, and drawings for DualShock 4 and Xbox pads**

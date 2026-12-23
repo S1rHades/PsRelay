@@ -375,3 +375,15 @@ def test_every_reason_rule_can_match():
         for alt in pattern.split("|"):
             assert alt not in seen, f"{alt!r} is already matched by an earlier rule"
             seen.append(alt)
+
+
+def test_suggested_bitrate_is_a_menu_choice():
+    """v2.25 review: asked 100, carried about 54: the button offers 50 (a
+    Bitrate choice) and the tip says the same, so it saves what it says."""
+    from psrelay.core.report import grade, suggested_fix
+
+    s = {"played": True, "mbps_p90": 54.0, "loss_avg_pct": 1.2, "settings": {"bitrate_mbps": 100, "codec": "h265"}}
+    assert suggested_fix(s) == {"label": "Set bitrate to 50 Mbps", "stream": {"bitrate_mbps": 50}}
+    assert any("about 50 Mbps" in tip for tip in grade(s)[1])
+    s["mbps_p90"] = 47.9  # nearest choice 50, not 45 (second review)
+    assert suggested_fix(s)["stream"] == {"bitrate_mbps": 50}

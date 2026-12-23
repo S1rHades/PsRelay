@@ -139,7 +139,7 @@ class PsrApi(private val home: HomeActivity)
 			val res = if(stream.optInt("resolution", 1080) <= 720) VideoResolutionPreset.RES_720P else VideoResolutionPreset.RES_1080P
 			val fps = if(stream.optInt("fps", 60) == 30) VideoFPSPreset.FPS_30 else VideoFPSPreset.FPS_60
 			val codec = when(stream.optString("codec")) { "h264" -> Codec.CODEC_H264; "h265_hdr" -> Codec.CODEC_H265_HDR; else -> Codec.CODEC_H265 }
-			return ConnectVideoProfile.preset(res, fps, codec).copy(bitrate = stream.optInt("bitrate_mbps", 40).coerceIn(15, 50) * 1000)
+			return ConnectVideoProfile.preset(res, fps, codec).copy(bitrate = stream.optInt("bitrate_mbps", 40).coerceIn(15, 100) * 1000)
 		}
 	}
 
@@ -201,10 +201,7 @@ class PsrApi(private val home: HomeActivity)
 		tmp.renameTo(cfgFile)
 	}
 
-	private fun configForUi(): JSONObject = synchronized(lock) {
-		JSONObject(cfg.toString()).put("limits", JSONObject()
-			.put("bitrate", JSONArray(listOf(15, 50))).put("resolutions", JSONArray(listOf(720, 1080))).put("fps", JSONArray(listOf(30, 60))))
-	}
+	private fun configForUi(): JSONObject = synchronized(lock) { JSONObject(cfg.toString()) }
 
 	private val consoles get() = cfg.getJSONArray("consoles")
 
@@ -630,7 +627,7 @@ class PsrApi(private val home: HomeActivity)
 
 	private fun bitrateFor(stream: JSONObject, console: JSONObject, away: Boolean): Int
 	{
-		val max = stream.optInt("bitrate_mbps", 40).coerceIn(15, 50)
+		val max = stream.optInt("bitrate_mbps", 40).coerceIn(15, 100)
 		if(!stream.optBoolean("bitrate_auto", true))
 			return max
 		val key = AutoBitrate.learnedKey(away)
@@ -656,7 +653,7 @@ class PsrApi(private val home: HomeActivity)
 
 	private fun streamMax(): Pair<Int, Boolean> = synchronized(lock) {
 		val st = cfg.getJSONObject("stream")
-		st.optInt("bitrate_mbps", 40).coerceIn(15, 50) to st.optBoolean("bitrate_auto", true)
+		st.optInt("bitrate_mbps", 40).coerceIn(15, 100) to st.optBoolean("bitrate_auto", true)
 	}
 
 	private fun autoAfterDrop()

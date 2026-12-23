@@ -14,7 +14,8 @@ import os
 import sys
 from pathlib import Path
 
-from .config import Console, StreamSettings
+from .config import BITRATE_MAX, BITRATE_MIN, Console, StreamSettings
+from .validation import clamp
 
 EXE = "psrelay-engine.exe"
 
@@ -58,13 +59,17 @@ RESOLUTIONS = {720: (1280, 720), 1080: (1920, 1080), 1440: (2560, 1440), 2160: (
 
 
 def _stream_lines(s: StreamSettings) -> dict:
+    # The rate as given, only kept to 15..100: auto bitrate steps between the
+    # menus' choices (95 after a drop at 100), and snapping it to a choice
+    # would send the rate that just failed (v2.25 ponytail review).
+    bitrate = clamp(s.bitrate_mbps, BITRATE_MIN, BITRATE_MAX, 40)
     s = s.normalised()
     w, h = RESOLUTIONS.get(s.resolution, (1920, 1080))
     return {
         "width": w,
         "height": h,
         "fps": s.fps,
-        "bitrate_kbps": s.bitrate_mbps * 1000,
+        "bitrate_kbps": bitrate * 1000,
         "codec": s.codec,
         # Vulkan Video hardware decode on the engine's own Vulkan device unless
         # software decode was chosen; the engine falls back by itself if needed.
