@@ -123,6 +123,15 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 	override fun onCreate(savedInstanceState: Bundle?)
 	{
 		super.onCreate(savedInstanceState)
+		// v2.27: the TV's launcher and the installer's Open start PSRelay with
+		// different intents, and Android then puts a second home screen on top of
+		// the running stream. Step aside: what was open is right underneath.
+		if(!isTaskRoot && intent.action == Intent.ACTION_MAIN)
+		{
+			Log.i(TAG, "PSRelay is already open: going back to it")
+			finish()
+			return
+		}
 		com.metallic.chiaki.common.CaBundle.install(this) // before anything uses PSN's HTTPS (v1.66)
 		com.metallic.chiaki.common.LogUpload.start(this) // v1.87: sends stream logs left queued
 		window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -176,6 +185,11 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 
 	override fun onDestroy()
 	{
+		if(!::webView.isInitialized)
+		{
+			super.onDestroy() // stepped aside in onCreate
+			return
+		}
 		(getSystemService(Context.INPUT_SERVICE) as InputManager).unregisterInputDeviceListener(this)
 		main.removeCallbacksAndMessages(null)
 		worker.shutdown()

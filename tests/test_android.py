@@ -605,3 +605,29 @@ def test_fsr_copy_pass_takes_whole_source_rows():
     r = read(KT / "stream" / "FsrRenderer.kt")
     oes = [l for l in r.splitlines() if "GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_M" in l]
     assert len(oes) == 2 and all("GL_NEAREST" in l for l in oes)
+
+
+def test_leaving_the_stream_keeps_it_for_a_minute():
+    """v2.27: Home (PS on a SHIELD) ended the session, and coming back took a new
+    PSN connection. It now stays 60 s, silent and with nothing pressed."""
+    act = read(KT / "stream" / "StreamActivity.kt")
+    assert "AWAY_GRACE_MS = 60_000L" in act
+    pause = act[act.index("override fun onPause()"):]
+    pause = pause[:pause.index("\n\t}\n")]
+    # A stream that ends still closes at once: the next one starts right after.
+    assert pause.index("isFinishing") < pause.index("session.shutdown()") < pause.index("session.leave()")
+    assert "postDelayed(endAway, AWAY_GRACE_MS)" in pause
+    # The timer doesn't run while the TV sleeps; coming back checks the real time.
+    resume = act[act.index("override fun onResume()"):]
+    assert "awayMs >= AWAY_GRACE_MS" in resume[:resume.index("\n\t}\n")]
+    session = read(KT / "session" / "StreamSession.kt")
+    leave = session[session.index("fun leave()"):session.index("fun resume()")]
+    assert "input.releaseAll()" in leave and "setAudioOn(false)" in leave
+
+
+def test_coming_back_is_not_taken_for_a_frozen_picture():
+    """v2.27: nothing is shown while away, so picture_watch's freeze clock must
+    start again before the new decoder's output thread runs, or it reconnects."""
+    dec = read(SRC / "cpp" / "video-decoder.c")
+    body = dec[dec.index("void android_chiaki_video_decoder_set_surface("):]
+    assert body.index("p->shown_at = now_ms();") < body.index("chiaki_thread_create(&decoder->output_thread")

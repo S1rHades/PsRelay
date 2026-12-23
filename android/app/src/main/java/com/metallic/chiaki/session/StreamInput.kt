@@ -129,6 +129,22 @@ class StreamInput(val context: Context, val preferences: Preferences)
 			lifecycleOwner.lifecycle.addObserver(motionLifecycleObserver)
 	}
 
+	/** PSRelay v2.27: lets go of everything. Leaving the app with a button held, its release never arrives here. */
+	fun releaseAll()
+	{
+		for(s in listOf(keyControllerState, motionControllerState))
+		{
+			s.buttons = 0U
+			s.l2State = 0U
+			s.r2State = 0U
+			s.leftX = 0
+			s.leftY = 0
+			s.rightX = 0
+			s.rightY = 0
+		}
+		touchControllerState = ControllerState() // its setter sends the new state
+	}
+
 	private fun controllerStateUpdated()
 	{
 		controllerStateChangedCallback?.let { it(controllerState) }

@@ -73,6 +73,7 @@ class StreamActivity : AppCompatActivity()
 		const val EXTRA_REFRESH = "refresh"
 		const val REFRESH_REASON = "Restoring the picture: your PS5 kept its bitrate low after a network hiccup"
 		private const val RECOVERY_TICK_MS = 5000L
+		private const val AWAY_GRACE_MS = 60_000L // v2.27: Home, or PS on a SHIELD: how long the stream waits for you
 		private const val HIDE_UI_TIMEOUT_MS = 2000L
 	}
 
@@ -204,14 +205,46 @@ class StreamActivity : AppCompatActivity()
 	{
 		super.onResume()
 		hideSystemUI()
+		uiVisibilityHandler.removeCallbacks(endAway)
+		// The handler's clock stops while the TV sleeps: after a longer sleep the
+		// PS5 is long gone, so connect again instead of showing a dead picture.
+		val awayMs = if(leftAt == 0L) 0L else android.os.SystemClock.elapsedRealtime() - leftAt
+		leftAt = 0L
+		if(awayMs >= AWAY_GRACE_MS)
+			viewModel.session.shutdown()
+		val kept = viewModel.session.session != null
 		viewModel.session.resume()
+		if(kept)
+		{
+			android.util.Log.i("PSRelay", "back in the stream after %.1f s away: same session".format(awayMs / 1000.0))
+			if(recovery != null)
+				uiVisibilityHandler.postDelayed(recoveryTick, RECOVERY_TICK_MS)
+		}
+	}
+
+	// PSRelay v2.27: leaving the app (Home, which is also the PS button on a
+	// SHIELD) used to end the session, and coming back through PSN took a whole
+	// new connection. Now it's kept for AWAY_GRACE_MS, silent and with nothing
+	// pressed; the picture stops with the surface and starts again with it.
+	private var leftAt = 0L
+	private val endAway = Runnable {
+		android.util.Log.i("PSRelay", "away for ${AWAY_GRACE_MS / 1000} s: ending the session")
+		viewModel.session.shutdown()
 	}
 
 	override fun onPause()
 	{
 		super.onPause()
 		uiVisibilityHandler.removeCallbacks(recoveryTick)
-		viewModel.session.pause()
+		uiVisibilityHandler.removeCallbacks(openMenuRunnable)
+		if(isFinishing)
+		{
+			viewModel.session.shutdown()
+			return
+		}
+		viewModel.session.leave()
+		leftAt = android.os.SystemClock.elapsedRealtime()
+		uiVisibilityHandler.postDelayed(endAway, AWAY_GRACE_MS)
 	}
 
 	// PSRelay v1.71: the auto refresh. Every 5 s while the stream plays (a few
@@ -304,6 +337,7 @@ class StreamActivity : AppCompatActivity()
 		fsr = null
 		uiVisibilityHandler.removeCallbacks(openMenuRunnable)
 		uiVisibilityHandler.removeCallbacks(recoveryTick)
+		uiVisibilityHandler.removeCallbacks(endAway)
 		launchAssist?.cancel()
 		streamMenu?.dismiss()
 		controlsJob?.cancel()
@@ -575,6 +609,8 @@ class StreamActivity : AppCompatActivity()
 		super.onUserLeaveHint()
 		// The Shield turns the PS button into Home, which no app sees as a key.
 		android.util.Log.i("PSRelay", "left PSRelay during the stream (Home, the PS button on some TVs, or another app)")
+		if(played && !isFinishing)
+			android.widget.Toast.makeText(this, getString(R.string.psrelay_away_note, AWAY_GRACE_MS / 1000), android.widget.Toast.LENGTH_LONG).show()
 	}
 
 	override fun dispatchKeyEvent(event: KeyEvent): Boolean
