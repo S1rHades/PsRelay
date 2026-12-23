@@ -86,6 +86,17 @@ def test_udp_stall_triggers_clean_reconnect():
     assert wd.status.recoveries == 1
 
 
+def test_no_video_while_the_ps5_blocks_its_picture_is_not_a_stall():
+    wd, clock, launched, _ = make([dict(rate_kbps=lambda t: 30000 if t < 10 else 0)], stall_timeout_s=4)
+    wd.start()
+    launched[0].blocked = True
+    run(wd, clock, 60)
+    assert len(launched) == 1 and wd.status.state == State.STREAMING
+    launched[0].blocked = False  # allowed again and still nothing: a stall
+    run(wd, clock, 10)
+    assert launched[0].killed
+
+
 def test_brief_dip_shorter_than_timeout_is_ignored():
     wd, clock, launched, _ = make([dict(rate_kbps=lambda t: 0 if 10 <= t < 12 else 30000)], stall_timeout_s=4)
     wd.start()
