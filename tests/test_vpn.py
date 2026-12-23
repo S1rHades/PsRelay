@@ -25,6 +25,8 @@ def test_an_adapter_without_hardware_is_a_vpn_whatever_its_name():
     assert hwcheck.parse_adapter("True|TAP-Windows Adapter V9")
     assert not hwcheck.parse_adapter("True|Realtek PCIe GbE Family Controller")
     assert not hwcheck.parse_adapter("False|Hyper-V Virtual Ethernet Adapter")
+    assert not hwcheck.parse_adapter("False|Bluetooth Device (Personal Area Network)")
+    assert hwcheck.parse_adapter("False|")  # not listed: a VPN made in Windows Settings
     assert not hwcheck.parse_adapter("")  # Windows didn't say
 
 
@@ -42,7 +44,9 @@ def test_windows_answers_about_the_adapter_in_use():
     from psrelay.core.network import interface_for
 
     info = hwcheck.adapter_info(interface_for("1.1.1.1"))
-    assert info.strip().split("|")[0] in ("True", "False"), info
+    hardware, _, desc = info.strip().partition("|")
+    assert hardware in ("True", "False") and desc, info  # found by name
+    assert hwcheck.adapter_info("No Such Adapter").strip() == "False|"
 
 
 def test_a_failed_connection_through_a_vpn_names_the_vpn():
@@ -55,12 +59,21 @@ def test_other_failures_keep_their_own_reason():
     assert "VPN" not in _report(BLOCKED, kind="wifi").ending().title
     assert "VPN" not in _report(BLOCKED, route="home").ending().title
     assert "VPN" not in _report("QUIT 2 Console asks for a login PIN").ending().title
-    r = _report(BLOCKED)
-    r.first_frame = 1.0  # it had a picture, so the VPN let it through
-    assert "VPN" not in r.ending().title
 
 
-def test_reconnecting_screen_names_the_vpn_and_a_retry_checks_again(tmp_path, monkeypatch):
+def test_only_a_picture_through_the_vpn_clears_it():
+    for before, blamed in (("wifi", True), ("vpn", False)):  # 21 Dec: a picture on Wi-Fi, then the VPN came on
+        r = report.StreamReport("PS5")
+        r.route, r.network = "away", {"kind": before}
+        for line in ("READY decode=hw", "FIRST_FRAME", "QUIT 2 The picture froze: no new frames from the PS5 for a few seconds"):
+            r.feed_line(line)
+        r.network = {"kind": "vpn"}
+        r.feed_line("READY decode=hw")
+        r.feed_line(BLOCKED)
+        assert ("VPN" in r.ending().title) is blamed
+
+
+def test_reconnecting_screen_names_the_vpn_and_every_try_checks_again(tmp_path, monkeypatch):
     from psrelay.core import config, runner
 
     monkeypatch.setattr(config, "app_dir", lambda: tmp_path)
@@ -71,8 +84,10 @@ def test_reconnecting_screen_names_the_vpn_and_a_retry_checks_again(tmp_path, mo
     s.report = _report(BLOCKED)
     s._on_watchdog(Status(state=State.RECOVERING, reason="stopped unexpectedly", recoveries=1))
     assert "VPN" in events[-1]["reason"]
+    s._on_watchdog(Status(state=State.RECOVERING, reason="losing packets", recoveries=1, line_loss_pct=8.0))
+    assert events[-1]["reason"] == "losing packets"
 
     monkeypatch.setattr(hwcheck, "detect_link", lambda host: hwcheck.Link(kind="wifi", speed_mbps=1201))
     monkeypatch.setattr(runner.threading, "Thread", lambda target, **kw: type("T", (), {"start": staticmethod(target)}))
-    s._on_watchdog(Status(state=State.STARTING, reason="Reconnecting", recoveries=1))
+    s._on_watchdog(Status(state=State.STARTING, reason="Reconnecting"))
     assert s.report.network["kind"] == "wifi"

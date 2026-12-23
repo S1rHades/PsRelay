@@ -426,6 +426,7 @@ class StreamReport:
     ends: list[dict] = field(default_factory=list)  # v1.93: every run's END, oldest first
     stopped_by: str = ""  # v1.93: what in PSRelay ended the stream (Disconnect, Control Center, quit ...)
     network: dict = field(default_factory=dict)  # v1.93: {"kind": "wired"|"wifi"|"other", "link_mbps": ...}
+    vpn_worked: bool = False  # v2.27: a picture came while this PC was on a VPN
     uplink_stalls: int = 0  # v1.93: times nothing sent from here was acknowledged for 2+ s
     stat_times: list[float] = field(default_factory=list)  # v2.2: when each STATS sample came (for the timeline)
     drops: list[list] = field(default_factory=list)  # v2.2: [start, end or None] of each reconnect
@@ -479,8 +480,10 @@ class StreamReport:
             self.stat_times.append(time.time())
             del self.stats[:-8640]  # 12 hours of 5 s samples (an hour cut long streams short)
             del self.stat_times[:-8640]
-        elif line.startswith("FIRST_FRAME") and self.first_frame is None:
-            self.first_frame = time.time()
+        elif line.startswith("FIRST_FRAME"):
+            self.vpn_worked = self.vpn_worked or self.network.get("kind") == "vpn"
+            if self.first_frame is None:
+                self.first_frame = time.time()
         elif line.startswith("QUIT "):
             parts = line.split(" ", 2)
             try:
@@ -594,10 +597,10 @@ class StreamReport:
         return " Before that: " + "; ".join(parts) + "."
 
     def vpn_blocked(self) -> bool:
-        """The connection failed before any picture, with this PC on a VPN. The
+        """The connection failed on a VPN that never carried a picture. The
         20 and 21 Dec logs: 0 of 20 connections through one reached a picture,
         and the messages blamed a router."""
-        return (self.network.get("kind") == "vpn" and self.route == "away" and not self.played and self.quit_code not in (None, 0)
+        return (self.network.get("kind") == "vpn" and self.route == "away" and not self.vpn_worked and self.quit_code not in (None, 0)
                 and (explain(self.quit_text).kind == "network" or "stream connection" in self.quit_text.lower()))
 
     def ending(self) -> Ending:
