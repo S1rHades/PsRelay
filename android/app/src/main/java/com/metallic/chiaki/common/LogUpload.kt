@@ -2,6 +2,7 @@
 
 package com.metallic.chiaki.common
 
+import android.app.ApplicationExitInfo
 import android.content.Context
 import android.util.Log
 import com.metallic.chiaki.BuildConfig
@@ -137,8 +138,18 @@ object LogUpload
 	fun clearQueue(ctx: Context) = synchronized(lock) { (queueDir(ctx).listFiles() ?: arrayOf()).count { it.isFile && it.delete() } }
 
 	// ---- bundling ------------------------------------------------------------------
-	/** A stream is starting: what it writes from here is its own. */
-	fun markStream() { markMs = System.currentTimeMillis() }
+	private fun markFile(ctx: Context) = File(ctx.filesDir, "stream-mark")
+
+	/** A stream is starting: what it writes from here is its own. v2.33: kept in
+	 *  a file too. Still there when PSRelay starts, it died during that stream. */
+	fun markStream(ctx: Context)
+	{
+		markMs = System.currentTimeMillis()
+		try { markFile(ctx).writeText("$markMs") } catch(_: IOException) {}
+	}
+
+	/** The stream ended in the ordinary way, even if the home screen (in the background) hasn't been told yet. */
+	fun streamEnded(ctx: Context) { markFile(ctx).delete() }
 
 	private fun tail(f: File, max: Long): String
 	{
@@ -153,14 +164,48 @@ object LogUpload
 		}
 	}
 
-	private fun logcat(sinceMs: Long): String = try
+	/** v2.33: the stream PSRelay died in (a crash in the app or in libchiaki takes
+	 *  the whole app with it): when it started and how it ended. Null when none. Once. */
+	fun takeDied(ctx: Context): Pair<Long, String>?
+	{
+		val f = markFile(ctx)
+		if(markMs != 0L || !f.exists()) return null // running now, or ended normally
+		val start = try { f.readText().trim().toLong() } catch(_: Exception) { 0L }
+		f.delete()
+		return if(start > 0) start to howItDied(ctx, start) else null
+	}
+
+	private fun howItDied(ctx: Context, since: Long): String
+	{
+		if(android.os.Build.VERSION.SDK_INT < 30) return "unknown (Android ${android.os.Build.VERSION.RELEASE})"
+		val x = (ctx.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager)
+			.getHistoricalProcessExitReasons(null, 0, 0)
+			// Not the web page's own process, which Android ends right after ours.
+			.firstOrNull { it.timestamp >= since && it.processName == ctx.packageName } ?: return "unknown"
+		val why = when(x.reason)
+		{
+			ApplicationExitInfo.REASON_CRASH_NATIVE -> "native crash"
+			ApplicationExitInfo.REASON_CRASH -> "app crash"
+			ApplicationExitInfo.REASON_ANR -> "not responding"
+			ApplicationExitInfo.REASON_LOW_MEMORY -> "Android needed the memory"
+			else -> "reason ${x.reason}"
+		}
+		return "$why, status ${x.status}, ${x.description.orEmpty()}"
+	}
+
+	// A crash's processor registers in logcat: they can hold bytes of a key.
+	private val registers = Regex("\\bDEBUG\\s*:\\s+[a-z]\\w{1,3}\\s+[0-9a-f]{8}")
+	fun isRegisters(line: String) = registers.containsMatchIn(line)
+
+	/** died: from an earlier run of PSRelay, so under another process id (an app only sees its own lines). */
+	private fun logcat(sinceMs: Long, died: Boolean): String = try
 	{
 		val since = SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US).format(Date(sinceMs - 2000))
-		val p = ProcessBuilder("logcat", "-d", "-v", "threadtime", "--pid=${android.os.Process.myPid()}", "-T", since)
+		val p = ProcessBuilder("logcat", "-d", "-v", "threadtime", "-T", since, *(if(died) arrayOf() else arrayOf("--pid=${android.os.Process.myPid()}")))
 			.redirectErrorStream(true).start()
 		val out = p.inputStream.bufferedReader().use { r ->
 			val sb = StringBuilder()
-			r.lineSequence().forEach { if(sb.length < MAX_PART) sb.append(it).append('\n') }
+			r.lineSequence().forEach { if(sb.length < MAX_PART && !isRegisters(it)) sb.append(it).append('\n') }
 			sb.toString()
 		}
 		p.waitFor()
@@ -170,9 +215,9 @@ object LogUpload
 
 	/** After a stream: bundle its logs and queue them. Never throws; call off the main thread. */
 	/** The stream that just ended: when it started (0: not marked), now cleared. Main thread. */
-	fun takeMark(): Long = markMs.also { markMs = 0 }
+	fun takeMark(ctx: Context): Long = markMs.also { markMs = 0; streamEnded(ctx) }
 
-	fun queueStream(ctx: Context, start: Long, end: Long, summary: String, logs: LogManager, consoles: List<String> = emptyList())
+	fun queueStream(ctx: Context, start: Long, end: Long, summary: String, logs: LogManager, consoles: List<String> = emptyList(), died: Boolean = false)
 	{
 		if(start <= 0) return
 		try
@@ -183,7 +228,7 @@ object LogUpload
 			sb.append("== Summary ==\n").append(summary).append('\n')
 			for(f in logs.files.filter { it.date.time >= start - 2000 && it.date.time <= end }.sortedBy { it.date })
 				sb.append("\n== ${f.filename} (session log) ==\n").append(tail(f.file, MAX_PART)).append('\n')
-			sb.append("\n== logcat (this app, from the stream's start) ==\n").append(logcat(start))
+			sb.append("\n== logcat (this app, from the stream's start) ==\n").append(logcat(start, died))
 			val acc = com.metallic.chiaki.psn.PsnStore.load(ctx)
 			val secrets = if(acc == null) emptyList() else listOf(acc.onlineId, acc.userId.toString(), acc.accountIdBase64, acc.duid)
 			var data = anonymize(sb.toString(), secrets, consoles).toByteArray()

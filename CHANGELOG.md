@@ -1,5 +1,14 @@
 # Changelog
 
+## v2.33
+
+**A crash now says where it happened**
+
+- **If the streaming engine crashes, its log says what went wrong and where in the code.** Before, the log just stopped, so there was nothing to fix it from. PSRelay reconnects as it did, without waiting for Windows' own crash handling.
+- **Android TV: if PSRelay dies during a stream, the next start notices** and records how it ended (a crash, not responding, or Android needing the memory). Those logs were lost before.
+- **Nothing private is in it.** There is no copy of the app's memory, which could hold your PSN sign-in: only file names, positions in the code and error codes. It is sent with the stream's logs only if you chose to share them, and the sharing page now says so.
+- Tested with forced crashes on a Windows PC and an Android TV emulator in the build checks. No real crash has been caught yet.
+
 ## v2.32
 
 **Android TV: smoother motion**

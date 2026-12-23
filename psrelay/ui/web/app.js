@@ -1113,7 +1113,7 @@
             <li>How the stream went: frame rate, bitrate, lost packets, round trip, reconnects and why it ended</li>
             <li>Your PSRelay settings, which ones you changed and the menu buttons you pressed${tv ? ", plus the first press of each controller button in a stream" : ""}</li>
             <li>This ${dev}'s hardware, network type (cable or Wi-Fi) and ${tv ? "Android" : "Windows"} version</li>
-            <li>The app's technical log lines from that stream</li></ul></div>
+            <li>The app's technical log lines from that stream and, if it crashed, where in the code (never a copy of its memory)</li></ul></div>
           <div class="cbox safe"><h3>What's removed first, on this ${dev}</h3><ul>
             <li>Your PSN account, sign-in tokens and console keys</li>
             <li>Console names, this ${dev}'s name${tv ? "" : " and your Windows user name"}</li>

@@ -289,7 +289,7 @@ class Watchdog:
             if code == 0:
                 self._set(State.STOPPED, "Stream ended")
             else:
-                self._fault(f"The streaming engine stopped unexpectedly (code {code})")
+                self._fault(f"The streaming engine stopped unexpectedly (code {code if abs(code) < 0x10000 else hex(code & 0xFFFFFFFF)})")  # 0xc0000005: Windows' own crash codes
             return
 
         kbps = self._sample_rate(now, h)

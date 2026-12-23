@@ -74,6 +74,21 @@ fi
 if ! grep -q "PSRelay is already open: going back to it" logcat.txt; then
 	echo "Coming back from Home opened a second home screen:"; adb shell dumpsys activity activities | grep -E "Hist|HomeActivity" | head -20; exit 1
 fi
+# v2.33: PSRelay killed by a crash in native code during a stream (its mark
+# file is there) says so at the next start.
+adb root > /dev/null && sleep 3 && adb wait-for-device
+F=/data/data/$PKG/files
+adb shell "date +%s000 > $F/stream-mark && chown \$(stat -c %u:%g $F) $F/stream-mark && restorecon $F/stream-mark"
+sleep 1
+adb shell kill -SEGV "$PID"
+sleep 5
+adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 > /dev/null
+sleep 10
+adb logcat -d > logcat.txt || true
+if ! grep "PSRelay died during its last stream: native crash" logcat.txt; then
+	echo "A crash during a stream went unnoticed:"; grep -E "DEBUG|PSRelay" logcat.txt | tail -40 || true; exit 1
+fi
+if adb shell "[ -e $F/stream-mark ]"; then echo "The crash would be reported again at every start"; exit 1; fi
 # PSRelay's libchiaki fixes are compiled in (a log line patch_libchiaki.py adds).
 # (Through a file: grep -q quitting early would break the pipe under pipefail.)
 unzip -p "$APK" lib/x86_64/libchiaki-jni.so > libchiaki-jni.so

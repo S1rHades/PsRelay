@@ -29,6 +29,19 @@ class LogUploadTest
 	}
 
 	@Test
+	fun aCrashKeepsItsStackButNotItsRegisters()
+	{
+		val p = "12-23 17:00:00.000  2101  2101 F DEBUG   : "
+		assertTrue(LogUpload.isRegisters(p + "    x0  0000000000000000  x1  6d79746f6b656e21  x2  0000000000000006  x3  0000007fd1a2b3c4"))
+		assertTrue(LogUpload.isRegisters(p + "    lr  0000007a1b2c3d4e  sp  0000007fd1a2b3c0  pc  0000007a1b2c3d50  pst 0000000060000000"))
+		assertTrue(LogUpload.isRegisters(p + "    rax 0000000000000000  rbx 0000000000000835"))
+		assertTrue(LogUpload.isRegisters(p + "    r8  0000000000000000  r9  0000000000000000"))
+		assertTrue(LogUpload.isRegisters(p + "    rip 0000007a1b2c3d50  rbp 0000000000000000"))
+		assertFalse(LogUpload.isRegisters(p + "      #00 pc 000000000004e0b8  /data/app/lib/arm64/libchiaki-jni.so (chiaki_session_stop+24)"))
+		assertFalse(LogUpload.isRegisters(p + "signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x0"))
+	}
+
+	@Test
 	fun pathMatchesWindows()
 	{
 		val ms = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).parse("2026-12-09 13:05:07")!!.time

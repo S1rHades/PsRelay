@@ -9,7 +9,7 @@ runs:
       id: engine-cache
       with:
         path: dist/engine
-        key: engine-${{ hashFiles('engine/**', 'scripts/build_engine.sh', 'scripts/patch_libchiaki.py', 'scripts/engine_selftest.py', 'scripts/engine_upscale_preview.py', 'scripts/engine_hdr_selftest.py', 'scripts/make_hdr_test_video.py', '.github/actions/build-engine/action.yml', 'tests/assets/chroma-test.png') }}
+        key: engine-${{ hashFiles('engine/**', 'scripts/build_engine.sh', 'scripts/patch_libchiaki.py', 'scripts/engine_selftest.py', 'scripts/engine_upscale_preview.py', 'scripts/engine_hdr_selftest.py', 'scripts/make_hdr_test_video.py', 'scripts/read_crash.py', '.github/actions/build-engine/action.yml', 'tests/assets/chroma-test.png') }}
     - uses: msys2/setup-msys2@v2
       if: steps.engine-cache.outputs.cache-hit != 'true'
       with:
@@ -134,4 +134,6 @@ runs:
         # Microphone: a tone through the capture path and Opus at libchiaki's 40-byte frames, the mic button and light.
         ./dist/engine/psrelay-engine.exe --test-mic | tee mic.txt
         grep -q MIC_OK mic.txt
+        # v2.33: a crash says where it was: on the main thread, on another one, calling a null function, and through abort().
+        python scripts/read_crash.py ./dist/engine/psrelay-engine.exe --selftest
 

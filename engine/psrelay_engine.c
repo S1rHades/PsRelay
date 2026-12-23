@@ -18,6 +18,7 @@
 //   READY  CONNECTED  FIRST_FRAME  STATS fps=.. decode=hw|sw  QUIT <code> <text>
 //   LATENCY n=.. total=p50/p95/max net=.. ... (every 5 s, see latency.h)
 //   LATTEST press_to_frame_ms=.. press_to_screen_ms=.. (latency test mode)
+//   CRASH code=0x.. <file>+<offset> run_s=.. / CRASH #n <file>+<offset> (crash.h)
 //
 // Test mode (CI): --test-file <annexb> --test-codec h264|h265 --test-frames N
 // --test-dump out.ppm plays a local stream through the same decode/present
@@ -73,6 +74,7 @@
 #include "mic.h"
 #include "framegen.h"
 #include "cc_redraw.h"
+#include "crash.h"
 
 // Set in PSRelay's libchiaki patches (scripts/patch_libchiaki.py).
 extern int psrelay_launch_rtt_ms;
@@ -750,6 +752,7 @@ static void end_by_set(const char *by)
 }
 static double now_ms(void);
 static double run_started_ms;
+static double crash_run_s(void) { return run_started_ms > 0 ? (now_ms() - run_started_ms) / 1000.0 : 0.0; }
 static double live_rtt_ms(void);
 static void say_end(int code, const char *text)
 {
@@ -6455,6 +6458,7 @@ int main(int argc, char **argv)
 {
 	// Here, not in WinMain: MinGW's startup calls main() directly when the
 	// program defines one, so WinMain never ran (v1.26's DPI fix had no effect).
+	crash_install();
 	make_dpi_aware(); // before any window exists
 	bool test = false;
 	for(int i = 1; i < argc; i++)
@@ -6489,6 +6493,7 @@ int main(int argc, char **argv)
 		else if(!strcmp(a, "--latency-csv") && v) { snprintf(cfg.latency_csv, sizeof(cfg.latency_csv), "%s", v); i++; }
 		else if(!strcmp(a, "--test-dualsense")) return test_dualsense();
 		else if(!strcmp(a, "--test-mic")) return test_mic();
+		else if(!strcmp(a, "--test-crash") && v) return test_crash(v);
 		else if(!strcmp(a, "--version")) { say("psrelay-engine 1 (libchiaki, FFmpeg %s, libplacebo %d)", av_version_info(), PL_API_VER); return 0; }
 	}
 	if(!test)
