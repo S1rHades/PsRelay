@@ -179,7 +179,9 @@ object LogUpload
 	{
 		if(android.os.Build.VERSION.SDK_INT < 30) return "unknown (Android ${android.os.Build.VERSION.RELEASE})"
 		val x = (ctx.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager)
-			.getHistoricalProcessExitReasons(null, 0, 5).firstOrNull { it.timestamp >= since } ?: return "unknown"
+			.getHistoricalProcessExitReasons(null, 0, 0)
+			// Not the web page's own process, which Android ends right after ours.
+			.firstOrNull { it.timestamp >= since && it.processName == ctx.packageName } ?: return "unknown"
 		val why = when(x.reason)
 		{
 			ApplicationExitInfo.REASON_CRASH_NATIVE -> "native crash"
