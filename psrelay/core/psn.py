@@ -17,8 +17,10 @@ token-info endpoints accept this client and reject bad codes/tokens.
 from __future__ import annotations
 
 import base64
+import http.client
 import json
 import struct
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -70,7 +72,12 @@ def authorize_url(duid: str) -> str:
 
 
 class PSNError(Exception):
-    """A message that can be shown to the user as-is."""
+    """A message that can be shown to the user as-is. .transient: Sony couldn't
+    be reached or was busy, so trying again soon can work."""
+
+    def __init__(self, msg: str, transient: bool = False):
+        super().__init__(msg)
+        self.transient = transient
 
 
 @dataclass
@@ -150,20 +157,22 @@ def _json(req, attempts: int = 3) -> dict:
                     last = e
                     time.sleep(1.0 * attempt)
                     continue
-                raise PSNError(f"Sony's servers are busy or down right now ({e.code}). Try again in a few minutes.") from e
+                raise PSNError(f"Sony's servers are busy or down right now ({e.code}). Try again in a few minutes.", transient=True) from e
             if e.code in (400, 401, 403) and req.full_url.startswith(AUTH_BASE):
                 raise PSNError(f"Sony refused the sign-in ({e.code}{': ' + detail if detail else ''}). Try signing in again.") from e
             raise PSNError(f"Sony answered with an error ({e.code}{': ' + detail if detail else ''}). Try again; "
                            "if it keeps happening, sign in again: press Up on home, then PlayStation account.") from e
-        except (urllib.error.URLError, TimeoutError, OSError) as e:
+        # ValueError/HTTPException: not JSON (a public Wi-Fi's own page), or cut short.
+        except (OSError, ValueError, http.client.HTTPException) as e:
             last = e
             reason = getattr(e, "reason", e)
             log.warning("Request to %s failed (attempt %d/%d): %s", urllib.parse.urlparse(req.full_url).hostname, attempt, attempts, reason)
             if attempt < attempts:
                 time.sleep(1.0 * attempt)
     reason = getattr(last, "reason", last)
-    raise PSNError(f"Couldn't reach Sony's servers after {attempts} tries ({reason}). Your internet works, so the route "
-                   "to Sony may be blocked or very slow: a diagnostics report (Settings → PSRelay) shows which.") from last
+    raise PSNError(f"Couldn't reach Sony's servers after {attempts} tries ({reason}). Check your internet connection. If it works, "
+                   "the route to Sony may be blocked or very slow: a diagnostics report (Settings → PSRelay) shows which.",
+                   transient=True) from last
 
 
 def exchange_code(code: str) -> dict:
@@ -234,7 +243,8 @@ def list_consoles(access_token: str) -> list[dict]:
     return parse_device_list(_json(req))
 
 
-_REFRESH_LOCK = __import__("threading").Lock()
+_REFRESH_LOCK = threading.Lock()
+_sign_outs = 0  # a refresh begun before a sign-out mustn't save the account back
 
 
 def ensure_fresh(acc: Account, margin_s: float = 120) -> Account:
@@ -251,13 +261,15 @@ def _ensure_fresh(acc: Account, margin_s: float) -> Account:
         return acc
     if not acc.refresh_token:
         raise PSNError("Your PSN sign-in has expired. Sign in again: press Up on home, then PlayStation account.")
+    before = _sign_outs
     tok = refresh(acc.refresh_token)
     acc.auth_token = str(tok.get("access_token") or "")
     acc.refresh_token = str(tok.get("refresh_token") or acc.refresh_token)
     acc.expires_at = time.time() + int(tok.get("expires_in") or 0)
     if not acc.auth_token:
         raise PSNError("Your PSN sign-in has expired. Sign in again: press Up on home, then PlayStation account.")
-    save(acc)
+    if before == _sign_outs:
+        save(acc)
     return acc
 
 
@@ -285,6 +297,8 @@ def load(path: Path | None = None) -> Account | None:
 
 
 def sign_out(path: Path | None = None) -> None:
+    global _sign_outs
     from . import secrets
 
+    _sign_outs += 1
     secrets.clear_token(path or _path())

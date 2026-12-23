@@ -123,14 +123,31 @@ class GameLibrary(context: Context)
 		finally { c.disconnect() }
 	}
 
+	@Volatile private var account = 0 // bumped by forgetAccount()
+
+	/** Signed out, or signed in again: that account's games and trophies go. Games seen running here stay. */
+	fun forgetAccount()
+	{
+		synchronized(lock) {
+			account++
+			data = JSONObject().put("games", JSONArray()).put("updated", 0L)
+			save("games.json", data)
+			prefs.remove("trophies")
+			save("prefs.json", prefs)
+		}
+	}
+
 	/** The list from PSN. Keeps the last good one when PSN fails. */
 	fun refresh(token: String)
 	{
 		if(busy) return
 		busy = true
+		val before = account
 		try
 		{
 			val g = parseTitles(get("$API/trophy/v1/users/me/trophyTitles?limit=100&offset=0", token))
+			if(before != account)
+				return // signed out meanwhile
 			data = JSONObject().put("games", JSONArray(g)).put("updated", System.currentTimeMillis()).put("error", "")
 			Log.i(TAG, "Games: ${g.size} from PSN")
 		}

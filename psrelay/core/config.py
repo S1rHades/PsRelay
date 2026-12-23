@@ -7,10 +7,14 @@ clamped, so a hand-edited or older config never stops the app from starting.
 from __future__ import annotations
 
 import json
-import re
+import logging
 import os
+import re
+import shutil
 import sys
 import tempfile
+import threading
+import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -318,15 +322,23 @@ class AppConfig:
     def load(cls, path: Path | None = None) -> "AppConfig":
         path = path or app_dir() / "config.json"
         try:
-            text = path.read_text(encoding="utf-8")
-        except FileNotFoundError:
-            return cls()  # first run
+            for tries_left in range(4, -1, -1):
+                try:
+                    blob = path.read_bytes()
+                    break
+                except FileNotFoundError:
+                    return cls()  # first run
+                except OSError:  # a backup or antivirus holds it for a moment
+                    if not tries_left:
+                        raise
+                    time.sleep(READ_RETRY_S)
         except OSError as e:
             cfg = cls()
+            cfg._unread = True  # the file may be fine: save() keeps a copy before replacing it
             cfg.load_problem = f"PSRelay couldn't read its settings file ({e.strerror or e}). It's using the defaults for now."
             return cfg
         try:
-            raw = json.loads(text)
+            raw = json.loads(blob.decode("utf-8"))
             if not isinstance(raw, dict):
                 raise ValueError("not a settings object")
             cfg = cls._from_raw(raw)
@@ -450,13 +462,19 @@ class AppConfig:
         the changes; by default the function that called save()."""
         path = path or app_dir() / "config.json"
         path.parent.mkdir(parents=True, exist_ok=True)
-        self.refresh_experiments(path)
-        data = self._data()
-        _log_changes(self, data, source)
-        text = json.dumps(data, indent=2)
         # Atomic write: a crash mid-save must never leave a half-written config.
-        # One save at a time (UI threads and the Control Center can both save).
+        # One save at a time (UI threads and the Control Center can both save),
+        # settings read inside it, so an older copy is never written last.
         with _SAVE_LOCK:
+            if getattr(self, "_unread", False):
+                if path.exists() and not _keep_bad_copy(path):
+                    logging.getLogger("psrelay").warning("config.json still can't be read: not replaced")
+                    return
+                self._unread = False
+            self.refresh_experiments(path)
+            data = self._data()
+            _log_changes(self, data, source)
+            text = json.dumps(data, indent=2)
             fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".config-", suffix=".json")
             try:
                 with os.fdopen(fd, "w", encoding="utf-8") as f:
@@ -506,9 +524,6 @@ _MISSING = object()
 
 
 def _log_changes(cfg, data: dict, source: str = "") -> None:
-    import logging
-    import sys
-
     try:
         now = _flat_settings(data)
         before = getattr(cfg, "_saved_flat", None)
@@ -530,17 +545,13 @@ def _log_changes(cfg, data: dict, source: str = "") -> None:
     except Exception:
         pass
 
-import threading as _threading
-
-_SAVE_LOCK = _threading.Lock()
+_SAVE_LOCK = threading.Lock()
+READ_RETRY_S = 0.2
 
 
 def _keep_bad_copy(path: Path) -> Path | None:
     """Copy a settings file PSRelay couldn't fully read next to it, once per load."""
-    import shutil
-    import time as _time
-
-    dest = path.with_name(f"config.bad-{_time.strftime('%Y%m%d-%H%M%S')}.json")
+    dest = path.with_name(f"config.bad-{time.strftime('%Y%m%d-%H%M%S')}.json")
     try:
         shutil.copy2(path, dest)
         return dest

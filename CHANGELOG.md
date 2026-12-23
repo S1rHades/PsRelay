@@ -1,5 +1,22 @@
 # Changelog
 
+## v2.29
+
+**Bug fixes from reading the whole code**
+
+- **Auto bitrate climbs once per stream.** Closing PSRelay after a stream counted the same stream again, so the learned rate rose another step or more each time, without the line having shown it could carry it.
+- **A reconnect through PSN no longer gives up at the first failed sign-in renewal.** If Sony couldn't be reached for a moment, which is common right after a drop, the stream ended for good. Now that counts as one failed try, and PSRelay tries again.
+- **The connecting screen can't get stuck.** An unexpected error, or a web page from a hotel's Wi-Fi in place of Sony's answer, left it up with no message. "Checking for updates" could stick the same way.
+- **Your settings and consoles are safer.** If another program held the settings file as PSRelay started, the next save replaced it with defaults. PSRelay now tries again, and keeps a copy before it replaces a file it couldn't read. A damaged file no longer stops PSRelay from starting.
+- **Two settings changed quickly are both kept.** A change made while the last one was being saved could be undone.
+- **Check hardware works on Windows in other languages,** where one accented letter could empty its results.
+- **Signing out of PSN clears that account's games from home,** on Windows and Android TV. Signing out while PSRelay is renewing the sign-in no longer signs you back in.
+- **The summary appears before the stream's logs are packed,** which took seconds after a long stream.
+- **Less work while streaming:** the frozen-window check, twice a second, no longer lists every program on the PC.
+- **Old update downloads are deleted.** Each update left its files behind.
+- **Android TV: ending a stream can't hang on the sound decoder.** A sound frame it had no room for left a lock closed, and ending the stream waited for it.
+- Untested on hardware.
+
 ## v2.26
 
 **New menus: your last game first**

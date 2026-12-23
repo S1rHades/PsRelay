@@ -31,7 +31,7 @@ except Exception as _e:  # pragma: no cover - surfaced to the user in run()
 from .. import __version__
 from ..core import chiaki
 from ..core.config import AppConfig, Console, StreamSettings, WatchdogSettings, snap_bitrate
-from ..core.network import LatencyMonitor, discover
+from ..core.network import discover
 from ..core.runner import StreamSession
 from ..core.validation import parse_host, parse_mtu, parse_pin
 
@@ -118,8 +118,6 @@ class Api:
     def get_telemetry(self):
         s = self._shell
         out = {"battery": s.gamepad.battery if s.gamepad else {"connected": False}}
-        if s.latency:
-            out.update(s.latency.snapshot())
         if s.session and s.session.watchdog:
             out["watchdog"] = s.session.watchdog.status.as_dict()
         return out
@@ -723,7 +721,6 @@ class Shell:
     def __init__(self):
         self.cfg = AppConfig.load()
         self.session: StreamSession | None = None
-        self.latency: LatencyMonitor | None = None
         self.gamepad = None
         self.chiaki_exe = None
         self.registered: list[str] = []
@@ -808,6 +805,7 @@ class Shell:
     def _report_last_update(self):
         from ..core import updater
 
+        updater.clear_downloads(updater.updates_dir())
         res = updater.read_result(updater.updates_dir())
         if res is None:
             return
@@ -983,10 +981,6 @@ class Shell:
         plan = self._launch_plan(console, game)
         self.session = StreamSession(self.cfg, console, on_event, psn_account=self._psn_account or None, launch=plan, via_psn=via == "psn")
         self.session._game = {"id": plan["id"], "name": plan["name"]} if plan else None
-        # No ping to the console during the stream: its result only showed in
-        # the home screen's status bar, which isn't on screen while streaming
-        # (and the engine measures the connection itself).
-        self.latency = None
         from ..core import logupload
 
         self.session._log_mark = logupload.mark()  # v1.87: this stream's logs go to GitHub afterwards
@@ -1085,12 +1079,6 @@ class Shell:
                     c.host = evt["host"]
             self.cfg.save()
         self._push(self.main, evt)
-        # Away from home the console isn't on this network: pinging its LAN
-        # address would only report 100% loss. Stream stats still come from
-        # the adapter and the watchdog.
-        if evt.get("type") == "route" and evt.get("mode") == "away" and self.latency:
-            self.latency.stop()
-            self.latency = None
         # A drop mid-stream: bring up the Control Center so the user sees the
         # countdown and can retry or stop, instead of staring at nothing.
         if evt.get("type") == "watchdog" and evt.get("state") == "starting" and evt.get("recoveries"):
@@ -1143,9 +1131,9 @@ class Shell:
         except Exception:
             log.exception("Couldn't build the stream summary")
             return
-        self._upload_logs(s, summary)
         if summary["played"]:
             self._push(self.main, {"type": "debrief", "summary": shown})
+        self._upload_logs(s, summary)  # after the push: packing a long stream's logs takes seconds
 
     def _upload_logs(self, s, summary: dict):
         """v1.87: queue this stream's logs for the private logs repository
@@ -1192,9 +1180,6 @@ class Shell:
         self.embed.stop()
         if self.gamepad:
             self.gamepad.streaming = False
-        if self.latency:
-            self.latency.stop()
-            self.latency = None
         self._push(self.main, {"type": "stream_mode", "on": False})
         try:
             self.main.show()
@@ -1253,6 +1238,7 @@ class Shell:
                         acc = psn.account_from_code(code, duid)
                         psn.save(acc)
                         self._psn_account = acc
+                        self.library().forget_account()  # it may be another account
                         self._sync_psn_to_chiaki()
                         result = {"type": "psn", "status": "signed_in", **acc.public()}
                         break
@@ -1275,6 +1261,7 @@ class Shell:
 
         psn.sign_out()
         self._psn_account = False
+        self.library().forget_account()
         try:
             if self.chiaki_exe:
                 chiaki.clear_psn(chiaki.detect_store(self.chiaki_exe))

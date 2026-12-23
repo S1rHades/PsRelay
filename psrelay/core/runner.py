@@ -346,6 +346,7 @@ class StreamSession:
             self.assist = LaunchAssist(launch, self.send, log=_log.info)
         self._connecting = False
         self._auto_mbps: dict[str, int] = {}  # auto bitrate: the rate asked for, per route, this stream
+        self._auto_stream_done = False  # the finished stream was learned from (STOPPED can come twice)
         self._last_state = None
         self._auto_logged = None
 
@@ -416,7 +417,7 @@ class StreamSession:
         cur = self._auto_mbps.get(self.mode) or s.bitrate_mbps
         try:
             measured = autobitrate.measured_mbps(self.report.stats)
-            run = self.report.stats[getattr(self.report, "run_start", 0):]
+            run = self.report.stats[self.report.run_start:]
             gradual = autobitrate.gradual_loss(run)
         except Exception:
             measured, gradual = 0.0, True
@@ -435,8 +436,11 @@ class StreamSession:
         from . import autobitrate
 
         s = self.cfg.stream.normalised()
-        if not s.bitrate_auto or self.mode not in self._auto_mbps or not self.report.first_frame:
+        if self._auto_stream_done or not s.bitrate_auto or self.mode not in self._auto_mbps or not self.report.first_frame:
             return
+        # Once per stream: closing PSRelay after a stream says STOPPED again, and
+        # each one used to raise the learned rate by the whole stream's steps.
+        self._auto_stream_done = True
         try:
             sm = self.report.summary()
         except Exception:
@@ -546,6 +550,12 @@ class StreamSession:
         self._t0 = time.monotonic()
         try:
             self._start()
+        except Exception as e:  # without this the connecting screen stayed up for good
+            from .applog import log
+
+            log.exception("Connecting failed unexpectedly")
+            self._fail(f"Something went wrong while connecting ({type(e).__name__}). Try again; if it keeps happening, "
+                       "a diagnostics report (Settings → PSRelay) shows why.")
         finally:
             self._connecting = False
 
@@ -1093,12 +1103,3 @@ STUDY_SETTINGS = ("bitrate_auto", "hw_decoder", "window", "pacing", "upscale", "
 
 def study_settings(s) -> dict:
     return {k: getattr(s, k) for k in STUDY_SETTINGS if hasattr(s, k)}
-
-
-def wait_for(predicate, timeout: float, interval: float = 0.05) -> bool:
-    end = time.monotonic() + timeout
-    while time.monotonic() < end:
-        if predicate():
-            return True
-        time.sleep(interval)
-    return predicate()

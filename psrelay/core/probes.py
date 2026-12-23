@@ -52,22 +52,17 @@ class AdapterTraffic:
 
 
 class ProcessProbe:
+    """Has the engine's window stopped responding? Asked twice a second while
+    streaming, so only its own process is looked at (it starts no others;
+    finding children means listing every process on the PC)."""
+
     def __init__(self, pid: int):
         self.pid = pid
-        self._proc = psutil.Process(pid) if psutil else None
-
-    def _tree(self):
-        if self._proc is None:
-            return []
-        try:
-            return [self._proc] + self._proc.children(recursive=True)
-        except psutil.Error:
-            return [self._proc]
 
     def is_hung(self) -> bool:
         if sys.platform != "win32":
             return False
-        return any(_is_hung_app_window(hwnd) for hwnd in _windows_for_pids({p.pid for p in self._tree()}))
+        return any(_is_hung_app_window(hwnd) for hwnd in _windows_for_pids({self.pid}))
 
 
 def _windows_for_pids(pids: set[int]) -> list[int]:

@@ -60,7 +60,7 @@ def _engine_version() -> str:
     if not exe:
         return "not in this copy"
     try:
-        p = subprocess.run([str(exe), "--version"], capture_output=True, text=True, timeout=15)
+        p = subprocess.run([str(exe), "--version"], capture_output=True, text=True, errors="replace", timeout=15)
         return p.stdout.strip() or f"exit {p.returncode}"
     except Exception as e:
         return f"didn't start: {e}"

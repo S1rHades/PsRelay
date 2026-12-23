@@ -166,7 +166,13 @@ class PsrApi(private val home: HomeActivity)
 	private val update = JSONObject().put("status", "idle").put("release", JSONObject.NULL).put("error", "")
 	@Volatile private var found: UpdateCheck.Update? = null
 
-	private fun load(): JSONObject = merge(defaults, try { JSONObject(cfgFile.readText()) } catch(e: Exception) { null })
+	private fun load(): JSONObject = merge(defaults, try { JSONObject(cfgFile.readText()) }
+		catch(e: Exception)
+		{
+			// Damaged, not missing: kept, as on Windows, or the next save would wipe the consoles.
+			if(cfgFile.exists()) try { cfgFile.copyTo(File(cfgFile.path + ".bad"), overwrite = true) } catch(_: Exception) {}
+			null
+		})
 
 	private var savedFlat: Map<String, String>? = try { flatSettings(cfg) } catch(e: Exception) { null }
 
@@ -333,7 +339,7 @@ class PsrApi(private val home: HomeActivity)
 		"psn_phone_start" -> phoneStart()
 		"psn_phone_state" -> synchronized(lock) { phone?.let { JSONObject().put("state", it.state) } ?: JSONObject().put("state", "stopped") }
 		"psn_phone_stop" -> { synchronized(lock) { phone?.stop(); phone = null }; true }
-		"psn_sign_out" -> { PsnStore.clear(ctx); psnState() }
+		"psn_sign_out" -> { PsnStore.clear(ctx); library.forgetAccount(); psnState() }
 		"psn_consoles" -> psnConsoles()
 		"controller_info" -> home.mappingInfo()
 		// The rest belongs to the Windows app (its engine window, Windows'
@@ -592,6 +598,8 @@ class PsrApi(private val home: HomeActivity)
 	{
 		psnBusy = false
 		val acc = PsnStore.load(ctx)
+		if(error == null && acc != null)
+			library.forgetAccount() // it may be another account
 		home.emit(when
 		{
 			error == null && acc != null -> JSONObject().put("type", "psn").put("status", "signed_in").put("online_id", acc.onlineId)
