@@ -1,6 +1,6 @@
 # Changelog
 
-## v2.27
+## v2.28
 
 **Android TV: leave the stream for a moment and come straight back**
 

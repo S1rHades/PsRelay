@@ -354,7 +354,7 @@ void android_chiaki_video_decoder_set_surface(AndroidChiakiVideoDecoder *decoder
 		goto error_codec;
 	}
 
-	// v2.27: back from the background (StreamSession.leave). No picture was shown
+	// v2.28: back from the background (StreamSession.leave). No picture was shown
 	// meanwhile because there was no surface: that's no freeze, and picture_watch
 	// would reconnect at once. Its silence check still sees a PS5 that has gone.
 	// Before the output thread starts, which owns these.

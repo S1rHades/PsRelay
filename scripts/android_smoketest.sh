@@ -61,7 +61,7 @@ adb logcat -d > logcat.txt || true
 if grep -E "FATAL EXCEPTION" logcat.txt | grep -q .; then
 	echo "PSRelay crashed after a key press:"; grep -E -A20 "FATAL EXCEPTION" logcat.txt | head -40; exit 1
 fi
-# v2.27: Home, then the TV launcher's own intent (LAUNCHER above): PSRelay comes
+# v2.28: Home, then the TV launcher's own intent (LAUNCHER above): PSRelay comes
 # back as it was, not as a second home screen on top (of a running stream).
 adb shell input keyevent KEYCODE_HOME
 sleep 2

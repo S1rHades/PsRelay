@@ -394,7 +394,7 @@ class Session(connectInfo: ConnectInfo, logFile: String?, logVerbose: Boolean)
 		ChiakiNative.sessionSetSurface(nativePtr, surface)
 	}
 
-	/** PSRelay v2.27: off gives the TV's sound output back while the app is in the background. */
+	/** PSRelay v2.28: off gives the TV's sound output back while the app is in the background. */
 	fun setAudioOn(on: Boolean) = ChiakiNative.sessionSetAudioOn(nativePtr, on)
 
 	/** PSRelay v1.67: smart frame recovery, 0 off, 1 on, 2 strong. */

@@ -57,7 +57,7 @@ class StreamSession(val connectInfo: ConnectInfo, val logManager: LogManager, va
 		//surfaceTexture?.release()
 	}
 
-	/** PSRelay v2.27: the app went to the background: the session stays, silent and with nothing pressed. */
+	/** PSRelay v2.28: the app went to the background: the session stays, silent and with nothing pressed. */
 	fun leave()
 	{
 		input.releaseAll()

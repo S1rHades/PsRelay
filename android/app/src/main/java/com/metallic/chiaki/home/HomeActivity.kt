@@ -123,7 +123,7 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 	override fun onCreate(savedInstanceState: Bundle?)
 	{
 		super.onCreate(savedInstanceState)
-		// v2.27: the TV's launcher and the installer's Open start PSRelay with
+		// v2.28: the TV's launcher and the installer's Open start PSRelay with
 		// different intents, and Android then puts a second home screen on top of
 		// the running stream. Step aside: what was open is right underneath.
 		if(!isTaskRoot && intent.action == Intent.ACTION_MAIN)

@@ -608,7 +608,7 @@ def test_fsr_copy_pass_takes_whole_source_rows():
 
 
 def test_leaving_the_stream_keeps_it_for_a_minute():
-    """v2.27: Home (PS on a SHIELD) ended the session, and coming back took a new
+    """v2.28: Home (PS on a SHIELD) ended the session, and coming back took a new
     PSN connection. It now stays 60 s, silent and with nothing pressed."""
     act = read(KT / "stream" / "StreamActivity.kt")
     assert "AWAY_GRACE_MS = 60_000L" in act
@@ -626,7 +626,7 @@ def test_leaving_the_stream_keeps_it_for_a_minute():
 
 
 def test_coming_back_is_not_taken_for_a_frozen_picture():
-    """v2.27: nothing is shown while away, so picture_watch's freeze clock must
+    """v2.28: nothing is shown while away, so picture_watch's freeze clock must
     start again before the new decoder's output thread runs, or it reconnects."""
     dec = read(SRC / "cpp" / "video-decoder.c")
     body = dec[dec.index("void android_chiaki_video_decoder_set_surface("):]

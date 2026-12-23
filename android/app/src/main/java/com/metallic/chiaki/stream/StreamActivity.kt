@@ -73,7 +73,7 @@ class StreamActivity : AppCompatActivity()
 		const val EXTRA_REFRESH = "refresh"
 		const val REFRESH_REASON = "Restoring the picture: your PS5 kept its bitrate low after a network hiccup"
 		private const val RECOVERY_TICK_MS = 5000L
-		private const val AWAY_GRACE_MS = 60_000L // v2.27: Home, or PS on a SHIELD: how long the stream waits for you
+		private const val AWAY_GRACE_MS = 60_000L // v2.28: Home, or PS on a SHIELD: how long the stream waits for you
 		private const val HIDE_UI_TIMEOUT_MS = 2000L
 	}
 
@@ -222,7 +222,7 @@ class StreamActivity : AppCompatActivity()
 		}
 	}
 
-	// PSRelay v2.27: leaving the app (Home, which is also the PS button on a
+	// PSRelay v2.28: leaving the app (Home, which is also the PS button on a
 	// SHIELD) used to end the session, and coming back through PSN took a whole
 	// new connection. Now it's kept for AWAY_GRACE_MS, silent and with nothing
 	// pressed; the picture stops with the surface and starts again with it.

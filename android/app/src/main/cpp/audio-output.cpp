@@ -96,7 +96,7 @@ extern "C" void android_chiaki_audio_output_settings(uint32_t channels, uint32_t
 		open_stream(ao);
 }
 
-// PSRelay v2.27: off while the app is in the background. The stream is closed,
+// PSRelay v2.28: off while the app is in the background. The stream is closed,
 // not paused: another app may take the output or change its format meanwhile,
 // and Android then ends a paused stream for good.
 extern "C" void android_chiaki_audio_output_set_on(void *audio_output, bool on)
