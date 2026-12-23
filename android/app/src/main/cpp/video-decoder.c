@@ -354,6 +354,19 @@ void android_chiaki_video_decoder_set_surface(AndroidChiakiVideoDecoder *decoder
 		goto error_codec;
 	}
 
+	// v2.28: back from the background (StreamSession.leave). No picture was shown
+	// meanwhile because there was no surface: that's no freeze, and picture_watch
+	// would reconnect at once. Its silence check still sees a PS5 that has gone.
+	// Before the output thread starts, which owns these.
+	if(decoder->p && decoder->p->shown_at > 0.0)
+	{
+		struct psrelay_decoder_private *p = decoder->p;
+		p->shown_at = now_ms();
+		memset(&p->watch, 0, sizeof(p->watch));
+		p->stats_since = 0;
+		p->frames_in = p->bytes_in = p->frames_shown = 0;
+	}
+
 	ChiakiErrorCode err = chiaki_thread_create(&decoder->output_thread, android_chiaki_video_decoder_output_thread_func, decoder);
 	if(err != CHIAKI_ERR_SUCCESS)
 	{

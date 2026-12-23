@@ -10,9 +10,7 @@ from __future__ import annotations
 import socket
 import subprocess
 import sys
-import threading
 import time
-from collections import deque
 from dataclasses import dataclass
 
 PS5_DISCOVERY_PORT = 9302
@@ -204,43 +202,6 @@ def discover(targets: list[str] | None = None, timeout: float = 1.2, sweep: bool
 # ---------------------------------------------------------------------------
 # Latency / loss
 # ---------------------------------------------------------------------------
-class LatencyMonitor:
-    """ICMP echo to the console every second, on a background thread.
-
-    Uses Windows' IcmpSendEcho (no subprocess, no admin). Loss is the share of
-    the last 30 echoes that got no reply, a decent proxy for Wi-Fi packet loss.
-    """
-
-    def __init__(self, host: str, interval: float = 1.0):
-        self.host = host
-        self.interval = interval
-        self.samples: deque[float | None] = deque(maxlen=30)
-        self._stop = threading.Event()
-        self._thread: threading.Thread | None = None
-
-    def start(self):
-        self._thread = threading.Thread(target=self._run, name="psrelay-ping", daemon=True)
-        self._thread.start()
-
-    def stop(self):
-        self._stop.set()
-
-    def _run(self):
-        pinger = _make_pinger(self.host)
-        while not self._stop.is_set():
-            self.samples.append(pinger())
-            self._stop.wait(self.interval)
-
-    def snapshot(self) -> dict:
-        got = [s for s in self.samples if s is not None]
-        n = len(self.samples)
-        return {
-            "ping_ms": round(sorted(got)[len(got) // 2], 1) if got else None,  # median
-            "jitter_ms": round(max(got) - min(got), 1) if len(got) > 1 else None,
-            "loss_pct": round(100 * (n - len(got)) / n, 1) if n else None,
-        }
-
-
 def _make_pinger(host: str):
     if sys.platform == "win32":
         try:
@@ -357,6 +318,7 @@ def current_mtu(host: str) -> int | None:
             ["netsh", "interface", "ipv4", "show", "subinterfaces"],
             capture_output=True,
             text=True,
+            errors="replace",
             timeout=3,
             creationflags=0x08000000,
         ).stdout

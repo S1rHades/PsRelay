@@ -172,7 +172,7 @@ Buttons work by position, so "Cross" means the bottom face button on any pad (A 
 | □ Square | The focused console's or game's menu | Goes to the PS5 |
 | L1 / R1 | Switch PS5 on the home screen; filter Stream history | Goes to the PS5 |
 | Options (Start) | Switch full screen (Windows) | Short press goes to the PS5. **Hold about 0.6 s** for the Control Center (Windows) or the stream menu (Android TV) |
-| PS | – | PS5 home, as usual |
+| PS | – | PS5 home, as usual. A SHIELD takes PS as its own Home button: the stream waits 60 seconds, so open PSRelay again to go straight back |
 
 On a keyboard, the arrow keys move, Enter confirms, and Esc or Backspace goes back. F11 switches full screen. Ending a stream from the Control Center takes a second press, so it can't happen by accident.
 
@@ -202,7 +202,8 @@ Start with **Settings → Picture → Test this PC and connection**, and change 
 | The picture looks soft | Set **Shape** to Fit, and keep **FSR 1.0** on |
 | Input feels late | Set **Feel** to Shooters, or turn on **Lowest lag** (it may tear), and check the round trip in the overlay |
 | Black screen or decoder errors | Update your graphics driver. As a last resort, set **Video decoder** to Software |
-| The stream never starts through a VPN or some routers | Set **Network MTU** to 1450. Needs admin, and resets when you restart |
+| The stream never starts and this PC is on a VPN | Turn the VPN off, then connect again. Many VPNs block the direct connection to the PS5 |
+| The stream never starts behind some routers | Set **Network MTU** to 1450. Needs admin, and resets when you restart |
 | Connecting through PSN from rest mode takes a while | That's normal. A waking PS5 can take a minute or two to join |
 | PSRelay won't start after extracting | Make sure the whole `PSRelay` folder was extracted, not just the `.exe` |
 

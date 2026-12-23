@@ -873,6 +873,13 @@ JNIEXPORT void JNICALL JNI_FCN(sessionSetSurface)(JNIEnv *env, jobject obj, jlon
 	android_chiaki_video_decoder_set_surface(&session->video_decoder, env, surface);
 }
 
+// PSRelay v2.28: no sound while the app is in the background (StreamSession.leave).
+JNIEXPORT void JNICALL JNI_FCN(sessionSetAudioOn)(JNIEnv *env, jobject obj, jlong ptr, jboolean on)
+{
+	AndroidChiakiSession *session = (AndroidChiakiSession *)ptr;
+	android_chiaki_audio_output_set_on(session->audio_output, on);
+}
+
 // PSRelay v1.67: Settings → Recovery (0 off, 1 on, 2 strong), as on Windows.
 JNIEXPORT void JNICALL JNI_FCN(sessionSetRecovery)(JNIEnv *env, jobject obj, jlong ptr, jint level)
 {

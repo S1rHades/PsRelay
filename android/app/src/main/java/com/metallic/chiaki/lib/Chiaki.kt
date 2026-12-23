@@ -99,6 +99,7 @@ internal class ChiakiNative
 		@JvmStatic external fun sessionStop(ptr: Long): Int
 		@JvmStatic external fun sessionJoin(ptr: Long): Int
 		@JvmStatic external fun sessionSetSurface(ptr: Long, surface: Surface?)
+		@JvmStatic external fun sessionSetAudioOn(ptr: Long, on: Boolean)
 		@JvmStatic external fun sessionSetControllerState(ptr: Long, controllerState: ControllerState)
 		@JvmStatic external fun sessionSetRecovery(ptr: Long, level: Int)
 		@JvmStatic external fun sessionCounters(ptr: Long): LongArray?
@@ -392,6 +393,9 @@ class Session(connectInfo: ConnectInfo, logFile: String?, logVerbose: Boolean)
 	{
 		ChiakiNative.sessionSetSurface(nativePtr, surface)
 	}
+
+	/** PSRelay v2.28: off gives the TV's sound output back while the app is in the background. */
+	fun setAudioOn(on: Boolean) = ChiakiNative.sessionSetAudioOn(nativePtr, on)
 
 	/** PSRelay v1.67: smart frame recovery, 0 off, 1 on, 2 strong. */
 	fun setRecovery(level: Int) = ChiakiNative.sessionSetRecovery(nativePtr, level)
