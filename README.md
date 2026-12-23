@@ -202,7 +202,8 @@ Start with **Settings → Picture → Test this PC and connection**, and change 
 | The picture looks soft | Set **Shape** to Fit, and keep **FSR 1.0** on |
 | Input feels late | Set **Feel** to Shooters, or turn on **Lowest lag** (it may tear), and check the round trip in the overlay |
 | Black screen or decoder errors | Update your graphics driver. As a last resort, set **Video decoder** to Software |
-| The stream never starts through a VPN or some routers | Set **Network MTU** to 1450. Needs admin, and resets when you restart |
+| The stream never starts and this PC is on a VPN | Turn the VPN off, then connect again. Many VPNs block the direct connection to the PS5 |
+| The stream never starts behind some routers | Set **Network MTU** to 1450. Needs admin, and resets when you restart |
 | Connecting through PSN from rest mode takes a while | That's normal. A waking PS5 can take a minute or two to join |
 | PSRelay won't start after extracting | Make sure the whole `PSRelay` folder was extracted, not just the `.exe` |
 

@@ -729,9 +729,6 @@ class StreamSession:
         log.info("Starting %s for %s (%s)", "PSRelay's engine" if self.engine == "psrelay" else "chiaki-ng", self.console.name,
                  "through PSN" if self.mode == "away" else "home network")
         self._start_wifi()
-        if not self.report.network:
-            self.report.network = {"kind": "?"}  # once per stream, off this thread
-            threading.Thread(target=self._note_network, name="psrelay-netkind", daemon=True).start()
         log_path = app_dir() / "logs" / f"{name}-{datetime.now():%Y%m%d}.log"
         try:  # old logs out first (14 days, 200 MB in all), as at app start
             from .applog import prune
@@ -853,6 +850,8 @@ class StreamSession:
                 net.update({"band": link.band, "signal_pct": link.signal_pct, "rx_mbps": link.rx_mbps})
         except Exception as e:
             net = {"kind": "unknown", "error": type(e).__name__}
+        if net == self.report.network:
+            return
         self.report.network = net
         log.info("Network for this stream: %s", ", ".join(f"{k} {v}" for k, v in net.items() if v is not None))
 
@@ -956,6 +955,9 @@ class StreamSession:
             log.info("Stream %s: %s (engine: %s)", st.state.value, st.reason, self.report.quit_text)
         else:
             log.info("Stream %s: %s", st.state.value, st.reason)
+        if st.state == State.STARTING:
+            # On every try: a VPN may have been turned on or off since the last one.
+            threading.Thread(target=self._note_network, name="psrelay-netkind", daemon=True).start()
         if st.state == State.STREAMING:
             self._step(5)
             set_own_priority(background=True)
@@ -974,6 +976,10 @@ class StreamSession:
                 evt["played_s"] = round(time.time() - ff) if ff else 0
             except Exception:
                 pass
+            if st.line_loss_pct is None and self.report.vpn_blocked():  # packet loss is the better answer
+                from .report import VPN_WHY
+
+                evt["reason"] = f"{VPN_WHY}. Turn it off, then choose Try now"
         if st.state in (State.STOPPED, State.FAILED):
             evt["ending"] = self.report.ending().as_dict()
         self.on_event(evt)
