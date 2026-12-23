@@ -605,3 +605,13 @@ def test_fsr_copy_pass_takes_whole_source_rows():
     r = read(KT / "stream" / "FsrRenderer.kt")
     oes = [l for l in r.splitlines() if "GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_M" in l]
     assert len(oes) == 2 and all("GL_NEAREST" in l for l in oes)
+
+
+def test_fsr_copy_pass_debands_like_windows():
+    """v2.29: dark gradients are debanded before FSR sharpens them, with
+    Windows' radius and threshold, and dithered so they don't round back."""
+    copy = re.search(r'FRAG_COPY = """(.*?)"""', read(KT / "stream" / "FsrRenderer.kt"), re.S).group(1)
+    assert "16.0 * noise(" in copy and "step(vec3(0.003), abs(c - avg))" in copy
+    assert "- 0.5) / 255.0" in copy
+    assert 'glGetUniformLocation(copyProg, "pt"), 1f / videoW, 1f / videoH' in read(KT / "stream" / "FsrRenderer.kt")
+    assert "deband = pl_deband_default_params;" in read(ENGINE)  # radius 16, threshold 3/1000
