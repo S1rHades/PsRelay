@@ -94,6 +94,10 @@ REASONS: list[tuple[str, str, str, str, str]] = [
 VPN_WHY = "This PC is on a VPN, and a VPN can block the direct connection to your PS5"
 
 
+# v2.30: the PS5 said so itself (the engine's BLOCKED line).
+BLOCKED_WHY = "Your PS5 won't let Remote Play show what's on its screen. Cloud games and some video apps are blocked"
+
+
 def explain(text: str) -> Ending:
     t = (text or "").strip()
     low = t.lower()
@@ -417,6 +421,7 @@ class StreamReport:
     mic_missing: bool = False  # an unmute found no microphone
     quit_history: list[str] = field(default_factory=list)  # v1.69: why each engine run ended (non-zero codes)
     _run_pads: list = field(default_factory=list)
+    blocked: bool = False  # this run: the PS5 won't share what's on its screen
     _base: dict = field(default_factory=dict)
     _last: dict = field(default_factory=dict)
     wifi: str = ""  # Wi-Fi performance mode, as applied
@@ -449,12 +454,16 @@ class StreamReport:
             # earlier drop mustn't be blamed for a later failure).
             self.quit_code, self.quit_text = None, ""
             self._run_pads = []
+            self.blocked = False
             self.run_start = len(self.stats)  # this run's first STATS sample (auto bitrate's drop rule)
             self._base = {k: self._base.get(k, 0) + self._last.get(k, 0) for k in self.RUN_TOTALS}
             self._last = {}
             return
         if line.startswith("CRASH code="):
             self.crashes.append(line[6:])
+            return
+        if line.startswith("BLOCKED "):
+            self.blocked = line[8:].strip() == "1"
             return
         end = parse_end(line)
         if end is not None:
@@ -612,6 +621,8 @@ class StreamReport:
     def ending(self) -> Ending:
         if self.user_stopped:
             return Ending("user", "You ended the stream")
+        if self.blocked and self.final_state == "failed":
+            return Ending("console", "Your PS5 is blocking Remote Play", BLOCKED_WHY + ".", "Close the game or app on the PS5, then connect again.")
         # The engine's own reason is the most precise one.
         if self.quit_code not in (None, 0) and self.quit_text:
             e = explain(self.quit_text)

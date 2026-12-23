@@ -26,7 +26,8 @@ import kotlin.math.pow
  * The hardware decoder draws into a SurfaceTexture instead of the screen. Each
  * new picture is drawn with OpenGL ES in three passes:
  *  1. a copy from the decoder's picture to a texture exactly the stream's size
- *     (the decoder's buffer can be larger, e.g. 1088 lines for 1080p);
+ *     (the decoder's buffer can be larger, e.g. 1088 lines for 1080p), which
+ *     also smooths the bands in dark gradients (v2.31);
  *  2. EASU, FSR's edge-aware upscaler, to the output size, only when the output
  *     is larger than the stream (as on Windows);
  *  3. RCAS, FSR's sharpener, onto the screen.
@@ -36,8 +37,13 @@ import kotlin.math.pow
  *
  * Nothing waits for the screen's refresh (swap interval 0): a picture is drawn
  * the moment the decoder hands it over.
+ *
+ * v2.32: if the GPU can't keep up (SlowDraws), FSR goes off for the rest of the
+ * stream, as on Windows: one plain copy to the screen, on the same surfaces, so
+ * the decoder isn't touched and the picture doesn't stop.
  */
-class FsrRenderer(private val videoW: Int, private val videoH: Int, sharpnessStops: Float, private val denoise: Boolean)
+class FsrRenderer(private val videoW: Int, private val videoH: Int, sharpnessStops: Float, private val denoise: Boolean,
+	fps: Int, private val onTooSlow: () -> Unit)
 {
 	companion object
 	{
@@ -58,7 +64,37 @@ attribute vec2 aPos;
 varying vec2 vUv;
 void main() { vUv = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }
 """
+		// v2.31: the copy also debands, as Windows does since v2.20 (libplacebo's
+		// deband: radius 16, threshold 0.003, no grain). A dark 8-bit gradient
+		// arrives as flat steps, and RCAS sharpens their edges. Four points
+		// around the pixel, at a random angle and distance, are averaged, and the
+		// average is used only where it is within 3/4 of an 8-bit step of the
+		// pixel, so edges and texture stay. The result falls between two 8-bit
+		// values, so it is dithered by up to half a step or it would round back
+		// to the same bands. The pattern is the same every frame: no shimmer.
+		// noise(g.yx), not a shifted noise(g): shifting only adds a constant, which
+		// tied the angle, distance and dither together and left half of it out.
 		private const val FRAG_COPY = """#extension GL_OES_EGL_image_external : require
+precision highp float;
+uniform samplerExternalOES tex;
+uniform mat4 uTex;
+uniform vec2 pt;
+varying vec2 vUv;
+vec3 px(vec2 uv) { return texture2D(tex, (uTex * vec4(clamp(uv, 0.0, 1.0), 0.0, 1.0)).xy).rgb; }
+float noise(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+void main() {
+  vec2 g = gl_FragCoord.xy;
+  float angle = 6.2831853 * noise(g);
+  vec2 o = 16.0 * noise(g.yx) * vec2(cos(angle), sin(angle));
+  vec2 q = vec2(-o.y, o.x) * pt;
+  o *= pt;
+  vec3 c = px(vUv);
+  vec3 avg = 0.25 * (px(vUv + o) + px(vUv - o) + px(vUv + q) + px(vUv - q));
+  c = mix(avg, c, step(vec3(0.003), abs(c - avg)));
+  gl_FragColor = vec4(c + (noise(g + vec2(5.0, 3.0)) - 0.5) / 255.0, 1.0);
+}
+"""
+		private const val FRAG_PLAIN = """#extension GL_OES_EGL_image_external : require
 precision highp float;
 uniform samplerExternalOES tex;
 uniform mat4 uTex;
@@ -104,6 +140,7 @@ varying vec2 vUv;
 	private var copyProg = 0
 	private var easuProg = 0
 	private var rcasProg = 0
+	private var plainProg = 0
 	private var outW = 0
 	private var outH = 0
 	private var upscale = false
@@ -113,6 +150,10 @@ varying vec2 vUv;
 	}
 	private var drawn = 0
 	private var statsSince = 0L
+	private var drawMsSum = 0.0
+	private var drawMsMax = 0.0
+	private val slowDraws = SlowDraws(fps)
+	private var plain = false // too slow for FSR: stays off when the surface comes back (Home and back)
 
 	/** Blocking. The surface for the decoder to draw into, or null if FSR can't run on this device (then the decoder draws straight to the screen). */
 	fun attach(output: Surface, width: Int, height: Int): Surface? = onRenderThread { setup(output, width, height) }
@@ -164,6 +205,7 @@ varying vec2 vUv;
 			rcasProg = program(VERT, rcasSource(sharpness, denoise))
 			if(upscale)
 				easuProg = program(VERT, easuSource())
+			plainProg = program(VERT, FRAG_PLAIN) // now, not when the GPU is already behind
 
 			val t = IntArray(1)
 			GLES20.glGenTextures(1, t, 0)
@@ -177,8 +219,7 @@ varying vec2 vUv;
 			// row: the top and bottom rows are left out and one row is shown
 			// twice at about 1/4 and 3/4 height (where linear blurred most).
 			// Typical crop; it can differ by device.
-			GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_NEAREST)
-			GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_NEAREST)
+			oesFilter(if(plain && upscale) GLES20.GL_LINEAR else GLES20.GL_NEAREST)
 			GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
 			GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
 			target(videoW, videoH).let { srcTex = it.first; srcFbo = it.second }
@@ -192,8 +233,10 @@ varying vec2 vUv;
 			input = Surface(st)
 			statsSince = System.nanoTime()
 			drawn = 0
+			drawMsSum = 0.0
+			drawMsMax = 0.0
 			Log.i(TAG, String.format(Locale.US, "PSRelay FSR 1.0: %dx%d -> %dx%d (%s), sharpening %.2f stops, grain filter %s",
-				videoW, videoH, outW, outH, if(upscale) "EASU + RCAS" else "RCAS only, nothing to upscale", sharpness, if(denoise) "on" else "off"))
+				videoW, videoH, outW, outH, if(plain) "off, too slow earlier in this stream" else if(upscale) "EASU + RCAS" else "RCAS only, nothing to upscale", sharpness, if(denoise) "on" else "off"))
 			return input
 		}
 		catch(e: Exception)
@@ -211,16 +254,18 @@ varying vec2 vUv;
 		{
 			st.updateTexImage()
 			st.getTransformMatrix(texMatrix)
+			if(plain)
+			{
+				decoded(plainProg, 0, outW, outH)
+				EGL14.eglSwapBuffers(display, eglSurface)
+				return
+			}
+			val began = System.nanoTime()
 
 			// 1. the decoder's picture, exactly the stream's size
-			GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, srcFbo)
-			GLES20.glViewport(0, 0, videoW, videoH)
 			GLES20.glUseProgram(copyProg)
-			GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
-			GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, oesTex)
-			GLES20.glUniform1i(GLES20.glGetUniformLocation(copyProg, "tex"), 0)
-			GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(copyProg, "uTex"), 1, false, texMatrix, 0)
-			quad(copyProg)
+			GLES20.glUniform2f(GLES20.glGetUniformLocation(copyProg, "pt"), 1f / videoW, 1f / videoH)
+			decoded(copyProg, srcFbo, videoW, videoH)
 
 			// 2. EASU to the output size
 			var last = srcTex
@@ -236,14 +281,32 @@ varying vec2 vUv;
 			GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
 			GLES20.glViewport(0, 0, outW, outH)
 			pass(rcasProg, last, outW, outH)
+			// Wait for the GPU, to time it. The screen can't show the picture
+			// before that anyway, and this thread has nothing else to do.
+			GLES20.glFinish()
+			val drawMs = (System.nanoTime() - began) / 1e6
 			EGL14.eglSwapBuffers(display, eglSurface)
 
+			if(slowDraws.add(drawMs))
+			{
+				plain = true
+				if(upscale)
+					oesFilter(GLES20.GL_LINEAR) // it does the enlarging now
+				Log.w(TAG, String.format(Locale.US, "PSRelay FSR 1.0: too slow here (%.1f ms a picture), off for this stream", drawMs))
+				onTooSlow()
+			}
+
 			drawn++
+			drawMsSum += drawMs
+			drawMsMax = maxOf(drawMsMax, drawMs)
 			val now = System.nanoTime()
 			if(now - statsSince > 5_000_000_000L)
 			{
-				Log.i(TAG, String.format(Locale.US, "PSRelay FSR 1.0: %.1f pictures/s drawn", drawn * 1e9 / (now - statsSince)))
+				Log.i(TAG, String.format(Locale.US, "PSRelay FSR 1.0: %.1f pictures/s drawn, %.1f ms each (worst %.1f ms)",
+					drawn * 1e9 / (now - statsSince), drawMsSum / drawn, drawMsMax))
 				drawn = 0
+				drawMsSum = 0.0
+				drawMsMax = 0.0
 				statsSince = now
 			}
 		}
@@ -251,6 +314,26 @@ varying vec2 vUv;
 		{
 			Log.e(TAG, "PSRelay FSR draw failed: ${e.message}")
 		}
+	}
+
+	/** The decoder's picture, drawn with prog into fbo (0 = the screen). */
+	private fun decoded(prog: Int, fbo: Int, w: Int, h: Int)
+	{
+		GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, fbo)
+		GLES20.glViewport(0, 0, w, h)
+		GLES20.glUseProgram(prog)
+		GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+		GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, oesTex)
+		GLES20.glUniform1i(GLES20.glGetUniformLocation(prog, "tex"), 0)
+		GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(prog, "uTex"), 1, false, texMatrix, 0)
+		quad(prog)
+	}
+
+	private fun oesFilter(filter: Int)
+	{
+		GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, oesTex)
+		GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MIN_FILTER, filter)
+		GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MAG_FILTER, filter)
 	}
 
 	private fun pass(prog: Int, tex: Int, w: Int, h: Int)
@@ -334,7 +417,7 @@ varying vec2 vUv;
 			if(textures.isNotEmpty()) GLES20.glDeleteTextures(textures.size, textures, 0)
 			val fbos = intArrayOf(srcFbo, easuFbo).filter { it != 0 }.toIntArray()
 			if(fbos.isNotEmpty()) GLES20.glDeleteFramebuffers(fbos.size, fbos, 0)
-			for(p in intArrayOf(copyProg, easuProg, rcasProg)) if(p != 0) GLES20.glDeleteProgram(p)
+			for(p in intArrayOf(copyProg, easuProg, rcasProg, plainProg)) if(p != 0) GLES20.glDeleteProgram(p)
 			EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
 		}
 		if(eglSurface != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, eglSurface)
@@ -342,6 +425,6 @@ varying vec2 vUv;
 		eglSurface = EGL14.EGL_NO_SURFACE
 		context = EGL14.EGL_NO_CONTEXT
 		oesTex = 0; srcTex = 0; srcFbo = 0; easuTex = 0; easuFbo = 0
-		copyProg = 0; easuProg = 0; rcasProg = 0
+		copyProg = 0; easuProg = 0; rcasProg = 0; plainProg = 0
 	}
 }

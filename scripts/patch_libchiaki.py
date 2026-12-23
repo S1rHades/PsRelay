@@ -30,6 +30,7 @@ buffer only holds packets when the reader is behind, so it adds no latency.
     python scripts/patch_libchiaki.py <chiaki-ng source>
 """
 
+import re
 import sys
 from pathlib import Path
 
@@ -2306,6 +2307,37 @@ def patch_stun(src: Path) -> None:
     print("libchiaki: STUN servers asked all at once, silent ones skipped")
 
 
+# v2.30: "this can't be shown over Remote Play". The PS5 says so while it plays
+# a cloud game or a video app: in its answer when a stream starts (RP-Prohibit)
+# and with two control messages while one runs. libchiaki passes it on through a
+# callback without checking that there is one, and PSRelay never set it, so on
+# 23 Dec a cloud game crashed the engine, and again on every reconnect. Both
+# apps listen now; this makes a missing listener, or a short message, harmless.
+def patch_cant_display(src: Path) -> None:
+    p = src / "lib" / "src" / "ctrl.c"
+    text = p.read_text(encoding="utf-8")
+    if "psrelay_cant_display" in text:
+        print("can't-display message already patched")
+        return
+    text, n = re.subn(r"ctrl->session->display_sink\.cantdisplay_cb\(ctrl->session->display_sink\.user, (true|false)\);",
+                      r"psrelay_cant_display(ctrl, \1);", text)
+    if n != 3:
+        sys.exit(f"patch_libchiaki: expected 3 can't-display calls, found {n}")
+    p.write_text(text, encoding="utf-8")
+    _after_includes(p, """
+/* PSRelay (v2.30): tell the app, if it listens, that the PS5 won't share what's on its screen */
+static void psrelay_cant_display(ChiakiCtrl *ctrl, bool cant)
+{
+	if(ctrl->session->display_sink.cantdisplay_cb)
+		ctrl->session->display_sink.cantdisplay_cb(ctrl->session->display_sink.user, cant);
+}
+""", "ctrl.c includes")
+    for name, size in (("displaya", 1), ("displayb", 2)):
+        head = f"static void ctrl_message_received_{name}(ChiakiCtrl *ctrl, uint8_t *payload, size_t payload_size)\n{{\n"
+        _replace_once(p, head, head + f"\tif(payload_size < {size})\n\t\treturn; /* PSRelay */\n", f"{name} message")
+    print("libchiaki: \"can't be shown over Remote Play\" no longer crashes when nobody listens")
+
+
 if __name__ == "__main__":
     patch_audio(Path(sys.argv[1]))
     patch_quality(Path(sys.argv[1]))
@@ -2340,3 +2372,4 @@ if __name__ == "__main__":
     patch_psn_answer(Path(sys.argv[1]))
     patch_quit_reasons(Path(sys.argv[1]))
     patch_stun(Path(sys.argv[1]))
+    patch_cant_display(Path(sys.argv[1]))

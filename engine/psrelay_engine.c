@@ -581,6 +581,15 @@ static long uplink_ack_quiet_ms(void)
 	uint64_t now = chiaki_time_now_monotonic_ms(), at = psrelay_link_last_ack_ms;
 	return now > at ? (long)(now - at) : 0;
 }
+static atomic_bool ps5_blocked; // the PS5 won't share what's on its screen (cant_display_cb); its note stays up until it does
+// While the PS5 blocks its picture (v2.30) it may send no video at all. Then no
+// new picture isn't a fault, as long as it still acknowledges what's sent.
+#define BLOCKED_ACK_MS 15000 // its control heartbeats come every 5 s
+static bool blocked_but_there(void)
+{
+	uint64_t now = chiaki_time_now_monotonic_ms(), at = psrelay_link_last_ack_ms;
+	return atomic_load(&ps5_blocked) && at && now < at + BLOCKED_ACK_MS;
+}
 static void stat_max(volatile LONG *slot, long v)
 {
 	if(v > *slot)
@@ -3208,7 +3217,7 @@ static bool present_ex(AVFrame *prev, uint64_t prev_sig, AVFrame *f, uint64_t si
 		double t = now_ms();
 		if(hint_until == 0 && cfg.cc_hint)
 			hint_until = t + 8000.0;
-		if(t < hint_until)
+		if(t < hint_until || atomic_load(&ps5_blocked))
 		{
 			if(!hint_built && cfg.cc_hint)
 			{
@@ -3569,7 +3578,7 @@ static DWORD WINAPI render_thread(LPVOID arg)
 			want_idr = true; // the decode thread sends it, at most once a second, even with no frame to decode
 			WakeConditionVariable(&dq_cond);
 		}
-		else if(pw == PW_RECONNECT)
+		else if(pw == PW_RECONNECT && !blocked_but_there())
 			// (last_shown_ms is when a decoded picture last arrived: frames
 			// that arrive but can't be shown, e.g. while minimised, aren't a freeze)
 		{
@@ -3593,14 +3602,15 @@ static DWORD WINAPI render_thread(LPVOID arg)
 			if(cfg.test_freeze_cc && frames_rendered >= 3 && !cc_visible && !cc_redraws && now_ms() - last_present > 300.0)
 				cc_set_open(true); // test: the stream has frozen; open the menu
 			if(redraw_src && frames_rendered > 0 && !IsIconic(hwnd)
-					&& cc_redraw_needed(cc_visible, atomic_load(&cc_dirty), cc_closing, now_ms() - cc_anim_t0, now_ms() - last_present, frame_ms))
+					&& ((atomic_load(&ps5_blocked) && atomic_load(&note_new)) // its note, over the last picture
+						|| cc_redraw_needed(cc_visible, atomic_load(&cc_dirty), cc_closing, now_ms() - cc_anim_t0, now_ms() - last_present, frame_ms)))
 			{
 				wait_until(cc_redraw_due(cc_redraw_at, frame_ms)); // at most one a frame time
 				if(present_ex(NULL, 0, redraw_src, 0, 1.0f))
 				{
 					cc_redraws++;
 					if(cc_redraws == 1)
-						fprintf(stderr, "[psrelay] Control Center drawn over the last picture (no new picture for %.1f s)\n",
+						fprintf(stderr, "[psrelay] %s drawn over the last picture (no new picture for %.1f s)\n", cc_visible ? "Control Center" : "note",
 								(now_ms() - last_present) / 1000.0);
 				}
 				cc_redraw_at = now_ms();
@@ -5441,6 +5451,23 @@ static int test_input(void)
 static ChiakiHolepunchSession holepunch;
 static atomic_bool connecting_psn;
 
+// The PS5 says whether Remote Play may show what's on its screen (v2.30). It
+// says no for cloud games and some video apps, when a stream starts or in the
+// middle of one. The session stays up and still takes the controller, so the
+// PS button can leave the game. "BLOCKED" is for PSRelay's own screens.
+static void cant_display_cb(void *user, bool cant)
+{
+	(void)user;
+	if(atomic_exchange(&ps5_blocked, cant) == cant)
+		return; // it repeats itself
+	say("BLOCKED %d", cant);
+	AcquireSRWLockExclusive(&note_lock);
+	wcscpy(note_text, cant ? L"Your PS5 won't let Remote Play show this. Cloud games and some video apps are blocked. Press the PS button to leave it."
+			: L"Your PS5 can be shown again.");
+	ReleaseSRWLockExclusive(&note_lock);
+	note_new = true;
+}
+
 static void event_cb(ChiakiEvent *e, void *user)
 {
 	(void)user;
@@ -6124,6 +6151,8 @@ static DWORD WINAPI session_thread(LPVOID arg)
 	chiaki_session_set_audio_sink(&session, &sink);
 	chiaki_session_set_video_sample_cb(&session, video_sample_cb, &decoder);
 	chiaki_session_set_event_cb(&session, event_cb, NULL);
+	ChiakiCtrlDisplaySink display_sink = { .user = NULL, .cantdisplay_cb = cant_display_cb };
+	chiaki_session_ctrl_set_display_sink(&session, &display_sink);
 	if(ds_on)
 	{
 		ChiakiAudioSink haptics_sink = { .user = NULL, .frame_cb = haptics_frame_cb };
@@ -6298,6 +6327,8 @@ static DWORD WINAPI command_thread(LPVOID arg)
 		}
 		// The Control Center: PSRelay's own controller reader saw the hold
 		// gesture, or a setting changed outside it.
+		else if(!strncmp(line, "NOTE ", 5) && atomic_load(&ps5_blocked))
+			fprintf(stderr, "[psrelay] note not shown (the PS5 is blocking the picture): %s\n", line + 5);
 		else if(!strncmp(line, "NOTE ", 5))
 		{
 			AcquireSRWLockExclusive(&note_lock);

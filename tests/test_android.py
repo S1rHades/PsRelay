@@ -3,7 +3,11 @@ tested in CI (.github/workflows/android.yml); these check that the pieces
 stay wired together."""
 
 import re
+import shutil
+import subprocess
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / "android" / "app"
@@ -603,8 +607,46 @@ def test_fsr_copy_pass_takes_whole_source_rows():
     """v2.17 (ponytail audit 6): nearest filtering in the copy pass, so the
     picture isn't softened before FSR."""
     r = read(KT / "stream" / "FsrRenderer.kt")
-    oes = [l for l in r.splitlines() if "GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_M" in l]
-    assert len(oes) == 2 and all("GL_NEAREST" in l for l in oes)
+    # v2.32: linear only once FSR is off and this pass does the enlarging.
+    assert "oesFilter(if(plain && upscale) GLES20.GL_LINEAR else GLES20.GL_NEAREST)" in r
+
+
+def test_fsr_steps_down_by_the_windows_rule():
+    """v2.32: same limits as step_down in the engine (its behaviour is tested in SlowDrawsTest.kt)."""
+    rule = read(KT / "stream" / "SlowDraws.kt")
+    assert "draw_ms > frame_ms * 0.8" in read(ENGINE) and "1000.0 / fps * 0.8" in rule
+    assert "++*slow_draws > fps * 3" in read(ENGINE) and "slow > fps * 3" in rule
+    assert "draw_ms * 0.9 + frame_gpu_ms * 0.1" in read(ENGINE) and "avgMs * 0.9 + drawMs * 0.1" in rule
+
+
+def test_the_refresh_rate_is_held_between_tries_and_let_go_after():
+    """v2.32: a reconnect mustn't blank a 50 Hz TV twice, and home gets the TV's own rate back."""
+    home = read(KT / "home" / "HomeActivity.kt")
+    assert "holdScreenMode(if(again || r.resultCode == StreamActivity.RESULT_FAILED) StreamActivity.screenModeId else 0)" in home
+    api = read(KT / "home" / "PsrApi.kt")
+    wd = api[api.index("private fun watchdog("):]
+    assert 'if(state == "failed" || state == "stopped")\n\t\t\thome.holdScreenMode(0)' in wd[:wd.index("home.emit(")]
+
+
+def test_fsr_copy_pass_debands_like_windows():
+    """v2.31: dark gradients are debanded before FSR sharpens them, with
+    Windows' radius and threshold, and dithered so they don't round back."""
+    copy = re.search(r'FRAG_COPY = """(.*?)"""', read(KT / "stream" / "FsrRenderer.kt"), re.S).group(1)
+    assert "16.0 * noise(" in copy and "step(vec3(0.003), abs(c - avg))" in copy
+    assert "- 0.5) / 255.0" in copy
+    assert 'glGetUniformLocation(copyProg, "pt"), 1f / videoW, 1f / videoH' in read(KT / "stream" / "FsrRenderer.kt")
+    assert "deband = pl_deband_default_params;" in read(ENGINE)  # radius 16, threshold 3/1000
+
+
+@pytest.mark.skipif(not shutil.which("glslangValidator"), reason="needs glslangValidator")
+def test_fsr_copy_shader_compiles(tmp_path):
+    """The TV compiles it when a stream starts; a mistake would only turn FSR off there."""
+    for name in ("FRAG_COPY", "FRAG_PLAIN"):
+        src = re.search(name + r' = """(.*?)"""', read(KT / "stream" / "FsrRenderer.kt"), re.S).group(1)
+        f = tmp_path / (name + ".frag")
+        f.write_text("#version 100\n" + src)
+        r = subprocess.run(["glslangValidator", str(f)], capture_output=True, text=True)
+        assert r.returncode == 0, r.stdout
 
 
 def test_leaving_the_stream_keeps_it_for_a_minute():

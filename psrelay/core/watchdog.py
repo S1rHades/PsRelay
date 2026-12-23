@@ -326,7 +326,9 @@ class Watchdog:
             return
         self.status.kbps_sum += kbps
         self.status.kbps_n += 1
-        if kbps < self.cfg.stall_min_kbps:
+        # v2.30: a PS5 that blocks its picture may send none; the engine still
+        # reconnects if it stops answering.
+        if kbps < self.cfg.stall_min_kbps and not getattr(h, "blocked", False):
             self._low_since = self._low_since or now
             limit = max(self.cfg.stall_timeout_s, self.PSN_STALL_S) if self.video_signal_only else self.cfg.stall_timeout_s
             if now - self._low_since >= limit:
