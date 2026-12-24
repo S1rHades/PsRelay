@@ -59,7 +59,13 @@
   --bad: #ff8a8d;             /* text; fills use --bad-fill */
   --bad-fill: #e5484d;
   --bad-a: rgba(229, 72, 77, 0.16);
-  --focus-ring: #ffffff;
+  /* v2.36: lit like the console's light bars, in the chosen colour. Focus is the
+     only thing that glows; a chosen option gets a thin line and no glow. */
+  --focus-ring: var(--accent-2);
+  --glow: rgba(var(--accent-rgb), 0.9);
+  --glow-2: rgba(var(--accent-rgb), 0.55);
+  --focus-fill: rgba(var(--accent-rgb), 0.4);
+  --on-fill: rgba(var(--accent-rgb), 0.22);
   --radius: 16px;
   --radius-sm: 10px;
   --radius-lg: 20px;
@@ -127,7 +133,8 @@ body.streaming #ambient { display: none; }
 @keyframes grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 
 .status { display: flex; align-items: center; gap: 20px; font-size: var(--fs-2); color: var(--text-2); }
-.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); }
+/* A little light bar, like the console's. The words beside it say the state too. */
+.dot { display: inline-block; flex: none; width: 20px; height: 5px; border-radius: 3px; background: var(--text-3); }
 .dot.good { background: var(--good); box-shadow: 0 0 8px var(--good); }
 .dot.warn { background: var(--warn); box-shadow: 0 0 8px var(--warn); }
 .dot.away { background: var(--accent-2); box-shadow: 0 0 8px var(--accent-2); }
@@ -153,14 +160,14 @@ body.streaming #ambient { display: none; }
 .screen.left { transform: translateX(-24px); }
 
 /* ---------- Focus ring (shared by every focusable) ---------- */
-/* One focus style everywhere: a white ring with a soft glow in the chosen
-   colour. Ring and scale share one duration and curve, so they move as one;
-   only opacity and transform animate (no layout, no repaint storms). */
+/* One focus style everywhere: a lit ring that glows, in the chosen colour.
+   Ring and scale share one duration and curve, so they move as one; only
+   opacity and transform animate (no layout, no repaint storms). */
 [data-focus] { position: relative; outline: none; transition: transform var(--t) var(--ease-out); }
 [data-focus]::before {
   content: ""; position: absolute; inset: -5px; border-radius: inherit;
   border: 2px solid var(--focus-ring);
-  box-shadow: 0 0 0 1px var(--k2), 0 0 16px var(--blue-a2);
+  box-shadow: 0 0 0 1px var(--k2), 0 0 10px var(--glow), 0 0 26px var(--glow-2), inset 0 0 14px var(--blue-a2);
   opacity: 0; transform: scale(0.985); pointer-events: none;
   transition: opacity var(--t) var(--ease-out), transform var(--t) var(--ease-out);
 }
@@ -181,10 +188,9 @@ body.streaming #ambient { display: none; }
   letter-spacing: -0.1px;
 }
 .btn svg { width: 18px; height: 18px; }
-/* v2.10: white means focus, as on PS5. The suggested button is a brighter
-   glass at rest; only the focused button is solid white. No glow. */
-.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--white); }
-.btn.focused { background: #ffffff; color: var(--ink-1); border-color: transparent; transform: scale(1.05); }
+/* The suggested button is tinted at rest; the focused one is lit and glows. */
+.btn.primary { background: var(--on-fill); border-color: var(--accent); }
+.btn.focused { background: var(--focus-fill); color: var(--white); border-color: transparent; transform: scale(1.05); }
 .btn.danger { color: var(--bad); }
 .btn.small { min-width: 0; height: 46px; font-size: var(--fs-3); padding: 0 24px; }
 .btn[disabled] { opacity: 0.4; }
@@ -210,7 +216,7 @@ body.streaming #ambient { display: none; }
 .row.focused .chev { opacity: 0.8; }
 .seg { display: flex; gap: 8px; }
 .seg span { white-space: nowrap; padding: 8px 16px; border-radius: 999px; font-size: var(--fs-2); color: var(--text-3); }
-.seg span.on { background: var(--accent); color: var(--white); font-weight: 500; }
+.seg span.on, .chip.on, .pill.sel { background: var(--on-fill); color: var(--text); box-shadow: inset 0 0 0 1.5px var(--accent-2); font-weight: 500; }
 .meter { width: 220px; height: 6px; border-radius: 6px; background: var(--w4); overflow: hidden; }
 .meter i { display: block; height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent-2)); transform-origin: left; transition: transform var(--t) var(--ease); }
 
@@ -232,7 +238,7 @@ body.streaming #ambient { display: none; }
   transition: background-color var(--t) var(--ease-out), color var(--t) var(--ease-out); }
 .set-cat.current { background: var(--glass); color: var(--text); }
 .set-cat.focused { background: var(--glass-strong); color: var(--text); }
-.set-ico { width: 26px; text-align: center; opacity: 0.85; }
+.set-ico { width: 26px; text-align: center; }
 .set-panels { overflow-y: auto; scrollbar-width: none; padding: 8px 8px 40px 8px; scroll-padding: 16px 0; }
 .set-panel h2 { margin: 2px 0 8px; font-size: var(--fs-5); font-weight: 500; }
 .set-panel .lead { color: var(--text-3); margin: 0 0 20px; font-size: var(--fs-2); line-height: 1.5; }
@@ -273,6 +279,7 @@ body.streaming #ambient { display: none; }
   transition: opacity var(--t) var(--ease), transform 260ms var(--ease-out);
 }
 .modal.show { opacity: 1; transform: translate(-50%, -50%); pointer-events: auto; }
+.modal:not(.launch):not(.side):not(.page) { border-color: var(--accent-2); box-shadow: 0 0 34px var(--glow-2); }
 /* A confirmation over another dialog: only the question shows. */
 .modal.show.under { opacity: 0; pointer-events: none; }
 .modal.confirm { z-index: 33; width: min(620px, 92vw); }
@@ -302,7 +309,6 @@ body.streaming #ambient { display: none; }
 .fok { color: var(--good); }
 .chips { display: flex; flex-wrap: wrap; gap: 12px; margin: 8px 0 4px; }
 .chip { padding: 12px 20px; border-radius: 999px; background: var(--glass-strong); font-size: var(--fs-2); border: 1px solid var(--glass-border); }
-.chip.on { background: var(--accent); color: var(--white); font-weight: 500; }
 @keyframes pulse { 50% { opacity: 0.45; } }
 .progress { height: 6px; border-radius: 6px; background: var(--w3); overflow: hidden; margin-top: 20px; }
 .progress i { display: block; height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent-2)); transform-origin: left; transform: scaleX(0); transition: transform var(--t-slow) var(--ease-out); }
@@ -341,6 +347,9 @@ body.streaming #ambient { display: none; }
 .prompts { display: flex; align-items: center; justify-content: flex-end; gap: 28px; padding: 0 44px; font-size: var(--fs-2); color: var(--text-2); position: fixed; left: 0; right: 0; bottom: 0; height: 64px; z-index: 50; }
 .prompt { display: inline-flex; align-items: center; gap: 8px; }
 .glyph { width: 24px; height: 24px; display: inline-block; vertical-align: middle; }
+.glyph.wide { width: auto; height: 24px; } .glyph text { font: 700 11.5px var(--font); fill: var(--text); }
+.glyph .lit, .battery .lit { stroke: var(--accent-2); stroke-width: 1.4; stroke-linecap: round; } .battery .lit { stroke-width: 5; } .battery .low { stroke: var(--bad); }
+.sym { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; } .sym .lit-part { stroke: var(--accent-2); }
 .glyph-pill { display: inline-grid; place-items: center; height: 22px; min-width: 30px; padding: 0 8px; border-radius: 6px; border: 1.5px solid var(--w7); font-size: var(--fs-1); font-weight: 500; letter-spacing: 0.3px; }
 
 .toast { position: fixed; top: 86px; right: 44px; z-index: 60; max-width: min(560px, 80vw); line-height: 1.4; padding: 12px 20px; border-radius: 14px; background: var(--k5); border: 1px solid var(--glass-border); font-size: var(--fs-2); opacity: 0; transform: translateY(-8px); transition: opacity var(--t), transform var(--t) var(--ease-out); }
@@ -373,7 +382,7 @@ body.hide-cursor, body.hide-cursor * { cursor: none !important; }
   background: linear-gradient(180deg, var(--k5), var(--k5)); border: 1px solid var(--w4);
   box-shadow: 0 18px 50px var(--k3), inset 0 1px 0 var(--w2);
   opacity: 0; transform: translateX(28px); pointer-events: none; transition: opacity var(--t) var(--ease), transform var(--t-slow) var(--ease); }
-.notify.show { opacity: 1; transform: none; }
+.notify.show { opacity: 1; transform: none; border-color: var(--accent-2); box-shadow: 0 0 16px var(--glow-2); }
 .notify .n-ico { width: 54px; height: 54px; flex: none; display: grid; place-items: center; border-radius: 14px; background: radial-gradient(circle at 30% 25%, var(--blue-a2), var(--blue-a1)); }
 .notify .n-ico svg { width: 40px; height: 28px; }
 .notify .n-ico.pad { background: none; width: 64px; height: 54px; }
@@ -437,7 +446,7 @@ body.bg-still #ambient { display: none; }
 /* v1.88 (UX laws: Miller, progressive disclosure, visual hierarchy): help is
    one line until its row has focus, then shows in full. */
 .row:not(.focused) .help { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
-.set-ico svg { width: 22px; height: 22px; display: block; margin: 0 auto; }
+.set-ico svg { width: 26px; height: 26px; display: block; margin: 0 auto; }
 .pcard-art.big svg { width: 44px; height: 44px; }
 .hero-hint { color: var(--text-2); font-size: var(--fs-3); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .chip .dot { display: inline-block; margin-right: 8px; vertical-align: 1px; }
@@ -533,8 +542,8 @@ b.g-excellent, b.g-good, .good { color: var(--good); }
 .db-sub b.good, .db-sub b.warn, .db-sub b.bad { font-weight: 500; }
 /* The minute-by-minute chart. */
 .chart { display: block; width: 100%; overflow: visible; }
-.chart .area { fill: var(--blue-a2); }
-.chart .line { fill: none; stroke: var(--accent-2); stroke-width: 2.5; stroke-linejoin: round; }
+.chart .area { fill: url(#chart-fade); } .chart stop { stop-color: var(--accent); stop-opacity: 0.5; } .chart stop + stop { stop-opacity: 0; }
+.chart .line { fill: none; stroke: var(--accent-2); stroke-width: 2.5; stroke-linejoin: round; filter: drop-shadow(0 0 5px var(--glow)); }
 .chart .aim { fill: none; stroke: var(--w7); stroke-width: 1.5; stroke-dasharray: 6 6; }
 .chart .rough { fill: var(--warn-a); }
 .chart .drop { stroke: var(--bad); stroke-width: 2; }
@@ -542,7 +551,7 @@ b.g-excellent, b.g-good, .good { color: var(--good); }
 .drops { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 12px; font-size: var(--fs-2); color: var(--text-2); }
 .drops .mark { display: inline-block; width: 3px; height: 12px; background: var(--bad); margin-right: 8px; vertical-align: -1px; }
 .pill { display: inline-flex; align-items: center; padding: 8px 16px; border-radius: 999px; background: var(--glass); border: 1px solid var(--glass-border); font-size: var(--fs-2); color: var(--text-2); }
-.pill.sel { background: var(--accent); color: var(--white); border-color: var(--accent); font-weight: 500; }
+.pill.sel { border-color: transparent; }
 
 /* Launching and reconnecting: words and steps left, one big clock right. */
 .modal.launch .launch-body { position: relative; z-index: 1; width: min(980px, calc(54vw / var(--z))); margin-left: calc(9vw / var(--z)); }
@@ -577,7 +586,7 @@ body.androidtv .modal.launch.consent h2 { font-size: var(--fs-5); margin: 8px 0;
 .notify .n-sub { display: none; }
 body.androidtv .notify { top: calc(var(--safe-y) - 12px); right: auto; }
 /* v2.11: a row being chosen in: its choices get the focus ring. */
-.row.picking .value { outline: 2px solid var(--white); outline-offset: 6px; border-radius: 999px; }
+.row.picking .value { outline: 2px solid var(--focus-ring); outline-offset: 6px; border-radius: 999px; }
 .mp-count { font-size: var(--fs-2); font-weight: 500; color: var(--text-3); margin-left: 12px; }
 
 /* ---- v2.13 Night relay: Home ------------------------------------------------ */
@@ -692,7 +701,7 @@ body.androidtv .modal.page.map { padding: var(--safe-y) var(--safe-x); }
    one header, one big line, one kind of number box. */
 [hidden] { display: none !important; }
 .ico { width: 24px; height: 24px; flex: none; }
-.dot.rest { background: none; box-shadow: inset 0 0 0 2px var(--warn); }
+.dot.rest { background: none; box-shadow: inset 0 0 0 1.5px var(--warn); }
 .app { z-index: 1; }
 
 /* ---- Home */
@@ -719,7 +728,7 @@ body.androidtv .modal.page.map { padding: var(--safe-y) var(--safe-x); }
 .welcome p { color: var(--text-2); font-size: var(--fs-4); margin: 0 0 32px; }
 .welcome img { justify-self: center; width: min(320px, 24vw); }
 .welcome .row { justify-content: flex-start; }
-.row > .ico { color: var(--text-2); }
+.row > .ico { color: var(--text); }
 .row > .ico ~ .value { margin-left: auto; }
 .welcome .row .value .ico { width: 18px; height: 18px; }
 
@@ -749,12 +758,13 @@ body.androidtv .modal.page.map { padding: var(--safe-y) var(--safe-x); }
 .set-panel .list { gap: 8px; }
 .set-panel .row { min-height: 58px; padding: 8px 20px; }
 .set-panel .row .label { white-space: nowrap; }
-.set-panel .row.wide { flex-direction: column; align-items: stretch; gap: 8px; padding: 12px 20px 16px; }
+.set-panel .row.wide { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 12px; padding: 12px 20px 16px; } .set-panel .row.wide .value { grid-column: 1 / -1; margin: 0; }
 .seg.cards { width: 100%; background: none; box-shadow: none; padding: 0; gap: 12px; }
 .seg.cards > span { flex: 1 1 0; min-width: 0; border-radius: var(--radius-sm); padding: 12px 16px; background: var(--ink-0); box-shadow: inset 0 0 0 1px var(--w3); font-size: var(--fs-3); font-weight: 500; color: var(--text); white-space: normal; }
-.seg.cards > span.on { background: var(--accent); }
+.seg.cards > span.on { background: var(--on-fill); color: var(--text); box-shadow: inset 0 0 0 1.5px var(--accent-2); }
 .seg.cards small { display: block; margin-top: 4px; font-size: var(--fs-1); font-weight: 400; color: var(--text-2); line-height: 1.4; }
-.seg.cards .on small { color: var(--white); }
+.seg.cards .on small { color: var(--text); }
+.seg.cards > span { position: relative; } .bars { position: absolute; right: 12px; bottom: 12px; width: 24px; height: 24px; fill: none; stroke: var(--w5); stroke-width: 2.8; stroke-linecap: round; } .bars .up { stroke: var(--accent-2); }
 .set-side { padding-top: 60px; min-width: 0; }
 .set-side h3 { font-size: var(--fs-4); font-weight: 500; margin: 0 0 8px; }
 .set-side p { color: var(--text-2); font-size: var(--fs-2); line-height: 1.55; margin: 0 0 12px; }
@@ -812,16 +822,16 @@ body.androidtv .pair-body .way { right: var(--safe-x); width: 380px; }
 @media (max-width: 1100px) { #modal-lan .way, .pair-body .way { display: none; } #modal-lan .launch-body { width: 82vw; } }
 .modal.launch p.conn-text { font-size: var(--fs-4); line-height: 1.4; min-height: 2.8em; margin: 0 0 24px; font-variant-numeric: tabular-nums; }
 .conn-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
-.conn-steps i { display: block; height: 10px; border-radius: 5px; background: var(--w4); overflow: hidden; }
-.conn-steps i::before { content: ""; display: block; height: 100%; border-radius: 5px; background: var(--accent-2); transform-origin: left; transform: scaleX(0); transition: transform var(--t-slow) var(--ease); }
+.conn-steps i { display: block; height: 4px; border-radius: 2px; background: var(--w4); }
+.conn-steps i::before { content: ""; display: block; height: 100%; border-radius: 2px; background: var(--accent-2); box-shadow: 0 0 8px var(--glow), 0 0 20px var(--glow-2); transform-origin: left; transform: scaleX(0); transition: transform var(--t-slow) var(--ease); }
 .conn-steps .done i::before, .conn-steps .fail i::before { transform: none; }
 .conn-steps .now i::before { transform: scaleX(0.5); }
 .conn-steps span { display: block; margin-top: 12px; color: var(--text-3); font-size: var(--fs-3); }
 .conn-steps small { font-size: var(--fs-2); font-weight: 400; }
 .conn-steps .done span { color: var(--text-2); }
 .conn-steps .now span, .conn-steps .fail span { color: var(--text); font-weight: 600; }
-.rc .conn-steps .now i::before { background: var(--warn); }
-.conn-steps .fail i::before { background: var(--bad-fill); }
+.rc .conn-steps .now i::before { background: var(--warn); box-shadow: 0 0 10px var(--warn-a2); }
+.conn-steps .fail i::before { background: var(--bad-fill); box-shadow: 0 0 10px var(--bad-a); }
 .modal.launch .launch-tip { position: fixed; left: 64px; bottom: 20px; margin: 0; z-index: 51; font-size: var(--fs-2); }
 .modal .actions .btn { min-width: 160px; }
 
@@ -877,6 +887,12 @@ body.androidtv .hero h1 { font-size: var(--fs-6); }
 body.androidtv .last { height: 60px; }
 body.androidtv #screen-consoles { padding-bottom: 20px; }
 body.androidtv .modal.side { padding: calc(var(--safe-y) + 8px) 24px 72px var(--safe-x); }
+/* Windows about 1280 wide: the side panel gives room, so no row is cut off. */
+@media (min-width: 1101px) and (max-width: 1480px) {
+  body:not(.androidtv) .set-body { grid-template-columns: 200px minmax(0, 1fr) 250px; gap: 20px; }
+  body:not(.androidtv) .set-panel .row { gap: 12px; padding-left: 16px; padding-right: 16px; } body:not(.androidtv) .meter { width: 120px; } body:not(.androidtv) .set-panel .seg span { padding: 8px 12px; }
+}
+body.androidtv .meter { width: 160px; } body.androidtv .bars { top: 12px; bottom: auto; right: 10px; width: 18px; height: 18px; } /* four cards with Custom */
 body.androidtv .set-body { grid-template-columns: 190px minmax(0, 1fr) 270px; gap: 20px; }
 body.androidtv .set-side { padding-top: 52px; }
 body.androidtv .modal.launch { padding: 0; justify-content: center; }

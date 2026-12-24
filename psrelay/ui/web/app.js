@@ -6,7 +6,8 @@
   const S = { more: {}, cfg: null, registered: [], chiakiFound: "", found: {}, focusIndex: 0, connecting: false, update: { status: "idle" }, updateToasted: false, psn: { signed_in: false } };
 
   // ------------------------------------------------------------------ chrome
-  $("#gear-icon").innerHTML = GLYPH.gear;
+  $("#gear-icon").innerHTML = SYM("gear");
+  document.querySelectorAll(".set-cat").forEach((c) => { $(".set-ico", c).innerHTML = SYM(c.dataset.cat); });
   $("#gear-icon").setAttribute("data-focus", "");
   NAV.promptsEl = $("#prompts");
   // Clicking outside a dialog closes it, like Circle.
@@ -116,10 +117,7 @@
   const line = (d) => `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   const ICON = {
     ps5: line('<path stroke-width="1.5" d="M4.4 7.2L10.6 2.4 12.8 21.6 4.6 19.6C3.6 15.5 4.4 11.5 4.4 7.2zM16.6 4.8L20.2 3.1 18 21.3 20.8 20.8C21 16.5 20.7 13.8 19.3 10.8"/><path stroke="#5b9dff" stroke-width="1.7" d="M13.9 6L15.4 20"/>'),
-    user: line('<circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 4-7 8-7s7 2 8 7"/>'),
-    wifi: line('<path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.5a9.5 9.5 0 0 1 13 0M8.8 16a4.8 4.8 0 0 1 6.4 0"/><path d="M12 19.3v.01"/>'),
-    code: line('<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10v4M11 10v4M15 10v4M18 10v4"/>'),
-    plus: line('<path d="M12 5v14M5 12h14"/>'),
+    user: SYM("user"), wifi: SYM("lan_search"), code: SYM("address"), plus: SYM("plus"),
     chev: line('<path d="M9 5l7 7-7 7"/>'),
   };
   const statusDot = (cls) => `<i class="dot ${cls === "warn" ? "rest" : cls}"></i>`;
@@ -209,7 +207,7 @@
     const X = (i) => (i / (n - 1)) * W, Y = (x) => h - (x / top) * h;
     const line = v.map((x, i) => `${X(i).toFixed(1)},${Y(x).toFixed(1)}`).join(" ");
     const cells = minuteCells(sm);
-    let o = `<svg class="chart" viewBox="0 0 ${W} ${h}" preserveAspectRatio="none" style="height:${h}px" aria-hidden="true">`;
+    let o = `<svg class="chart" viewBox="0 0 ${W} ${h}" preserveAspectRatio="none" style="height:${h}px" aria-hidden="true"><defs><linearGradient id="chart-fade" x2="0" y2="1"><stop/><stop offset="1"/></linearGradient></defs>`;
     o += `<polygon points="0,${h} ${line} ${W},${h}" class="area"/>`;
     cells.forEach((c, i) => { if (c === "warn" && !mini) o += `<rect x="${(X(i) - W / n / 2).toFixed(1)}" y="0" width="${(W / n).toFixed(1)}" height="${h}" class="rough"/>`; });
     o += `<polyline points="${line}" class="line" vector-effect="non-scaling-stroke"/>`;
@@ -570,6 +568,8 @@
     return row.help;
   }
   const firstSentence = (t) => { const m = /^.*?[.!?](?=\s|$)/.exec(t); return m ? m[0] : t; };
+  // Quality: more bars lit for more bandwidth.
+  const bars = (k) => { const n = PRESET_KEYS.indexOf(k); return n < 0 ? "" : `<svg class="bars" viewBox="0 0 24 24" aria-hidden="true">${[4, 9.3, 14.7, 20].map((x, i) => `<path class="${i < n + 2 ? "up" : ""}" d="M${x} ${17 - i * 4}V21"/>`).join("")}</svg>`; };
   function rowHtml(row, i, prefix) {
     if (row.kind === "header") return `<div class="row-head">${esc(row.label)}</div>`;
     const v = getVal(row);
@@ -581,7 +581,7 @@
     } else if (row.kind === "swatch") {
       value = `<span class="chev">‹</span><span class="swatches">${row.options.map(([k, name]) => `<span class="swatch ${k === v ? "on" : ""}" title="${name}" style="background:${THEME.ACCENTS[k].accent}"></span>`).join("")}</span><span style="min-width:62px;text-align:right">${esc(THEME.ACCENTS[v].name)}</span><span class="chev">›</span>`;
     } else if (row.cards) {
-      value = `<span class="seg cards">${row.options.map(([ov, ol]) => `<span class="${ov === v ? "on" : ""}">${ol}${row.cards[ov] ? `<small>${row.cards[ov].join("<br>")}</small>` : ""}</span>`).join("")}</span>`;
+      value = `<span class="seg cards">${row.options.map(([ov, ol]) => `<span class="${ov === v ? "on" : ""}">${row.key === "preset" ? bars(ov) : ""}${ol}${row.cards[ov] ? `<small>${row.cards[ov].join("<br>")}</small>` : ""}</span>`).join("")}</span>`;
     } else if (row.kind === "seg") {
       value = `<span class="chev">‹</span><span class="seg">${row.options.map(([ov, ol]) => `<span class="${ov === v ? "on" : ""}">${ol}</span>`).join("")}</span><span class="chev">›</span>`;
     } else if (row.kind === "text") {
@@ -603,7 +603,7 @@
         const helpHtml = !help ? "" : short === help ? `<div class="help">${esc(help)}</div>`
       : `<div class="help"><span class="hs">${esc(short)}</span><span class="hf">${esc(help)}</span></div>`;
     return `<div class="row${row.cards ? " wide" : ""}${S.picking && S.picking.id === `${prefix}-${i}` ? " picking" : ""}" data-focus ${row.kind === "range" || row.kind === "seg" || row.kind === "swatch" ? "data-stepper" : ""} id="${prefix}-${i}">
-      <div><div class="label">${row.label}</div>${helpHtml}</div>
+      ${SYM(row.key)}<div class="r-say"><div class="label">${row.label}</div>${helpHtml}</div>
       <div class="value">${value}</div></div>`;
   }
 
@@ -705,7 +705,7 @@
   // The button beside the gear shows what a press does. Not on a TV: an app there always fills it.
   function fullIcon() {
     const b = $("#full-icon");
-    b.innerHTML = S.cfg && S.cfg.fullscreen ? GLYPH.collapse : GLYPH.expand;
+    b.innerHTML = SYM(S.cfg && S.cfg.fullscreen ? "collapse" : "fullscreen");
     b.title = fullLabel(); b.setAttribute("aria-label", b.title);
   }
   async function setFullscreen(on) {

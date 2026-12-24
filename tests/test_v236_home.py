@@ -74,3 +74,14 @@ def test_controller_settings_light_their_part():
     assert '["mic", "mic_start", "dualsense", "motion"].includes(row.key)' in js
     for part in ("mic", "dualsense", "motion"):
         assert f"    {part}: \"M" in fig
+
+
+def test_every_setting_has_a_symbol():
+    import re
+    js, sym = _read(WEB / "app.js"), _read(WEB / "symbols.js")
+    keys = set()
+    for name in ("PIC_ROWS", "SMOOTH_ROWS", "CTRL_ROWS", "SYS_ROWS", "ENG_ROWS"):
+        keys |= set(re.findall(r'key: "([a-z_]+)"', js.split(f"const {name} = [")[1].split("\n  ];")[0]))
+    assert len(keys) > 40
+    missing = [k for k in keys if f"    {k}: [" not in sym]
+    assert not missing, missing

@@ -15,6 +15,11 @@
 - **When a connection drops or fails**, you see this PC (or TV) and the PS5 with the line between them broken.
 - **Microphone, DualSense features and Motion controls** show the controller with the part they change lit up.
 - **The home network question and the sign-in page** have a picture of what they set up.
+- **A new look for every menu**, lit like the console. What you're on has a glowing ring in your colour instead of white, and what you've chosen has a thin outline.
+- **A symbol for every setting**, new symbols for the Settings pages, the battery, full screen and Settings, and signal bars on the Quality choices.
+- **Button hints** show L1, R1, L2, R2 and Options in their real shapes.
+- The connecting steps, the stream graph and On / Rest mode are thin lights, and pop-ups have a lit edge.
+- **Fixed:** some choices in Settings were cut off in a window about 1280 wide.
 - **A full screen button** sits beside the Settings gear on Windows, and the button hints now say that Options does the same.
 - **The controller battery shows only on Bluetooth.** On a cable, or with no controller, that space stays empty. Controllers that Windows runs as Xbox pads don't say how they're connected, so theirs stays hidden; on a TV it needs Android 12.
 - Checked in the built-in demo at laptop, small-window and TV size, not on a PS5 or a TV.

@@ -1,5 +1,4 @@
 """v2.10: one focus, fewer generated-UI tells (13 Dec menu review, phase 2a)."""
-import re
 from pathlib import Path
 
 WEB = Path(__file__).resolve().parents[1] / "psrelay" / "ui" / "web"
@@ -7,10 +6,14 @@ CSS = (WEB / "style.css").read_text(encoding="utf-8")
 APP = (WEB / "app.js").read_text(encoding="utf-8")
 
 
-def test_only_the_focused_button_is_white():
-    assert ".btn.focused { background: #ffffff;" in CSS
-    primary = re.search(r"\.btn\.primary \{([^}]*)\}", CSS).group(1)
-    assert "#fff" not in primary
+def test_only_focus_glows():
+    # v2.36 (the user's choice): focus is a lit ring and fill in the chosen
+    # colour; a chosen option gets a thin line and no glow, so they differ.
+    ring = CSS.split("[data-focus]::before {")[1].split("}")[0]
+    assert "var(--focus-ring)" in ring and "var(--glow)" in ring
+    assert "background: var(--focus-fill)" in CSS.split(".btn.focused {")[1].split("}")[0]
+    for rule in (".btn.primary {", ".seg span.on, .chip.on, .pill.sel {", ".seg.cards > span.on {"):
+        assert "--glow" not in CSS.split(rule)[1].split("}")[0], rule
 
 
 def test_no_tracked_capitals_or_dashed_edges():
