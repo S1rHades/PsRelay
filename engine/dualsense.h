@@ -7,6 +7,7 @@
 #ifndef PSRELAY_DUALSENSE_H
 #define PSRELAY_DUALSENSE_H
 
+#include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -104,6 +105,30 @@ static inline void ds_intensity_set_trigger(DsIntensity *i, int level)
 		case 2: i->trigger_byte = 0x60; break;
 		default: i->trigger_byte = 0x00; break;
 	}
+}
+
+// v2.38: the weaker of the PS5's level and the one chosen in PSRelay (1 strong to 3 weak).
+static inline int ds_weaker(int ps5, int ours)
+{
+	return ps5 == 0 ? 0 : ps5 > ours ? ps5 : ours;
+}
+
+// A PS5 gives player 1 a plain blue light when the game sets none. Assumed from its
+// look, not from a capture: the log line "light bar" shows what really arrives.
+static inline bool ds_led_is_plain(int rgb)
+{
+	return (rgb & 0xffff00) == 0;
+}
+
+// Stick rest zone: movements up to pct% of the way count as none, and the rest
+// is stretched so the edge is still the edge. Both axes together, so a circle.
+static inline void stick_rest(int16_t *x, int16_t *y, int pct)
+{
+	float fx = *x, fy = *y, r = sqrtf(fx * fx + fy * fy), z = 327.67f * (float)pct;
+	float k = r <= z || r <= 0.0f ? 0.0f : (r - z) / (32767.0f - z) * 32767.0f / r;
+	fx *= k; fy *= k;
+	*x = (int16_t)(fx > 32767.0f ? 32767.0f : fx < -32768.0f ? -32768.0f : fx);
+	*y = (int16_t)(fy > 32767.0f ? 32767.0f : fy < -32768.0f ? -32768.0f : fy);
 }
 
 static inline uint8_t ds_intensity_byte(const DsIntensity *i)

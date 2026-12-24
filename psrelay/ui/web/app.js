@@ -364,6 +364,7 @@
     const r = [...PIC_ROWS, ...SMOOTH_ROWS].find((x) => x.key === key), say = (v) => { const o = r && (r.options || []).find((x) => x[0] === v || String(x[0]) === String(v)); return o ? o[1] : v === true ? "On" : v === false ? "Off" : String(v); };
     return `${r ? r.label : key === "bitrate_mbps" ? "Bitrate" : key.replace(/_/g, " ")} ${say(was)} to ${say(now)}`;
   }
+  const TRY = TRYOUT({ $, esc: (x) => esc(x), S, api: new Proxy({}, { get: (_, k) => (...a) => api[k](...a) }), openModal: (...a) => openModal(...a), closeModal: (m) => closeModal(m), toast: (...a) => toast(...a) });
   const ST = STREAMS({ esc: (x) => esc(x), startedAt, whenText, fmtMin, gradeCls, gradeBars, minuteCells, nTile, dial });
   // The graph under the pad: Left / Right move a minute, Cross swaps the worst
   // and the best one, Circle goes back to the buttons. For the summary and history.
@@ -703,6 +704,7 @@
   }
   function setVal(row, v) {
     if (row.key === "fullscreen") return setFullscreen(v);
+    if (row.key === "vibration" || row.key === "light_bar") api.try_controller(row.key === "vibration" ? "vibration" : "light", v); // felt, or seen, at once
     if (row.key === "hdr_mode") { Object.assign(S.cfg.stream, hdrValues(v)); return save(); }
     if (row.key === "lag_mode") {
       if (v === "custom") { if (hasLagMix()) { Object.assign(S.cfg.stream, S.cfg.custom_lag); save(); } return; }
@@ -716,7 +718,7 @@
       if (presetOf() === "custom") { S.cfg.custom_mix = Object.fromEntries(MIX_KEYS.map((k) => [k, S.cfg.stream[k]])); extra = { custom_mix: S.cfg.custom_mix }; }
       Object.assign(S.cfg.stream, presetValues(v)); save(extra); return;
     }
-    if (["accent", "background", "app_icon", "text_size", "glow", "density", "high_contrast"].includes(row.key)) { S.cfg[row.key] = v; THEME.apply(S.cfg); return save({ [row.key]: v }); }
+    if (["accent", "background", "app_icon", "text_size", "glow", "density", "high_contrast", "hints"].includes(row.key)) { S.cfg[row.key] = v; THEME.apply(S.cfg); return save({ [row.key]: v }); }
     if (row.group === "controls") { S.cfg.controls = { ...(S.cfg.controls || {}), [row.key]: v }; return save({ controls: S.cfg.controls }); }
     if (row.group === "watchdog") S.cfg.watchdog[row.key] = v;
     else if (row.key === "logs_consent") { S.cfg.logs_consent = v; api.set_logs_consent(v).then((c) => { if (c) S.cfg = c; toast(v ? "Stream logs will be shared after each stream." : "Stream logs won't be shared, and any still waiting were deleted."); }); return; }
@@ -792,6 +794,8 @@
       value = `<span class="chev">‹</span><span class="swatches">${row.options.map(([k, name]) => `<span class="swatch ${k === v ? "on" : ""}" title="${name}">${SYM.console(THEME.ACCENTS[k].light)}</span>`).join("")}</span><span style="min-width:62px;text-align:right">${esc(THEME.ACCENTS[v].name)}</span><span class="chev">›</span>`;
     } else if (row.cards) {
       value = `<span class="seg cards">${row.options.map(([ov, ol]) => `<span class="${ov === v ? "on" : ""}">${row.key === "preset" ? bars(ov) : ""}${ol}${row.cards[ov] ? `<small>${row.cards[ov].join("<br>")}</small>` : ""}</span>`).join("")}</span>`;
+    } else if (row.key === "light_bar") {
+      value = `<span class="chev">‹</span><span class="lamps">${row.options.map(([ov, ol]) => `<i class="${ov === v ? "on" : ""}" title="${ol}" style="--c:${ov ? `#${ov}` : "var(--lit)"}"></i>`).join("")}</span><span style="min-width:62px;text-align:right">${row.options.find(([k]) => k === v)[1]}</span><span class="chev">›</span>`;
     } else if (row.key === "app_icon") {
       value = `<span class="app-icons">${row.options.map(([ov, ol]) => `<span class="${ov === v ? "on" : ""}"><img src="logo-${ov}.svg" alt="${esc(ol)}"></span>`).join("")}</span><span>${(row.options.find(([k]) => k === v) || row.options[0])[1]}</span>`;
     } else if (row.kind === "seg") {
@@ -807,7 +811,7 @@
     } else if (row.kind === "changed") {
       const n = changedRows().length;
       value = `<span>${n || "Nothing"}</span><span class="chev" style="opacity:.8">›</span>`;
-    } else if (row.kind === "link" || row.kind === "check") {
+    } else if (row.kind === "link" || row.kind === "check" || row.kind === "try") {
       value = `<span class="chev" style="opacity:.8">›</span>`;
     } else if (row.kind === "expander") {
       const open = S.more[row.key];
@@ -875,6 +879,8 @@
           openBackgrounds();
         } else if (row.kind === "changed") {
           openChanged();
+        } else if (row.kind === "try") {
+          row.open();
         } else if (row.kind === "check") {
           openCheck();
         } else if (row.key === "diagnostics") {
@@ -907,15 +913,26 @@
     if (focusedId) { const el = container.querySelector(`#${focusedId}`); if (el) NAV.setFocus(el, { instant: true, silent: true }); }
     if (settingsOpen() && NAV.top().focused) paintSide(NAV.top().focused._row);
   }
+  const LEVELS = [["weak", "Weak"], ["medium", "Medium"], ["strong", "Strong"]];
+  const dsOn = () => !!(S.cfg && S.cfg.stream.dualsense);
   const CTRL_ROWS = [
     { group: "action", key: "mapping", label: "Button mapping", help: "Choose a button, then press the one you want for it. Saved per controller.", kind: "mapping" },
-    { kind: "header", label: "Sound" },
+    { group: "action", key: "pad_test", label: "Controller test", help: "Press anything and it lights up. See where the sticks rest and how far the triggers go.", kind: "try", open: () => TRY.openTest() },
+    { group: "action", key: "pads", label: "Your controllers", help: "Every controller connected now, with its battery and how it's connected.", kind: "try", open: () => TRY.openPads() },
+    { key: "stick_rest", label: "Stick rest zone", help: "Small stick movements up to here count as none, for a stick that drifts. The controller test shows how much yours needs. Off is most precise.", kind: "seg", options: [[0, "Off"], ...[5, 10, 15, 20].map((n) => [n, `${n}%`])] },
+    { group: "root", key: "hints", label: "Button hints", help: "How the buttons look in the menus' hints.", kind: "seg", options: [["outlined", "Outlined"], ["filled", "Filled"], ["names", "Names"]] },
+    { pc: true, kind: "header", label: "DualSense" },
+    { pc: true, key: "dualsense", label: "DualSense features", help: "With a DualSense connected when the stream starts: the game's haptics, adaptive triggers and light bar. Haptics play best over USB; over Bluetooth they become rumble. Other controllers always get plain rumble.", short: "Haptics, adaptive triggers and light bar from the game.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
+    { pc: true, key: "vibration", label: "Vibration", help: "How strong the controller shakes. Changing it lets you feel it now; a DualSense on Bluetooth stays still here, but not in a stream. If the PS5's own setting is weaker, that one counts.", kind: "seg", options: LEVELS },
+    { pc: true, key: "triggers", label: "Trigger strength", help: "How hard L2 and R2 push back, in games that use it. If the PS5's own setting is weaker, that one counts.", kind: "seg", options: LEVELS, when: () => dsOn() },
+    { pc: true, key: "light_bar", label: "Light bar", help: "The DualSense's light while a game doesn't choose one itself.", kind: "seg", options: [["", "PS5's"], ["ffffff", "White"], ["00a8b0", "Teal"], ["7a5cff", "Violet"], ["e0409a", "Rose"], ["ff8a1f", "Orange"], ["30c060", "Green"]], when: () => dsOn() },
+    { pc: true, key: "motion", label: "Motion controls", help: "Sends the controller's gyro to the PS5, for games that aim or steer by tilting. Works with a DualSense, DualShock 4 or Switch Pro Controller.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
+    { pc: true, kind: "header", label: "Sound" },
     { pc: true, key: "volume", label: "Volume", help: "The stream's sound on this PC. Also in the Control Center, while you play.", kind: "range", min: 0, max: 100, step: 5, fmt: (v) => `${v}%` },
+    { pc: true, key: "sound", label: "Sound balance", help: "Night makes quiet sounds louder and loud ones softer. Voices lowers the bass and lifts speech.", kind: "seg", options: [["normal", "Normal"], ["night", "Night"], ["voices", "Voices"]] },
     { pc: true, key: "mic", label: "Microphone", help: "Talk in party and game chat. The stream starts with the mic muted: press the DualSense's mic button, or Mic in the Control Center, to talk. Uses a DualSense's own mic when one is plugged in by USB, else Windows' default microphone. A headset avoids the game's sound echoing back.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
     { pc: true, key: "mic_start", label: "Start with the mic", help: "Muted is how a PS5 starts. On: the mic is live as soon as the stream connects.", kind: "seg", options: [[false, "Muted"], [true, "On"]], when: () => S.cfg && S.cfg.stream.mic },
-    { pc: true, kind: "header", label: "Controller" },
-    { pc: true, key: "dualsense", label: "DualSense features", help: "With a DualSense connected when the stream starts: the game's haptics, adaptive triggers and light bar. Haptics play best over USB; over Bluetooth they become rumble. Other controllers always get plain rumble.", short: "Haptics, adaptive triggers and light bar from the game.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
-    { pc: true, key: "motion", label: "Motion controls", help: "Sends the controller's gyro to the PS5, for games that aim or steer by tilting. Works with a DualSense, DualShock 4 or Switch Pro Controller.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
+    { pc: true, group: "action", key: "mic_check", label: "Mic check", help: "See if PSRelay hears you, before you start. Nothing is recorded or sent.", kind: "try", open: () => TRY.openMic(), when: () => S.cfg && S.cfg.stream.mic },
   ];
   NAV.soundsOn = () => !!(S.cfg && S.cfg.menu_sounds);
   // One list a page, and the last rows of "Your PS5s". Drawn again when a setting changes.
@@ -1012,6 +1029,7 @@
   // the Feel modes, when each frame reaches the screen.
   const art = new Image(); art.src = FIG.scene;
   function sidePic(row) {
+    if (row.key === "light_bar") { const c = S.cfg.stream.light_bar || "3d8bff"; return `<div style="--lit:#${c};--lit-glow:#${c}">${PADFIG.draw().replace('class="pf"', 'class="pf part lamp"')}</div>`; }
     // How much a stream can download at most, beside how sharp that looks.
     if (["preset", "bitrate_mbps"].includes(row.key)) {
       const mb = S.cfg.stream.bitrate_mbps, cv = document.createElement("canvas"); cv.width = 480; cv.height = 270;
@@ -1323,7 +1341,9 @@
   const mapOff = () => ["ps", ...MAP.info.rows.filter((r) => r.locked && r.key !== "ps").map((r) => r.key)];
   function mapDrawing(k) {
     const changed = MAP.info.rows.filter((r) => r.custom).map((r) => r.key);
-    return PADFIG.draw({ on: k, changed, off: mapOff(), calls: k ? mapCall(k) : [], family: MAP.info.family });
+    // Nothing picked yet: each changed button says what it does now.
+    const now = (c) => { const r = MAP.info.rows.find((x) => x.key === c); return [c, "mate now", r.sends ? PADFIG.glyph(r.sends, esc(r.sends_label)) : esc(r.sends_label)]; };
+    return PADFIG.draw({ on: k, changed, off: mapOff(), calls: k ? mapCall(k) : changed.map(now), spread: !k, family: MAP.info.family });
   }
   function renderMapping() {
     const m = $("#modal-map");
@@ -2148,6 +2168,8 @@
       case "pair_on_lan":
         S.pairOnLan = e;
         break;
+      case "pad": TRY.pad(e.state); break;
+      case "mic_level": TRY.micLevel(e.v); break;
       case "remap_found":
         mapFound(e);
         break;

@@ -348,7 +348,7 @@ class Api:
             cfg.controls = ControlsSettings(**{**asdict(cfg.controls), **{k: v for k, v in data["controls"].items() if k in asdict(cfg.controls)}}).normalised()
             if self._shell.gamepad:
                 self._shell.gamepad.control_center = cfg.controls.control_center
-        from ..core.config import ACCENTS, APP_ICONS, BACKGROUNDS, DIM_HOURS, LOOKS
+        from ..core.config import ACCENTS, APP_ICONS, BACKGROUNDS, DIM_HOURS, LEVELS, LIGHT_BARS, LOOKS
 
         if data.get("app_icon") in APP_ICONS and data["app_icon"] != cfg.app_icon:
             cfg.app_icon = data["app_icon"]
@@ -573,6 +573,48 @@ class Api:
             return {"ok": False, "error": f"Couldn't save the mapping: {e}"}
         return {"ok": True, "info": self.controller_info()}
 
+    # ---- v2.38: try the controller and the microphone (Settings, before a stream)
+    def controllers(self):
+        gp = self._shell.gamepad
+        return list(gp.pads) if gp else []
+
+    def watch_controller(self, on):
+        """Send every change on the controller to the page ({"type": "pad", "state"}); the menu gets no presses meanwhile."""
+        sh = self._shell
+        if not sh.gamepad or (sh.session and sh.session.active):
+            return False
+        sh.gamepad.watch = (lambda st: sh._nav_q.put({"type": "pad", "state": st})) if on else None
+        return True
+
+    def try_controller(self, what, value):
+        gp = self._shell.gamepad
+        if gp and what == "vibration" and value in LEVELS:
+            gp.try_vibration(value)
+        elif gp and what == "light" and value and value in LIGHT_BARS:
+            gp.try_light(value)
+        return True
+
+    def mic_check(self, on):
+        """Start or stop showing how loud the microphone is ({"type": "mic_level", "v"})."""
+        from ..input.miccheck import MicCheck
+
+        sh = self._shell
+        if sh.mic_check:
+            sh.mic_check.stop()
+            sh.mic_check = None
+        if not on:
+            return {"ok": True}
+        if sh.session and sh.session.active:
+            return {"ok": False, "error": "Finish your stream first."}
+        m = MicCheck(lambda v: sh._nav_q.put({"type": "mic_level", "v": v}))
+        try:
+            name = m.start(sh.cfg.stream.mic_device)
+        except Exception:
+            m.stop()
+            return {"ok": False, "error": "Windows found no microphone PSRelay can use. Check Windows' Settings, Privacy, Microphone."}
+        sh.mic_check = m
+        return {"ok": True, "name": name}
+
     def cancel_remap(self):
         if self._shell.gamepad:
             self._shell.gamepad.capture = None
@@ -710,6 +752,7 @@ class Shell:
         self.cfg = AppConfig.load()
         self.session: StreamSession | None = None
         self.gamepad = None
+        self.mic_check = None
         self.chiaki_exe = None
         self.registered: list[str] = []
         self.api = Api(self)
@@ -960,6 +1003,8 @@ class Shell:
             return {"ok": False, "error": "A stream is already running."}
         if not 0 <= index < len(self.cfg.consoles):
             return {"ok": False, "error": "Pick a console first."}
+        self.api.mic_check(False)  # Settings' tests end where a stream begins
+        self.api.watch_controller(False)
         console = self.cfg.consoles[index]
         self.cfg.last_console = index
         self.cfg.save()

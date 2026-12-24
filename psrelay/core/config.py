@@ -54,7 +54,7 @@ ACCENTS = ("blue", "teal", "violet", "rose", "bronze", "silver")
 APP_ICONS = ("blueprint", "midnight", "paper", "teal", "violet", "rose", "bronze", "silver")  # icon finishes; the first three are shown as Night, Black and Paper since v2.36
 # v2.38: how the menus look, never the stream. The first of each is the default.
 LOOKS = {"text_size": ("normal", "large", "largest"), "glow": ("soft", "off", "bright"), "density": ("normal", "compact", "roomy"),
-         "settings_view": ("full", "simple")}
+         "settings_view": ("full", "simple"), "hints": ("outlined", "filled", "names")}
 BACKGROUNDS = ("animated", "glow", "tide", "shapes", "ripples", "signal", "chip", "joystick", "coil", "black")  # animated = Waves, the original
 # Retired colours (v2.13, v2.34) move to the nearest one left; a retired
 # background was a still one, so it moves to Black, which is still too.
@@ -76,6 +76,10 @@ def app_dir() -> Path:
 
 OVERLAY_MODES = ("off", "top", "side")
 RECOVERY_MODES = ("off", "smart", "strong")
+LEVELS = ("weak", "medium", "strong")  # v2.38: vibration and triggers
+LIGHT_BARS = ("", "ffffff", "00a8b0", "7a5cff", "e0409a", "ff8a1f", "30c060")
+STICK_RESTS = (0, 5, 10, 15, 20)
+SOUNDS = ("normal", "night", "voices")
 FRAME_GEN_MODES = ("off", "linear")  # v1.94 (Windows): linear blending; no optical flow ("Flow") yet
 
 
@@ -118,6 +122,11 @@ class StreamSettings:
     latency_test: bool = False  # v1.71: press marker, button-to-picture timing and a per-frame CSV (docs/latency-test.md)
     dualsense: bool = True  # haptics, adaptive triggers and light bar when a DualSense is connected
     motion: bool = True  # the controller's gyro and accelerometer go to the PS5
+    vibration: str = "strong"  # v2.38: LEVELS, never more than the PS5's own setting
+    triggers: str = "strong"
+    light_bar: str = ""  # LIGHT_BARS: the DualSense's light while the game sets none; "" = the PS5's
+    stick_rest: int = 0  # percent of a stick's way that counts as resting (STICK_RESTS)
+    sound: str = "normal"  # SOUNDS: what gets louder
     mic: bool = True  # microphone to the PS5: the DualSense's mic button or the Control Center unmutes it
     mic_start: bool = False  # start each stream with the mic on (else muted, like a PS5)
     mic_device: str = ""  # part of an input device's name; "" = a DualSense's mic, else Windows' default
@@ -170,6 +179,11 @@ class StreamSettings:
         s.latency_test = self.latency_test is True
         s.dualsense = self.dualsense is not False
         s.motion = self.motion is not False
+        s.vibration = self.vibration if self.vibration in LEVELS else "strong"
+        s.triggers = self.triggers if self.triggers in LEVELS else "strong"
+        s.light_bar = self.light_bar if self.light_bar in LIGHT_BARS else ""
+        s.stick_rest = self.stick_rest if self.stick_rest in STICK_RESTS else 0
+        s.sound = self.sound if self.sound in SOUNDS else "normal"
         s.mic = self.mic is not False
         s.mic_start = self.mic_start is True
         s.mic_device = " ".join(self.mic_device.split())[:120] if isinstance(self.mic_device, str) else ""
@@ -319,6 +333,7 @@ class AppConfig:
     glow: str = "soft"
     density: str = "normal"
     settings_view: str = "full"  # simple: only the ten settings that matter most
+    hints: str = "outlined"  # how the button prompts look
     high_contrast: bool = False
     dim_from: int = 0  # v2.38: Dim at night: the hour the menus get darker and warmer (until 7), 0 = off
     # v1.92: the player's own Quality mix, kept when they try a preset, so

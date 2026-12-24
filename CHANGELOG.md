@@ -31,6 +31,17 @@
 - **How much Quality can download in an hour,** and where your Feel settings sit between quickest and smoothest.
 - **Text size, High contrast, Glow and row spacing,** and five more app icons that match the colours.
 - **Good, fair and poor differ in shape** as well as colour: a dot, a triangle and a square.
+
+**Try your controller and microphone before you play** (Settings, Controller and sound)
+
+- **Controller test:** press anything and it lights up on the drawing. It shows how far the sticks and triggers go, and where the sticks rest when you let go.
+- **Stick rest zone:** hides a stick that drifts, on Windows and Android TV.
+- **Your controllers:** each one connected, with its battery, and which you used last.
+- **Vibration and Trigger strength:** weak, medium or strong. The PS5's own setting still counts when it is weaker. (Windows)
+- **Light bar:** your own colour on a DualSense while the game sets none. (Windows)
+- **Sound balance:** Night makes quiet sounds louder and loud ones softer, Voices lifts speech. (Windows)
+- **Mic check:** bars move with your voice. Nothing is recorded or sent. (Windows)
+- **Button mapping draws every change** on the controller, and button hints can be outlined, filled or named.
 - Checked in the built-in demo, not on a PS5 or a TV.
 
 ## v2.36

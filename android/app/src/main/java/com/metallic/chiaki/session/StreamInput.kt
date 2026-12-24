@@ -11,6 +11,17 @@ import androidx.lifecycle.OnLifecycleEvent
 import com.metallic.chiaki.common.Preferences
 import com.metallic.chiaki.lib.ControllerState
 
+/** Movements up to pct% of a stick's way count as none; the rest is stretched, so the edge stays the edge (engine/dualsense.h stick_rest). */
+internal fun stickRest(x: Float, y: Float, pct: Int): Pair<Float, Float>
+{
+	val r = kotlin.math.hypot(x, y)
+	val z = pct / 100f
+	if(pct <= 0) return x to y
+	if(r <= z) return 0f to 0f
+	val k = (r - z) / (1f - z) / r
+	return (x * k).coerceIn(-1f, 1f) to (y * k).coerceIn(-1f, 1f)
+}
+
 class StreamInput(val context: Context, val preferences: Preferences)
 {
 	var controllerStateChangedCallback: ((ControllerState) -> Unit)? = null
@@ -56,6 +67,7 @@ class StreamInput(val context: Context, val preferences: Preferences)
 		}
 
 	private val swapCrossMoon = preferences.swapCrossMoon
+	private val rest = preferences.stickRest
 
 	private val sensorEventListener = object: SensorEventListener {
 		override fun onSensorChanged(event: SensorEvent)
@@ -248,10 +260,12 @@ class StreamInput(val context: Context, val preferences: Preferences)
 		describe(event.device)
 		fun Float.signedAxis() = (this * Short.MAX_VALUE).toInt().toShort()
 		fun Float.unsignedAxis() = (this * UByte.MAX_VALUE.toFloat()).toUInt().toUByte()
-		motionControllerState.leftX = event.getAxisValue(MotionEvent.AXIS_X).signedAxis()
-		motionControllerState.leftY = event.getAxisValue(MotionEvent.AXIS_Y).signedAxis()
-		motionControllerState.rightX = event.getAxisValue(MotionEvent.AXIS_Z).signedAxis()
-		motionControllerState.rightY = event.getAxisValue(MotionEvent.AXIS_RZ).signedAxis()
+		val (lx, ly) = stickRest(event.getAxisValue(MotionEvent.AXIS_X), event.getAxisValue(MotionEvent.AXIS_Y), rest)
+		val (rx, ry) = stickRest(event.getAxisValue(MotionEvent.AXIS_Z), event.getAxisValue(MotionEvent.AXIS_RZ), rest)
+		motionControllerState.leftX = lx.signedAxis()
+		motionControllerState.leftY = ly.signedAxis()
+		motionControllerState.rightX = rx.signedAxis()
+		motionControllerState.rightY = ry.signedAxis()
 		motionControllerState.l2State = event.getAxisValue(MotionEvent.AXIS_LTRIGGER).unsignedAxis()
 		motionControllerState.r2State = event.getAxisValue(MotionEvent.AXIS_RTRIGGER).unsignedAxis()
 		motionControllerState.buttons = motionControllerState.buttons.let {

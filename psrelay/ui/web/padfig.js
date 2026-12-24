@@ -107,13 +107,24 @@ ${STICK(g, "r3", 372, 250)}`; } },
       `<div class="pf-call ${side} ${cls}" style="left:${end[0] / 6}%;top:${end[1] / 4}%">${html}</div>`];
   }
 
+  // Many callouts at once (v2.38): down each side in the buttons' own order, never on top of each other.
+  function spread(P, list) {
+    const out = [];
+    for (const side of ["l", "r"]) {
+      const mine = list.filter(([k]) => P.PT[k] && (P.PT[k][0] < 300 ? "l" : "r") === side).sort((a, b) => P.PT[a[0]][1] - P.PT[b[0]][1]);
+      const top = Math.max(0, Math.min(150 - (mine.length - 1) * 24, 400 - mine.length * 48)), x = side === "l" ? 0 : 600;
+      mine.forEach(([k, cls, html], i) => { const y = top + i * 48; out.push([`<path class="pf-leader ${cls}" d="M${P.PT[k].join(" ")} L${x} ${y}"/>`, `<div class="pf-call ${side} ${cls}" style="left:${x / 6}%;top:${y / 4}%">${html}</div>`]); });
+    }
+    return out;
+  }
+
   function draw(st = {}) {
     const P = pad(st.family);
     const c = (k) => (st.on === k ? "on" : st.mate === k ? "mate" : (st.off || []).includes(k) ? "off" : "");
     const g = (k, inner) => `<g class="${c(k)}" data-k="${k}">${inner}</g>`;
     const face = (k, cx, cy, sym) => g(k, `<circle class="b" cx="${cx}" cy="${cy}" r="17"/>${sym}`);
     const marks = (st.changed || []).filter((k) => P.PT[k]).map((k) => `<circle class="mark" cx="${P.PT[k][0] + 19}" cy="${P.PT[k][1] - 17}" r="4.5"/>`).join("");
-    const calls = (st.calls || []).map(([k, cls, html]) => call(P, k, cls, html));
+    const calls = st.spread ? spread(P, st.calls) : (st.calls || []).map(([k, cls, html]) => call(P, k, cls, html));
     return `<div class="pf"><svg class="pf-svg" viewBox="0 0 600 400" aria-hidden="true">
 ${P.svg(g, face)}
 ${marks}${calls.map((x) => x[0]).join("")}
@@ -144,5 +155,5 @@ ${marks}${calls.map((x) => x[0]).join("")}
   }
   const GROUPS = [["Face buttons", ["cross", "circle", "square", "triangle"]], ["D-pad", ["up", "down", "left", "right"]], ["Shoulders", ["l1", "r1", "l2", "r2"]], ["Sticks", ["l3", "r3"]], ["System", ["share", "options", "touchpad", "ps"]]];
 
-  window.PADFIG = { draw, part, glyph, GROUPS, has };
+  window.PADFIG = { names: { cross: "Cross", circle: "Circle", square: "Square", triangle: "Triangle", up: "Up", down: "Down", left: "Left", right: "Right", share: "Create", options: "Options", touchpad: "Touchpad" }, draw, part, glyph, GROUPS, has };
 })();

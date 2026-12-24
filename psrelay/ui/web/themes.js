@@ -54,6 +54,7 @@
     b.classList.toggle("reduce-motion", !!(cfg && cfg.reduce_motion));
     b.classList.toggle("high-contrast", !!(cfg && cfg.high_contrast));
     for (const [k, vals] of Object.entries(LOOKS)) vals.forEach((v) => b.classList.toggle(`${k.replace("_", "-")}-${v}`, !!cfg && cfg[k] === v));
+    if (window.GLYPH) GLYPH.setStyle((cfg && cfg.hints) || "outlined");
     if (window.AMBIENT) { AMBIENT.stop(); AMBIENT.start(); }
     icon = APP_ICONS.includes(cfg && cfg.app_icon) ? cfg.app_icon : "blueprint";
     document.querySelectorAll("img.mark").forEach((img) => { img.src = `logo-${icon}.svg`; });

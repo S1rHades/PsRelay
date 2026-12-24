@@ -55,7 +55,7 @@ class PsrApi(private val home: HomeActivity)
 		const val SESSION_KEY_SIZE = 0x10 // CHIAKI_SESSION_AUTH_SIZE and the morning key
 		private val ROUTES = setOf("auto", "home", "psn")
 		private val LOOKS = mapOf("text_size" to setOf("normal", "large", "largest"), "glow" to setOf("soft", "off", "bright"),
-			"density" to setOf("normal", "compact", "roomy"), "settings_view" to setOf("full", "simple")) // config.py LOOKS
+			"density" to setOf("normal", "compact", "roomy"), "settings_view" to setOf("full", "simple"), "hints" to setOf("outlined", "filled", "names")) // config.py LOOKS
 		private val MODELS = setOf("", "digital", "slim", "slim-digital", "pro") // config.py CONSOLE_MODELS
 
 
@@ -333,6 +333,8 @@ class PsrApi(private val home: HomeActivity)
 		"disconnect" -> { cancelled = true; true }
 		"retry_now" -> { retryNow = true; true }
 		"reconnect" -> true
+		"controllers" -> home.controllers()
+		"watch_controller" -> home.watchController(args.optBoolean(0))
 		"cancel_remap" -> { home.cancelCapture(); true }
 		"find_button" -> home.findButton()
 		"assign_button" -> home.assignButton(args.optString(0), args.optString(1))
@@ -862,6 +864,7 @@ class PsrApi(private val home: HomeActivity)
 		}
 		val profileFor = { away: Boolean -> base.copy(bitrate = bitrateFor(stream, console, away) * 1000) }
 		val picture = com.metallic.chiaki.stream.PictureSettings.fromStream(stream)
+		com.metallic.chiaki.common.Preferences(ctx).stickRest = stream.optInt("stick_rest", 0).coerceIn(0, 30)
 		progress(0, STEPS)
 		progress(1, STEPS)
 		progress(2, STEPS)

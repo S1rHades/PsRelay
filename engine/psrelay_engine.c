@@ -72,6 +72,7 @@
 #include <chiaki/time.h>
 #include "dualsense.h"
 #include "mic.h"
+#include "soundshape.h"
 #include "framegen.h"
 #include "cc_redraw.h"
 #include "cc_blur.h"
@@ -124,6 +125,10 @@ typedef struct {
 	// starts, the PS5 is told the controller is one, and sends haptics,
 	// adaptive trigger effects, light bar colour and its intensity settings.
 	bool dualsense;
+	int vibration, triggers; // v2.38, chosen in PSRelay: 1 strong, 2 medium, 3 weak (dualsense.h ds_weaker)
+	int light_bar;           // 0xRRGGBB while the game sets none, -1 the PS5's
+	int stick_rest;          // percent of a stick's way that counts as resting
+	int sound;               // SOUND_* (soundshape.h)
 	bool motion; // gyro and accelerometer to the PS5 (any controller with them)
 	// Microphone to the PS5 (mic.h): the DualSense's mic button or the
 	// Control Center mutes and unmutes it. Starts muted unless mic_start.
@@ -163,8 +168,13 @@ typedef struct {
 	const char *test_freeze_cc; // v2.22: stop feeding after 3 frames, open the Control Center on the frozen picture, save what it drew (PPM)
 } Config;
 
+static int level_of(const char *v)
+{
+	return !strcmp(v, "weak") ? 3 : !strcmp(v, "medium") ? 2 : 1;
+}
+
 static Config cfg = {
-	.pacing_adaptive = true, .chroma_scaler = -1, .upscale = 1, .fsr_sharpness = 0.2f, .fsr_denoise = true, .stretch_scaler = 1, .hide_broken = true, .menu_hold_ms = 600, .recovery = 1, .boost = true, .cc_volume = 100, .dualsense = true, .motion = true, .mic = true, .hdr_output = true,
+	.pacing_adaptive = true, .chroma_scaler = -1, .upscale = 1, .fsr_sharpness = 0.2f, .fsr_denoise = true, .stretch_scaler = 1, .hide_broken = true, .menu_hold_ms = 600, .recovery = 1, .boost = true, .cc_volume = 100, .dualsense = true, .motion = true, .vibration = 1, .triggers = 1, .light_bar = -1, .mic = true, .hdr_output = true,
 	.ps5 = true, .width = 1920, .height = 1080, .fps = 60, .bitrate_kbps = 30000,
 	.codec = CHIAKI_CODEC_H265, .decoder = "vulkan",
 };
@@ -248,6 +258,11 @@ static void read_stdin_config(void)
 		else if(!strcmp(k, "boost")) cfg.boost = atoi(v) != 0;
 		else if(!strcmp(k, "dualsense")) cfg.dualsense = atoi(v) != 0;
 		else if(!strcmp(k, "motion")) cfg.motion = atoi(v) != 0;
+		else if(!strcmp(k, "vibration")) cfg.vibration = level_of(v);
+		else if(!strcmp(k, "triggers")) cfg.triggers = level_of(v);
+		else if(!strcmp(k, "light_bar")) cfg.light_bar = v[0] ? (int)strtol(v, NULL, 16) & 0xffffff : -1;
+		else if(!strcmp(k, "stick_rest")) { cfg.stick_rest = atoi(v); if(cfg.stick_rest < 0 || cfg.stick_rest > 30) cfg.stick_rest = 0; }
+		else if(!strcmp(k, "sound")) cfg.sound = !strcmp(v, "night") ? SOUND_NIGHT : !strcmp(v, "voices") ? SOUND_VOICES : SOUND_NORMAL;
 		else if(!strcmp(k, "mic")) cfg.mic = atoi(v) != 0;
 		else if(!strcmp(k, "mic_start")) cfg.mic_start = atoi(v) != 0;
 		else if(!strcmp(k, "mic_device")) snprintf(cfg.mic_device, sizeof(cfg.mic_device), "%s", v);
@@ -4574,11 +4589,14 @@ static void audio_frame_cb(int16_t *buf, size_t samples, void *user)
 	// Control Center volume (this PC only; the PS5's own volume is unchanged).
 	static int16_t gained[8192];
 	int gain = audio_gain_pct;
-	if(gain != 100 && samples * audio_channels <= sizeof(gained) / sizeof(gained[0]))
+	if((gain != 100 || cfg.sound) && samples * audio_channels <= sizeof(gained) / sizeof(gained[0]))
 	{
-		for(size_t i = 0; i < samples * audio_channels; i++)
-			gained[i] = (int16_t)((int32_t)buf[i] * gain / 100);
+		memcpy(gained, buf, samples * audio_channels * sizeof(gained[0]));
 		buf = gained;
+		static SoundShape shape; // this callback only
+		sound_shape(&shape, cfg.sound, buf, samples, audio_channels, audio_rate);
+		for(size_t i = 0; gain != 100 && i < samples * audio_channels; i++)
+			buf[i] = (int16_t)((int32_t)buf[i] * gain / 100);
 	}
 	static int16_t paced[8192 + 64];
 	if(samples * audio_channels <= 8192 && audio_channels <= 8)
@@ -5030,7 +5048,7 @@ static void apply_dualsense(void)
 	{
 		rumble_at = now + 30;
 		unsigned n = atomic_exchange(&haptics_rumble_n, 0), sum = atomic_exchange(&haptics_rumble_sum, 0);
-		unsigned strength = n ? sum / (n > 3 ? n : 3) : 0;
+		unsigned strength = n ? sum / (n > 3 ? n : 3) / cfg.vibration : 0; // medium half, weak a third
 		if(strength > 0 || rumbling)
 			for(int i = 0; i < MAX_PADS; i++)
 				if(pads[i])
@@ -5275,10 +5293,17 @@ static void rebuild_pad_state(void)
 		if(t > l2) l2 = t;
 		t = SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) >> 7;
 		if(t > r2) r2 = t;
-		lx = bigger(lx, SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_LEFTX));
-		ly = bigger(ly, SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_LEFTY));
-		rx = bigger(rx, SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_RIGHTX));
-		ry = bigger(ry, SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_RIGHTY));
+		int16_t s[4] = { SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_LEFTX), SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_LEFTY),
+			SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_RIGHTX), SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_RIGHTY) };
+		if(cfg.stick_rest)
+		{
+			stick_rest(&s[0], &s[1], cfg.stick_rest);
+			stick_rest(&s[2], &s[3], cfg.stick_rest);
+		}
+		lx = bigger(lx, s[0]);
+		ly = bigger(ly, s[1]);
+		rx = bigger(rx, s[2]);
+		ry = bigger(ry, s[3]);
 	}
 	options_polling = options_gesture(&buttons);
 	pad_state.buttons = buttons;
@@ -5662,16 +5687,22 @@ static void event_cb(ChiakiEvent *e, void *user)
 		case CHIAKI_EVENT_TRIGGER_INTENSITY:
 			AcquireSRWLockExclusive(&ds_lock);
 			if(e->type == CHIAKI_EVENT_HAPTIC_INTENSITY)
-				ds_intensity_set_haptic(&ds_intensity, (int)e->intensity);
+				ds_intensity_set_haptic(&ds_intensity, ds_weaker((int)e->intensity, cfg.vibration));
 			else
-				ds_intensity_set_trigger(&ds_intensity, (int)e->intensity);
+				ds_intensity_set_trigger(&ds_intensity, ds_weaker((int)e->intensity, cfg.triggers));
 			trig_pending = true; // the intensity rides on the trigger report
 			fprintf(stderr, "[psrelay] PS5 intensity: vibration %d, triggers %d\n", ds_intensity.rumble_byte, ds_intensity.trigger_byte);
 			ReleaseSRWLockExclusive(&ds_lock);
 			break;
 		case CHIAKI_EVENT_LED_COLOR:
-			led_pending = (e->led_state[0] << 16) | (e->led_state[1] << 8) | e->led_state[2];
+		{
+			int rgb = (e->led_state[0] << 16) | (e->led_state[1] << 8) | e->led_state[2];
+			static int seen = -1; // this thread only
+			if(cfg.light_bar >= 0 && rgb != seen)
+				fprintf(stderr, "[psrelay] light bar from the PS5: %06x%s\n", seen = rgb, ds_led_is_plain(rgb) ? ", yours stays" : "");
+			led_pending = cfg.light_bar >= 0 && ds_led_is_plain(rgb) ? cfg.light_bar : rgb;
 			break;
+		}
 		case CHIAKI_EVENT_PLAYER_INDEX:
 			player_pending = e->player_index;
 			break;
@@ -6233,8 +6264,14 @@ static DWORD WINAPI session_thread(LPVOID arg)
 	// DualSense plays well.
 	AcquireSRWLockExclusive(&ds_lock);
 	ds_intensity_init(&ds_intensity);
+	ds_intensity_set_haptic(&ds_intensity, cfg.vibration);
+	ds_intensity_set_trigger(&ds_intensity, cfg.triggers);
 	ReleaseSRWLockExclusive(&ds_lock);
 	ds_on = cfg.dualsense && dualsense_connected();
+	if(ds_on && (cfg.vibration > 1 || cfg.triggers > 1))
+		trig_set = trig_pending = true; // the levels ride on the trigger report
+	if(cfg.dualsense)
+		led_pending = cfg.light_bar;
 	ci.enable_dualsense = ds_on;
 	fprintf(stderr, "[psrelay] DualSense features %s\n", ds_on ? "on (haptics, adaptive triggers, light bar)"
 			: cfg.dualsense ? "off: no DualSense connected at the start" : "off in Settings");

@@ -43,7 +43,7 @@ def test_a_battery_level_only_comes_with_bluetooth():
 
     def read(guid, level):
         js = SimpleNamespace(get_power_level=lambda: level, get_name=lambda: "DualSense Wireless Controller", get_guid=lambda: guid)
-        gp = SimpleNamespace(battery={}, on_controller=None)
+        gp = Gamepad(lambda a: None)
         Gamepad._read_battery(gp, {0: SimpleNamespace(as_joystick=lambda: js, get_mapping=dict)})
         return gp.battery
 

@@ -48,7 +48,7 @@ def test_one_vocabulary():
 
 def test_volume_in_settings():
     assert re.search(r'key: "volume", label: "Volume".*min: 0, max: 100, step: 5', APP)
-    assert '{ kind: "header", label: "Sound" }' in APP
+    assert 'kind: "header", label: "Sound" }' in APP
 
 
 def test_control_center_help_is_true():

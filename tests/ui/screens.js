@@ -28,8 +28,12 @@ const SCREENS = {
   "settings, picture, last row": { go: async (k) => { await k("t"); await k("Enter", 2); await k("ArrowDown", 12); } },
   "settings, smoothness": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowRight"); await k("Enter"); } },
   "settings, controller": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown"); await k("Enter"); } },
+  "controller test": { nofocus: true /* every press lights the drawing instead */, go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown"); await k("Enter"); await sleep(300); await k("ArrowDown"); await k("Enter"); await sleep(900); } },
+  "your controllers": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown"); await k("Enter"); await sleep(300); await k("ArrowDown", 2); await k("Enter"); } },
+  "settings, controller, last row": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown"); await k("Enter"); await sleep(300); await k("ArrowDown", 16); } },
+  "what you changed": { go: async (k) => { await k("t"); await k("Enter", 2); await k("ArrowRight"); await k("e", 3); await k("ArrowDown", 3); await k("Enter"); } },
   "button mapping": { go: async (k, page) => { await k("t"); await k("Enter"); await k("ArrowDown"); await k("Enter"); for (let i = 0; i < 14 && !/^Button mapping/.test(await page.evaluate(() => document.querySelector(".focused").innerText.trim())); i++) await k("ArrowDown"); await k("Enter"); await sleep(300); await page.evaluate(() => PSR.onEvent({ type: "remap_found", button: "l2" })); await sleep(300); } },
-  "settings, PSRelay, last row": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown"); await k("ArrowRight"); await k("Enter"); await k("ArrowDown", 14); } },
+  "settings, PSRelay, last row": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown"); await k("ArrowRight"); await k("Enter"); await k("ArrowDown", 22); } },
   "background picker, last": { go: async (k, page) => { await k("t"); await k("Enter"); await k("ArrowDown"); await k("ArrowRight"); await k("Enter"); for (let i = 0; i < 8 && !(await page.evaluate(() => document.querySelector(".focused").textContent.trim().startsWith("Background"))); i++) await k("ArrowDown"); await k("Enter"); await k("ArrowDown"); await k("ArrowRight", 4); if (!(await page.evaluate(() => document.querySelector(".focused").dataset.bg === "black"))) throw new Error("the picker did not open on its last tile"); } },
   "stream history, one minute": { go: async (k) => { await k("ArrowDown"); await k("Enter"); await sleep(300); await k("ArrowRight"); await k("ArrowUp"); } },
   "stream history, compared": { go: async (k) => { await k("ArrowDown"); await k("Enter"); await sleep(300); await k("ArrowDown", 2); await k("t"); await k("ArrowUp", 2); } },
@@ -120,7 +124,7 @@ async function check(page, tv) {
       if (s.answer !== false) { await k("Enter"); await sleep(500); }
       await s.go(k, page);
       await sleep(500);
-      const probs = [...errors.map((e) => "script error: " + e), ...(await check(page, tv))];
+      const probs = [...errors.map((e) => "script error: " + e), ...(await check(page, tv)).filter((x) => !(s.nofocus && x === "nothing is focused"))];
       const id = (tv ? "tv:" : small ? "small:" : "pc:") + name;
       if (KNOWN[id]) { if (!probs.length) fixed.push(`${id} now passes; remove it from KNOWN (${KNOWN[id]})`); }
       else if (probs.length) fails.push(`${id}: ${probs.join("; ")}`);
