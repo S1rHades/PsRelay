@@ -108,6 +108,9 @@ runs:
         python scripts/engine_selftest.py ./dist/engine/psrelay-engine.exe test.h265 h265 --test-window 960x600 --upscale fsr --fit stretch
         # The in-stream Control Center, drawn at the user's screen size (fonts, shapes, layout).
         python scripts/engine_selftest.py ./dist/engine/psrelay-engine.exe test.h265 h265 --test-window 1920x1200 --test-cc control-center.ppm
+        # v2.35: the blurred game behind it is held down as much with Vivid colour, and with an HDR picture on a normal screen.
+        python scripts/engine_selftest.py ./dist/engine/psrelay-engine.exe test.h265 h265 --test-window 960x540 --color vivid --test-cc control-center-vivid.ppm
+        python scripts/engine_selftest.py ./dist/engine/psrelay-engine.exe hdr.h265 h265 --test-window 960x540 --test-cc control-center-hdr.ppm
         # v2.22: the stream freezes, then the Control Center opens: still drawn, over the last picture
         # (plain, and with frame generation holding that picture).
         python scripts/engine_selftest.py ./dist/engine/psrelay-engine.exe test.h265 h265 --test-window 1920x1200 --test-freeze-cc control-center-frozen.ppm

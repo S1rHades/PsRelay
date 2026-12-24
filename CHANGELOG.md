@@ -75,6 +75,17 @@ Each movement shows what changed or where something came from. All of it is shor
 - **The controller battery shows only on Bluetooth.** On a cable, or with no controller, that space stays empty. Controllers that Windows runs as Xbox pads don't say how they're connected, so theirs stays hidden; on a TV it needs Android 12.
 - Checked in the built-in demo at laptop, small-window and TV size, not on a PS5 or a TV.
 
+## v2.35
+
+**The Control Center is easier to read**
+
+- **The game turns to frosted glass while the Control Center is open,** so menus, subtitles and other text from the PS5 no longer mix with its words. It fades in and out with the menu, keeps the game's colours, and holds bright scenes down so the words stay readable over a white picture too.
+- **The menu is lighter:** its tiles are clearer glass, and the heavy black behind the lower half is gone.
+- **While you change Sharpness the game stays clear,** so you can see what it does, and for 2 seconds after.
+- **It takes less drawing than the normal picture with FSR,** because the blur replaces upscaling and sharpening while the menu is open: 29 ms a frame against 75 ms on a software renderer at 1080p. Not measured on a real graphics chip.
+- **The Android TV stream menu is unchanged:** its panel is nearly solid, so the game's text doesn't show through it.
+- Untested on hardware.
+
 ## v2.34
 
 **New backgrounds and colours**
@@ -1806,7 +1817,6 @@ A pass over every menu, dialog and screen, by controller and mouse, at 1920 x 12
 
 ### Controller notifications
 - Connecting a controller shows a PS5-style notification, **"DualSense connected"** (or DualShock 4, Xbox controller…), with its battery level. Disconnecting shows one too. Never shown during a stream
-
 
 ### A cleaner, more polished look
 - **New PSRelay logo and app icon** (the window, taskbar and PSRelay.exe), plus the logo in the top bar and on the Settings page
