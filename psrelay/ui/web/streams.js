@@ -89,7 +89,7 @@ window.STREAMS = function (U) {
     if (v.some((x) => x.length < 2)) return '<p class="say">One of these has no minute by minute record.</p>';
     const end = Math.max(...v.map((x, i) => (x.length - 1) * st[i])), top = Math.max(5, ...v[0], ...v[1]) * 1.2;
     const pts = (i) => v[i].map((y, k) => `${((k * st[i] / end) * 1000).toFixed(1)},${(h - (y / top) * h).toFixed(1)}`).join(" ");
-    return `<div class="s-chart" dir="ltr"><svg class="chart" viewBox="0 0 1000 ${h}" preserveAspectRatio="none" style="height:${h}px" aria-hidden="true"><polyline points="${pts(1)}" class="aim other" vector-effect="non-scaling-stroke"/><polyline points="${pts(0)}" class="line" vector-effect="non-scaling-stroke"/></svg><div class="axis"><span>Start</span><span>${fmtMin(end * 60)}</span></div></div>`;
+    return `<div class="s-chart" dir="ltr"><svg class="chart" viewBox="0 0 1000 ${h}" preserveAspectRatio="none" style="height:${h}px" aria-hidden="true"><polyline points="${pts(1)}" class="aim other" vector-effect="non-scaling-stroke"/><polyline points="${pts(0)}" class="line" vector-effect="non-scaling-stroke"/></svg><div class="axis"><span>0 min</span><span>${fmtMin(end * 60)}</span></div></div>`;
   }
   function pair(a, b) {
     const val = (f, d = 0) => [a, b].map((x) => { const y = f(x); return y == null ? null : +(+y).toFixed(d); });

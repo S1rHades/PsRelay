@@ -15,12 +15,15 @@
   // Clicking outside a dialog closes it, like Circle.
   $("#modal-scrim").addEventListener("click", () => NAV.action("circle"));
 
-  function tickClock() {
-    const d = new Date();
+  const ON = "On\u200b"; // a PS5 that is on; the unseen mark tells it from a setting that is On, which other languages say differently
+  function paintClock(d = new Date()) {
     const now = d.toLocaleTimeString(LANG.loc(), { hour: "2-digit", minute: "2-digit" });
     MOTION.roll($("#clock"), now); MOTION.roll($("#rest-clock"), now);
     $("#rest-clock").dataset.at = d.getMinutes() % 4; // it moves a little each minute, so an OLED never holds one spot
     paintNight();
+  }
+  function tickClock() {
+    const d = new Date(); paintClock(d);
     setTimeout(tickClock, (60 - d.getSeconds()) * 1000 + 50);
   }
   // Dim at night: from the chosen hour until 7 in the morning, a warm shade
@@ -180,7 +183,7 @@
   const ICON = {
     ps5: line('<path stroke-width="1.5" d="M4.4 7.2L10.6 2.4 12.8 21.6 4.6 19.6C3.6 15.5 4.4 11.5 4.4 7.2zM16.6 4.8L20.2 3.1 18 21.3 20.8 20.8C21 16.5 20.7 13.8 19.3 10.8"/><path stroke="#5b9dff" stroke-width="1.7" d="M13.9 6L15.4 20"/>'),
     user: SYM("user"), wifi: SYM("lan_search"), code: SYM("address"), plus: SYM("plus"),
-    chev: line('<path d="M9 5l7 7-7 7"/>'),
+    chev: line('<path class="go" d="M9 5l7 7-7 7"/>'),
   };
   // Which PS5 it is (v2.40), chosen under Your PS5s; the drawing matches it.
   const MODELS = [["", "PS5"], ["digital", "PS5 Digital"], ["slim", "Slim"], ["slim-digital", "Slim Digital"], ["pro", "Pro"]];
@@ -195,7 +198,7 @@
   function consoleStatus(c) {
     const f = c.host ? S.found[c.host] : null;
     return c.route === "psn" ? (S.psn.signed_in ? ["away", "Via PSN"] : ["", "Sign in to PSN"])
-      : f ? (f.awake ? ["good", "On"] : ["warn", "Rest mode"])
+      : f ? (f.awake ? ["good", ON] : ["warn", "Rest mode"])
       : c.route === "home" ? ["", "Not found yet"]
       : S.psn.signed_in ? ["away", c.host ? "Away, via PSN" : "Via PSN"] : ["", c.host ? "Not found yet" : "Sign in to PSN"];
   }
@@ -413,7 +416,7 @@
     const at = top && n > 1 ? Math.min(80, Math.max(18, ((top.from + top.to) / 2 / (n - 1)) * 100)) : 0;
     const say = [bad && sm.played_s ? `${e.title}.` : "", bad ? e.detail : "", bad ? e.tip : "", sm.played_s ? story(sm) : ""].filter(Boolean).join(" ");
     const graph = !sm.played_s ? "" : !chart ? `<p class="say">No minute by minute record for this stream.</p>`
-      : `<div class="s-chart" dir="ltr" data-focus id="s-graph" role="slider" aria-label="Bitrate, minute by minute">${chart}<div class="axis"><span>Start</span>${isBest(sm) ? `<b class="best">Your longest smooth stream yet</b>` : ""}${top ? `<b class="warn" style="left:${at.toFixed(1)}%">${patchText(top, sm).replace("m", "M")}</b>` : ""}<span>${fmtMin(sm.played_s)}</span></div></div>`;
+      : `<div class="s-chart" dir="ltr" data-focus id="s-graph" role="slider" aria-label="Bitrate, minute by minute">${chart}<div class="axis"><span>0 min</span>${isBest(sm) ? `<b class="best">Your longest smooth stream yet</b>` : ""}${top ? `<b class="warn" style="left:${at.toFixed(1)}%">${patchText(top, sm).replace("m", "M")}</b>` : ""}<span>${fmtMin(sm.played_s)}</span></div></div>`;
     const head = `<h2>${!sm.played_s ? esc(e.title || "The stream ended") : `${g ? `<span class="${gradeCls(g)}">${g}</span>, ` : ""}${fmtMin(sm.played_s, true)}`}</h2>
       <p class="say">${esc(say)}</p>`;
     return `${g && sm.played_s ? `<div class="s-top">${dial(GRADE_BARS[g] / 4, gradeCls(g), gradeBars(g))}<div>${head}</div>${feelBars(sm)}</div>` : head}${all ? "" : graph}${all ? "" : ST.helped(sm, changedText) || ST.why(sm)}
@@ -577,7 +580,7 @@
   // Everything about your PS5s in one panel: which one to use, how to reach
   // it, adding one, the PlayStation account and the network search.
   const ROUTE_HELP = { auto: "Tries your home network first, then PSN", home: "Only on your home network, never through PSN", psn: "Always through PSN. Connects sooner when you're away" };
-  const routesOf = (c) => (c.host ? [["auto", "Automatic"], ["home", "Home"], ["psn", "PSN"]] : [["auto", "Automatic"], ["psn", "PSN"]]);
+  const routesOf = (c) => (c.host ? [["auto", "Automatic"], ["home", "At home"], ["psn", "PSN"]] : [["auto", "Automatic"], ["psn", "PSN"]]);
   const routeOf = (c) => (routesOf(c).some(([k]) => k === c.route) ? c.route : "auto");
   // The way there, small: a straight line at home, an arc over the globe
   // through PSN. Automatic takes the line first, with the arc behind it.
@@ -794,7 +797,7 @@
       if (presetOf() === "custom") { S.cfg.custom_mix = Object.fromEntries(MIX_KEYS.map((k) => [k, S.cfg.stream[k]])); extra = { custom_mix: S.cfg.custom_mix }; }
       Object.assign(S.cfg.stream, presetValues(v)); save(extra); return;
     }
-    if (["accent", "background", "app_icon", "text_size", "glow", "density", "high_contrast", "hints", "language"].includes(row.key)) { const mark = $(".set-logo"), icon = mark.src; S.cfg[row.key] = v; THEME.apply(S.cfg); if (row.key === "app_icon") MOTION.coin(mark, icon); return save({ [row.key]: v }); }
+    if (["accent", "background", "app_icon", "text_size", "glow", "density", "high_contrast", "hints", "language"].includes(row.key)) { const mark = $(".set-logo"), icon = mark.src; S.cfg[row.key] = v; THEME.apply(S.cfg); if (row.key === "language") paintClock(); if (row.key === "app_icon") MOTION.coin(mark, icon); return save({ [row.key]: v }); }
     if (row.group === "controls") { S.cfg.controls = { ...(S.cfg.controls || {}), [row.key]: v }; return save({ controls: S.cfg.controls }); }
     if (row.group === "watchdog") S.cfg.watchdog[row.key] = v;
     else if (row.key === "logs_consent") { S.cfg.logs_consent = v; api.set_logs_consent(v).then((c) => { if (c) S.cfg = c; toast(v ? "Stream logs will be shared after each stream." : "Stream logs won't be shared, and any still waiting were deleted."); }); return; }
@@ -2433,7 +2436,7 @@
     // It is also the default, so it counts as changed only when you change it.
     if (S.defaults) S.defaults.reduce_motion = matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (S.cfg.reduce_motion == null) { S.cfg.reduce_motion = !!(S.defaults && S.defaults.reduce_motion); save({ reduce_motion: S.cfg.reduce_motion }); }
-    THEME.apply(S.cfg); if (S.cfg.reduce_motion) $("#splash").remove(); S.registered = st.registered; S.chiakiFound = st.chiaki_found; S.chiakiBundled = !!st.chiaki_bundled;
+    THEME.apply(S.cfg); paintClock(); if (S.cfg.reduce_motion) $("#splash").remove(); S.registered = st.registered; S.chiakiFound = st.chiaki_found; S.chiakiBundled = !!st.chiaki_bundled;
     S.version = st.version; $("#app-version").textContent = `v${st.version}`; $("#app-version").classList.toggle("fresh", !!st.updated); $("#app-version").addEventListener("animationend", (e) => e.target.classList.remove("fresh"), { once: true });
     if (st.notice) setTimeout(() => toast(st.notice, "warn", 9000, false), 1200);
     if (api.get_update_state) { try { S.update = await api.get_update_state(); } catch {} paintGear(); }

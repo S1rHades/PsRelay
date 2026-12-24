@@ -4,12 +4,15 @@
 // name, another phrase), or {1}, {2} when the order changes. Numbers match any
 // number, and must be the same ones in every language. A new language is a new column.
 window.WORDS = `
-Settings|Réglages|Einstellungen|الإعدادات
+Settings|Paramètres|Einstellungen|الإعدادات
 Picture|Image|Bild|الصورة
 Smoothness|Fluidité|Flüssigkeit|السلاسة
 Controller and sound|Manette et son|Controller und Ton|وحدة التحكم والصوت
 Off|Non|Aus|إيقاف
-On|Oui|Ein|تشغيل
+On|Oui|Ein|يعمل
+On\u200b|Allumée|Eingeschaltet|يعمل
+At home|À la maison|Zu Hause|في المنزل
+Switch|Basculer|Wechseln|تبديل
 Custom|Personnalisé|Eigene|مخصص
 Auto|Auto|Auto|تلقائي
 Automatic|Automatique|Automatisch|تلقائي
@@ -20,8 +23,8 @@ Best|Optimale|Beste|الأفضل
 Steady on busy Wi-Fi or a slower PC: 1080p at up to 25 Mbps, plain sharpening.|Stable sur un Wi-Fi chargé ou un PC plus lent : 1080p jusqu'à 25 Mbps, netteté simple.|Stabil bei vollem WLAN oder langsamerem PC: 1080p mit bis zu 25 Mbps, einfache Schärfung.|ثابت على شبكة Wi-Fi مزدحمة أو كمبيوتر أبطأ: 1080p حتى 25 Mbps مع توضيح بسيط.
 Sharp 1080p at up to 40 Mbps, stepping down by itself on a weak link. Right for most homes and PSN.|1080p net jusqu'à 40 Mbps, qui baisse tout seul si la connexion est faible. Convient à la plupart des maisons et à PSN.|Scharfes 1080p mit bis zu 40 Mbps, geht bei schwacher Verbindung von selbst herunter. Passt für die meisten Wohnungen und PSN.|صورة 1080p حادة حتى 40 Mbps، وتنخفض وحدها عند ضعف الاتصال. مناسبة لمعظم المنازل ولـ PSN.
 The most detail: up to 80 Mbps with FSR upscaling. Needs a strong connection; auto bitrate steps down if it can't carry it.|Le plus de détails : jusqu'à 80 Mbps avec agrandissement FSR. Demande une connexion solide ; le débit baisse tout seul si elle ne suit pas.|Die meisten Details: bis zu 80 Mbps mit FSR-Hochskalierung. Braucht eine starke Verbindung; die Bitrate sinkt von selbst, wenn sie nicht reicht.|أكبر قدر من التفاصيل: حتى 80 Mbps مع تكبير FSR. يحتاج إلى اتصال قوي، وينخفض معدل البت وحده إن لم يتحمله.
-Your own mix, set under More picture settings. Try a preset: Custom brings your mix back.|Votre propre mélange, défini dans Plus de réglages d'image. Essayez un préréglage : Personnalisé ramène le vôtre.|Deine eigene Mischung aus Weitere Bildeinstellungen. Probiere eine Vorgabe: Eigene bringt deine Mischung zurück.|مزيجك الخاص من «المزيد من إعدادات الصورة». جرّب أي خيار جاهز، و«مخصص» يعيد مزيجك.
-Your own mix, set under More connection settings. Try a mode: Custom brings your mix back.|Votre propre mélange, défini dans Plus de réglages de connexion. Essayez un mode : Personnalisé ramène le vôtre.|Deine eigene Mischung aus Weitere Verbindungseinstellungen. Probiere einen Modus: Eigene bringt deine Mischung zurück.|مزيجك الخاص من «المزيد من إعدادات الاتصال». جرّب أي وضع، و«مخصص» يعيد مزيجك.
+Your own mix, set under More picture settings. Try a preset: Custom brings your mix back.|Votre propre mélange, défini dans Plus de paramètres d'image. Essayez un préréglage : Personnalisé ramène le vôtre.|Deine eigene Mischung aus Weitere Bildeinstellungen. Probiere eine Vorgabe: Eigene bringt deine Mischung zurück.|مزيجك الخاص من «المزيد من إعدادات الصورة». جرّب أي خيار جاهز، و«مخصص» يعيد مزيجك.
+Your own mix, set under More connection settings. Try a mode: Custom brings your mix back.|Votre propre mélange, défini dans Plus de paramètres de connexion. Essayez un mode : Personnalisé ramène le vôtre.|Deine eigene Mischung aus Weitere Verbindungseinstellungen. Probiere einen Modus: Eigene bringt deine Mischung zurück.|مزيجك الخاص من «المزيد من إعدادات الاتصال». جرّب أي وضع، و«مخصص» يعيد مزيجك.
 Busy Wi-Fi|Wi-Fi chargé|Volles WLAN|شبكة مزدحمة
 Most homes|La plupart des maisons|Die meisten Wohnungen|معظم المنازل
 Strong links|Connexions solides|Starke Verbindungen|الاتصالات القوية
@@ -30,7 +33,7 @@ Up to 40 Mbps|Jusqu'à 40 Mbps|Bis zu 40 Mbps|حتى 40 Mbps
 Sharpness|Netteté|Schärfe|الحدة
 Stronger shows more detail, but also more compression blocks in busy scenes. Uses FSR.|Plus fort montre plus de détails, mais aussi plus de blocs de compression dans les scènes chargées. Utilise FSR.|Stärker zeigt mehr Details, aber auch mehr Kompressionsblöcke in vollen Szenen. Nutzt FSR.|الأقوى يظهر تفاصيل أكثر، لكن أيضًا مربعات ضغط أكثر في المشاهد المزدحمة. يستخدم FSR.
 Strongest|La plus forte|Am stärksten|الأقوى
-Strong (AMD default)|Forte (réglage AMD)|Stark (AMD-Standard)|قوية (إعداد AMD)
+Strong (AMD default)|Forte (paramètre AMD)|Stark (AMD-Standard)|قوية (إعداد AMD)
 Medium|Moyenne|Mittel|متوسطة
 Light|Légère|Leicht|خفيفة
 Lighter|Plus légère|Leichter|أخف
@@ -48,9 +51,9 @@ Stretch|Étirer|Strecken|تمديد
 Fit keeps the true shape, and shows 1080p pixel for pixel on a screen only a little larger (sharpest). Stretch fills the whole screen: a little too tall and softer on a 16:10 laptop.|Ajuster garde le vrai format et montre le 1080p pixel pour pixel sur un écran à peine plus grand (le plus net). Étirer remplit l'écran : un peu trop haut et plus doux sur un portable 16:10.|Einpassen behält das echte Format und zeigt 1080p Pixel für Pixel auf einem nur wenig größeren Bildschirm (am schärfsten). Strecken füllt alles: etwas zu hoch und weicher auf einem 16:10-Laptop.|«ملاءمة» تحافظ على الشكل الحقيقي وتعرض 1080p بكسلًا مقابل بكسل على شاشة أكبر قليلًا (الأكثر حدة). «تمديد» يملأ الشاشة كلها: أطول قليلًا وأنعم على كمبيوتر محمول 16:10.
 Fit keeps the true shape. Stretch fills the whole screen.|Ajuster garde le vrai format. Étirer remplit tout l'écran.|Einpassen behält das echte Format. Strecken füllt den ganzen Bildschirm.|«ملاءمة» تحافظ على الشكل الحقيقي. «تمديد» يملأ الشاشة كلها.
 Test this PC and connection|Tester ce PC et la connexion|Diesen PC und die Verbindung testen|اختبار هذا الكمبيوتر والاتصال
-Tests your graphics chip and your connection to the PS5, then suggests settings. You choose whether to use them.|Teste votre puce graphique et votre connexion à la PS5, puis propose des réglages. Vous choisissez de les utiliser ou non.|Testet deinen Grafikchip und die Verbindung zur PS5 und schlägt dann Einstellungen vor. Du entscheidest, ob du sie nimmst.|يختبر شريحة الرسوميات واتصالك بـ PS5، ثم يقترح إعدادات. أنت تختار استخدامها أم لا.
+Tests your graphics chip and your connection to the PS5, then suggests settings. You choose whether to use them.|Teste votre puce graphique et votre connexion à la PS5, puis propose des paramètres. Vous choisissez de les utiliser ou non.|Testet deinen Grafikchip und die Verbindung zur PS5 und schlägt dann Einstellungen vor. Du entscheidest, ob du sie nimmst.|يختبر شريحة الرسوميات واتصالك بـ PS5، ثم يقترح إعدادات. أنت تختار استخدامها أم لا.
 Check now|Tester|Testen|اختبر الآن
-More picture settings|Plus de réglages d'image|Weitere Bildeinstellungen|المزيد من إعدادات الصورة
+More picture settings|Plus de paramètres d'image|Weitere Bildeinstellungen|المزيد من إعدادات الصورة
 Resolution, bitrate, scaling, the video format and the decoder, one by one.|Résolution, débit, mise à l'échelle, format vidéo et décodeur, un par un.|Auflösung, Bitrate, Skalierung, Videoformat und Decoder, einzeln.|الدقة ومعدل البت والتكبير وصيغة الفيديو وفك الترميز، واحدًا واحدًا.
 Video format|Format vidéo|Videoformat|صيغة الفيديو
 HEVC looks sharper at the same bitrate, and HDR needs it. H.264 is for older graphics chips.|HEVC est plus net au même débit, et le HDR en a besoin. H.264 est pour les puces graphiques plus anciennes.|HEVC sieht bei gleicher Bitrate schärfer aus, und HDR braucht es. H.264 ist für ältere Grafikchips.|HEVC أكثر حدة عند معدل البت نفسه، وHDR يحتاج إليه. H.264 لشرائح الرسوميات الأقدم.
@@ -94,7 +97,7 @@ Adds frame generation (30 fps moves like 60) and stronger glitch hiding, for slo
 Frame rate|Fréquence d'images|Bildrate|معدل الإطارات
 60 for smooth motion. 30 gives each frame twice the data at the same bitrate: clearer in motion, less smooth|60 pour un mouvement fluide. 30 donne deux fois plus de données à chaque image au même débit : plus clair en mouvement, moins fluide|60 für flüssige Bewegung. 30 gibt jedem Bild bei gleicher Bitrate doppelt so viele Daten: klarer in Bewegung, weniger flüssig|60 لحركة سلسة. 30 يعطي كل إطار ضعف البيانات عند معدل البت نفسه: أوضح أثناء الحركة وأقل سلاسة
 Lower bitrate by itself|Baisser le débit tout seul|Bitrate von selbst senken|خفض معدل البت تلقائيًا
-Learns the highest bitrate your connection holds, per console, at home and through PSN: a drop steps it down 5 Mbps for the reconnect, long clean streams step it back up. Never above the Bitrate setting, never below 15.|Apprend le débit le plus haut que votre connexion tient, par console, à la maison et via PSN : une coupure le baisse de 5 Mbps à la reconnexion, de longs streams sans problème le remontent. Jamais au-dessus du réglage Débit, jamais sous 15.|Lernt die höchste Bitrate, die deine Verbindung hält, je Konsole, zu Hause und über PSN: Ein Abbruch senkt sie beim Wiederverbinden um 5 Mbps, lange saubere Streams heben sie wieder. Nie über der Einstellung Bitrate, nie unter 15.|يتعلم أعلى معدل بت يتحمله اتصالك، لكل جهاز، في المنزل وعبر PSN: الانقطاع يخفضه 5 Mbps عند إعادة الاتصال، والبث الطويل النظيف يرفعه من جديد. لا يتجاوز إعداد معدل البت أبدًا ولا ينزل عن 15.
+Learns the highest bitrate your connection holds, per console, at home and through PSN: a drop steps it down 5 Mbps for the reconnect, long clean streams step it back up. Never above the Bitrate setting, never below 15.|Apprend le débit le plus haut que votre connexion tient, par console, à la maison et via PSN : une coupure le baisse de 5 Mbps à la reconnexion, de longs streams sans problème le remontent. Jamais au-dessus du paramètre Débit, jamais sous 15.|Lernt die höchste Bitrate, die deine Verbindung hält, je Konsole, zu Hause und über PSN: Ein Abbruch senkt sie beim Wiederverbinden um 5 Mbps, lange saubere Streams heben sie wieder. Nie über der Einstellung Bitrate, nie unter 15.|يتعلم أعلى معدل بت يتحمله اتصالك، لكل جهاز، في المنزل وعبر PSN: الانقطاع يخفضه 5 Mbps عند إعادة الاتصال، والبث الطويل النظيف يرفعه من جديد. لا يتجاوز إعداد معدل البت أبدًا ولا ينزل عن 15.
 Pause Wi-Fi scans|Suspendre les recherches Wi-Fi|WLAN-Suche anhalten|إيقاف فحص Wi-Fi مؤقتًا
 While you stream, Windows stops scanning for other networks in the background (each scan briefly takes the adapter off your network: a hitch about once a minute) and puts the adapter in media-streaming mode. Undone automatically when the stream ends. No effect on a cable.|Pendant le stream, Windows cesse de chercher d'autres réseaux en arrière-plan (chaque recherche quitte un instant votre réseau : un accroc environ une fois par minute) et met l'adaptateur en mode streaming. Annulé tout seul à la fin du stream. Sans effet avec un câble.|Während du streamst, sucht Windows im Hintergrund nicht nach anderen Netzen (jede Suche verlässt kurz dein Netz: etwa einmal pro Minute ein Ruckler) und schaltet den Adapter in den Streaming-Modus. Endet von selbst mit dem Stream. Ohne Wirkung am Kabel.|أثناء البث يتوقف Windows عن البحث عن شبكات أخرى في الخلفية (كل بحث يترك شبكتك لحظة: تعثر مرة كل دقيقة تقريبًا) ويضع المحوّل في وضع بث الوسائط. يعود كل شيء تلقائيًا عند انتهاء البث. لا أثر له مع الكابل.
 Reconnect by itself|Se reconnecter tout seul|Von selbst wiederverbinden|إعادة الاتصال تلقائيًا
@@ -112,8 +115,8 @@ Recovery|Masquage des défauts|Fehler verdecken|إخفاء العيوب
 Strong|Fort|Stark|قوي
 Hides glitches: keeps the last good picture for a moment after a loss, instead of showing smears.|Masque les défauts : garde un instant la dernière bonne image après une perte, au lieu de montrer des traînées.|Verdeckt Fehler: hält nach einem Verlust kurz das letzte gute Bild, statt Schlieren zu zeigen.|يخفي العيوب: يبقي آخر صورة سليمة لحظة بعد الفقد بدل إظهار التشوهات.
 Hides glitches: keeps the last good picture while frames are damaged, instead of showing smears.|Masque les défauts : garde la dernière bonne image tant que les images sont abîmées, au lieu de montrer des traînées.|Verdeckt Fehler: hält das letzte gute Bild, solange Bilder beschädigt sind, statt Schlieren zu zeigen.|يخفي العيوب: يبقي آخر صورة سليمة ما دامت الإطارات تالفة بدل إظهار التشوهات.
-More connection settings|Plus de réglages de connexion|Weitere Verbindungseinstellungen|المزيد من إعدادات الاتصال
-Glitch hiding, frame pacing, timeouts and MTU, one by one. The defaults suit most networks.|Masquage des défauts, rythme des images, délais et MTU, un par un. Les réglages d'origine conviennent à la plupart des réseaux.|Fehler verdecken, Bildtakt, Wartezeiten und MTU, einzeln. Die Vorgaben passen für die meisten Netze.|إخفاء العيوب وتوقيت الإطارات والمهلات وMTU، واحدًا واحدًا. الإعدادات الأصلية تناسب معظم الشبكات.
+More connection settings|Plus de paramètres de connexion|Weitere Verbindungseinstellungen|المزيد من إعدادات الاتصال
+Glitch hiding, frame pacing, timeouts and MTU, one by one. The defaults suit most networks.|Masquage des défauts, rythme des images, délais et MTU, un par un. Les paramètres d'origine conviennent à la plupart des réseaux.|Fehler verdecken, Bildtakt, Wartezeiten und MTU, einzeln. Die Vorgaben passen für die meisten Netze.|إخفاء العيوب وتوقيت الإطارات والمهلات وMTU، واحدًا واحدًا. الإعدادات الأصلية تناسب معظم الشبكات.
 On shows each frame the moment it's ready (about 20 ms sooner here) but can tear in fast motion.|Oui montre chaque image dès qu'elle est prête (environ 20 ms plus tôt ici) mais les mouvements rapides peuvent se déchirer.|Ein zeigt jedes Bild, sobald es fertig ist (hier etwa 20 ms früher), aber schnelle Bewegung kann reißen.|التشغيل يعرض كل إطار لحظة جهوزه (أسرع بنحو 20 مللي ثانية هنا) لكن الحركة السريعة قد تتمزق.
 Frame pacing|Rythme des images|Bildtakt|توقيت الإطارات
 Adaptive|Adaptatif|Angepasst|متكيّف
@@ -135,12 +138,12 @@ Connect|Connecter|Verbinden|اتصال
 Full screen|Plein écran|Vollbild|ملء الشاشة
 Leave full screen|Quitter le plein écran|Vollbild verlassen|الخروج من ملء الشاشة
 Fill the whole screen with PSRelay, like a console. F11 switches it on a keyboard. Streams are always full screen.|PSRelay remplit tout l'écran, comme une console. F11 le change au clavier. Les streams sont toujours en plein écran.|PSRelay füllt den ganzen Bildschirm, wie eine Konsole. F11 schaltet es auf der Tastatur um. Streams sind immer im Vollbild.|يملأ PSRelay الشاشة كلها مثل جهاز ألعاب. F11 يبدّله من لوحة المفاتيح. البث دائمًا بملء الشاشة.
-Settings shown|Réglages affichés|Gezeigte Einstellungen|الإعدادات المعروضة
+Settings shown|Paramètres affichés|Gezeigte Einstellungen|الإعدادات المعروضة
 Simple|Simple|Einfach|بسيطة
 Full|Complets|Alle|كاملة
-Simple keeps the ten that matter most. Full shows every setting. Hidden ones keep the values they have.|Simple garde les dix plus importants. Complets montre tout. Les réglages cachés gardent leur valeur.|Einfach behält die zehn wichtigsten. Alle zeigt jede Einstellung. Verborgene behalten ihren Wert.|«بسيطة» تبقي أهم عشرة. «كاملة» تعرض كل الإعدادات. المخفية تحتفظ بقيمها.
+Simple keeps the ten that matter most. Full shows every setting. Hidden ones keep the values they have.|Simple garde les dix plus importants. Complets montre tout. Les paramètres cachés gardent leur valeur.|Einfach behält die zehn wichtigsten. Alle zeigt jede Einstellung. Verborgene behalten ihren Wert.|«بسيطة» تبقي أهم عشرة. «كاملة» تعرض كل الإعدادات. المخفية تحتفظ بقيمها.
 What you changed|Ce que vous avez changé|Was du geändert hast|ما الذي غيّرته
-Every setting that isn't how PSRelay came, marked with a small light in the pages. Open the list to put any of them back.|Tous les réglages qui ne sont plus ceux d'origine, marqués d'une petite lumière dans les pages. Ouvrez la liste pour les remettre.|Jede Einstellung, die nicht mehr wie am Anfang ist, mit einem kleinen Licht auf den Seiten. Öffne die Liste, um sie zurückzusetzen.|كل إعداد لم يعد كما جاء مع PSRelay، وبجانبه ضوء صغير في الصفحات. افتح القائمة لإعادة أي منها.
+Every setting that isn't how PSRelay came, marked with a small light in the pages. Open the list to put any of them back.|Tous les paramètres qui ne sont plus ceux d'origine, marqués d'une petite lumière dans les pages. Ouvrez la liste pour les remettre.|Jede Einstellung, die nicht mehr wie am Anfang ist, mit einem kleinen Licht auf den Seiten. Öffne die Liste, um sie zurückzusetzen.|كل إعداد لم يعد كما جاء مع PSRelay، وبجانبه ضوء صغير في الصفحات. افتح القائمة لإعادة أي منها.
 Look|Apparence|Aussehen|المظهر
 Buttons, charts, the animated backgrounds' light and a tint over the dark page.|Les boutons, les graphiques, la lumière des fonds animés et une teinte sur la page sombre.|Tasten, Diagramme, das Licht der bewegten Hintergründe und ein Ton über der dunklen Seite.|الأزرار والرسوم البيانية وضوء الخلفيات المتحركة ولمسة لون على الصفحة الداكنة.
 Blue|Bleu|Blau|أزرق
@@ -154,7 +157,7 @@ Orange|Orange|Orange|برتقالي
 White|Blanc|Weiß|أبيض
 Background|Fond|Hintergrund|الخلفية
 Drawn in your colour, and stopped while you stream. Black never moves.|Dessinés dans votre couleur et arrêtés pendant le stream. Noir ne bouge jamais.|In deiner Farbe gezeichnet und beim Streamen angehalten. Schwarz bewegt sich nie.|مرسومة بلونك وتتوقف أثناء البث. الأسود لا يتحرك أبدًا.
-Reduce motion is on, so they all stand still. Turn it off in Settings, PSRelay to see them move.|Moins d'animations est activé, donc tout reste immobile. Désactivez-le dans Réglages, PSRelay pour les voir bouger.|Weniger Bewegung ist an, darum stehen alle still. Schalte es unter Einstellungen, PSRelay aus, um sie bewegt zu sehen.|«تقليل الحركة» مفعّل، لذلك كلها ثابتة. أوقفه من الإعدادات، PSRelay لتراها تتحرك.
+Reduce motion is on, so they all stand still. Turn it off in Settings, PSRelay to see them move.|Moins d'animations est activé, donc tout reste immobile. Désactivez-le dans Paramètres, PSRelay pour les voir bouger.|Weniger Bewegung ist an, darum stehen alle still. Schalte es unter Einstellungen, PSRelay aus, um sie bewegt zu sehen.|«تقليل الحركة» مفعّل، لذلك كلها ثابتة. أوقفه من الإعدادات، PSRelay لتراها تتحرك.
 {}. Ten animated backgrounds, or plain black.|{}. Dix fonds animés, ou noir uni.|{}. Zehn bewegte Hintergründe oder einfach Schwarz.|{}. عشر خلفيات متحركة، أو أسود فقط.
 Waves|Vagues|Wellen|أمواج
 Glow|Lueur|Leuchten|التوهج
@@ -171,7 +174,7 @@ Black|Noir|Schwarz|أسود
 Night|Nuit|Nacht|ليلي
 Paper|Papier|Papier|ورقي
 App icon|Icône|App-Symbol|أيقونة التطبيق
-The S mark in PSRelay's top bar, Settings and launch screen, and on Windows the window and taskbar icon. The PSRelay.exe file icon and the TV launcher icon stay Night.|Le S en haut de PSRelay, dans les réglages et à l'ouverture, et sous Windows l'icône de la fenêtre et de la barre des tâches. L'icône du fichier PSRelay.exe et celle de l'accueil TV restent Nuit.|Das S oben in PSRelay, in den Einstellungen und beim Start, unter Windows auch das Symbol von Fenster und Taskleiste. Das Symbol der Datei PSRelay.exe und das auf dem TV-Startbildschirm bleiben Nacht.|حرف S في أعلى PSRelay وفي الإعدادات وشاشة البدء، وعلى Windows أيقونة النافذة وشريط المهام. أيقونة ملف PSRelay.exe وأيقونة شاشة التلفزيون تبقيان «ليلي».
+The S mark in PSRelay's top bar, Settings and launch screen, and on Windows the window and taskbar icon. The PSRelay.exe file icon and the TV launcher icon stay Night.|Le S en haut de PSRelay, dans les paramètres et à l'ouverture, et sous Windows l'icône de la fenêtre et de la barre des tâches. L'icône du fichier PSRelay.exe et celle de l'accueil TV restent Nuit.|Das S oben in PSRelay, in den Einstellungen und beim Start, unter Windows auch das Symbol von Fenster und Taskleiste. Das Symbol der Datei PSRelay.exe und das auf dem TV-Startbildschirm bleiben Nacht.|حرف S في أعلى PSRelay وفي الإعدادات وشاشة البدء، وعلى Windows أيقونة النافذة وشريط المهام. أيقونة ملف PSRelay.exe وأيقونة شاشة التلفزيون تبقيان «ليلي».
 Soft|Douce|Sanft|ناعم
 Bright|Vive|Hell|ساطع
 The light round what you're on.|La lumière autour de l'élément choisi.|Das Licht um das, was gerade gewählt ist.|الضوء حول العنصر المحدد.
@@ -179,7 +182,7 @@ Rows|Lignes|Zeilen|الصفوف
 Compact|Serrées|Eng|متقاربة
 Normal|Normal|Normal|عادي
 Roomy|Aérées|Weit|متباعدة
-Compact fits more settings on the screen. Roomy leaves more space between them.|Serrées montre plus de réglages à l'écran. Aérées laisse plus d'espace entre eux.|Eng zeigt mehr Einstellungen auf einmal. Weit lässt mehr Platz dazwischen.|«متقاربة» تعرض إعدادات أكثر على الشاشة. «متباعدة» تترك مساحة أكبر بينها.
+Compact fits more settings on the screen. Roomy leaves more space between them.|Serrées montre plus de paramètres à l'écran. Aérées laisse plus d'espace entre eux.|Eng zeigt mehr Einstellungen auf einmal. Weit lässt mehr Platz dazwischen.|«متقاربة» تعرض إعدادات أكثر على الشاشة. «متباعدة» تترك مساحة أكبر بينها.
 Dim at night|Assombrir la nuit|Nachts abdunkeln|التعتيم ليلًا
 From this hour until 7 in the morning, the menus get darker and warmer. The stream's picture never changes.|De cette heure jusqu'à 7 h du matin, les menus deviennent plus sombres et plus chauds. L'image du stream ne change jamais.|Ab dieser Stunde bis 7 Uhr morgens werden die Menüs dunkler und wärmer. Das Bild des Streams ändert sich nie.|من هذه الساعة حتى 7 صباحًا تصبح القوائم أغمق وأدفأ. صورة البث لا تتغير أبدًا.
 Reading|Lecture|Lesen|القراءة
@@ -203,14 +206,14 @@ Only needed while PSRelay's GitHub repository is private: a read-only token lets
 Share stream logs|Partager les journaux de stream|Stream-Protokolle teilen|مشاركة سجلات البث
 On: after each stream, its anonymised logs go to PSRelay's developer to find and fix problems. Off: nothing is sent, and logs waiting to be sent are deleted.|Oui : après chaque stream, ses journaux anonymisés vont au développeur de PSRelay pour trouver et corriger les problèmes. Non : rien n'est envoyé, et les journaux en attente sont supprimés.|Ein: Nach jedem Stream gehen anonymisierte Protokolle an den Entwickler von PSRelay, um Probleme zu finden und zu beheben. Aus: Nichts wird gesendet, wartende Protokolle werden gelöscht.|التشغيل: بعد كل بث تُرسل سجلاته دون هوية إلى مطوّر PSRelay لإيجاد المشاكل وإصلاحها. الإيقاف: لا يُرسل شيء وتُحذف السجلات المنتظرة.
 Diagnostics report|Rapport de diagnostic|Diagnosebericht|تقرير التشخيص
-Everything needed to look into a problem, in one text file: versions, your PC and network, settings, recent streams and the logs. Keys, tokens and account IDs are removed. Saved to your Desktop and copied, ready to share.|Tout ce qu'il faut pour étudier un problème, dans un fichier texte : versions, PC et réseau, réglages, streams récents et journaux. Les clés, jetons et identifiants de compte sont retirés. Enregistré sur votre Bureau et copié, prêt à partager.|Alles, um einem Problem nachzugehen, in einer Textdatei: Versionen, PC und Netz, Einstellungen, letzte Streams und Protokolle. Schlüssel, Token und Konto-IDs werden entfernt. Auf dem Desktop gespeichert und kopiert, fertig zum Teilen.|كل ما يلزم لدراسة مشكلة في ملف نصي واحد: الإصدارات وكمبيوترك وشبكتك والإعدادات والبث الأخير والسجلات. تُزال المفاتيح والرموز ومعرّفات الحساب. يُحفظ على سطح المكتب ويُنسخ جاهزًا للمشاركة.
+Everything needed to look into a problem, in one text file: versions, your PC and network, settings, recent streams and the logs. Keys, tokens and account IDs are removed. Saved to your Desktop and copied, ready to share.|Tout ce qu'il faut pour étudier un problème, dans un fichier texte : versions, PC et réseau, paramètres, streams récents et journaux. Les clés, jetons et identifiants de compte sont retirés. Enregistré sur votre Bureau et copié, prêt à partager.|Alles, um einem Problem nachzugehen, in einer Textdatei: Versionen, PC und Netz, Einstellungen, letzte Streams und Protokolle. Schlüssel, Token und Konto-IDs werden entfernt. Auf dem Desktop gespeichert und kopiert, fertig zum Teilen.|كل ما يلزم لدراسة مشكلة في ملف نصي واحد: الإصدارات وكمبيوترك وشبكتك والإعدادات والبث الأخير والسجلات. تُزال المفاتيح والرموز ومعرّفات الحساب. يُحفظ على سطح المكتب ويُنسخ جاهزًا للمشاركة.
 Save report|Enregistrer|Bericht speichern|حفظ التقرير
 Latency test|Test de latence|Latenztest|اختبار التأخير
 For measuring lag: a square in the corner of the stream lights while you hold a button, PSRelay times each press until the PS5's answer is on screen, and saves per-frame timings with the logs. Leave off to play.|Pour mesurer la latence : un carré s'allume dans le coin du stream quand vous tenez un bouton, PSRelay chronomètre chaque appui jusqu'à la réponse de la PS5 à l'écran et enregistre les temps avec les journaux. Laissez désactivé pour jouer.|Zum Messen der Verzögerung: Ein Quadrat in der Ecke leuchtet, solange du eine Taste hältst; PSRelay misst jeden Druck bis zur Antwort der PS5 auf dem Bildschirm und speichert die Zeiten in den Protokollen. Zum Spielen auslassen.|لقياس التأخير: يضيء مربع في زاوية البث ما دمت تضغط زرًا، ويقيس PSRelay كل ضغطة حتى تظهر استجابة PS5 على الشاشة ويحفظ الأزمنة مع السجلات. اتركه متوقفًا للعب.
 About PSRelay|À propos de PSRelay|Über PSRelay|حول PSRelay
 The version, what's new in it, and the projects PSRelay is built on.|La version, ses nouveautés et les projets sur lesquels PSRelay est construit.|Die Version, was neu ist und die Projekte, auf denen PSRelay aufbaut.|الإصدار وما الجديد فيه والمشاريع التي بُني عليها PSRelay.
-Restore defaults|Réglages d'origine|Standard wiederherstellen|استعادة الإعدادات الأصلية
-Stream quality and recovery settings go back to PSRelay's defaults.|Les réglages de qualité et de reconnexion reviennent à ceux d'origine.|Qualität und Wiederverbinden gehen zurück auf die Vorgaben von PSRelay.|تعود إعدادات الجودة وإعادة الاتصال إلى أصلها في PSRelay.
+Restore defaults|Paramètres d'origine|Standard wiederherstellen|استعادة الإعدادات الأصلية
+Stream quality and recovery settings go back to PSRelay's defaults.|Les paramètres de qualité et de reconnexion reviennent à ceux d'origine.|Qualität und Wiederverbinden gehen zurück auf die Vorgaben von PSRelay.|تعود إعدادات الجودة وإعادة الاتصال إلى أصلها في PSRelay.
 Open|Ouvrir|Öffnen|فتح
 Choose|Choisir|Wählen|اختيار
 Hide|Masquer|Ausblenden|إخفاء
@@ -244,9 +247,9 @@ With a DualSense connected when the stream starts: the game's haptics, adaptive 
 Haptics, adaptive triggers and light bar from the game.|Retour haptique, gâchettes adaptatives et barre lumineuse du jeu.|Haptik, adaptive Trigger und Lichtleiste aus dem Spiel.|الاستجابة اللمسية والزنادان المتكيّفان وشريط الضوء من اللعبة.
 Vibration|Vibration|Vibration|الاهتزاز
 Weak|Faible|Schwach|ضعيف
-How strong the controller shakes. Changing it lets you feel it now; a DualSense on Bluetooth stays still here, but not in a stream. If the PS5's own setting is weaker, that one counts.|La force des vibrations. En le changeant, vous la sentez tout de suite ; une DualSense en Bluetooth reste immobile ici, mais pas pendant un stream. Si le réglage de la PS5 est plus faible, c'est lui qui compte.|Wie stark der Controller vibriert. Beim Ändern spürst du es sofort; ein DualSense über Bluetooth bleibt hier still, im Stream aber nicht. Ist die Einstellung der PS5 schwächer, gilt sie.|قوة اهتزاز وحدة التحكم. تشعر بها عند تغييرها؛ يبقى DualSense عبر Bluetooth ساكنًا هنا لكن ليس أثناء البث. إذا كان إعداد PS5 أضعف فهو المعتمد.
+How strong the controller shakes. Changing it lets you feel it now; a DualSense on Bluetooth stays still here, but not in a stream. If the PS5's own setting is weaker, that one counts.|La force des vibrations. En le changeant, vous la sentez tout de suite ; une DualSense en Bluetooth reste immobile ici, mais pas pendant un stream. Si le paramètre de la PS5 est plus faible, c'est lui qui compte.|Wie stark der Controller vibriert. Beim Ändern spürst du es sofort; ein DualSense über Bluetooth bleibt hier still, im Stream aber nicht. Ist die Einstellung der PS5 schwächer, gilt sie.|قوة اهتزاز وحدة التحكم. تشعر بها عند تغييرها؛ يبقى DualSense عبر Bluetooth ساكنًا هنا لكن ليس أثناء البث. إذا كان إعداد PS5 أضعف فهو المعتمد.
 Trigger strength|Force des gâchettes|Trigger-Stärke|قوة الزنادين
-How hard L2 and R2 push back, in games that use it. If the PS5's own setting is weaker, that one counts.|La résistance de L2 et R2, dans les jeux qui l'utilisent. Si le réglage de la PS5 est plus faible, c'est lui qui compte.|Wie stark L2 und R2 dagegenhalten, in Spielen, die es nutzen. Ist die Einstellung der PS5 schwächer, gilt sie.|مقدار مقاومة L2 وR2 في الألعاب التي تستخدمها. إذا كان إعداد PS5 أضعف فهو المعتمد.
+How hard L2 and R2 push back, in games that use it. If the PS5's own setting is weaker, that one counts.|La résistance de L2 et R2, dans les jeux qui l'utilisent. Si le paramètre de la PS5 est plus faible, c'est lui qui compte.|Wie stark L2 und R2 dagegenhalten, in Spielen, die es nutzen. Ist die Einstellung der PS5 schwächer, gilt sie.|مقدار مقاومة L2 وR2 في الألعاب التي تستخدمها. إذا كان إعداد PS5 أضعف فهو المعتمد.
 Light bar|Barre lumineuse|Lichtleiste|شريط الضوء
 The DualSense's light while a game doesn't choose one itself.|La lumière de la DualSense quand le jeu n'en choisit pas.|Das Licht des DualSense, solange das Spiel keines wählt.|ضوء DualSense ما دامت اللعبة لا تختار لونًا.
 PS5's|Celle de la PS5|Von der PS5|لون PS5
@@ -269,7 +272,6 @@ Cancel|Annuler|Abbrechen|إلغاء
 OK|OK|OK|موافق
 Done|Terminé|Fertig|تم
 Next|Suivant|Weiter|التالي
-Start|Démarrer|Starten|بدء
 Later|Plus tard|Später|لاحقًا
 Not now|Pas maintenant|Jetzt nicht|ليس الآن
 Allow|Autoriser|Erlauben|سماح
@@ -311,13 +313,13 @@ Wake|Réveil|Wecken|إيقاظ
 Streaming|Streaming|Streamen|البث
 Ready in about 6 s|Prête en 6 s environ|Bereit in etwa 6 s|جاهز خلال نحو 6 ث
 Ready to play|Prête à jouer|Spielbereit|جاهز للعب
-Home|Maison|Zuhause|المنزل
+Home|Accueil|Startseite|الرئيسية
 Home network|Réseau local|Heimnetz|الشبكة المنزلية
 Through PSN|Via PSN|Über PSN|عبر PSN
 Via PSN|Via PSN|Über PSN|عبر PSN
 Away, via PSN|Ailleurs, via PSN|Unterwegs, über PSN|خارج المنزل عبر PSN
 Sign in to PSN|Se connecter à PSN|Bei PSN anmelden|تسجيل الدخول إلى PSN
-16 ms last time|16 ms la dernière fois|zuletzt 16 ms|16 مللي ثانية آخر مرة
+16 ms last time|16 ms dernièrement|zuletzt 16 ms|16 مللي ثانية آخر مرة
 Rest mode|Mode repos|Ruhemodus|وضع السكون
 All streams|Tous les streams|Alle Streams|كل البثوث
 No streams yet|Aucun stream|Noch keine Streams|لا بث بعد
@@ -340,7 +342,7 @@ Wi-Fi strong|Wi-Fi fort|WLAN stark|Wi-Fi قوي
 Wi-Fi fair|Wi-Fi moyen|WLAN mittel|Wi-Fi متوسط
 Wi-Fi weak|Wi-Fi faible|WLAN schwach|Wi-Fi ضعيف
 Wi-Fi very weak|Wi-Fi très faible|WLAN sehr schwach|Wi-Fi ضعيف جدًا
-Settings, update ready|Réglages, mise à jour prête|Einstellungen, Update bereit|الإعدادات، تحديث جاهز
+Settings, update ready|Paramètres, mise à jour prête|Einstellungen, Update bereit|الإعدادات، تحديث جاهز
 Controller|Manette|Controller|وحدة التحكم
 Controller disconnected|Manette déconnectée|Controller getrennt|انقطعت وحدة التحكم
 {} connected|{} connectée|{} verbunden|تم توصيل {}
@@ -392,8 +394,8 @@ Hold|Maintenez|Halte|اضغط مطولًا
 on a PS5 in the list to rename or remove it.|sur une PS5 de la liste pour la renommer ou la supprimer.|auf einer PS5 in der Liste, um sie umzubenennen oder zu entfernen.|على جهاز PS5 في القائمة لإعادة تسميته أو إزالته.
 On home,|À l'accueil,|Auf der Startseite:|في الرئيسية،
 then|puis|dann|ثم
-opens Settings.|ouvre les réglages.|öffnet die Einstellungen.|يفتح الإعدادات.
-In Settings,|Dans les réglages,|In den Einstellungen:|في الإعدادات،
+opens Settings.|ouvre les paramètres.|öffnet die Einstellungen.|يفتح الإعدادات.
+In Settings,|Dans les paramètres,|In den Einstellungen:|في الإعدادات،
 and|et|und|و
 jump to the top and bottom.|vont tout en haut et tout en bas.|springen nach oben und unten.|ينقلان إلى الأعلى والأسفل.
 switch between your PS5s.|passent d'une PS5 à l'autre.|wechseln zwischen deinen PS5s.|يبدّلان بين أجهزة PS5.
@@ -401,7 +403,7 @@ After a stream,|Après un stream,|Nach einem Stream:|بعد البث،
 shows every number.|montre tous les chiffres.|zeigt alle Werte.|يعرض كل الأرقام.
 Tip|Astuce|Tipp|نصيحة
 A cable is steadier than Wi-Fi, on the PS5 and here.|Un câble est plus stable que le Wi-Fi, sur la PS5 et ici.|Ein Kabel ist stabiler als WLAN, an der PS5 und hier.|الكابل أثبت من Wi-Fi، على PS5 وهنا.
-Settings, Picture has a test that suggests settings for {}.|Réglages, Image propose un test qui suggère des réglages pour {}.|Unter Einstellungen, Bild gibt es einen Test, der Einstellungen vorschlägt.|في الإعدادات، الصورة اختبار يقترح إعدادات مناسبة لـ {}.
+Settings, Picture has a test that suggests settings for {}.|Paramètres, Image propose un test qui suggère des paramètres pour {}.|Unter Einstellungen, Bild gibt es einen Test, der Einstellungen für {} vorschlägt.|في الإعدادات، الصورة اختبار يقترح إعدادات مناسبة لـ {}.
 second so far, usually about 6 s|seconde, d'habitude environ 6 s|Sekunde bisher, meist etwa 6 s|ثانية حتى الآن، والمعتاد نحو 6 ث
 seconds so far, usually about 6 s|secondes, d'habitude environ 6 s|Sekunden bisher, meist etwa 6 s|ثانية حتى الآن، والمعتاد نحو 6 ث
 second so far|seconde|Sekunde bisher|ثانية حتى الآن
@@ -417,7 +419,7 @@ Couldn't connect|Connexion impossible|Verbindung nicht möglich|تعذر الا�
 Couldn't reach {}|Impossible de joindre {}|{} ist nicht erreichbar|تعذر الوصول إلى {}
 Something went wrong while connecting. Try again.|Un problème est survenu pendant la connexion. Réessayez.|Beim Verbinden ging etwas schief. Versuche es nochmal.|حدث خطأ أثناء الاتصال. حاول مجددًا.
 The PS5 did not answer|La PS5 n'a pas répondu|Die PS5 hat nicht geantwortet|لم تستجب PS5
-Open settings|Ouvrir les réglages|Einstellungen öffnen|فتح الإعدادات
+Open settings|Ouvrir les paramètres|Einstellungen öffnen|فتح الإعدادات
 Rest mode help|Aide du mode repos|Hilfe zum Ruhemodus|مساعدة وضع السكون
 Link now|Associer|Jetzt koppeln|إقران الآن
 Let PSRelay wake your PS5|Laissez PSRelay réveiller votre PS5|Lass PSRelay deine PS5 wecken|دع PSRelay يوقظ PS5
@@ -551,8 +553,8 @@ It stutters|Ça saccade|Es ruckelt|تقطّع
 Feels late|Réagit en retard|Reagiert spät|استجابة متأخرة
 Won't connect|Pas de connexion|Verbindet nicht|لا يتصل
 What your PS5 needs|Ce qu'il faut à votre PS5|Was deine PS5 braucht|ما تحتاجه PS5
-Its own settings, each menu drawn|Ses propres réglages, chaque menu dessiné|Ihre Einstellungen, jedes Menü gezeichnet|إعداداته الخاصة مع رسم كل قائمة
-Its own settings, each menu drawn.|Ses propres réglages, chaque menu dessiné.|Ihre Einstellungen, jedes Menü gezeichnet.|إعداداته الخاصة مع رسم كل قائمة.
+Its own settings, each menu drawn|Ses propres paramètres, chaque menu dessiné|Ihre Einstellungen, jedes Menü gezeichnet|إعداداته الخاصة مع رسم كل قائمة
+Its own settings, each menu drawn.|Ses propres paramètres, chaque menu dessiné.|Ihre Einstellungen, jedes Menü gezeichnet.|إعداداته الخاصة مع رسم كل قائمة.
 Ready for away from home?|Prêt à jouer ailleurs ?|Bereit für unterwegs?|جاهز للعب خارج المنزل؟
 Check it while you're still at home|Vérifiez tant que vous êtes chez vous|Prüfe es, solange du zu Hause bist|تحقق وأنت ما زلت في المنزل
 Wi-Fi where you sit|Le Wi-Fi à votre place|WLAN an deinem Platz|Wi-Fi في مكان جلوسك
@@ -570,11 +572,11 @@ Balanced and Smoothest even out an uneven network. Lowest lag doesn't.|Équilibr
 On finds the most your connection holds.|Oui trouve le maximum que tient votre connexion.|Ein findet das Höchste, was deine Verbindung hält.|التشغيل يجد أقصى ما يتحمله اتصالك.
 A lower one is easier on a weak connection.|Plus basse, elle ménage une connexion faible.|Eine niedrigere schont eine schwache Verbindung.|الجودة الأقل أخف على الاتصال الضعيف.
 The TV's game mode|Le mode jeu de la TV|Der Spielmodus des Fernsehers|وضع الألعاب في التلفزيون
-Turn it on in your TV's own picture settings. It is often the biggest gain.|Activez-le dans les réglages d'image de la TV. C'est souvent le plus gros gain.|Schalte ihn in den Bildeinstellungen des Fernsehers ein. Das bringt oft am meisten.|شغّله من إعدادات صورة التلفزيون. غالبًا هو أكبر تحسين.
+Turn it on in your TV's own picture settings. It is often the biggest gain.|Activez-le dans les paramètres d'image de la TV. C'est souvent le plus gros gain.|Schalte ihn in den Bildeinstellungen des Fernsehers ein. Das bringt oft am meisten.|شغّله من إعدادات صورة التلفزيون. غالبًا هو أكبر تحسين.
 Lowest lag shows each frame the moment it's ready.|Latence minimale montre chaque image dès qu'elle est prête.|Geringste Verzögerung zeigt jedes Bild, sobald es fertig ist.|«أقل تأخير» يعرض كل إطار لحظة جهوزه.
 60 answers sooner than 30.|60 répond plus vite que 30.|60 reagiert schneller als 30.|60 أسرع استجابة من 30.
 A cable instead of Wi-Fi|Un câble au lieu du Wi-Fi|Ein Kabel statt WLAN|كابل بدل Wi-Fi
-From the PS5 to the router first. Through PSN, distance adds delay that no setting removes.|D'abord entre la PS5 et le routeur. Via PSN, la distance ajoute un délai qu'aucun réglage n'enlève.|Zuerst von der PS5 zum Router. Über PSN bringt die Entfernung Verzögerung, die keine Einstellung nimmt.|من PS5 إلى جهاز التوجيه أولًا. عبر PSN تضيف المسافة تأخيرًا لا يزيله أي إعداد.
+From the PS5 to the router first. Through PSN, distance adds delay that no setting removes.|D'abord entre la PS5 et le routeur. Via PSN, la distance ajoute un délai qu'aucun paramètre n'enlève.|Zuerst von der PS5 zum Router. Über PSN bringt die Entfernung Verzögerung, die keine Einstellung nimmt.|من PS5 إلى جهاز التوجيه أولًا. عبر PSN تضيف المسافة تأخيرًا لا يزيله أي إعداد.
 A VPN in the way|Un VPN sur le chemin|Ein VPN im Weg|VPN يعترض الطريق
 Turn it off on this PC and try again.|Désactivez-le sur ce PC et réessayez.|Schalte es auf diesem PC aus und versuche es nochmal.|أوقفه على هذا الكمبيوتر وحاول مجددًا.
 Turn it off on this TV and try again.|Désactivez-le sur cette TV et réessayez.|Schalte es auf diesem Fernseher aus und versuche es nochmal.|أوقفه على هذا التلفزيون وحاول مجددًا.
@@ -621,9 +623,9 @@ See where it stopped|Voyez où ça s'est arrêté|Sieh, wo es hängt|شاهد أ
 When a connection fails, the picture shows which part to look at: this PC, your router, PSN or the PS5.|Quand une connexion échoue, l'image montre où regarder : ce PC, votre routeur, PSN ou la PS5.|Wenn eine Verbindung scheitert, zeigt das Bild, wo es liegt: dieser PC, dein Router, PSN oder die PS5.|عندما يفشل الاتصال تبيّن الصورة أين المشكلة: هذا الكمبيوتر أو جهاز التوجيه أو PSN أو PS5.
 When a connection fails, the picture shows which part to look at: this TV, your router, PSN or the PS5.|Quand une connexion échoue, l'image montre où regarder : cette TV, votre routeur, PSN ou la PS5.|Wenn eine Verbindung scheitert, zeigt das Bild, wo es liegt: dieser Fernseher, dein Router, PSN oder die PS5.|عندما يفشل الاتصال تبيّن الصورة أين المشكلة: هذا التلفزيون أو جهاز التوجيه أو PSN أو PS5.
 Try your controller first|Essayez d'abord votre manette|Probiere erst deinen Controller|جرّب وحدة التحكم أولًا
-Settings, Controller and sound, Controller test. Press anything and it lights up.|Réglages, Manette et son, Test de la manette. Appuyez sur n'importe quoi et ça s'allume.|Einstellungen, Controller und Ton, Controller-Test. Drücke irgendetwas und es leuchtet.|الإعدادات، وحدة التحكم والصوت، اختبار وحدة التحكم. اضغط أي شيء فيضيء.
+Settings, Controller and sound, Controller test. Press anything and it lights up.|Paramètres, Manette et son, Test de la manette. Appuyez sur n'importe quoi et ça s'allume.|Einstellungen, Controller und Ton, Controller-Test. Drücke irgendetwas und es leuchtet.|الإعدادات، وحدة التحكم والصوت، اختبار وحدة التحكم. اضغط أي شيء فيضيء.
 Help with pictures|De l'aide en images|Hilfe mit Bildern|مساعدة بالصور
-Settings, PSRelay, Help. Pick the picture that looks like your problem.|Réglages, PSRelay, Aide. Choisissez l'image qui ressemble à votre problème.|Einstellungen, PSRelay, Hilfe. Wähle das Bild, das deinem Problem gleicht.|الإعدادات، PSRelay، المساعدة. اختر الصورة التي تشبه مشكلتك.
+Settings, PSRelay, Help. Pick the picture that looks like your problem.|Paramètres, PSRelay, Aide. Choisissez l'image qui ressemble à votre problème.|Einstellungen, PSRelay, Hilfe. Wähle das Bild, das deinem Problem gleicht.|الإعدادات، PSRelay، المساعدة. اختر الصورة التي تشبه مشكلتك.
 Where|Place|Platz|المكان
 Size|Taille|Größe|الحجم
 One line|Une ligne|Eine Zeile|سطر واحد
@@ -677,7 +679,7 @@ LGPL and GPL|LGPL et GPL|LGPL und GPL|LGPL وGPL
 Open the project page|Ouvrir la page du projet|Projektseite öffnen|فتح صفحة المشروع
 Look, updates and logs|Apparence, mises à jour et journaux|Aussehen, Updates und Protokolle|المظهر والتحديثات والسجلات
 Look, updates and help|Apparence, mises à jour et aide|Aussehen, Updates und Hilfe|المظهر والتحديثات والمساعدة
-{}, Settings|{}, Réglages|{}, Einstellungen|{}، الإعدادات
+{}, Settings|{}, Paramètres|{}, Einstellungen|{}، الإعدادات
 Any button counts, the D-pad and shoulders too.|Tous les boutons comptent, la croix et les gâchettes aussi.|Jede Taste zählt, auch Steuerkreuz und Schultertasten.|كل زر يُحسب، ومنها الأسهم والأزرار العلوية.
 Any button counts, the D-pad and shoulders too. The remote's Back button leaves.|Tous les boutons comptent, la croix et les gâchettes aussi. Le bouton Retour de la télécommande quitte.|Jede Taste zählt, auch Steuerkreuz und Schultertasten. Zurück auf der Fernbedienung verlässt die Seite.|كل زر يُحسب، ومنها الأسهم والأزرار العلوية. زر الرجوع في جهاز التحكم عن بعد يخرج.
 All of them work in a stream, as one player.|Toutes marchent pendant un stream, comme un seul joueur.|Alle gehen im Stream, als ein Spieler.|كلها تعمل أثناء البث كلاعب واحد.
@@ -696,7 +698,7 @@ Press anything|Appuyez sur n'importe quoi|Drücke irgendetwas|اضغط أي شي
 Say something.|Dites quelque chose.|Sag etwas.|قل شيئًا.
 Nothing is recorded or sent. In a stream you still start muted, unless you changed that.|Rien n'est enregistré ni envoyé. Dans un stream, vous démarrez micro coupé, sauf si vous l'avez changé.|Nichts wird aufgenommen oder gesendet. Im Stream startest du stumm, außer du hast das geändert.|لا يُسجَّل شيء ولا يُرسل. يبدأ البث وأنت مكتوم ما لم تغيّر ذلك.
 Nothing heard. Check the mic isn't muted in Windows, or on the controller.|Rien entendu. Vérifiez que le micro n'est pas coupé dans Windows ou sur la manette.|Nichts gehört. Prüfe, ob das Mikrofon in Windows oder am Controller stumm ist.|لم يُسمع شيء. تأكد أن الميكروفون غير مكتوم في Windows أو على وحدة التحكم.
-Very quiet. Move closer, or raise the level in Windows' sound settings.|Très faible. Rapprochez-vous ou montez le niveau dans les réglages de son de Windows.|Sehr leise. Geh näher heran oder erhöhe den Pegel in Windows.|الصوت خافت جدًا. اقترب أو ارفع المستوى من إعدادات الصوت في Windows.
+Very quiet. Move closer, or raise the level in Windows' sound settings.|Très faible. Rapprochez-vous ou montez le niveau dans les paramètres de son de Windows.|Sehr leise. Geh näher heran oder erhöhe den Pegel in Windows.|الصوت خافت جدًا. اقترب أو ارفع المستوى من إعدادات الصوت في Windows.
 PSRelay hears you.|PSRelay vous entend.|PSRelay hört dich.|PSRelay يسمعك.
 Windows' default microphone|Micro par défaut de Windows|Standardmikrofon von Windows|ميكروفون Windows الافتراضي
 Windows found no microphone PSRelay can use. Check Windows' Settings, Privacy, Microphone.|Windows n'a trouvé aucun micro utilisable. Voyez Paramètres de Windows, Confidentialité, Microphone.|Windows fand kein nutzbares Mikrofon. Prüfe in Windows Einstellungen, Datenschutz, Mikrofon.|لم يجد Windows ميكروفونًا يمكن استخدامه. راجع إعدادات Windows، الخصوصية، الميكروفون.
@@ -771,7 +773,7 @@ Link code|Code d'association|Kopplungscode|رمز الإقران
 Pair|Associer|Koppeln|إقران
 Pair again|Associer à nouveau|Neu koppeln|إقران مجددًا
 Checking this PC and its connection for the quality that fits…|Analyse de ce PC et de sa connexion pour trouver la bonne qualité…|PC und Verbindung werden für die passende Qualität geprüft…|جارٍ فحص هذا الكمبيوتر واتصاله لاختيار الجودة المناسبة…
-Chosen for this PC: up to 40 Mbps at 1080p. Change it any time under Settings, Picture.|Choisi pour ce PC : jusqu'à 40 Mbps en 1080p. À changer à tout moment dans Réglages, Image.|Für diesen PC gewählt: bis zu 40 Mbps bei 1080p. Jederzeit unter Einstellungen, Bild änderbar.|اختير لهذا الكمبيوتر: حتى 40 Mbps بدقة 1080p. غيّره في أي وقت من الإعدادات، الصورة.
+Chosen for this PC: up to 40 Mbps at 1080p. Change it any time under Settings, Picture.|Choisi pour ce PC : jusqu'à 40 Mbps en 1080p. À changer à tout moment dans Paramètres, Image.|Für diesen PC gewählt: bis zu 40 Mbps bei 1080p. Jederzeit unter Einstellungen, Bild änderbar.|اختير لهذا الكمبيوتر: حتى 40 Mbps بدقة 1080p. غيّره في أي وقت من الإعدادات، الصورة.
 Pairing with a link code adds 2 steps|L'association par code ajoute 2 étapes|Koppeln mit Code braucht 2 Schritte mehr|الإقران بالرمز يضيف 2 من الخطوات
 Sign in to PlayStation Network|Se connecter au PlayStation Network|Beim PlayStation Network anmelden|تسجيل الدخول إلى PlayStation Network
 Recommended. With your PSN account, PSRelay pairs your PS5 by itself and you can also play it away from home. You sign in once, on Sony's own page; PSRelay never sees your password.|Recommandé. Avec votre compte PSN, PSRelay associe votre PS5 tout seul et vous pouvez aussi jouer ailleurs. Vous vous connectez une fois, sur la page de Sony ; PSRelay ne voit jamais votre mot de passe.|Empfohlen. Mit deinem PSN-Konto koppelt PSRelay deine PS5 von selbst, und du kannst auch unterwegs spielen. Du meldest dich einmal auf Sonys eigener Seite an; PSRelay sieht dein Passwort nie.|موصى به. بحساب PSN يقرن PSRelay جهازك وحده ويمكنك اللعب خارج المنزل أيضًا. تسجل الدخول مرة واحدة في صفحة Sony نفسها، ولا يرى PSRelay كلمة مرورك أبدًا.
@@ -805,10 +807,10 @@ It's on your home screen, ready to play. Pair it again only if connecting stoppe
 Turn on Remote Play on {}: Settings → System → Remote Play.|Activez la lecture à distance sur {} : Paramètres → Système → Lecture à distance.|Schalte Remote Play auf {} ein: Einstellungen → System → Remote Play.|شغّل اللعب عن بُعد على {}: الإعدادات ← النظام ← اللعب عن بُعد.
 Remove {}?|Supprimer {} ?|{} entfernen?|هل تريد إزالة {}؟
 To play on it from {} again, you'll need to add it again.|Pour y rejouer depuis {}, il faudra l'ajouter à nouveau.|Um wieder darauf zu spielen, musst du sie neu hinzufügen.|للعب عليه من {} مجددًا ستحتاج إلى إضافته ثانية.
-Restore default settings?|Rétablir les réglages d'origine ?|Standardeinstellungen wiederherstellen?|هل تريد استعادة الإعدادات الأصلية؟
-Streaming and reconnect settings go back to how they were when PSRelay was installed. Your consoles, PSN sign-in, button mapping and appearance stay as they are.|Les réglages de stream et de reconnexion reviennent à l'origine. Vos consoles, la connexion PSN, les boutons et l'apparence ne changent pas.|Stream- und Verbindungseinstellungen gehen auf den Anfang zurück. Konsolen, PSN-Anmeldung, Tastenbelegung und Aussehen bleiben.|تعود إعدادات البث وإعادة الاتصال إلى أصلها. تبقى أجهزتك ودخول PSN وتخصيص الأزرار والمظهر كما هي.
-Couldn't restore the defaults.|Impossible de rétablir les réglages.|Zurücksetzen ging nicht.|تعذرت استعادة الإعدادات.
-Default settings restored|Réglages d'origine rétablis|Standardeinstellungen wiederhergestellt|تمت استعادة الإعدادات الأصلية
+Restore default settings?|Rétablir les paramètres d'origine ?|Standardeinstellungen wiederherstellen?|هل تريد استعادة الإعدادات الأصلية؟
+Streaming and reconnect settings go back to how they were when PSRelay was installed. Your consoles, PSN sign-in, button mapping and appearance stay as they are.|Les paramètres de stream et de reconnexion reviennent à l'origine. Vos consoles, la connexion PSN, les boutons et l'apparence ne changent pas.|Stream- und Verbindungseinstellungen gehen auf den Anfang zurück. Konsolen, PSN-Anmeldung, Tastenbelegung und Aussehen bleiben.|تعود إعدادات البث وإعادة الاتصال إلى أصلها. تبقى أجهزتك ودخول PSN وتخصيص الأزرار والمظهر كما هي.
+Couldn't restore the defaults.|Impossible de rétablir les paramètres.|Zurücksetzen ging nicht.|تعذرت استعادة الإعدادات.
+Default settings restored|Paramètres d'origine rétablis|Standardeinstellungen wiederhergestellt|تمت استعادة الإعدادات الأصلية
 Stream logs will be shared after each stream.|Les journaux seront partagés après chaque stream.|Protokolle werden nach jedem Stream geteilt.|ستُشارك السجلات بعد كل بث.
 Stream logs won't be shared, and any still waiting were deleted.|Les journaux ne seront pas partagés, et ceux en attente ont été supprimés.|Protokolle werden nicht geteilt, wartende wurden gelöscht.|لن تُشارك السجلات، وحُذفت المنتظرة منها.
 Stream logs|Journaux de stream|Stream-Protokolle|سجلات البث
@@ -826,12 +828,12 @@ When and where|Quand et où|Wann und wohin|متى وأين
 After a stream ends. Never while you're streaming|Après la fin d'un stream. Jamais pendant|Nach dem Ende eines Streams. Nie währenddessen|بعد انتهاء البث. ليس أثناءه أبدًا
 A GitHub repository kept by PSRelay's developer. Its upload key is inside the app, so someone who takes the app apart could read these logs too|Un dépôt GitHub tenu par le développeur de PSRelay. Sa clé d'envoi est dans l'application, donc quelqu'un qui la démonte pourrait aussi lire ces journaux|Ein GitHub-Repository des PSRelay-Entwicklers. Der Schlüssel steckt in der App, wer sie zerlegt, könnte diese Protokolle also auch lesen|مستودع GitHub يديره مطوّر PSRelay. مفتاح الرفع داخل التطبيق، لذلك قد يستطيع من يفككه قراءة هذه السجلات أيضًا
 This {} is known only by a random ID|Cet appareil n'est connu que par un identifiant aléatoire|Dieses Gerät ist nur unter einer Zufalls-ID bekannt|لا يُعرف هذا الجهاز إلا بمعرّف عشوائي
-PSRelay works the same either way. You can change this any time in Settings, PSRelay.|PSRelay marche pareil dans les deux cas. Vous pouvez changer cela à tout moment dans Réglages, PSRelay.|PSRelay funktioniert in beiden Fällen gleich. Jederzeit unter Einstellungen, PSRelay änderbar.|يعمل PSRelay بالطريقة نفسها في الحالتين. يمكنك تغيير ذلك في أي وقت من الإعدادات، PSRelay.
+PSRelay works the same either way. You can change this any time in Settings, PSRelay.|PSRelay marche pareil dans les deux cas. Vous pouvez changer cela à tout moment dans Paramètres, PSRelay.|PSRelay funktioniert in beiden Fällen gleich. Jederzeit unter Einstellungen, PSRelay änderbar.|يعمل PSRelay بالطريقة نفسها في الحالتين. يمكنك تغيير ذلك في أي وقت من الإعدادات، PSRelay.
 Share|Partager|Teilen|مشاركة
 Share logs|Partager|Teilen|مشاركة
 Don't share|Ne pas partager|Nicht teilen|عدم المشاركة
 Couldn't save your answer. Try again.|Votre réponse n'a pas été enregistrée. Réessayez.|Deine Antwort wurde nicht gespeichert. Versuche es nochmal.|تعذر حفظ إجابتك. حاول مجددًا.
-PSRelay wakes it from rest mode if it's asleep. You can turn this off in Settings, PSRelay.|PSRelay la réveille si elle est en mode repos. À désactiver dans Réglages, PSRelay.|PSRelay weckt sie aus dem Ruhemodus. Abschaltbar unter Einstellungen, PSRelay.|يوقظه PSRelay إن كان في وضع السكون. يمكنك إيقاف ذلك من الإعدادات، PSRelay.
+PSRelay wakes it from rest mode if it's asleep. You can turn this off in Settings, PSRelay.|PSRelay la réveille si elle est en mode repos. À désactiver dans Paramètres, PSRelay.|PSRelay weckt sie aus dem Ruhemodus. Abschaltbar unter Einstellungen, PSRelay.|يوقظه PSRelay إن كان في وضع السكون. يمكنك إيقاف ذلك من الإعدادات، PSRelay.
 Checking…|Vérification…|Prüfe…|جارٍ التحقق…
 Up to date|À jour|Aktuell|محدّث
 Downloading 42%|Téléchargement 42 %|Lade 42 %|جارٍ التنزيل 42%
@@ -839,15 +841,15 @@ Installing…|Installation…|Installiere…|جارٍ التثبيت…
 Restarting…|Redémarrage…|Starte neu…|جارٍ إعادة التشغيل…
 Couldn't check|Vérification impossible|Prüfen ging nicht|تعذر التحقق
 is ready to install. You have v2.40.|est prête à installer. Vous avez la v2.40.|ist bereit. Du hast v2.40.|جاهز للتثبيت. لديك الإصدار 2.40.
-Android asks you to confirm the install. Your consoles and settings are kept.|Android vous demande de confirmer l'installation. Vos consoles et réglages sont gardés.|Android bittet dich, die Installation zu bestätigen. Konsolen und Einstellungen bleiben.|يطلب Android تأكيد التثبيت. تبقى أجهزتك وإعداداتك.
-PSRelay will close, install the update and reopen. Your consoles and settings are kept.|PSRelay va se fermer, s'installer et se rouvrir. Vos consoles et réglages sont gardés.|PSRelay schließt, installiert das Update und öffnet sich wieder. Konsolen und Einstellungen bleiben.|سيغلق PSRelay ويثبّت التحديث ثم يفتح من جديد. تبقى أجهزتك وإعداداتك.
+Android asks you to confirm the install. Your consoles and settings are kept.|Android vous demande de confirmer l'installation. Vos consoles et paramètres sont gardés.|Android bittet dich, die Installation zu bestätigen. Konsolen und Einstellungen bleiben.|يطلب Android تأكيد التثبيت. تبقى أجهزتك وإعداداتك.
+PSRelay will close, install the update and reopen. Your consoles and settings are kept.|PSRelay va se fermer, s'installer et se rouvrir. Vos consoles et paramètres sont gardés.|PSRelay schließt, installiert das Update und öffnet sich wieder. Konsolen und Einstellungen bleiben.|سيغلق PSRelay ويثبّت التحديث ثم يفتح من جديد. تبقى أجهزتك وإعداداتك.
 Install and restart|Installer et redémarrer|Installieren und neu starten|تثبيت وإعادة تشغيل
 Install|Installer|Installieren|تثبيت
 Checking GitHub for a newer version…|Recherche d'une nouvelle version sur GitHub…|Suche auf GitHub nach einer neueren Version…|جارٍ البحث عن إصدار أحدث على GitHub…
-PSRelay v2.40 is available. Open Settings, PSRelay, Software update.|PSRelay v2.40 est disponible. Ouvrez Réglages, PSRelay, Mise à jour.|PSRelay v2.40 ist da. Öffne Einstellungen, PSRelay, Software-Update.|الإصدار 2.40 من PSRelay متاح. افتح الإعدادات، PSRelay، تحديث البرنامج.
+PSRelay v2.40 is available. Open Settings, PSRelay, Software update.|PSRelay v2.40 est disponible. Ouvrez Paramètres, PSRelay, Mise à jour.|PSRelay v2.40 ist da. Öffne Einstellungen, PSRelay, Software-Update.|الإصدار 2.40 من PSRelay متاح. افتح الإعدادات، PSRelay، تحديث البرنامج.
 Updated to PSRelay v2.40.|PSRelay est passé en v2.40.|Auf PSRelay v2.40 aktualisiert.|حُدّث PSRelay إلى 2.40.
 and 3 more|et 3 autres|und 3 weitere|و3 أخرى
-Recommended settings for this PC|Réglages conseillés pour ce PC|Empfohlene Einstellungen für diesen PC|الإعدادات المقترحة لهذا الكمبيوتر
+Recommended settings for this PC|Paramètres conseillés pour ce PC|Empfohlene Einstellungen für diesen PC|الإعدادات المقترحة لهذا الكمبيوتر
 Check this PC?|Analyser ce PC ?|Diesen PC prüfen?|هل تريد فحص هذا الكمبيوتر؟
 PSRelay will read your graphics card and processor models, which network adapter you're on (Wi-Fi band, signal and speed), and send 10 pings to {}. It takes a few seconds, changes nothing, and nothing is sent anywhere.|PSRelay lira le modèle de votre carte graphique et de votre processeur, votre adaptateur réseau (bande, signal et vitesse) et enverra 10 pings à {}. Quelques secondes suffisent, rien ne change et rien n'est envoyé ailleurs.|PSRelay liest Grafikkarte, Prozessor und Netzwerkadapter (WLAN-Band, Signal, Tempo) aus und sendet 10 Pings an {}. Das dauert Sekunden, ändert nichts, und nichts wird weitergegeben.|سيقرأ PSRelay طراز بطاقة الرسوميات والمعالج ومحوّل الشبكة (نطاق Wi-Fi والإشارة والسرعة) ويرسل 10 اختبارات إلى {}. يستغرق ثوانٍ ولا يغيّر شيئًا ولا يرسل شيئًا إلى أي جهة.
 Start check|Lancer l'analyse|Prüfung starten|بدء الفحص
@@ -866,10 +868,10 @@ Resolution|Résolution|Auflösung|الدقة
 Video codec|Codec vidéo|Videocodec|ترميز الفيديو
 Apply|Appliquer|Übernehmen|تطبيق
 Keep current|Garder les actuels|Aktuelle behalten|الإبقاء على الحالية
-Recommended settings applied. They take effect on your next stream.|Réglages conseillés appliqués. Ils comptent dès le prochain stream.|Empfohlene Einstellungen übernommen. Sie gelten ab dem nächsten Stream.|طُبّقت الإعدادات المقترحة وتسري من البث القادم.
-Kept your current settings.|Vos réglages actuels sont gardés.|Deine Einstellungen bleiben.|بقيت إعداداتك الحالية.
+Recommended settings applied. They take effect on your next stream.|Paramètres conseillés appliqués. Ils comptent dès le prochain stream.|Empfohlene Einstellungen übernommen. Sie gelten ab dem nächsten Stream.|طُبّقت الإعدادات المقترحة وتسري من البث القادم.
+Kept your current settings.|Vos paramètres actuels sont gardés.|Deine Einstellungen bleiben.|بقيت إعداداتك الحالية.
 your console|votre console|deine Konsole|جهازك
-Couldn't change the setting.|Impossible de changer le réglage.|Einstellung ließ sich nicht ändern.|تعذر تغيير الإعداد.
+Couldn't change the setting.|Impossible de changer le paramètre.|Einstellung ließ sich nicht ändern.|تعذر تغيير الإعداد.
 Writing the diagnostics report…|Création du rapport de diagnostic…|Diagnosebericht wird geschrieben…|جارٍ كتابة تقرير التشخيص…
 Saved to your Desktop ({}) and copied. Attach the file, or paste it into the chat.|Enregistré sur votre Bureau ({}) et copié. Joignez le fichier ou collez-le dans la discussion.|Auf dem Desktop gespeichert ({}) und kopiert. Hänge die Datei an oder füge sie in den Chat ein.|حُفظ على سطح المكتب ({}) ونُسخ. أرفق الملف أو الصقه في المحادثة.
 Space|Espace|Leerzeichen|مسافة
@@ -975,15 +977,15 @@ Messages between this PC and your PS5 got lost while the stream was being set up
 PSRelay retries by itself. If it keeps happening, your internet connection may be losing packets: restart the router, or try a cable or another network.|PSRelay réessaie tout seul. Si cela continue, votre connexion perd peut-être des paquets : redémarrez le routeur, ou essayez un câble ou un autre réseau.|PSRelay versucht es von selbst erneut. Passiert es weiter, verliert dein Internet vielleicht Pakete: Router neu starten, Kabel oder anderes Netz versuchen.|يعيد PSRelay المحاولة وحده. إن تكرر فقد يفقد اتصالك حزمًا: أعد تشغيل جهاز التوجيه أو جرّب كابلًا أو شبكة أخرى.
 The connection stopped delivering video|La connexion n'apporte plus de vidéo|Es kam kein Video mehr an|توقف وصول الفيديو
 No video arrived for a few seconds. That's usually Wi-Fi interference or a busy network.|Aucune vidéo pendant quelques secondes. C'est souvent des interférences Wi-Fi ou un réseau chargé.|Einige Sekunden kam kein Video an. Meist stört etwas das WLAN oder das Netz ist voll.|لم يصل فيديو لثوانٍ. السبب غالبًا تشويش Wi-Fi أو شبكة مزدحمة.
-Use 5 GHz Wi-Fi or a cable, or choose Quality: Balanced (Settings → Picture).|Utilisez le Wi-Fi 5 GHz ou un câble, ou choisissez Qualité : Équilibré (Réglages → Image).|Nimm 5-GHz-WLAN oder ein Kabel oder wähle Qualität: Ausgewogen (Einstellungen → Bild).|استخدم Wi-Fi بتردد 5 GHz أو كابلًا، أو اختر الجودة: متوازن (الإعدادات ← الصورة).
+Use 5 GHz Wi-Fi or a cable, or choose Quality: Balanced (Settings → Picture).|Utilisez le Wi-Fi 5 GHz ou un câble, ou choisissez Qualité : Équilibré (Paramètres → Image).|Nimm 5-GHz-WLAN oder ein Kabel oder wähle Qualität: Ausgewogen (Einstellungen → Bild).|استخدم Wi-Fi بتردد 5 GHz أو كابلًا، أو اختر الجودة: متوازن (الإعدادات ← الصورة).
 The console didn't start sending video|La console n'a pas commencé à envoyer la vidéo|Die Konsole hat kein Video gesendet|لم يبدأ الجهاز إرسال الفيديو
 The connection opened, but no picture followed.|La connexion s'est ouverte, mais aucune image n'a suivi.|Die Verbindung stand, aber es kam kein Bild.|فُتح الاتصال لكن لم تصل صورة.
 Check the PS5 is on and not busy with an update, then connect again.|Vérifiez que la PS5 est allumée et ne se met pas à jour, puis reconnectez-vous.|Prüfe, ob die PS5 an ist und nicht gerade aktualisiert, und verbinde dich neu.|تأكد أن PS5 يعمل وليس مشغولًا بتحديث ثم اتصل مجددًا.
 The stream window froze|La fenêtre du stream s'est figée|Das Stream-Fenster ist eingefroren|تجمدت نافذة البث
 If it happens again, save a diagnostics report and share it.|Si cela se reproduit, enregistrez un rapport de diagnostic et partagez-le.|Passiert es wieder, speichere einen Diagnosebericht und teile ihn.|إن تكرر فاحفظ تقرير تشخيص وشاركه.
 The streaming engine crashed|Le moteur de stream a planté|Die Streaming-Engine ist abgestürzt|تعطل محرك البث
-Save a diagnostics report (Settings → PSRelay) and share it, so it can be fixed.|Enregistrez un rapport de diagnostic (Réglages → PSRelay) et partagez-le, pour qu'on le corrige.|Speichere einen Diagnosebericht (Einstellungen → PSRelay) und teile ihn, damit es behoben wird.|احفظ تقرير تشخيص (الإعدادات ← PSRelay) وشاركه ليُصلح.
-Save a diagnostics report (Settings → PSRelay) and share it.|Enregistrez un rapport de diagnostic (Réglages → PSRelay) et partagez-le.|Speichere einen Diagnosebericht (Einstellungen → PSRelay) und teile ihn.|احفظ تقرير تشخيص (الإعدادات ← PSRelay) وشاركه.
+Save a diagnostics report (Settings → PSRelay) and share it, so it can be fixed.|Enregistrez un rapport de diagnostic (Paramètres → PSRelay) et partagez-le, pour qu'on le corrige.|Speichere einen Diagnosebericht (Einstellungen → PSRelay) und teile ihn, damit es behoben wird.|احفظ تقرير تشخيص (الإعدادات ← PSRelay) وشاركه ليُصلح.
+Save a diagnostics report (Settings → PSRelay) and share it.|Enregistrez un rapport de diagnostic (Paramètres → PSRelay) et partagez-le.|Speichere einen Diagnosebericht (Einstellungen → PSRelay) und teile ihn.|احفظ تقرير تشخيص (الإعدادات ← PSRelay) وشاركه.
 The stream couldn't start|Le stream n'a pas pu démarrer|Der Stream konnte nicht starten|تعذر بدء البث
 The stream ended with an error|Le stream s'est terminé sur une erreur|Der Stream endete mit einem Fehler|انتهى البث بخطأ
 The streaming engine closed normally (for example, the PS5 went into rest mode).|Le moteur de stream s'est fermé normalement (par exemple, la PS5 s'est mise en veille).|Die Streaming-Engine wurde normal beendet (etwa weil die PS5 in den Ruhemodus ging).|أُغلق محرك البث بشكل طبيعي (مثلًا دخل PS5 وضع السكون).
@@ -1005,7 +1007,7 @@ Sit closer to the router, or use a cable.|Rapprochez-vous du routeur, ou utilise
 This PC is on a cable, so it was likely the PS5's own Wi-Fi|Ce PC est câblé, c'était donc sans doute le Wi-Fi de la PS5|Dieser PC hängt am Kabel, also lag es wohl am WLAN der PS5|هذا الكمبيوتر موصول بكابل، فالأرجح أنه Wi-Fi الخاص بـ PS5
 Connect the PS5 to the router with a cable.|Reliez la PS5 au routeur avec un câble.|Verbinde die PS5 per Kabel mit dem Router.|صِل PS5 بجهاز التوجيه بكابل.
 {}. {}|{}. {}|{}. {}|{}. {}
-H.264 from the PS5 comes in more slices than the decoder is built for, which can show as artifacts. HEVC (Settings → Picture → More picture settings) avoids that and looks sharper at the same bitrate.|Le H.264 de la PS5 arrive en plus de morceaux que prévu pour le décodeur, ce qui peut créer des défauts. HEVC (Réglages → Image → Plus de réglages d'image) l'évite et est plus net au même débit.|H.264 von der PS5 kommt in mehr Teilen, als der Decoder erwartet, das kann Bildfehler geben. HEVC (Einstellungen → Bild → Weitere Bildeinstellungen) vermeidet das und ist bei gleicher Bitrate schärfer.|يصل H.264 من PS5 بأجزاء أكثر مما صُمم له فك الترميز، وقد تظهر عيوب. HEVC (الإعدادات ← الصورة ← المزيد من إعدادات الصورة) يتجنب ذلك وهو أكثر حدة عند معدل البت نفسه.
+H.264 from the PS5 comes in more slices than the decoder is built for, which can show as artifacts. HEVC (Settings → Picture → More picture settings) avoids that and looks sharper at the same bitrate.|Le H.264 de la PS5 arrive en plus de morceaux que prévu pour le décodeur, ce qui peut créer des défauts. HEVC (Paramètres → Image → Plus de paramètres d'image) l'évite et est plus net au même débit.|H.264 von der PS5 kommt in mehr Teilen, als der Decoder erwartet, das kann Bildfehler geben. HEVC (Einstellungen → Bild → Weitere Bildeinstellungen) vermeidet das und ist bei gleicher Bitrate schärfer.|يصل H.264 من PS5 بأجزاء أكثر مما صُمم له فك الترميز، وقد تظهر عيوب. HEVC (الإعدادات ← الصورة ← المزيد من إعدادات الصورة) يتجنب ذلك وهو أكثر حدة عند معدل البت نفسه.
 This PC was on 2.4 GHz Wi-Fi, which is slower and more crowded than 5 GHz. Connect to your router's 5 GHz network (often the same name with 5G), or use a cable.|Ce PC était sur le Wi-Fi 2.4 GHz, plus lent et plus chargé que le 5 GHz. Connectez-vous au réseau 5 GHz de votre routeur (souvent le même nom avec 5G), ou utilisez un câble.|Dieser PC war im 2.4-GHz-WLAN, das langsamer und voller ist als 5 GHz. Verbinde dich mit dem 5-GHz-Netz deines Routers (oft gleicher Name mit 5G) oder nimm ein Kabel.|كان هذا الكمبيوتر على Wi-Fi بتردد 2.4 GHz، وهو أبطأ وأكثر ازدحامًا من 5 GHz. اتصل بشبكة 5 GHz (غالبًا الاسم نفسه مع 5G) أو استخدم كابلًا.
 The stream reconnected during play. A steadier connection (cable or 5 GHz) helps most.|Le stream s'est reconnecté en cours de jeu. Une connexion plus stable (câble ou 5 GHz) aide le plus.|Der Stream hat sich beim Spielen neu verbunden. Eine stabilere Verbindung (Kabel oder 5 GHz) hilft am meisten.|أعاد البث الاتصال أثناء اللعب. اتصال أثبت (كابل أو 5 GHz) يفيد أكثر.
 The PS5 sent at most about 30 Mbps (bitrate set to 40 Mbps) and packets were lost. Setting the bitrate to about 25 Mbps makes its bursts smaller, so fewer are lost, with no loss of picture.|La PS5 a envoyé au plus environ 30 Mbps (débit réglé à 40 Mbps) et des paquets se sont perdus. Régler le débit vers 25 Mbps réduit ses rafales : moins de pertes, sans perte d'image.|Die PS5 sendete höchstens etwa 30 Mbps (Bitrate auf 40 Mbps) und Pakete gingen verloren. Etwa 25 Mbps machen die Schübe kleiner, also geht weniger verloren, ohne Bildverlust.|أرسل PS5 نحو 30 Mbps كحد أقصى (والإعداد 40 Mbps) وضاعت حزم. ضبط معدل البت على نحو 25 Mbps يصغّر الدفعات فيقل الفقد دون خسارة في الصورة.
@@ -1024,7 +1026,7 @@ The streaming engine stopped unexpectedly (code {})|Le moteur de stream s'est ar
 Restoring the picture: your PS5 kept its bitrate low after a network hiccup|Image en cours de rétablissement : votre PS5 a gardé un débit bas après un accroc du réseau|Bild wird wiederhergestellt: Deine PS5 hielt die Bitrate nach einem Aussetzer niedrig|جارٍ استعادة الصورة: أبقى PS5 معدل البت منخفضًا بعد تعثر الشبكة
 Reconnecting as you asked|Reconnexion, comme demandé|Wird wie gewünscht neu verbunden|إعادة الاتصال كما طلبت
 Starting the streaming engine|Démarrage du moteur de stream|Streaming-Engine startet|تشغيل محرك البث
-Loading your settings|Chargement de vos réglages|Einstellungen werden geladen|تحميل إعداداتك
+Loading your settings|Chargement de vos paramètres|Einstellungen werden geladen|تحميل إعداداتك
 Checking your network|Vérification de votre réseau|Netz wird geprüft|فحص شبكتك
 Waking your PS5|Réveil de votre PS5|PS5 wird geweckt|إيقاظ PS5
 Waking your PS5…|Réveil de votre PS5…|PS5 wird geweckt…|جارٍ إيقاظ PS5…
@@ -1039,7 +1041,7 @@ Your PS5 didn't wake within 30 s. Trying to connect anyway.|Votre PS5 ne s'est p
 Your PS5 is in rest mode and PSRelay couldn't wake it. Press the PS button on a controller paired to it.|Votre PS5 est en mode repos et PSRelay n'a pas pu la réveiller. Appuyez sur la touche PS d'une manette associée.|Deine PS5 ist im Ruhemodus und PSRelay konnte sie nicht wecken. Drücke die PS-Taste an einem gekoppelten Controller.|PS5 في وضع السكون ولم يستطع PSRelay إيقاظه. اضغط زر PS على وحدة تحكم مقرنة به.
 Sign in to PSN (press Up on home, then PlayStation account) to connect from outside your home network.|Connectez-vous à PSN (Haut à l'accueil, puis Compte PlayStation) pour jouer hors de votre réseau.|Melde dich bei PSN an (Hoch auf der Startseite, dann PlayStation-Konto), um von außerhalb zu verbinden.|سجّل الدخول إلى PSN (أعلى في الرئيسية ثم حساب PlayStation) للاتصال من خارج شبكتك.
 To play through PSN, sign in to PSN once more: press Up on home, then PlayStation account. Sign-ins from before v1.13 are missing the PC ID that PSN connections need.|Pour jouer via PSN, reconnectez-vous à PSN : Haut à l'accueil, puis Compte PlayStation. Les connexions d'avant la v1.13 n'ont pas l'identifiant de PC nécessaire.|Um über PSN zu spielen, melde dich nochmal an: Hoch auf der Startseite, dann PlayStation-Konto. Anmeldungen vor v1.13 fehlt die nötige PC-ID.|للعب عبر PSN سجّل الدخول مرة أخرى: أعلى في الرئيسية ثم حساب PlayStation. تسجيلات ما قبل الإصدار 1.13 ينقصها معرّف الكمبيوتر المطلوب.
-Something went wrong while connecting ({}). Try again; if it keeps happening, a diagnostics report (Settings → PSRelay) shows why.|Un problème est survenu pendant la connexion ({}). Réessayez ; si cela continue, un rapport de diagnostic (Réglages → PSRelay) montre pourquoi.|Beim Verbinden ging etwas schief ({}). Versuche es nochmal; sonst zeigt ein Diagnosebericht (Einstellungen → PSRelay), warum.|حدث خطأ أثناء الاتصال ({}). حاول مجددًا، وإن تكرر فتقرير التشخيص (الإعدادات ← PSRelay) يبيّن السبب.
+Something went wrong while connecting ({}). Try again; if it keeps happening, a diagnostics report (Settings → PSRelay) shows why.|Un problème est survenu pendant la connexion ({}). Réessayez ; si cela continue, un rapport de diagnostic (Paramètres → PSRelay) montre pourquoi.|Beim Verbinden ging etwas schief ({}). Versuche es nochmal; sonst zeigt ein Diagnosebericht (Einstellungen → PSRelay), warum.|حدث خطأ أثناء الاتصال ({}). حاول مجددًا، وإن تكرر فتقرير التشخيص (الإعدادات ← PSRelay) يبيّن السبب.
 PSRelay's streaming engine is missing from this copy. Download PSRelay again from the releases page.|Le moteur de stream manque dans cette copie. Téléchargez à nouveau PSRelay.|In dieser Kopie fehlt die Streaming-Engine. Lade PSRelay neu herunter.|محرك البث مفقود من هذه النسخة. نزّل PSRelay مجددًا.
 Your internet connection is losing packets (12% lost on the way to the internet, not just to your PS5), so reconnecting now would likely fail. Checking again in 5s|Votre connexion internet perd des paquets (12% perdus vers Internet, pas seulement vers votre PS5), se reconnecter maintenant échouerait sans doute. Nouvelle vérification dans 5s|Dein Internet verliert Pakete (12% auf dem Weg ins Internet, nicht nur zur PS5), Wiederverbinden würde jetzt wohl scheitern. Neue Prüfung in 5s|اتصالك بالإنترنت يفقد حزمًا (12% في الطريق إلى الإنترنت لا إلى PS5 فقط)، فإعادة الاتصال الآن ستفشل غالبًا. نتحقق مجددًا خلال 5 ث
 A stream is already running.|Un stream est déjà en cours.|Es läuft schon ein Stream.|يوجد بث يعمل بالفعل.
@@ -1061,7 +1063,7 @@ Couldn't write the report: {}|Impossible d'écrire le rapport : {}|Bericht nicht
 Couldn't save the mapping: {}|Impossible d'enregistrer les boutons : {}|Belegung nicht gespeichert: {}|تعذر حفظ التخصيص: {}
 Couldn't open the sign-in window: {}|Impossible d'ouvrir la fenêtre de connexion : {}|Anmeldefenster öffnet sich nicht: {}|تعذر فتح نافذة الدخول: {}
 Couldn't switch full screen: {}|Impossible de changer le plein écran : {}|Vollbild ließ sich nicht umschalten: {}|تعذر تبديل ملء الشاشة: {}
-Couldn't reach Sony's servers after 3 tries ({}). Check your internet connection. If it works, the route to Sony may be blocked or very slow: a diagnostics report (Settings → PSRelay) shows which.|Serveurs de Sony injoignables après 3 essais ({}). Vérifiez votre connexion internet. Si elle marche, le trajet vers Sony est peut-être bloqué ou très lent : un rapport de diagnostic (Réglages → PSRelay) le montre.|Sonys Server nach 3 Versuchen nicht erreicht ({}). Prüfe dein Internet. Geht es, ist der Weg zu Sony blockiert oder sehr langsam: Ein Diagnosebericht (Einstellungen → PSRelay) zeigt es.|تعذر الوصول إلى خوادم Sony بعد 3 محاولات ({}). تحقق من الإنترنت. إن كان يعمل فقد يكون الطريق إلى Sony محجوبًا أو بطيئًا جدًا: يبيّنه تقرير التشخيص (الإعدادات ← PSRelay).
+Couldn't reach Sony's servers after 3 tries ({}). Check your internet connection. If it works, the route to Sony may be blocked or very slow: a diagnostics report (Settings → PSRelay) shows which.|Serveurs de Sony injoignables après 3 essais ({}). Vérifiez votre connexion internet. Si elle marche, le trajet vers Sony est peut-être bloqué ou très lent : un rapport de diagnostic (Paramètres → PSRelay) le montre.|Sonys Server nach 3 Versuchen nicht erreicht ({}). Prüfe dein Internet. Geht es, ist der Weg zu Sony blockiert oder sehr langsam: Ein Diagnosebericht (Einstellungen → PSRelay) zeigt es.|تعذر الوصول إلى خوادم Sony بعد 3 محاولات ({}). تحقق من الإنترنت. إن كان يعمل فقد يكون الطريق إلى Sony محجوبًا أو بطيئًا جدًا: يبيّنه تقرير التشخيص (الإعدادات ← PSRelay).
 Sony didn't complete the sign-in ({}).|Sony n'a pas terminé la connexion ({}).|Sony hat die Anmeldung nicht abgeschlossen ({}).|لم تكمل Sony تسجيل الدخول ({}).
 Sony didn't return a sign-in token. Try again.|Sony n'a pas renvoyé de jeton. Réessayez.|Sony schickte kein Anmeldetoken. Versuche es nochmal.|لم ترسل Sony رمز الدخول. حاول مجددًا.
 Sony didn't return your account number. Try again.|Sony n'a pas renvoyé votre numéro de compte. Réessayez.|Sony schickte deine Kontonummer nicht. Versuche es nochmal.|لم ترسل Sony رقم حسابك. حاول مجددًا.
@@ -1101,7 +1103,7 @@ An IP address has four numbers, like 192.168.1.20.|Une adresse IP a quatre nombr
 Each part of an IP address must be 0 to 255.|Chaque partie d'une adresse IP va de 0 à 255.|Jeder Teil einer IP-Adresse liegt zwischen 0 und 255.|كل جزء من عنوان IP بين 0 و255.
 That address can't belong to a console.|Cette adresse ne peut pas être celle d'une console.|Diese Adresse kann keiner Konsole gehören.|لا يمكن أن يكون هذا عنوان جهاز.
 That IP address has a typo in it.|Cette adresse IP contient une faute.|In dieser IP-Adresse ist ein Tippfehler.|يوجد خطأ كتابة في عنوان IP هذا.
-Your network's default is fine.|Le réglage de votre réseau convient.|Die Vorgabe deines Netzes passt.|إعداد شبكتك الأصلي مناسب.
+Your network's default is fine.|Le paramètre de votre réseau convient.|Die Vorgabe deines Netzes passt.|إعداد شبكتك الأصلي مناسب.
 A 2-core CPU struggles with 1080p; 720p is smoother.|Un processeur à 2 cœurs peine en 1080p ; 720p est plus fluide.|Ein 2-Kern-Prozessor tut sich mit 1080p schwer; 720p ist flüssiger.|معالج بـ 2 من الأنوية يتعب مع 1080p، و720p أسلس.
 VPNs add headers; 1400 avoids fragmented packets.|Les VPN alourdissent les paquets ; 1400 évite de les fragmenter.|VPNs vergrößern Pakete; 1400 verhindert zerteilte.|تضيف شبكات VPN بيانات للحزم، و1400 يمنع تجزئتها.
 Your GPU decodes HEVC in hardware: sharper picture at the same bitrate.|Votre puce graphique décode HEVC : image plus nette au même débit.|Dein Grafikchip decodiert HEVC: schärferes Bild bei gleicher Bitrate.|شريحة الرسوميات تفك HEVC: صورة أكثر حدة عند معدل البت نفسه.
@@ -1117,7 +1119,7 @@ Wired connection.|Connexion par câble.|Verbindung per Kabel.|اتصال سلك�
 Switch this PC to your router's 5 GHz network if you can. It's the biggest single improvement.|Passez ce PC sur le réseau 5 GHz de votre routeur si possible. C'est la plus grande amélioration.|Wechsle mit diesem PC ins 5-GHz-Netz, wenn es geht. Das bringt am meisten.|حوّل هذا الكمبيوتر إلى شبكة 5 GHz إن أمكن. هذا أكبر تحسين.
 Traffic goes through a VPN, which adds overhead.|Le trafic passe par un VPN, ce qui l'alourdit.|Der Verkehr läuft über ein VPN, das bremst.|تمر البيانات عبر VPN مما يزيد العبء.
 Streaming through a VPN adds latency. Turn it off for home streaming if you can.|Un VPN ajoute de la latence. Désactivez-le pour jouer à la maison si possible.|Ein VPN bringt Verzögerung. Schalte es zu Hause aus, wenn es geht.|البث عبر VPN يضيف تأخيرًا. أوقفه للبث المنزلي إن أمكن.
-Couldn't identify the connection, so this is a middle setting.|Connexion non reconnue, voici un réglage moyen.|Verbindung nicht erkannt, daher ein mittlerer Wert.|تعذر تحديد الاتصال، فهذا إعداد متوسط.
+Couldn't identify the connection, so this is a middle setting.|Connexion non reconnue, voici un paramètre moyen.|Verbindung nicht erkannt, daher ein mittlerer Wert.|تعذر تحديد الاتصال، فهذا إعداد متوسط.
 Wi-Fi with a modest link|Wi-Fi avec une liaison modeste|WLAN mit mäßiger Verbindung|Wi-Fi باتصال متواضع
 Strong {} Wi-Fi ({} Mbps link, {}% signal).|Wi-Fi {} solide (liaison {} Mbps, signal {} %).|Starkes WLAN {} ({} Mbps, Signal {} %).|Wi-Fi {} قوي (اتصال {} Mbps، إشارة {}%).
 Menu|Menu|Menü|القائمة
@@ -1140,4 +1142,26 @@ bottom button|bouton du bas|untere Taste|الزر السفلي
 right button|bouton de droite|rechte Taste|الزر الأيمن
 left button|bouton de gauche|linke Taste|الزر الأيسر
 top button|bouton du haut|obere Taste|الزر العلوي
+What's removed first, on this PC|Ce qui est retiré d'abord, sur ce PC|Was vorher entfernt wird, auf diesem PC|ما يُزال أولًا، على هذا الكمبيوتر
+What's removed first, on this TV|Ce qui est retiré d'abord, sur cette TV|Was vorher entfernt wird, auf diesem TV|ما يُزال أولًا، على هذا التلفاز
+Console names, this PC's name and your Windows user name|Noms des consoles, nom de ce PC et votre nom d'utilisateur Windows|Konsolennamen, Name dieses PCs und dein Windows-Benutzername|أسماء الأجهزة واسم هذا الكمبيوتر واسم مستخدم Windows
+Console names, this TV's name|Noms des consoles et de cette TV|Konsolennamen und Name dieses TVs|أسماء الأجهزة واسم هذا التلفاز
+Your PSRelay settings, which ones you changed and the menu buttons you pressed|Vos paramètres PSRelay, ceux que vous avez changés et les boutons de menu utilisés|Deine PSRelay-Einstellungen, was du geändert hast und welche Menütasten du gedrückt hast|إعدادات PSRelay لديك وما غيرته منها وأزرار القوائم التي ضغطتها
+Your PSRelay settings, which ones you changed and the menu buttons you pressed, plus the first press of each controller button in a stream|Vos paramètres PSRelay, ceux que vous avez changés, les boutons de menu utilisés et le premier appui sur chaque bouton de la manette dans un stream|Deine PSRelay-Einstellungen, was du geändert hast, gedrückte Menütasten und der erste Druck jeder Controller-Taste im Stream|إعدادات PSRelay لديك وما غيرته منها وأزرار القوائم التي ضغطتها وأول ضغطة على كل زر في وحدة التحكم أثناء البث
+Sony's sign-in page opens in a new window. Type your email and password there. Your password goes only to Sony, never to PSRelay. You only need to do this once.|La page de connexion de Sony s'ouvre dans une nouvelle fenêtre. Tapez-y votre e-mail et votre mot de passe. Il ne va qu'à Sony, jamais à PSRelay. Une seule fois suffit.|Sonys Anmeldeseite öffnet sich in einem neuen Fenster. Gib dort E-Mail und Passwort ein. Dein Passwort geht nur an Sony, nie an PSRelay. Das ist nur einmal nötig.|تفتح صفحة تسجيل الدخول من Sony في نافذة جديدة. اكتب فيها بريدك وكلمة مرورك. تذهب كلمة المرور إلى Sony فقط ولا تصل إلى PSRelay أبدًا. يلزم ذلك مرة واحدة فقط.
+The sign-in page needs a keyboard (or Windows' on-screen keyboard). Everything after it works with the controller again.|La page de connexion demande un clavier (ou le clavier visuel de Windows). Ensuite, tout se fait de nouveau à la manette.|Die Anmeldeseite braucht eine Tastatur (oder die Bildschirmtastatur von Windows). Danach geht alles wieder mit dem Controller.|تحتاج صفحة تسجيل الدخول إلى لوحة مفاتيح (أو لوحة مفاتيح Windows على الشاشة). بعدها يعمل كل شيء بوحدة التحكم مجددًا.
+You sign in on your phone: scan a code, sign in on Sony's page, and paste the address it ends on. Your password goes only to Sony, never to PSRelay. You only need to do this once.|Vous vous connectez sur votre téléphone : scannez un code, connectez-vous sur la page de Sony et collez l'adresse où elle s'arrête. Votre mot de passe ne va qu'à Sony, jamais à PSRelay. Une seule fois suffit.|Du meldest dich am Handy an: Code scannen, auf Sonys Seite anmelden und die Adresse einfügen, auf der sie endet. Dein Passwort geht nur an Sony, nie an PSRelay. Das ist nur einmal nötig.|تسجل الدخول على هاتفك: امسح الرمز، وسجل الدخول في صفحة Sony، ثم الصق العنوان الذي تنتهي عنده. تذهب كلمة المرور إلى Sony فقط ولا تصل إلى PSRelay أبدًا. يلزم ذلك مرة واحدة فقط.
+No phone to hand? You can sign in on the TV instead, with its on-screen keyboard.|Pas de téléphone sous la main ? Connectez-vous plutôt sur la TV, avec son clavier à l'écran.|Kein Handy zur Hand? Du kannst dich auch am TV anmelden, mit der Bildschirmtastatur.|لا يوجد هاتف قريب؟ يمكنك تسجيل الدخول على التلفاز بلوحة المفاتيح على الشاشة.
+No console answered on this network, and none with Remote Play was found on your PSN account.|Aucune console n'a répondu sur ce réseau, et aucune avec la lecture à distance n'a été trouvée sur votre compte PSN.|Keine Konsole hat in diesem Netzwerk geantwortet, und in deinem PSN-Konto wurde keine mit Remote Play gefunden.|لم يستجب أي جهاز على هذه الشبكة، ولم يُعثر على جهاز مفعّل فيه اللعب عن بُعد في حساب PSN.
+Add through PSN|Ajouter via PSN|Über PSN hinzufügen|إضافة عبر PSN
+Already paired|Déjà associée|Schon gekoppelt|مقترن بالفعل
+On your PSN account|Sur votre compte PSN|In deinem PSN-Konto|في حساب PSN لديك
+Search again|Chercher encore|Erneut suchen|بحث مجددًا
+Searching|Recherche|Suche läuft|جارٍ البحث
+Nothing|Rien|Nichts|لا شيء
+Nothing. Every setting is how PSRelay came.|Rien. Tous les paramètres sont ceux d'origine.|Nichts. Alle Einstellungen sind wie am Anfang.|لا شيء. كل الإعدادات كما جاءت مع PSRelay.
+On, {}|Allumée, {}|An, {}|يعمل، {}
+Rest mode, {}|Mode repos, {}|Ruhemodus, {}|وضع السكون، {}
+{}, paired as “{}”|{}, associée sous « {} »|{}, gekoppelt als „{}“|{}، مقترن باسم «{}»
+The PIN has 8 digits; you entered {}.|Le code a 8 chiffres ; vous en avez tapé {}.|Der Code hat 8 Ziffern; du hast {} eingegeben.|يتكون الرمز من 8 أرقام، وقد أدخلت {}.
 `;

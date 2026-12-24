@@ -69,6 +69,12 @@
 - **Your PS5s on the TV's own home screen:** a card for each, which connects.
 - **With only the TV's remote,** the prompts show OK and Back, and holding OK opens the options.
 
+**French, German and Arabic**
+
+- **Language** (Settings, PSRelay): the menus in Français, Deutsch or العربية, on Windows and Android TV. Arabic turns the whole page from right to left, and Left and Right on the controller follow.
+- The Control Center and the TV's stream menu stay in English for now.
+- No native speaker has read the translations yet.
+
 **Steadier pop-ups:** changing something inside a pop-up no longer plays its opening again.
 
 Checked in the built-in demo, with automatic tests and with the Android build. Not tried on a PS5, a TV or a real controller yet.
