@@ -55,6 +55,7 @@
     accent: ['<path d="M12 3s6.5 6.7 6.5 11.3A6.5 6.5 0 0 1 12 21a6.5 6.5 0 0 1-6.5-6.7C5.5 9.7 12 3 12 3z"/>', '<path d="M9 14.5a3 3 0 0 0 3 3"/>'],
     background: [frame, '<path d="M2.8 16l5.2-5 4 4 3-2.5 6.2 4.5"/>'],
     app_icon: ['<rect x="3" y="3" width="18" height="18" rx="5"/>', '<path d="M8.5 8h4.7c4 0 4 4 0 4h-2.4c-4 0-4 4 0 4h4.7"/>'],
+    dim_from: ['<path d="M20 14.2A8.3 8.3 0 0 1 9.8 4a8.3 8.3 0 1 0 10.2 10.2z"/>', '<path d="M16.5 4v4M14.5 6h4"/>'],
     reduce_motion: ['<path d="M3 8h9M3 12h6M3 16h9" opacity=".5"/>', '<circle cx="17" cy="12" r="4"/>'],
     menu_sounds: ['<path d="M9 17.5V5.5l10-2v12"/>', '<circle cx="6.5" cy="17.5" r="2.5"/><circle cx="16.5" cy="15.5" r="2.5"/>'],
     software_update: ['<path d="M4 15v3.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V15"/>', '<path d="M12 3.5V15M7.5 10.5L12 15l4.5-4.5"/>'],

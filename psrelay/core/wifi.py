@@ -47,7 +47,8 @@ class WifiPerformanceMode:
     """Holds the settings for as long as it's active. Safe to use anywhere:
     off Windows, without Wi-Fi, or if Windows refuses, it does nothing."""
 
-    def __init__(self):
+    def __init__(self, read_only: bool = False):
+        self._read_only = read_only  # only look (link_now), change nothing
         self._handle = None
         self._api = None
         self.adapters = 0  # Wi-Fi adapters the settings were applied to
@@ -102,10 +103,12 @@ class WifiPerformanceMode:
                 guid = GUID()
                 ctypes.memmove(ctypes.byref(guid), ctypes.byref(info.InterfaceGuid), ctypes.sizeof(GUID))
                 off, on = wintypes.BOOL(False), wintypes.BOOL(True)
-                ok = api.WlanSetInterface(handle, ctypes.byref(guid), OPCODE_BACKGROUND_SCAN_ENABLED,
-                                          ctypes.sizeof(off), ctypes.byref(off), None) == 0
-                ok = api.WlanSetInterface(handle, ctypes.byref(guid), OPCODE_MEDIA_STREAMING_MODE,
-                                          ctypes.sizeof(on), ctypes.byref(on), None) == 0 or ok
+                ok = False
+                if not self._read_only:
+                    ok = api.WlanSetInterface(handle, ctypes.byref(guid), OPCODE_BACKGROUND_SCAN_ENABLED,
+                                              ctypes.sizeof(off), ctypes.byref(off), None) == 0
+                    ok = api.WlanSetInterface(handle, ctypes.byref(guid), OPCODE_MEDIA_STREAMING_MODE,
+                                              ctypes.sizeof(on), ctypes.byref(on), None) == 0 or ok
                 if ok:
                     self.adapters += 1
                 if info.isState == INTERFACE_CONNECTED and self.channel is None:
@@ -171,6 +174,27 @@ class WifiPerformanceMode:
         if self.adapters:
             return f"Wi-Fi mode on ({self.band or 'band unknown'})"
         return f"Wi-Fi mode not applied{': ' + self.error if self.error else ''}"
+
+
+def link_now() -> dict:
+    """v2.38: the network this PC is using, for the bars beside the clock:
+    {"kind": "wifi", "signal_pct": 80}, "ethernet" (a cable, or anything that
+    isn't Wi-Fi) or "unknown". Windows' cached state: no scan, no packet."""
+    from .hwcheck import _WIFI_HINT
+    from .network import interface_for
+
+    iface = interface_for("1.1.1.1")  # asks Windows for the route, sends nothing
+    if not iface:
+        return {"kind": "unknown"}
+    if not _WIFI_HINT.search(iface):
+        return {"kind": "ethernet"}
+    w = WifiPerformanceMode(read_only=True).start()
+    try:
+        return {"kind": "wifi", "signal_pct": (w.sample() or {}).get("signal")}
+    except Exception:
+        return {"kind": "wifi", "signal_pct": None}
+    finally:
+        w.stop()
 
 
 def parse_connection(raw: bytes) -> dict:

@@ -32,7 +32,7 @@
   function mock() {
     // Mirrors AppConfig defaults (tests/test_v28_mock.py checks every key is here).
     const cfg = {
-      chiaki_path: "", ps_long_press_ms: 600, raise_stream_priority: true, fullscreen: false, accent: "blue", background: "animated", app_icon: "blueprint", menu_sounds: false, on_start: "home", config_version: 5, cc_hints_shown: 0, lan_search: "ask", logs_consent: false, logs_answered: false, reduce_motion: false, custom_mix: {}, custom_lag: {}, load_problem: "",
+      chiaki_path: "", ps_long_press_ms: 600, raise_stream_priority: true, fullscreen: false, accent: "blue", background: "animated", app_icon: "blueprint", menu_sounds: false, dim_from: 0, on_start: "home", config_version: 5, cc_hints_shown: 0, lan_search: "ask", logs_consent: false, logs_answered: false, reduce_motion: false, custom_mix: {}, custom_lag: {}, load_problem: "",
       stream: { bitrate_mbps: 40, bitrate_auto: true, resolution: 1080, fps: 60, codec: "h265", hw_decoder: "auto", mtu: null, window: "app", engine: "psrelay", pacing: "adaptive", upscale: "fsr", fsr_sharpness: 0.2, fsr_denoise: true, upscale_to: "screen", fit: "fit", color: "accurate", hdr: "auto", hdr_sdr: "sdr", hide_broken: true, overlay: "off", recovery: "smart", present: "smooth", boost: true, frame_gen: "off", wifi_mode: true, latency_test: false, dualsense: true, motion: true, mic: true, mic_start: false, mic_device: "", volume: 100, exp_launch_rtt_ms: 0, exp_start_bitrate: false, exp_bitrate_nudge: false },
       watchdog: { handshake_timeout_s: 25.0, stall_timeout_s: 4.0, stall_min_kbps: 300, hang_timeout_s: 5.0, max_recoveries: 3, recovery_window_s: 120.0 },
       controls: { touchpad_enabled: true, touchpad_combo: "l1_r1_up", touchpad_speed: 30, chiaki_menu_enabled: false, chiaki_menu_combo: "l1_r1_l3_r3", control_center: "ps_hold" },
@@ -70,6 +70,7 @@
       rename_console: async (i, name) => { cfg.consoles[i].name = name.trim(); return { ok: true, config: cfg }; },
       set_logs_consent: async (ok) => { cfg.logs_consent = ok === true; cfg.logs_answered = true; return cfg; },
       set_lan_search: async (ok) => { cfg.lan_search = ok ? "yes" : "no"; return cfg; },
+      set_console_model: async (i, m) => { if (cfg.consoles[i]) cfg.consoles[i].model = m; return cfg; },
       set_console_route: async (i, r) => { if (cfg.consoles[i] && (r !== "home" || cfg.consoles[i].host)) cfg.consoles[i].route = r; return cfg; },
       discover: async () => { await new Promise((r) => setTimeout(r, 500)); if (cfg.lan_search !== "yes") return []; return [{ host: "192.168.1.20", name: "PS5-123", awake: true, type: "PS5" }, { host: "192.168.1.31", name: "PS5-456", awake: false, type: "PS5" }]; },
       refresh_registered: async () => ({ registered: mockRegistered, chiaki_found: "C:\\chiaki-ng\\chiaki.exe" }),
@@ -108,6 +109,7 @@
       disconnect: async () => { timers.forEach(clearTimeout); emit({ type: "stream_mode", on: false }); emit({ type: "watchdog", state: "stopped", reason: "Stream ended" }); return true; },
       reconnect: async () => true, set_overlay: async (m) => { cfg.stream.overlay = m; return { ok: true, mode: m }; }, quit: async () => {},
       get_update_state: async () => upd,
+      get_link: async () => ({ kind: "wifi", signal_pct: +(location.search.match(/wifi=(\d+)/) || [0, 82])[1] }),
       run_hw_check: async () => { await new Promise((r) => setTimeout(r, 600)); return {
         report: { gpus: [{ name: "NVIDIA GeForce RTX 3060", hevc: true }], cpu_cores: 12, cpu_ghz: 3.7, link: { kind: "wifi", name: "Wi-Fi", band: "5 GHz", signal_pct: 62, rx_mbps: 300 }, latency: { ping_ms: 4.2, jitter_ms: 3.1, loss_pct: 0 }, console: "192.168.1.20" },
         current: { ...cfg.stream }, recommended: { ...cfg.stream, bitrate_mbps: 20 },

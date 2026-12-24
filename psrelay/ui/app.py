@@ -216,6 +216,16 @@ class Api:
                 cfg.save()
         return _config_for_ui(cfg)
 
+    def set_console_model(self, index, model):
+        """Which PS5 it is ("" = the first PS5, "slim", "pro", ...): only its drawing."""
+        from ..core.config import CONSOLE_MODELS
+
+        cfg = self._shell.cfg
+        if 0 <= index < len(cfg.consoles) and model in CONSOLE_MODELS:
+            cfg.consoles[index].model = model
+            cfg.save()
+        return _config_for_ui(cfg)
+
     def discover(self, full: bool = False):
         """Consoles on the local network, only with the user's permission.
         full: also message every address on the network (Add Console's
@@ -336,7 +346,7 @@ class Api:
             cfg.controls = ControlsSettings(**{**asdict(cfg.controls), **{k: v for k, v in data["controls"].items() if k in asdict(cfg.controls)}}).normalised()
             if self._shell.gamepad:
                 self._shell.gamepad.control_center = cfg.controls.control_center
-        from ..core.config import ACCENTS, APP_ICONS, BACKGROUNDS
+        from ..core.config import ACCENTS, APP_ICONS, BACKGROUNDS, DIM_HOURS
 
         if data.get("app_icon") in APP_ICONS and data["app_icon"] != cfg.app_icon:
             cfg.app_icon = data["app_icon"]
@@ -349,6 +359,8 @@ class Api:
             cfg.lan_search = data["lan_search"]
         if isinstance(data.get("reduce_motion"), bool):
             cfg.reduce_motion = data["reduce_motion"]
+        if data.get("dim_from") in DIM_HOURS:
+            cfg.dim_from = int(data["dim_from"])
         if "custom_mix" in data:
             from ..core.config import clean_mix
 
@@ -366,6 +378,16 @@ class Api:
             self._shell.refresh_chiaki_async()
         cfg.save()
         return {"ok": True, "config": _config_for_ui(cfg)}
+
+    # ---- Wi-Fi strength by the clock ---------------------------------------
+    def get_link(self):
+        """How this PC reaches the network right now. Windows' cached state: no scan."""
+        from ..core import wifi
+
+        s = self._shell
+        if s.session and s.session.active:
+            return {"kind": "unknown"}
+        return wifi.link_now()
 
     # ---- hardware & Wi-Fi check --------------------------------------------
     def run_hw_check(self):
@@ -630,7 +652,7 @@ def set_window_icon(finish: str) -> bool:
 
 UI_ACTIONS = {
     "connect": ("index",), "disconnect": ("why",), "reconnect": ("why",), "retry_now": (),
-    "set_fullscreen": ("on",), "set_overlay": ("mode",), "set_console_route": ("index", "route"),
+    "set_fullscreen": ("on",), "set_overlay": ("mode",), "set_console_route": ("index", "route"), "set_console_model": ("index", "model"),
     "remove_console": ("index",), "rename_console": ("index",), "add_console": (), "add_psn_console": (), "pair_console": ("use_window",),
     "discover": ("full",), "set_lan_search": ("allowed",), "set_logs_consent": ("agreed",),
     "save_settings": (), "apply_settings": (), "restore_defaults": (), "run_hw_check": (),

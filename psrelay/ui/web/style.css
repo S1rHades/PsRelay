@@ -63,6 +63,7 @@
   --focus-ring: var(--accent-2);
   --glow: rgba(var(--accent-rgb), 0.9);
   --glow-2: rgba(var(--accent-rgb), 0.55);
+  --night: rgba(38, 16, 0, 0.38);  /* Dim at night, over the menus only */
   --focus-fill: rgba(var(--accent-rgb), 0.4);
   --on-fill: rgba(var(--accent-rgb), 0.22);
   --radius: 16px;
@@ -941,3 +942,23 @@ body.androidtv .n-tile { padding: 12px 16px; }
 @media (max-width: 1180px) { .hero-way, .hero-next, .feel, .weeks { display: none; } .settings-page.tiles .set-tiles { padding: 8px 32px 72px; gap: 12px; } .last.none svg { width: 180px; } }
 @media (max-height: 640px) { .ck-dials .dial, .s-top .dial { width: 84px; height: 84px; } .ps5-card img { height: 96px; } .set-tile .sym { width: 44px; height: 44px; } .weeks { display: none; } }
 @media (prefers-reduced-motion: reduce) { .splash { animation-delay: .4s; } }
+
+/* ---- v2.38: home and connecting */
+.link { display: inline-flex; align-items: center; gap: 8px; } .link:empty { display: none; } .link .g-bars { margin: 0; align-items: flex-end; color: var(--accent-2); } .link .g-bars.g-fair, .link .g-fair { color: var(--warn); }
+.link .g-bars i:nth-child(1) { height: 7px; } .link .g-bars i:nth-child(2) { height: 10px; } .link .g-bars i:nth-child(3) { height: 13px; }
+.icon-btn.lit { position: relative; } .icon-btn.lit::after { content: ""; position: absolute; right: 1px; top: 1px; width: 10px; height: 10px; border-radius: 50%; background: var(--good); box-shadow: 0 0 10px var(--good); }
+body.night:not(.streaming)::after { content: ""; position: fixed; inset: 0; z-index: 500; pointer-events: none; background: var(--night); }
+body.night:not(.streaming) .app, body.night:not(.streaming) .settings-page, body.night:not(.streaming) .modal { --lit: #b9b6d8; }
+.fail .launch-pic .way.cut { display: none; }
+.why text { font-size: 24px; /* SVG units: an icon, not text */ fill: var(--text-2); stroke: none; text-anchor: middle; } .why text.on { fill: var(--text); font-weight: 600; }
+.why .w-node { stroke: var(--w7); stroke-width: 3; } .why .w-node.bad { stroke: var(--warn); } .why .w-line { stroke-width: 4; }
+.why .w-sign { fill: var(--ink-1); stroke: var(--warn); stroke-width: 3.5; } .why .w-mark { fill: none; stroke: var(--warn); stroke-width: 5.5; }
+.wait-dial { grid-area: 1 / 1; display: none; justify-items: center; gap: 4px; color: var(--text-2); } .rc .wait-dial:not(:empty) { display: grid; } .wait-dial .dial { color: var(--accent-2); background: var(--ink-1); border-radius: 50%; }
+.wait-dial .dial .v { transition: stroke-dasharray 1s linear; } .rc .launch-pic .way { grid-area: 1 / 1; }
+.rest-help { display: grid; grid-template-columns: 200px 1fr; gap: 32px; align-items: center; } .rest-help .way { height: 260px; width: auto; }
+.power .w-ring { stroke: var(--warn); stroke-width: 6; } .power .w-glow2 { fill: var(--warn); fill-opacity: .25; stroke: none; }
+@media (max-width: 1180px) { .rest-help { grid-template-columns: 130px 1fr; gap: 20px; } .rest-help .way { height: 180px; } }
+.models { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin: 4px 0 24px; } .model { padding: 12px 8px; border-radius: var(--radius-s, 12px); border: 1px solid var(--w3); background: var(--k3); text-align: center; font-size: var(--fs-2); color: var(--text-2); }
+.model img { display: block; width: 100%; height: 132px; object-fit: contain; margin-bottom: 8px; opacity: .6; } .model.on { border-color: var(--accent-2); color: var(--text); } .model.on img, .model.focused img { opacity: 1; }
+#modal-options:has(.models) { width: min(860px, 92vw); max-width: none; }
+@media (max-height: 640px) { .model img { height: 90px; } }

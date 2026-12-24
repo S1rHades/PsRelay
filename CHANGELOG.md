@@ -1,5 +1,19 @@
 # Changelog
 
+## v2.38
+
+**Home and connecting tell you more**
+
+- **Connect says which way it goes:** Connect at home, or Connect through PSN.
+- **Your PS5's real model:** choose PS5, PS5 Digital, Slim, Slim Digital or Pro under Your PS5s (Square on the PS5), and its drawing matches everywhere.
+- **Wi-Fi strength** beside the clock, with a warning when it's weak. Nothing shows on a cable. On a TV it needs Android 10.
+- **A light on the Settings gear** while a new version waits.
+- **Dim at night** (Settings, PSRelay): from the hour you choose until 7 in the morning, the menus get darker and warmer. The stream never changes.
+- **When a connection fails, the picture shows where it stopped:** this PC, the router, a VPN, PSN or the PS5, or a sign for "busy", "needs a PIN" and the others. When PSRelay doesn't know, the line is simply broken in the middle.
+- **Reconnecting has a dial** that counts down to the next try.
+- **A different tip each time you connect.** Rest mode help shows where the PS5's power button is.
+- Checked in the built-in demo, not on a PS5 or a TV.
+
 ## v2.36
 
 **The game list is gone: home is your PS5 again**

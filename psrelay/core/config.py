@@ -56,6 +56,7 @@ BACKGROUNDS = ("animated", "glow", "tide", "shapes", "ripples", "signal", "chip"
 # Retired colours (v2.13, v2.34) move to the nearest one left; a retired
 # background was a still one, so it moves to Black, which is still too.
 RETIRED_ACCENTS = {"green": "teal", "orange": "bronze", "red": "rose", "purple": "violet", "pink": "rose"}
+DIM_HOURS = (0, 20, 21, 22, 23)  # Dim at night starts at one of these, 0 = off
 DECODERS = ("auto", "vulkan", "d3d11va", "cuda", "none")
 CONFIG_VERSION = 5  # 5: v1.84 bitrate 30 -> 40, learned rates relearned, Stretch -> Fit (1:1 on 16:10)
 # 4: Upscaling "Sharp" became "FSR 1.0" (v1.69 default, sharper at 1:1)
@@ -204,6 +205,7 @@ class WatchdogSettings:
         )
 
 
+CONSOLE_MODELS = ("", "digital", "slim", "slim-digital", "pro")
 CONSOLE_ROUTES = ("auto", "home", "psn")
 
 
@@ -222,6 +224,7 @@ class Console:
     # "home" (home network only) or "psn" (always through PSN: the home
     # network isn't searched first, which saves time away from home).
     route: str = "auto"
+    model: str = ""  # v2.38: which PS5 it is, for its drawing (CONSOLE_MODELS), "" = the first PS5
     # Auto bitrate (v1.69): the rate learned to hold on each route, 0 = not yet.
     auto_home_mbps: int = 0
     auto_away_mbps: int = 0
@@ -262,6 +265,7 @@ class Console:
 
         return cls(name=name[:40], host=host, nickname=nickname, duid=duid,
                    refused_res_psn=res("refused_res_psn"), refused_res_home=res("refused_res_home"), route=route,
+                   model=d.get("model") if d.get("model") in CONSOLE_MODELS else "",
                    auto_home_mbps=learned("auto_home_mbps"), auto_away_mbps=learned("auto_away_mbps"))
 
 
@@ -308,6 +312,7 @@ class AppConfig:
     logs_answered: bool = False
     # v1.92: Settings > Appearance > Reduce motion (else the system's setting).
     reduce_motion: bool = False
+    dim_from: int = 0  # v2.38: Dim at night: the hour the menus get darker and warmer (until 7), 0 = off
     # v1.92: the player's own Quality mix, kept when they try a preset, so
     # Custom can bring it back (keys: resolution, bitrate_mbps, bitrate_auto,
     # upscale, upscale_to; checked by StreamSettings when applied).
@@ -382,6 +387,7 @@ class AppConfig:
         cfg.background = bg if bg in BACKGROUNDS else "black"
         cfg.app_icon = raw.get("app_icon") if raw.get("app_icon") in APP_ICONS else "blueprint"
         cfg.menu_sounds = raw.get("menu_sounds") is True
+        cfg.dim_from = raw.get("dim_from") if raw.get("dim_from") in DIM_HOURS else 0
         cfg.on_start = "connect" if raw.get("on_start") == "connect" else "home"
         st = raw.get("stream") if isinstance(raw.get("stream"), dict) else {}
         if "recovery" not in st and st.get("hide_broken") is False:
