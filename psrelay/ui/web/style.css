@@ -49,7 +49,6 @@
   --accent-rgb: 22, 112, 214;
   --blue-a1: rgba(var(--accent-rgb), 0.12);
   --blue-a2: rgba(var(--accent-rgb), 0.3);
-  --teal-a: rgba(40, 150, 190, 0.22);
   --good: #4cc38a;
   --good-a: rgba(76, 195, 138, 0.16);
   --good-a2: rgba(76, 195, 138, 0.4);
@@ -113,14 +112,14 @@ body {
 }
 body.hide-cursor, body.hide-cursor * { cursor: none !important; }
 
-#ambient { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; opacity: 0.9; pointer-events: none; }
+#ambient, #ambient-still { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; opacity: 0.9; pointer-events: none; }
 
 /* Stream mode: freeze everything. The window is also hidden by the shell. */
 body.streaming *, body.streaming *::before, body.streaming *::after {
   animation-play-state: paused !important;
   transition: none !important;
 }
-body.streaming #ambient { display: none; }
+body.streaming #ambient, body.streaming #ambient-still { display: none; }
 
 .app { position: relative; z-index: 1; height: 100%; display: grid; grid-template-rows: 76px 1fr 64px; }
 
@@ -411,26 +410,19 @@ body.streaming.in-app.reconnecting #modal-connect, body.streaming.in-app.reconne
 .conn-tip { margin-top: 12px; color: var(--text); font-size: var(--fs-2); }
 
 /* ---- Backgrounds (body.bgart-*; the same classes draw the picker previews) --- */
-body.bg-still #ambient { display: none; }
-/* Animated keeps the original backdrop exactly; its light lines take the accent colour. */
-.bg-tile .bgart-animated { background: radial-gradient(90% 70% at 70% -10%, var(--blue-a2) 0%, transparent 70%), var(--ink-1); }
-.bgart-midnight { background:
-  radial-gradient(60% 40% at 80% 0%, var(--blue-a1), transparent 70%),
-  var(--ink-1); }
-.bgart-ocean { background:
-  radial-gradient(60% 45% at 30% 0%, var(--teal-a), transparent 70%),
-  linear-gradient(170deg, var(--ink-2) 0%, var(--ink-0) 100%); }
-.bgart-carbon { background:
-  repeating-linear-gradient(45deg, var(--w1) 0 2px, transparent 2px 6px),
-  linear-gradient(180deg, var(--ink-3) 0%, var(--ink-1) 100%); }
+body.bg-still #ambient, body.bg-still #ambient-still { display: none; }
+/* Chip, Joystick, Coil: the camera drifts a little. The compositor moves two finished layers; not on TV boxes. */
+body:is(.bgart-chip, .bgart-joystick, .bgart-coil):not(.androidtv) :is(#ambient, #ambient-still) { animation: camera-drift 40s ease-in-out infinite alternate; }
+@keyframes camera-drift { from { transform: scale(1.035) translate(-0.9%, 0.7%); } to { transform: scale(1.035) translate(0.9%, -0.7%); } }
 .bgart-black { background: var(--ink-0); }
 
 .swatches { display: flex; gap: 12px; align-items: center; }
 .swatch { width: 24px; height: 24px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--w5); transition: transform var(--t-fast) var(--ease); }
 .swatch.on { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--white); transform: scale(1.08); }
-.bg-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-top: 20px; }
+.bg-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 16px; margin-top: 20px; }
 .bg-tile { border-radius: 14px; overflow: hidden; border: 1px solid var(--glass-border); }
-.bg-tile .bg-prev { height: 92px; }
+.bg-tile .bg-prev { display: block; width: 100%; aspect-ratio: 16 / 9; background: var(--ink-1); }
+.bg-tile .bg-prev.bgart-black { background: var(--ink-0); }
 .bg-tile .bg-name { padding: 8px 12px; font-size: var(--fs-2); background: var(--k2); display: flex; justify-content: space-between; }
 .bg-tile.on .bg-name::after { content: "✓"; color: var(--accent-2); }
 
