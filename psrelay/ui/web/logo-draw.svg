@@ -3,5 +3,4 @@
 .s{stroke-dasharray:1 2;animation:d .85s .2s cubic-bezier(.4,0,.3,1) both}.gl{animation:g .5s .9s both}
 @keyframes d{from{stroke-dashoffset:1.1}to{stroke-dashoffset:0}}@keyframes g{from{opacity:0}to{opacity:1}}
 @keyframes p{from{transform:scale(0)}to{transform:scale(1)}}
-@media (prefers-reduced-motion:reduce){*{animation:none!important}}
 </style><defs><filter id="gw" x="0" y="0" width="512" height="512" filterUnits="userSpaceOnUse"><feGaussianBlur stdDeviation="16"/></filter></defs><g fill="none" stroke-linecap="round" stroke-linejoin="round"><path class="gl" d="M184 132H300C376 132 400 170 400 196S376 256 300 256H212C136 256 112 290 112 316S136 380 212 380H328" stroke="#2f7bff" stroke-width="46" filter="url(#gw)"/><path class="s" pathLength="1" d="M184 132H300C376 132 400 170 400 196S376 256 300 256H212C136 256 112 290 112 316S136 380 212 380H328" stroke="#8cc2ff" stroke-width="21"/></g><circle class="tm t1" cx="140" cy="132" r="22" fill="#07090f" stroke="#f3f6fc" stroke-width="15"/><circle class="tm t2" cx="372" cy="380" r="22" fill="#07090f" stroke="#f3f6fc" stroke-width="15"/></svg>

@@ -1,5 +1,19 @@
 # Changelog
 
+## v2.39
+
+**The menus, checked item by item**
+
+Every menu was opened at four window sizes, from a small window to a TV, and watched frame by frame. This is what was wrong:
+
+- **Chip, Joystick and Coil look alive.** Their pictures were drawn fully lit, so the light moving over them hardly showed. The picture is now dim, and the light brings out each part it passes.
+- **The focus light fits its item.** Its corners now run parallel to every row, tile and button, and lists no longer cut it off at their edges.
+- **PSRelay no longer stops at the opening S** on a PC with Windows' animation effects off. That Windows setting now only decides how Reduce motion starts; after that, Settings, PSRelay, Reduce motion decides.
+- **Nothing sticks out:** Colour and Look on this network on the TV, and the bars beside a stream in a small window, stay inside their rows.
+- **Nothing shows through:** the button mapping page and Your PS5s cover the titles behind them.
+- **Every word is readable:** the question about sharing logs shows all of what is sent (part of it was under the buttons), the help for waking a PS5 keeps its text and OK on screen in small windows, and Choose your PS5 fits one row.
+- **Steadier details:** button hints no longer leave a second symbol behind for a moment, the controller notice opens with a closed edge and sits in the top bar in small windows too, the rings around your PC are whole, and the light across Connect is softer.
+
 ## v2.38
 
 **More of PSRelay moves, and pictures beside the settings**

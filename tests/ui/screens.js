@@ -13,6 +13,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Each screen: how to get there. `answer: false` leaves the home-network question open; `q`: more of the mock's switches.
 const SUMMARY = (page) => page.evaluate(() => { const s = window.__mockSessions()[0]; s.ending = { kind: "normal", title: "You ended the stream" }; PSR.onEvent({ type: "debrief", summary: s }); });
+const HIT = async (page, sel) => { await page.evaluate((x) => NAV.setFocus(document.querySelector(x), { instant: true }), sel); await page.keyboard.press("Enter"); await sleep(700); };
 const SCREENS = {
   "home network question": { answer: false, go: async () => {} },
   welcome: { answer: false, q: "&noconsoles&nohist", go: async () => {} },
@@ -36,6 +37,13 @@ const SCREENS = {
   "connect failed": { go: async (k, page) => { await k("Enter"); await sleep(2500); await page.evaluate(() => PSR.onEvent({ type: "watchdog", state: "failed", reason: "The PS5 did not answer", ending: { kind: "error", title: "Couldn't reach Living Room PS5" } })); } },
   reconnecting: { go: async (k, page) => { await k("Enter"); await sleep(700); await page.evaluate(() => { PSR.onEvent({ type: "stream_mode", on: true }); PSR.onEvent({ type: "watchdog", state: "recovering", reason: "The network went quiet for 4 s", retry_in: 7, recoveries: 1, played_s: 1380, recent_mbps: Array.from({ length: 60 }, (_, i) => 24 + 4 * Math.sin(i / 5)) }); }); } },
   summary: { go: async (k, page) => { await SUMMARY(page); } },
+  // v2.39: the pop-ups and questions one step further in.
+  "log question": { go: async (k, page) => { await SUMMARY(page); await sleep(700); await k("Escape"); await sleep(400); } },
+  "remove a PS5": { go: async (k, page) => { await k("ArrowUp"); await k("s"); await HIT(page, "#opt-remove"); } },
+  "rename a PS5": { go: async (k, page) => { await k("ArrowUp"); await k("s"); await HIT(page, "#opt-rename"); } },
+  "sign in": { go: async (k, page) => { await k("ArrowUp"); await HIT(page, "#ps5-psn"); } },
+  "choose your PS5": { q: "&psn", go: async (k, page) => { await k("ArrowUp"); await HIT(page, "#ps5-add"); await sleep(2200); } },
+  "rest mode help": { go: async (k, page) => { await k("Enter"); await sleep(2500); await page.evaluate(() => PSR.onEvent({ type: "watchdog", state: "failed", reason: "The PS5 did not answer", ending: { kind: "error", title: "Couldn't reach Living Room PS5" } })); await sleep(700); await k("ArrowRight"); await k("Enter"); await sleep(400); } },
   "summary, all numbers": { go: async (k, page) => { await SUMMARY(page); await sleep(400); await k("s"); } },
 };
 
@@ -73,6 +81,28 @@ async function check(page, tv) {
         }
       }
     }
+    // v2.39: the focus ring follows the item's corners and nothing cuts it; no words or
+    // values stick out of their row or box.
+    if (f) {
+      const b = getComputedStyle(f, "::before"), z2 = f.getBoundingClientRect().width / f.offsetWidth || 1, out2 = -(parseFloat(b.top) || 0);
+      const own = parseFloat(getComputedStyle(f).borderTopLeftRadius);
+      if (b.content !== "none" && out2 > 0 && own < f.offsetHeight / 2 - 1 && Math.abs(parseFloat(b.borderTopLeftRadius) - own - out2) > 1.5) out.push("the focus ring's corners don't follow its item");
+      const r = f.getBoundingClientRect(), o = out2 * z2;
+      for (let e = f.parentElement; e && e !== document.body && b.content !== "none"; e = e.parentElement) {
+        if (getComputedStyle(e).overflowX === "visible" && getComputedStyle(e).overflowY === "visible") continue;
+        const q = e.getBoundingClientRect();
+        if (r.left - o < q.left - 1 || r.right + o > q.right + 1 || r.top - o < q.top - 1 || r.bottom + o > q.bottom + 1) { out.push(`the focus ring is cut by ${e.id || e.className.split(" ")[0]}`); break; }
+      }
+    }
+    const spill = new Set();
+    for (const row of document.querySelectorAll(".row, .set-tile, .ps5-card, .bg-tile, .next-tile")) {
+      const q = row.getBoundingClientRect(); if (!q.width || !row.offsetParent) continue;
+      for (const e of row.querySelectorAll("*")) {
+        const r = e.getBoundingClientRect(); if (!r.width || e.closest("svg svg, .sr") || getComputedStyle(e).visibility === "hidden") continue;
+        if (r.right > q.right + 1.5 || r.left < q.left - 1.5) { spill.add(`${(row.textContent || row.id).trim().slice(0, 24)}`); break; }
+      }
+    }
+    if (spill.size) out.push(`sticks out of its row: ${[...spill].slice(0, 4).join("; ")}`);
     const open = [...document.querySelectorAll(".modal.show")].pop();
     if (open) {
       for (const b of open.querySelectorAll(".btn, button")) {
@@ -84,6 +114,19 @@ async function check(page, tv) {
         if (r.t < sy - t || r.l < sx - t || r.r > vw - sx + t || r.b > vh - sy + t) out.push(`button “${b.textContent.trim().slice(0, 30)}” is outside the ${tv ? "safe area" : "screen"}`);
       }
     }
+    // v2.39: no words of the open page hide under its buttons or past its end.
+    if (open) {
+      const walk = document.createTreeWalker(open, NodeFilter.SHOW_TEXT);
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+        const e = n.parentElement; if (!n.textContent.trim() || !e.offsetParent || e.closest(".btn, svg, [aria-hidden=true], .set-panels, #ps5-list, .h-list, .mp-rows, .mp-pick")) continue;
+        const range = document.createRange(); range.selectNodeContents(n);
+        const r = range.getBoundingClientRect(); if (!r.width) continue;
+        const at = document.elementFromPoint(r.left + Math.min(20, r.width / 2), r.bottom - 4), q = open.getBoundingClientRect();
+        if ((at && at.closest(".btn, .actions") && !e.closest(".btn, .actions")) || r.bottom > Math.min(vh, q.bottom) + 1) { out.push(`“${n.textContent.trim().slice(0, 30)}” is hidden under the buttons or the page's end`); break; }
+      }
+    }
+    const cards = [...document.querySelectorAll(".pcard")].filter((c) => c.offsetParent && c.lastElementChild.getBoundingClientRect().bottom > c.getBoundingClientRect().bottom - 4);
+    if (cards.length) out.push(`“${cards[0].textContent.trim().slice(0, 30)}” doesn't fit its card`);
     // v2.13: on TV no visible text is under 24 screen px (12 sp at 1080p).
     if (tv) {
       const small = new Set();

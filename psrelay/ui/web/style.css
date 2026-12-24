@@ -149,7 +149,7 @@ body.streaming #ambient, body.streaming #ambient-still { display: none; }
 .icon-btn svg { width: 20px; height: 20px; }
 
 /* ---------- Screens ---------- */
-.screens { position: relative; overflow: hidden; }
+.screens { position: relative; overflow: clip; overflow-clip-margin: 16px; } /* room for the focus light */
 .screen {
   position: absolute; inset: 0; padding: 20px 44px 0;
   opacity: 0; transform: translateX(24px); pointer-events: none;
@@ -164,7 +164,7 @@ body.streaming #ambient, body.streaming #ambient-still { display: none; }
    opacity and transform animate (no layout, no repaint storms). */
 [data-focus] { position: relative; outline: none; transition: transform var(--t) var(--ease-out); }
 [data-focus]::before {
-  content: ""; position: absolute; inset: -5px; border-radius: inherit;
+  content: ""; position: absolute; inset: -5px; border-radius: var(--ring-r, inherit); /* nav.js: the item's own corners, 5 px further out */
   border: 2px solid var(--focus-ring);
   box-shadow: 0 0 0 1px var(--k2), 0 0 10px var(--glow), 0 0 26px var(--glow-2), inset 0 0 14px var(--blue-a2);
   opacity: 0; transform: scale(0.985); pointer-events: none;
@@ -240,7 +240,8 @@ body.streaming #ambient, body.streaming #ambient-still { display: none; }
 .set-cat.current::after { content: ""; position: absolute; left: 0; top: 14px; bottom: 14px; width: 4px; border-radius: 2px; background: var(--accent-2); box-shadow: 0 0 10px var(--glow); } /* the page you're on */
 .set-cat.focused { background: var(--glass-strong); color: var(--text); }
 .set-ico { width: 26px; text-align: center; }
-.set-panels { overflow-y: auto; scrollbar-width: none; padding: 8px 8px 40px 8px; scroll-padding: 16px 0; }
+/* Lists that scroll keep 24 px round their items, so the ring and its glow are never cut. */
+.set-panels { overflow-y: auto; scrollbar-width: none; padding: 24px 24px 40px; margin: -16px -16px 0; scroll-padding: 24px 0; }
 .set-panel h2 { margin: 2px 0 8px; font-size: var(--fs-5); font-weight: 500; }
 .set-panel .lead { color: var(--text-3); margin: 0 0 20px; font-size: var(--fs-2); line-height: 1.5; }
 .set-panel .list { max-width: 920px; }
@@ -261,8 +262,8 @@ body.streaming #ambient, body.streaming #ambient-still { display: none; }
 .pair-body { position: relative; flex: 1; padding: 12px 56px 92px; overflow-y: auto; }
 .pair-body h2 { margin: 0 0 8px; font-size: var(--fs-5); font-weight: 500; }
 .pair-body .lead { color: var(--text-2); font-size: var(--fs-3); line-height: 1.55; max-width: 760px; margin: 0 0 20px; }
-.pcards { display: flex; flex-wrap: wrap; gap: 24px; padding: 16px 4px; }
-.pcard { width: 230px; height: 240px; border-radius: var(--radius); padding: 20px; display: flex; flex-direction: column; gap: 8px;
+.pcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); max-width: 1254px; gap: 24px; padding: 16px 4px; }
+.pcard { min-height: 240px; border-radius: var(--radius); padding: 20px; display: flex; flex-direction: column; gap: 8px;
   background: linear-gradient(160deg, var(--w4), var(--w1)); border: 1px solid var(--glass-border); }
 .pcard.focused { transform: scale(1.05); }
 .pcard.alt { background: var(--w2); }
@@ -328,6 +329,7 @@ body.streaming #ambient, body.streaming #ambient-still { display: none; }
   backdrop-filter: none; -webkit-backdrop-filter: none;
 }
 .modal.launch.show { transform: none; }
+body:has(.modal.show:not(.launch)) .modal.launch.show { filter: brightness(0.35); } /* a pop-up over a full page dims it, as it does home */
 .launch-body { width: min(1040px, 82vw); margin: 0 0 0 9vw; }
 .launch-kicker { font-size: var(--fs-2); font-weight: 400; color: var(--text-2); margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }
 .launch-kicker:empty { display: none; }
@@ -360,13 +362,6 @@ body.streaming #ambient, body.streaming #ambient-still { display: none; }
 .toast { position: fixed; top: 86px; right: 44px; z-index: 60; max-width: min(560px, 80vw); line-height: 1.4; padding: 12px 20px; border-radius: 14px; background: var(--k5); border: 1px solid var(--glass-border); font-size: var(--fs-2); opacity: 0; transform: translateY(-8px); transition: opacity var(--t), transform var(--t) var(--ease-out); }
 .toast.show { opacity: 1; transform: none; }
 .toast.warn { border-color: var(--warn-a2); }
-
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation: none !important; transition-duration: 1ms !important; }
-  /* The edge nudge becomes a brief brightness flash instead of movement. */
-  .nudge-up, .nudge-down, .nudge-left, .nudge-right { filter: brightness(1.35); }
-
-}
 
 /* ---- Prompts double as buttons (mouse, or no controller) ---------------- */
 .prompt { cursor: pointer; padding: 8px 12px; margin: 0 -12px; border-radius: 999px; transition: background var(--t), color var(--t); user-select: none; }
@@ -409,19 +404,16 @@ body.streaming.in-app.reconnecting #modal-connect, body.streaming.in-app.reconne
 
 /* ---- Backgrounds (body.bgart-*; the same classes draw the picker previews) --- */
 body.bg-still #ambient, body.bg-still #ambient-still { display: none; }
-/* Chip, Joystick, Coil: the camera drifts a little. The compositor moves two finished layers; not on TV boxes. */
-body:is(.bgart-chip, .bgart-joystick, .bgart-coil):not(.androidtv) :is(#ambient, #ambient-still) { animation: camera-drift 40s ease-in-out infinite alternate; }
-@keyframes camera-drift { from { transform: scale(1.035) translate(-0.9%, 0.7%); } to { transform: scale(1.035) translate(0.9%, -0.7%); } }
 .bgart-black { background: var(--ink-0); }
 
 .swatches { display: flex; gap: 12px; align-items: center; }
 .swatch { width: 24px; height: 24px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--w5); transition: transform var(--t-fast) var(--ease); }
 .swatch.on { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--white); transform: scale(1.08); }
 .bg-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 16px; margin-top: 20px; }
-.bg-tile { border-radius: 14px; overflow: hidden; border: 1px solid var(--glass-border); }
-.bg-tile .bg-prev { display: block; width: 100%; aspect-ratio: 16 / 9; background: var(--ink-1); }
+.bg-tile { border-radius: 14px; border: 1px solid var(--glass-border); }
+.bg-tile .bg-prev { border-radius: 13px 13px 0 0; display: block; width: 100%; aspect-ratio: 16 / 9; background: var(--ink-1); }
 .bg-tile .bg-prev.bgart-black { background: var(--ink-0); }
-.bg-tile .bg-name { padding: 8px 12px; font-size: var(--fs-2); background: var(--k2); display: flex; justify-content: space-between; }
+.bg-tile .bg-name { border-radius: 0 0 13px 13px; padding: 8px 12px; font-size: var(--fs-2); background: var(--k2); display: flex; justify-content: space-between; }
 .bg-tile.on .bg-name::after { content: "✓"; color: var(--accent-2); }
 
 /* ---- Short windows (e.g. 1024 x 640, or a small laptop not full screen):
@@ -433,7 +425,7 @@ body:is(.bgart-chip, .bgart-joystick, .bgart-coil):not(.androidtv) :is(#ambient,
   .btn { height: 50px; min-width: 170px; font-size: var(--fs-3); }
   .prompts { height: 56px; }
   .modal:not(.launch) { max-height: calc(calc(100vh / var(--z)) - 72px); overflow-y: auto; scrollbar-width: none; }
-  .pcard { width: 196px; height: 196px; padding: 16px; }
+  .pcard { min-height: 196px; padding: 16px; }
   .pcard-art img { height: 92px; }
   .pair-body { padding-top: 4px; padding-bottom: 72px; }
   .psteps { padding-bottom: 12px; }
@@ -457,8 +449,7 @@ body:is(.bgart-chip, .bgart-joystick, .bgart-coil):not(.androidtv) :is(#ambient,
 .consent .cbox.safe h3 { color: var(--good); }
 .consent .cgrid li { margin-bottom: 8px; }
 .consent .clead { font-size: var(--fs-3); color: var(--text-2); max-width: 900px; }
-@media (max-width: 1100px) { .consent .cgrid { grid-template-columns: 1fr; } 
-}
+@media (max-width: 800px) { .consent .cgrid { grid-template-columns: 1fr; } }
 .consent .cgrid h3 { margin: 0 0 8px; font-size: var(--fs-3); font-weight: 500; color: var(--text); }
 .consent .cgrid p, .consent .cgrid li { font-size: var(--fs-2); color: var(--text-2); line-height: 1.5; margin: 0; }
 .consent .cgrid ul { margin: 0; padding-left: 20px; }
@@ -563,7 +554,12 @@ b.g-excellent, b.g-good, .good { color: var(--good); }
    while the rest scrolls (Square's "all numbers" used to push it off). */
 .modal.launch.consent .actions { position: sticky; bottom: -7vh; z-index: 2; padding: 16px 0 calc(7vh + 8px); margin-bottom: -7vh; background: linear-gradient(to bottom, transparent, var(--ink-1) 30%); }
 /* Android TV (1.4x zoom): the first-run questions use the whole safe area. */
-body.androidtv .modal.launch.consent .launch-body { width: calc(100vw / var(--z) - 2 * var(--safe-x)); }
+@media (max-height: 760px) { /* all three lists, above the buttons */
+  body:not(.androidtv) #modal-consent { padding: 3vh 0; } body:not(.androidtv) #modal-consent .actions { bottom: -3vh; margin: 0 0 -3vh; padding: 8px 0 calc(3vh + 4px); }
+  #modal-consent .launch-kicker { display: none; } #modal-consent h2 { font-size: var(--fs-4); margin: 0 0 4px; } #modal-consent .clead, #modal-consent .must { font-size: var(--fs-2); margin: 0; }
+  #modal-consent .cgrid { gap: 12px; margin: 8px 0; } #modal-consent .cbox { padding: 12px; } #modal-consent .cgrid li { margin: 0; line-height: 1.35; }
+}
+.modal.launch.consent .launch-body { width: calc(82vw / var(--z)); } /* the whole width, or what is sent hides under the buttons */
 body.androidtv .modal.launch.consent h2 { font-size: var(--fs-5); margin: 8px 0; }
 
 /* v2.10: notices sit in the top bar as a small pill, centred between the
@@ -573,7 +569,7 @@ body.androidtv .modal.launch.consent h2 { font-size: var(--fs-5); margin: 8px 0;
 .notify .n-ico, .notify .n-ico.pad { width: 40px; height: 28px; border-radius: 999px; }
 .notify .n-ico.pad img { width: 40px; height: 28px; }
 .notify .n-ico svg { width: 28px; height: 20px; }
-.notify .n-title { font-size: var(--fs-2); }
+.notify .n-title { font-size: var(--fs-2); white-space: nowrap; } .notify > * { flex: none; }
 .notify .n-sub { display: none; }
 body.androidtv .notify { top: calc(var(--safe-y) - 12px); right: auto; }
 /* v2.11: a row being chosen in: its choices get the focus ring. */
@@ -590,6 +586,7 @@ body.androidtv .notify { top: calc(var(--safe-y) - 12px); right: auto; }
 body.androidtv .modal.launch.consent { padding: 3vh 0; }
 body.androidtv .consent h2 { margin-bottom: 8px; }
 body.androidtv .consent .cgrid { gap: 12px; margin: 12px 0 4px; }
+body.androidtv #modal-consent .launch-kicker { display: none; } body.androidtv .consent .must { margin: 4px 0 0; } body.androidtv #modal-consent .actions { margin-top: 0; padding-top: 8px; }
 body.androidtv .consent .cbox { padding: 12px 16px; }
 body.androidtv .consent .cgrid li { margin-bottom: 4px; }
 body.androidtv .consent h2 { font-size: var(--fs-4); }
@@ -608,6 +605,8 @@ body.androidtv .consent .cgrid li { margin: 0; line-height: 1.35; }
    A full page: the controller drawing on the left, every button and what it
    sends on the right. Colours are tokens only; the drawing is still SVG. */
 .modal.page.map { width: min(1640px, calc(94vw / var(--z))); height: calc(calc(100vh / var(--z)) - 120px); padding: 28px 36px; display: grid; grid-template-columns: minmax(0, 1fr) 420px; grid-template-rows: auto minmax(0, 1fr); gap: 4px 28px; background: var(--ink-1); border-color: transparent; }
+/* A page or side panel covers what's behind it: no half-hidden words round its edge. */
+body:has(#modal-map.show) :is(#settings, .topbar, .screens), body:has(#modal-ps5s.show) .hero-say { visibility: hidden; }
 .modal.page.map.nodraw { grid-template-columns: minmax(0, 1fr); }
 .modal.page.map.nodraw .mp-side { width: min(640px, 100%); justify-self: center; }
 .mp-head { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; }
@@ -650,7 +649,7 @@ body.androidtv .consent .cgrid li { margin: 0; line-height: 1.35; }
 .mp-side { background: var(--ink-2); border: 1px solid var(--glass-border); border-radius: var(--radius-lg); padding: 16px; display: flex; flex-direction: column; min-height: 0; }
 .mp-listhead, .mp-row { display: grid; grid-template-columns: minmax(0, 1fr) 24px minmax(0, 1fr) 92px; gap: 8px; align-items: center; }
 .mp-listhead { font-size: var(--fs-1); color: var(--text-3); margin: 0 12px 8px; }
-.mp-rows { overflow-y: auto; scrollbar-width: none; flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 4px; padding: 4px; }
+.mp-rows { overflow-y: auto; scrollbar-width: none; flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 4px; padding: 16px 20px; margin: -8px -16px 0; scroll-padding: 20px 0; }
 .mp-grp { font-size: var(--fs-1); color: var(--text-3); margin: 12px 12px 4px; }
 .mp-grp:first-child { margin-top: 0; }
 .mp-row { min-height: 44px; padding: 0 12px; border-radius: var(--radius-sm); font-size: var(--fs-3); }
@@ -660,7 +659,7 @@ body.androidtv .consent .cgrid li { margin: 0; line-height: 1.35; }
 .mp-row .dim .pf-key { color: var(--text-3); border-color: var(--w5); }
 .mp-tag { justify-self: end; white-space: nowrap; font-size: var(--fs-1); color: var(--accent-2); border: 1px solid var(--accent-2); padding: 0 8px; border-radius: 999px; }
 .mp-side .btn { margin-top: 12px; flex: none; }
-.mp-pick { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; padding: 4px; }  /* v2.24: the TV's taller chips scroll */
+.mp-pick { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; padding: 16px 20px; margin: -8px -16px 0; scroll-padding: 20px 0; }  /* v2.24: the TV's taller chips scroll */
 .mp-row.locked { color: var(--text-3); }
 .mp-pick-title { font-size: var(--fs-4); font-weight: 500; margin: 0 0 4px; }
 .mp-pick .mp-grp { margin-left: 0; }
@@ -676,8 +675,7 @@ body.androidtv .modal.page.map { padding: var(--safe-y) var(--safe-x); }
    controller toast moves under the top bar instead of over its status, and
    Settings gives its list more room so labels don't wrap word by word. */
 @media (max-width: 1180px) {
-  body:not(.androidtv) .notify { top: 72px; left: auto; right: 44px; transform: translateY(-8px); }
-  body:not(.androidtv) .notify.show { transform: none; }
+  body:not(.androidtv) .notify { left: 42%; } /* clear of the battery and the clock */
   .set-body { grid-template-columns: 250px 1fr; gap: 24px; padding-left: 32px; padding-right: 32px; }
   .set-head { padding-left: 32px; padding-right: 32px; }
   .set-cat { padding: 0 16px; gap: 12px; }
@@ -728,10 +726,10 @@ body.androidtv .modal.page.map { padding: var(--safe-y) var(--safe-x); }
 .modal.side.show { transform: none; }
 .modal.side h2 { margin: 0 0 16px 8px; }
 .modal.side .list { gap: 8px; }
-#ps5-list { overflow-y: auto; scrollbar-width: none; padding: 8px; }
+#ps5-list { overflow-y: auto; scrollbar-width: none; padding: 16px 24px 24px; margin: 0 -16px; scroll-padding: 24px 0; }
 #ps5-list hr { width: 100%; border: 0; border-top: 1px solid var(--w3); margin: 8px 0; }
 .modal.side .row { min-height: 60px; flex: none; }
-.modal.side .row > .label { flex: 1; }
+.modal.side .row > .label { flex: 1; } .modal.side .row > .r-say { min-width: 0; } .modal.side .row > .value { flex: none; }
 .modal.side .value .seg span { padding: 4px 12px; }
 .ps5-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .ps5-card { display: grid; justify-items: center; align-content: end; gap: 4px; padding: 16px 12px; border-radius: var(--radius); background: var(--k3); border: 1px solid var(--w3); text-align: center; min-width: 0; }
@@ -743,7 +741,7 @@ body.androidtv .modal.page.map { padding: var(--safe-y) var(--safe-x); }
 .ps5-card.add:nth-child(odd) .ico { width: 22px; height: 22px; }
 .modal.side .row:not(.focused) .help { display: none; }
 #eng-list .label { white-space: nowrap; }
-.modal.side .row.p-route { flex-wrap: wrap; } .modal.side .p-route .value { margin-left: 0; }
+.modal.side .row.p-route { flex-wrap: wrap; } .modal.side #eng-list .row.focused { flex-wrap: wrap; row-gap: 12px; } .modal.side #eng-list .row.focused .r-say { flex: 1 1 70%; } .modal.side .p-route .value { margin-left: 0; }
 
 /* ---- Settings: name and value in the rows, the words at the side */
 .set-body { grid-template-columns: 236px minmax(0, 1fr) 340px; gap: 28px; }
@@ -799,7 +797,7 @@ body.androidtv .modal.page.map { padding: var(--safe-y) var(--safe-x); }
 [data-step="5"] .pad { opacity: 1; }
 .launch-pic .way { display: none; }
 .rc .rise, .fail .rise { display: none; } .rc .launch-pic .way, .fail .launch-pic .way { display: block; }
-.way { width: 100%; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.way { width: 100%; overflow: visible; fill: none; stroke-linecap: round; stroke-linejoin: round; }
 .way .w-body { stroke: var(--text); stroke-width: 2.6; }
 .way .w-screen { stroke: var(--w5); stroke-width: 1.8; }
 .way .w-dots { stroke: var(--w7); stroke-width: 3; stroke-dasharray: 1 13; }
@@ -850,7 +848,7 @@ body.androidtv .pair-body .way { right: var(--safe-x); width: 380px; }
 .history .h-head h2 { font-size: var(--fs-5); margin: 0; }
 .history .h-head p { margin: 0; }
 .history .h-body { grid-template-columns: 380px minmax(0, 1fr); gap: 44px; }
-.history .h-list { padding: 8px; margin-left: -8px; display: flex; flex-direction: column; gap: 8px; }
+.history .h-list { padding: 16px 24px 24px; margin: -8px -16px 0 -24px; scroll-padding: 24px 0; display: flex; flex-direction: column; gap: 8px; }
 .s-row { flex: none; justify-content: flex-start; background: var(--k3); }
 .s-row .value { margin-left: auto; }
 .g-bars { display: inline-flex; gap: 2px; margin-left: 12px; } .g-bars i { width: 4px; height: 16px; border-radius: 2px; background: var(--w4); } .g-bars i.on { background: currentColor; box-shadow: 0 0 6px currentColor; }
@@ -874,7 +872,7 @@ body.androidtv .pair-body .way { right: var(--safe-x); width: 380px; }
 @media (max-height: 640px) {
   .hero .meta { font-size: var(--fs-2); } .play-line { margin-top: 0; } .last { height: 56px; }
   .welcome p { margin-bottom: 16px; }
-  .s-page .chart, .history .chart { height: 84px !important; } /* over the height drawn into it */ .s-row { padding: 8px 12px; gap: 12px; }
+  .s-page .chart, .history .chart { height: 84px !important; } /* over the height drawn into it */ .s-row { padding: 8px 12px; gap: 8px; } .s-row .value { gap: 4px; font-size: var(--fs-2); } .s-row .g-bars { margin-left: 4px; }
 }
 /* TV: the same screens inside its safe area, at 1.5x. */
 body.androidtv .hero h1 { font-size: var(--fs-6); }
@@ -915,7 +913,6 @@ body.androidtv .n-tile { padding: 12px 16px; }
 /* The summary page on its way to the last stream's line. */
 .morph.card { border-radius: var(--radius); background: var(--ink-2); }
 /* A pressed button's hint, after the hints changed. */
-.hint-copy { position: fixed; height: 24px; z-index: 51; pointer-events: none; }
 /* The PS5 that L1 / R1 left. */
 .hero.hero-gone { position: fixed; margin: 0; pointer-events: none; } .hero-gone .play-line { visibility: hidden; }
 /* Signal bars fill up from the bottom. */
@@ -1023,7 +1020,7 @@ ol.steps { list-style: none; margin: 12px 0; padding: 0; } .steps li { display: 
 /* ---- v2.36: the approved rounds A and C */
 .mini-ps5 { position: relative; display: block; width: 45px; height: 60px; } .mini-ps5 img { filter: brightness(1.9); } .mini-ps5 img, .mini-ps5 svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .swatches { gap: 8px; } .swatch { width: auto; height: auto; border-radius: var(--radius-sm); box-shadow: none; padding: 4px; opacity: .85; }
-.swatch.on { opacity: 1; transform: none; box-shadow: inset 0 0 0 1.5px var(--accent-2); }
+.swatch.on { opacity: 1; transform: none; box-shadow: inset 0 0 0 1.5px var(--accent-2); } body.androidtv .swatches { gap: 0; } body.androidtv .swatch .mini-ps5 { width: 36px; height: 48px; }
 .app-icons { display: flex; gap: 16px; } .app-icons > span { display: grid; justify-items: center; gap: 4px; font-size: var(--fs-1); color: var(--text-2); }
 .app-icons img { width: 48px; height: 48px; padding: 2px; border-radius: 14px; } .app-icons .on { color: var(--text); font-weight: 600; } .app-icons .on img { box-shadow: 0 0 0 2px var(--accent-2); }
 .dial { position: relative; width: 112px; height: 112px; flex: none; color: var(--text-3); } .dial svg { width: 100%; height: 100%; transform: rotate(135deg); overflow: visible; }
@@ -1055,17 +1052,17 @@ ol.steps { list-style: none; margin: 12px 0; padding: 0; } .steps li { display: 
 .splash b { font-weight: 400; } .splash img { width: 260px; height: 260px; margin: -16px; } @keyframes splash-out { to { opacity: 0; visibility: hidden; } }
 @media (max-width: 1180px) { .hero-way, .hero-next, .feel, .weeks { display: none; } .settings-page.tiles .set-tiles { padding: 8px 32px 72px; gap: 12px; } .last.none svg { width: 180px; } }
 @media (max-height: 640px) { .ck-dials .dial, .s-top .dial { width: 84px; height: 84px; } .ps5-card img { height: 96px; } .set-tile .sym { width: 44px; height: 44px; } .weeks { display: none; } }
-@media (prefers-reduced-motion: reduce) { .splash { animation-delay: .4s; } }
 
 /* ---- More menu motion (v2.38) */
 /* The picture beside a setting: pictures.js draws it. */
 .sp.picture { display: block; width: 100%; aspect-ratio: 16 / 9; }
+.modal:not(.launch) .sp.picture { width: min(100%, calc(53vh / var(--z))); } /* the words and OK below it have to fit too */
 .ambient-old { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; }
 body.streaming .ambient-old { display: none; }
 
 /* A sweep of light over its host (moments.js puts it there for half a second). */
 .sheen { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; pointer-events: none; }
-.sheen i { position: absolute; inset: 0; background: linear-gradient(100deg, transparent 35%, var(--w7) 50%, transparent 65%); }
+.sheen i { position: absolute; inset: 0; background: linear-gradient(100deg, transparent 20%, var(--w5) 50%, transparent 80%); }
 #btn-connect, .s-chart { position: relative; }
 .pulse { position: fixed; left: 0; top: 0; z-index: 285; width: 100px; height: 100px; border-radius: 50%; border: 3px solid var(--accent-2); box-shadow: 0 0 12px var(--glow), inset 0 0 12px var(--glow); pointer-events: none; }
 .w-ring { fill: none; stroke: var(--lit); stroke-width: 3; transform-origin: 168px 215px; }
@@ -1121,7 +1118,7 @@ body.streaming .ambient-old { display: none; }
 #conn-ring .done { transition: stroke-dashoffset 1s linear, stroke 0.4s; } #conn-ring.late .done { stroke: var(--warn); }
 #conn-drain { max-width: 420px; margin: 8px 0 20px; } #conn-drain[hidden], .launch:not(.rc) #conn-drain { display: none; } #conn-drain i { transition: transform 1s linear; }
 
-.s-chart.focused { outline-offset: 8px; border-radius: 8px; }
+.s-chart { border-radius: 8px; } .s-chart.focused { outline-offset: 8px; }
 .s-mark { position: absolute; left: 0; top: 0; width: 0; border-left: 2px solid var(--w5); transition: transform 0.12s var(--ease-out); pointer-events: none; }
 .s-mark i { position: absolute; left: -7px; width: 12px; height: 12px; margin-top: -6px; border-radius: 50%; background: var(--white); box-shadow: 0 0 12px var(--glow), 0 0 4px var(--accent-2); }
 .s-mark b { position: absolute; top: 100%; margin-top: 2px; padding: 4px 12px; border-radius: 999px; background: var(--ink-2); border: 1px solid var(--accent-2); font-size: var(--fs-2); font-weight: 600; white-space: nowrap; }

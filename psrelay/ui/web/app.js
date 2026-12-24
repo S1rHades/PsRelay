@@ -460,7 +460,7 @@
   const routeOf = (c) => (routesOf(c).some(([k]) => k === c.route) ? c.route : "auto");
   // The way there, small: a straight line at home, an arc over the globe
   // through PSN. Automatic takes the line first, with the arc behind it.
-  const routeWay = (r) => `<svg class="r-way" viewBox="0 0 150 50" aria-hidden="true"><path d="M10 34V20q0-3 3-3h22q3 0 3 3v14M5 34h38l1 3H4zM128 10h12v32h-12zM134 10v32"/><g class="${r === "home" ? "r-off" : ""}"><circle cx="85" cy="30" r="12"/><ellipse cx="85" cy="30" rx="5" ry="12"/></g><path class="${r === "psn" ? "r-off" : "r-lit"}" d="M50 30H122"/><path class="${r === "psn" ? "r-lit" : r === "auto" ? "r-dots" : "r-off"}" d="M50 28Q85 -14 122 28"/></svg>`;
+  const routeWay = (r) => `<svg class="r-way" viewBox="0 0 150 50" aria-hidden="true"><path d="${S.platform === "androidtv" ? "M5 13h38v23H5zM15 41h18" : "M10 34V20q0-3 3-3h22q3 0 3 3v14M5 34h38l1 3H4z"}M128 10h12v32h-12zM134 10v32"/><g class="${r === "home" ? "r-off" : ""}"><circle cx="85" cy="30" r="12"/><ellipse cx="85" cy="30" rx="5" ry="12"/></g><path class="${r === "psn" ? "r-off" : "r-lit"}" d="M50 30H122"/><path class="${r === "psn" ? "r-lit" : r === "auto" ? "r-dots" : "r-off"}" d="M50 28Q85 -14 122 28"/></svg>`;
   let routeAt = 0; // whose route the row in "Your PS5s" shows
   function openPs5s() {
     routeAt = S.focusIndex;
@@ -615,7 +615,7 @@
     { group: "root", key: "accent", label: "Colour", help: "Buttons, charts, the animated backgrounds' light and a tint over the dark page.", kind: "swatch", options: Object.keys(THEME.ACCENTS).map((k) => [k, THEME.ACCENTS[k].name]) },
     { group: "root", key: "background", label: "Background", help: "", kind: "link" },
     { group: "root", key: "app_icon", label: "App icon", help: "The S mark in PSRelay's top bar, Settings and launch screen, and on Windows the window and taskbar icon. The PSRelay.exe file icon and the TV launcher icon stay Night.", kind: "seg", options: [["blueprint", "Night"], ["midnight", "Black"], ["paper", "Paper"]] },
-    { group: "root", key: "reduce_motion", label: "Reduce motion", help: "On swaps slides and zooms for plain fades and keeps the background still. Off follows your system's setting.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
+    { group: "root", key: "reduce_motion", label: "Reduce motion", help: "On swaps slides and zooms for plain fades and keeps the background still. Off: everything moves.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
     { group: "root", key: "menu_sounds", label: "Menu sounds", help: "A soft click when you move or choose in menus. Never during a stream.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
     { group: "update", key: "software_update", label: "Software update", help: "", kind: "update" },
     { pc: true, group: "update", key: "update_access", label: "Update access", help: "", kind: "token", when: () => !!(S.update.has_token || S.update.status === "error") },
@@ -2023,7 +2023,7 @@
   function openBackgrounds() {
     const m = $("#modal-options");
     const cur = THEME.backgroundOf(S.cfg);
-    m.innerHTML = `<h2>Background</h2><p>Drawn in your colour, and stopped while you stream. Black never moves.</p>
+    m.innerHTML = `<h2>Background</h2><p>${S.cfg.reduce_motion ? "Reduce motion is on, so they all stand still. Turn it off in Settings, PSRelay to see them move." : "Drawn in your colour, and stopped while you stream. Black never moves."}</p>
       <div class="bg-grid">${Object.entries(THEME.BACKGROUNDS).map(([k, b]) => `<div class="bg-tile ${k === cur ? "on" : ""}" data-focus data-bg="${k}"><canvas class="bg-prev bgart-${k}" width="400" height="225" aria-hidden="true"></canvas><div class="bg-name">${b.name}</div></div>`).join("")}</div>`;
     m.querySelectorAll(".bg-tile").forEach((t) => {
       AMBIENT.preview($("canvas", t), t.dataset.bg);
@@ -2182,7 +2182,10 @@
     S.connectTimes = st.connect_times || {};
     S.platform = st.platform || "windows"; document.body.classList.toggle("androidtv", S.platform === "androidtv");
     if (S.platform === "androidtv") tvWording();
-    S.cfg = st.config; fullIcon(); THEME.apply(S.cfg); if (S.cfg.reduce_motion) $("#splash").remove(); S.registered = st.registered; S.chiakiFound = st.chiaki_found; S.chiakiBundled = !!st.chiaki_bundled;
+    S.cfg = st.config; fullIcon();
+    // The very first start takes the system's own choice; from then on the switch in Settings decides.
+    if (S.cfg.reduce_motion == null) { S.cfg.reduce_motion = matchMedia("(prefers-reduced-motion: reduce)").matches; save({ reduce_motion: S.cfg.reduce_motion }); }
+    THEME.apply(S.cfg); if (S.cfg.reduce_motion) $("#splash").remove(); S.registered = st.registered; S.chiakiFound = st.chiaki_found; S.chiakiBundled = !!st.chiaki_bundled;
     $("#app-version").textContent = `v${st.version}`; $("#app-version").classList.toggle("fresh", !!st.updated); $("#app-version").addEventListener("animationend", (e) => e.target.classList.remove("fresh"), { once: true });
     if (st.notice) setTimeout(() => toast(st.notice, "warn", 9000, false), 1200);
     if (api.get_update_state) { try { S.update = await api.get_update_state(); } catch {} }
