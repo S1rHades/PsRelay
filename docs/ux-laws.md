@@ -93,8 +93,11 @@ app on a PC or a TV.
   exceptions: the focus ring and a switch's lit part move their edges, and the
   Connect and summary lights their size, because scaling would thicken their
   lines; all are empty boxes outside the page's flow. Loops only show work in
-  progress (searching, waking, downloading) or stop within five seconds (the
-  Feel lanes).
+  progress (searching, waking, downloading, measuring) or stop within five
+  seconds (the Feel lanes). Two sequences run a little over 500 ms because
+  they are made of short parts: PSRelay opening and the phone sign-in tick.
+  The stream graph's bend moves its points, not a transform. Connect speeds
+  the background up for three seconds; it never shows over a stream.
 - **Perceived speed.** A press answers within 100 ms; progress after a
   second; past ten seconds, a way to cancel.
 - **10-foot UI.** One unmistakable focus, Back always goes up one level and

@@ -18,6 +18,16 @@ Each movement shows what changed or where something came from. All of it is shor
 - **Settings pictures:** the drawn controller shakes, tilts or lights its microphone to match the setting, and the frames on Feel run along their lanes for five seconds.
 - **Button mapping** draws the line to the button you pick, and a light runs between two buttons that swap jobs.
 - **Updating** shows an arrow dropping into its tray, then a tick when you have the latest version.
+- **Opening PSRelay** draws your PS5 in light, then the menu comes in around it.
+- **Connect wakes the background:** it runs faster and the waves rise for a moment. A ring closes round the seconds over the time your PS5 usually takes.
+- **With Chip, Joystick or Coil** the background takes the drawn PS5's place on home, so the two never overlap.
+- **The top bar:** only the clock's changed digits roll over, and a battery that gets low drains to its new level and blinks twice. Low is orange now, not red.
+- **Pictures beside more settings:** bars for Volume, a sun for HDR, a line that wipes Sharpness across one picture, and Shape stretches from one choice to the other. More settings unfold and fold away.
+- **Restore defaults** lists what went back, one after another.
+- **Your streams:** one stream's graph bends into the next, and a rough patch lifts its minutes out.
+- **Test this PC and connection** has a dial that swings while it measures and stops at your ping.
+- **Full screen** sends four corners out to the edges, a new app icon turns over like a coin, and on Android TV the sign-in code builds up square by square and folds into a tick.
+- **Fixed:** the steps on the test and phone sign-in pages showed each number twice.
 - **The home screen rests** after three minutes without a press: only the clock and your background stay. Any button brings the menu back, and that press does nothing else.
 
 ## v2.36

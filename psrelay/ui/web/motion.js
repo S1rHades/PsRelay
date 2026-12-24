@@ -96,7 +96,9 @@
     if (!on()) return;
     const ms = 500, chart = root.querySelector(".s-chart .chart"), note = root.querySelector(".s-chart .axis b");
     if (chart) play(chart, [{ clipPath: "inset(-20px 100% -20px 0)" }, { clipPath: "inset(-20px 0 -20px 0)" }], ms, { easing: "ease-out" });
-    if (note) play(note, [{ opacity: 0 }, { opacity: 1 }], 160, { delay: ms * 0.6, fill: "backwards" });
+    // 39. A rough patch lights up and its minutes lift out of the graph.
+    root.querySelectorAll(".s-chart .rough").forEach((el) => play(el, [{ transform: "scaleY(0)" }, { transform: "none" }], 260, { delay: ms * 0.8, fill: "backwards" }));
+    if (note) play(note, [{ opacity: 0, transform: "translate(-50%, 14px)" }, { opacity: 1, transform: "translate(-50%, 0)" }], 260, { delay: ms * 0.8, fill: "backwards" });
     const nums = [...root.querySelectorAll(".n-tile .n")].map((n) => n.firstChild).filter((n) => n && n.nodeType === 3 && /^\s*\d+(\.\d+)?\s*$/.test(n.data))
       .map((node) => { const end = node.data, v = end.trim(); return { node, end, to: +v, dec: (v.split(".")[1] || "").length }; });
     if (!nums.length) return;
@@ -322,5 +324,141 @@
     play(to, [{ opacity: 1, transform: `translate(${(a.right - b.right) / k}px, ${(a.bottom - b.bottom) / k}px) scale(${a.height / b.height})` }, { opacity: 1, transform: "none" }], 500);
   }
 
-  window.MOTION = { focus, lamps, slide, wake, page, draw, box: (el) => (on() ? box(el) : null), stretch, grow, fold, arrive, press, hint, leave, found, digits, tick, wire, spread, home, awake, snap, reach, act, shut, rest: doze };
+  // 25. PSRelay opens: light draws the PS5 and the menu comes in around it.
+  function open(img, around) {
+    const r = on() && box(img); if (!r) return;
+    around.forEach((el) => play(el, [{ opacity: 0 }, { opacity: 1 }], 300, { delay: 400, fill: "backwards" }));
+    play(img, [{ opacity: 0 }, { opacity: 1 }], 200, { delay: 600, fill: "backwards" });
+    if (getComputedStyle(img).visibility === "hidden") return; // a 3D background is the picture then
+    // console-draw.svg is console.svg with every line drawing itself (500 ms), as an
+    // image, because a page opened from a file may not read an SVG's text.
+    const el = document.createElement("img"); el.className = "drawing"; el.alt = "";
+    el.src = "console-draw.svg"; document.body.append(el);
+    const k = el.getBoundingClientRect().width / 100 || 1; // 100 px wide in the style sheet
+    Object.assign(el.style, { left: `${r.left / k}px`, top: `${r.top / k}px`, width: `${r.width / k}px`, height: `${r.height / k}px` });
+    play(el, [{ opacity: 1 }, { opacity: 0 }], 200, { delay: 650, fill: "forwards" }).finished.catch(() => {}).then(() => el.remove());
+  }
+
+  // 29. The battery just got low: its light drains to where it is now, then blinks twice.
+  function low(el, was, pct) {
+    const p = on() && el.querySelector(".low"); if (!p) return;
+    p.style.transformOrigin = "5px 0";
+    play(p, [{ transform: `scaleX(${(was / Math.max(1, pct)).toFixed(2)})` }, { transform: "none" }], 500);
+    play(p, [{ opacity: 1 }, { opacity: 0.15 }, { opacity: 1 }, { opacity: 0.15 }, { opacity: 1 }], 500, { delay: 500, easing: "linear" });
+  }
+
+  // 30. Only the digits of the clock that changed roll up. The old one is
+  // drawn by the style sheet, so the clock's text is always the time.
+  function roll(el, text) {
+    const was = el.textContent; el.textContent = text;
+    if (!on() || was === text || was.length !== text.length || !/\d/.test(was) || !box(el)) return;
+    el.textContent = "";
+    [...text].forEach((ch, i) => {
+      if (ch === was[i]) return void el.append(ch);
+      const s = document.createElement("span"); s.className = "roll"; s.textContent = ch; s.dataset.was = was[i]; el.append(s);
+      play(s, [{ transform: "translateY(100%)" }, { transform: "none" }], 420);
+      play(s, [{ opacity: 1 }, { opacity: 0 }], 420, { pseudoElement: "::before", fill: "forwards" });
+    });
+  }
+
+  // 31 to 34. The picture beside a setting shows what the choice does, when
+  // you land on it and when it changes.
+  function show(side, key) {
+    if (!on() || !side) return;
+    const q = (s) => [...side.querySelectorAll(s)];
+    if (key === "volume") q(".vol .on").forEach((b, i) => play(b, [{ transform: "scaleY(0.35)" }, { transform: "scaleY(1.12)", offset: 0.6 }, { transform: "none" }], 260, { delay: i * 8, fill: "backwards" }));
+    if (key === "hdr_mode") {
+      q(".sun.on .rays").forEach((p) => play(p, [{ transform: "scale(0.5) rotate(-30deg)", opacity: 0 }, { transform: "none", opacity: 1 }], 480));
+      q(".sun.on .halo").forEach((p) => play(p, [{ transform: "scale(0.3)", opacity: 0 }, { transform: "scale(1.15)", opacity: 1, offset: 0.6 }, { transform: "none", opacity: 1 }], 500));
+    }
+    if (key === "fsr_sharpness") {
+      q(".wipe .sharp").forEach((p) => play(p, [{ clipPath: "inset(0 100% 0 0)" }, { clipPath: "inset(0 0 0 0)" , offset: 0.55 }, { clipPath: "inset(0 0 0 50%)" }], 500, { easing: "ease-in-out" }));
+      q(".wipe i").forEach((p) => play(p, [{ transform: "translateX(-50%)" }, { transform: "translateX(50%)", offset: 0.55 }, { transform: "none" }], 500, { easing: "ease-in-out" }));
+    }
+    if (key === "fit") q(".fits .on img").forEach((p) => play(p, [{ transform: p.parentElement.className === "stretch" ? "scaleY(0.76)" : "scaleY(1.31)" }, { transform: "none" }], 420));
+  }
+
+  // 35. Hidden rows unfold under their row, one behind the other, and fold
+  // away again. unfold(rows, at, before) after the redraw: `at` is the row
+  // that opened them, `before` what heights() gave.
+  const heights = (list) => (on() ? [...list.children].map((el) => el.getBoundingClientRect().top) : null);
+  function unfold(list, at, before) {
+    if (!on() || !before) return;
+    const rows = [...list.children], more = rows.length - before.length, k = zoomOf(rows[at]);
+    if (more > 0) rows.slice(at + 1, at + 1 + more).forEach((el, i) => play(el, [{ opacity: 0, transform: "translateY(-40px)" }, { opacity: 1, transform: "none" }], 240, { delay: Math.min(i, 7) * 35, fill: "backwards" }));
+    const next = rows[at + 1 + Math.max(0, more)], was = before[at + 1 + Math.max(0, -more)]; if (!next || was == null) return;
+    const far = Math.max(-160, Math.min(160, (was - next.getBoundingClientRect().top) / k)); // rows far away only need to come from the right side
+    for (const el of rows.slice(at + 1 + Math.max(0, more))) play(el, [{ transform: `translateY(${far}px)`, opacity: 0.2 }, { transform: "none", opacity: 1 }], 280);
+  }
+
+  // 36. After Restore defaults each setting that went back comes home in turn.
+  function back(rows) {
+    if (on()) rows.forEach((el, i) => play(el, [{ opacity: 0, transform: "translateX(28px)" }, { opacity: 1, transform: "none" }], 240, { delay: i * 90, fill: "backwards" }));
+  }
+
+  // 37. One stream's graph bends into the next one's. shape(root) before,
+  // bend(root, was) after; with no graph before, it draws itself instead.
+  const dots = (p) => p.getAttribute("points").trim().split(/\s+/).map((q) => q.split(",").map(Number));
+  const shape = (root) => { const p = on() && root.querySelector(".s-chart .line"); return p ? dots(p) : null; };
+  function bend(root, was) {
+    const p = on() && root.querySelector(".s-chart .line"); if (!p) return;
+    if (!was) return draw(root);
+    const area = root.querySelector(".s-chart .area"), to = dots(p), end = p.getAttribute("points"), full = area.getAttribute("points"), h = p.ownerSVGElement.viewBox.baseVal.height;
+    const from = to.map((_, i) => { const at = (i / (to.length - 1)) * (was.length - 1), a = Math.floor(at), b = Math.min(was.length - 1, a + 1); return was[a][1] + (was[b][1] - was[a][1]) * (at - a); });
+    root.querySelectorAll(".s-chart :is(.aim, .drop, .rough, .axis)").forEach((el) => play(el, [{ opacity: 0 }, { opacity: 1 }], 200, { delay: 260, fill: "backwards" }));
+    const t0 = performance.now();
+    (function step(now) {
+      const k = Math.max(0, Math.min(1, (now - t0) / 360)), e = 1 - (1 - k) ** 3;
+      if (k === 1 || !on()) { p.setAttribute("points", end); area.setAttribute("points", full); return; }
+      const line = to.map(([x, y], i) => `${x},${(from[i] + (y - from[i]) * e).toFixed(1)}`).join(" ");
+      p.setAttribute("points", line); area.setAttribute("points", `0,${h} ${line} 1000,${h}`);
+      if (p.isConnected) requestAnimationFrame(step);
+    })(t0);
+  }
+
+  // 38. The needle settles on the measured ping.
+  const settle = (el) => { if (on() && el) play(el, [{ transform: "rotate(-90deg)" }, { transform: `rotate(calc(var(--at) + 12deg))`, offset: 0.6 }, { transform: "rotate(var(--at))" }], 500); };
+
+  // 40. Full screen: four corners run out to the edges, or come back in.
+  function corners(out) {
+    if (!on()) return;
+    const el = document.createElement("div"); el.className = "corners"; el.setAttribute("aria-hidden", "true"); el.innerHTML = "<i></i><i></i><i></i><i></i>";
+    document.body.append(el);
+    const small = { transform: "scale(0.6)" }, big = { transform: "scale(0.98)" };
+    play(el, out ? [{ ...small, opacity: 0 }, { ...small, opacity: 1, offset: 0.15 }, { ...big, opacity: 1, offset: 0.8 }, { ...big, opacity: 0 }] : [{ ...big, opacity: 0 }, { ...big, opacity: 1, offset: 0.15 }, { ...small, opacity: 1, offset: 0.8 }, { ...small, opacity: 0 }], 500, { easing: "ease-in-out" }).finished.catch(() => {}).then(() => el.remove());
+  }
+
+  // 41. The sign-in code builds up square by square, and folds into a tick
+  // when the phone is done.
+  function code(qr) {
+    if (!on() || !qr) return;
+    const N = 9, el = document.createElement("div"); el.className = "tiles"; el.setAttribute("aria-hidden", "true"); el.innerHTML = "<i></i>".repeat(N * N);
+    qr.append(el);
+    const all = [...el.children].map((t, i) => play(t, [{ opacity: 1 }, { opacity: 0 }], 120, { delay: ((i % N) + Math.floor(i / N)) * 16 + ((i * 37) % 11) * 12, fill: "both" }).finished);
+    Promise.allSettled(all).then(() => el.remove());
+  }
+  function signed(img) {
+    const r = on() && box(img); if (!r) return;
+    const el = document.createElement("div"); el.className = "signed"; el.setAttribute("aria-hidden", "true"); // the page under it says it
+    el.innerHTML = `<img src="${img.src}" alt=""><svg viewBox="0 0 24 24" class="tick"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`;
+    document.body.append(el);
+    const k = el.getBoundingClientRect().width / 100 || 1; // 100 px wide in the style sheet
+    Object.assign(el.style, { left: `${r.left / k}px`, top: `${r.top / k}px`, width: `${r.width / k}px`, height: `${r.height / k}px` });
+    play(el.firstChild, [{ transform: "none", opacity: 1 }, { transform: "scale(0.2) rotate(45deg)", opacity: 0 }], 260, { fill: "forwards", easing: "ease-in" });
+    play(el.lastChild, [{ transform: "scale(0.5)", opacity: 0 }, { transform: "none", opacity: 1 }], 200, { delay: 160, fill: "backwards" });
+    trace(el.querySelector("path"), 260, { delay: 240 });
+    play(el, [{ opacity: 1 }, { opacity: 0 }], 200, { delay: 800, fill: "forwards" }).finished.catch(() => {}).then(() => el.remove());
+  }
+
+  // 42. The app icon turns over like a coin; its new side shows from halfway.
+  function coin(img, was) {
+    const now = img && img.src; if (!on() || !box(img) || was === now) return;
+    const end = () => { if (!img.dataset.drawing) img.src = `logo-${THEME.icon()}.svg`; };
+    img.src = was;
+    play(img, [{ transform: "perspective(200px) rotateY(0)" }, { transform: "perspective(200px) rotateY(90deg)" }], 180, { easing: "ease-in" }).finished.catch(() => {}).then(() => {
+      end(); if (on()) play(img, [{ transform: "perspective(200px) rotateY(-90deg)" }, { transform: "perspective(200px) rotateY(0)" }], 300);
+    });
+  }
+
+  window.MOTION = { focus, lamps, slide, wake, page, draw, box: (el) => (on() ? box(el) : null), stretch, grow, fold, arrive, press, hint, leave, found, digits, tick, wire, spread, home, awake, snap, reach, act, shut, rest: doze, open, low, roll, show, heights, unfold, back, shape, bend, settle, corners, code, signed, coin };
 })();

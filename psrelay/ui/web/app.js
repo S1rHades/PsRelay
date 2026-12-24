@@ -15,7 +15,8 @@
 
   function tickClock() {
     const d = new Date();
-    $("#clock").textContent = $("#rest-clock").textContent = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    const now = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    MOTION.roll($("#clock"), now); MOTION.roll($("#rest-clock"), now);
     $("#rest-clock").dataset.at = d.getMinutes() % 4; // it moves a little each minute, so an OLED never holds one spot
     setTimeout(tickClock, (60 - d.getSeconds()) * 1000 + 50);
   }
@@ -343,7 +344,7 @@
       NAV.setFocus(m.querySelector("[data-stream]") || m, { instant: true });
     };
     openModal(m, { prompts: () => [["dpad", "Other streams"], ["square", all ? "Fewer numbers" : "Every number"], ["l1", "Filter"], ["circle", "Back"]], onBack: () => closeModal(m),
-      onFocus: (el) => { const i = +el.dataset.stream; if (el.dataset.stream !== undefined && i !== at) { at = i; detail(); MOTION.draw($("#h-one", m)); } },
+      onFocus: (el) => { const i = +el.dataset.stream; if (el.dataset.stream !== undefined && i !== at) { at = i; const was = MOTION.shape($("#h-one", m)); detail(); MOTION.bend($("#h-one", m), was); } },
       onAction: (a, el) => {
         if (a === "l1" || a === "r1") { f = (f + (a === "r1" ? 1 : FILTERS.length - 1)) % FILTERS.length; draw(); return true; }
         if (a === "square") { all = !all; const on = el && el.id === "h-again"; detail(); if (on) NAV.setFocus($("#h-again", m), { instant: true }); NAV.renderPrompts(); return true; }
@@ -588,7 +589,7 @@
       if (presetOf() === "custom") { S.cfg.custom_mix = Object.fromEntries(MIX_KEYS.map((k) => [k, S.cfg.stream[k]])); extra = { custom_mix: S.cfg.custom_mix }; }
       Object.assign(S.cfg.stream, presetValues(v)); save(extra); return;
     }
-    if (row.key === "accent" || row.key === "background" || row.key === "app_icon") { S.cfg[row.key] = v; THEME.apply(S.cfg); return save({ [row.key]: v }); }
+    if (row.key === "accent" || row.key === "background" || row.key === "app_icon") { const mark = $(".set-logo"), icon = mark.src; S.cfg[row.key] = v; THEME.apply(S.cfg); if (row.key === "app_icon") MOTION.coin(mark, icon); return save({ [row.key]: v }); }
     if (row.group === "controls") { S.cfg.controls = { ...(S.cfg.controls || {}), [row.key]: v }; return save({ controls: S.cfg.controls }); }
     if (row.group === "watchdog") S.cfg.watchdog[row.key] = v;
     else if (row.key === "logs_consent") { S.cfg.logs_consent = v; api.set_logs_consent(v).then((c) => { if (c) S.cfg = c; toast(v ? "Stream logs will be shared after each stream." : "Stream logs won't be shared, and any still waiting were deleted."); }); return; }
@@ -698,7 +699,8 @@
         } else if (row.key === "diagnostics") {
           saveReport();
         } else if (row.kind === "expander") {
-          S.more[row.key] = !S.more[row.key]; rerender(prefix);
+          const was = MOTION.heights(container);
+          S.more[row.key] = !S.more[row.key]; rerender(prefix); MOTION.unfold(container, i, was);
         } else if (row.kind === "action") {
           resetDefaults();
         } else if (row.kind === "mapping") {
@@ -752,7 +754,7 @@
     const r = await api.set_fullscreen(!!on);
     if (!r.ok) return toast(r.error, "warn");
     S.cfg = r.config;
-    fullIcon(); NAV.renderPrompts();
+    fullIcon(); NAV.renderPrompts(); MOTION.corners(S.cfg.fullscreen);
   }
   document.addEventListener("keydown", (ev) => {
     if (ev.key === "F11") { ev.preventDefault(); if (S.cfg) setFullscreen(!S.cfg.fullscreen); }
@@ -787,7 +789,12 @@
     if (!ok) return;
     const r = await api.restore_defaults();
     if (!r || !r.ok) return toast((r && r.error) || "Couldn't restore the defaults.", "warn");
+    const said = (v, cfg) => { const f = v.row.fmt || ((x) => { const o = (v.row.options || []).find(([k]) => k === x); return o ? o[1] : String(x); }), now = S.cfg; S.cfg = cfg; const t = f(getVal(v.row)); S.cfg = now; return t; };
+    const old = S.cfg, seen = new Set();
+    const all = [...PIC_ROWS, ...SMOOTH_ROWS].filter((row) => row.key && ["seg", "range"].includes(row.kind) && (!row.group || ["stream", "watchdog"].includes(row.group)) && !(row.pc && S.platform === "androidtv") && !(row.tv && S.platform !== "androidtv") && !seen.has(row.key) && seen.add(row.key));
+    S.wentBack = all.map((row) => ({ label: row.label, was: said({ row }, old), now: said({ row }, r.config) })).filter((x) => x.was !== x.now);
     S.cfg = r.config; rerender(curCat);
+    MOTION.back([...document.querySelectorAll("#set-side .back li")]);
     toast("Default settings restored");
   }
 
@@ -837,6 +844,9 @@
       const lanes = { competitive: [2, 19, 41, 55, 80], balanced: [10, 28, 46, 64, 82], smooth: [18, 27, 36, 45, 54, 63, 72, 81, 90] };
       return `<div class="sp lanes" aria-hidden="true">${LAG_KEYS.map((k) => lane(LAG_NAMES[k], lanes[k], k === lagOf() ? "on" : "")).join("")}</div>`;
     }
+    if (row.key === "volume") return `<div class="sp vol" aria-hidden="true">${Array.from({ length: 24 }, (_, i) => `<i class="${i < Math.round(getVal(row) / 100 * 24) ? "on" : ""}" style="height:${Math.round(24 + 62 * Math.abs(Math.sin(i * 0.9 + 0.6) * Math.cos(i * 0.37)))}%"></i>`).join("")}</div>`;
+    if (row.key === "hdr_mode") return `<svg class="sp sun${getVal(row) && getVal(row) !== "off" ? " on" : ""}" viewBox="0 0 320 180" aria-hidden="true"><defs><radialGradient id="halo"><stop/><stop offset="1"/></radialGradient></defs><circle class="halo" cx="160" cy="96" r="84"/><path class="rays" d="M160 34v-16M116 52l-11-11M204 52l11-11M98 96H82M222 96h16"/><circle class="disc" cx="160" cy="96" r="38"/><path class="hill" d="M0 142q80-46 160-8t160-20v66H0z"/></svg>`;
+    if (row.key === "reset") return (S.wentBack || []).length ? `<ul class="back">${S.wentBack.slice(0, 6).map((x) => `<li><span>${esc(x.label)}</span><b>${esc(x.now)}</b></li>`).join("")}${S.wentBack.length > 6 ? `<li><span>and ${S.wentBack.length - 6} more</span></li>` : ""}</ul>` : "";
     if (["mic", "mic_start", "dualsense", "motion"].includes(row.key)) return PADFIG.part(row.key === "mic_start" ? "mic" : row.key);
     if (!["fsr_sharpness", "color", "fit"].includes(row.key)) return "";
     if (row.key === "fit") return `<div class="sp fits" aria-hidden="true">${row.options.map(([k, name]) => `<div class="${k === getVal(row) ? "on" : ""}"><span class="${k}"><img src="${art.src}" alt=""></span>${name}</div>`).join("")}</div>`;
@@ -845,17 +855,19 @@
       const cv = document.createElement("canvas"); cv.width = cv.height = 72;
       cv.getContext("2d").drawImage(art, 0, 0, 72, 72); soft = cv.toDataURL();
     }
-    const [a, b] = row.key === "color" ? ["Accurate", "Vivid"] : ["Light", "Strong"];
-    return `<div class="sp split ${row.key}" aria-hidden="true"><img src="${soft}" alt=""><img src="${art.src}" alt=""><span>${a}</span><span>${b}</span></div>`;
+    if (row.key === "fsr_sharpness") return `<div class="sp wipe" aria-hidden="true"><img src="${soft}" alt=""><img class="sharp" src="${art.src}" alt=""><i></i><span>Light</span><span>Strong</span></div>`;
+    return `<div class="sp split ${row.key}" aria-hidden="true"><img src="${soft}" alt=""><img src="${art.src}" alt=""><span>Accurate</span><span>Vivid</span></div>`;
   }
-  let sideRow = null;
+  let sideRow = null, sideVal = null;
   function paintSide(row) {
-    const landed = row !== sideRow; sideRow = row;
+    const landed = row !== sideRow, val = row && ["seg", "range"].includes(row.kind) ? getVal(row) : null, changed = landed || val !== sideVal; sideRow = row; sideVal = val;
+    if (landed) S.wentBack = null;
     const help = row && helpOf(row);
     $("#set-side").innerHTML = !help ? "" : `${sidePic(row)}<h3>${esc(row.label)}</h3><p>${esc(help)}</p>${
       LIVE.includes(row.key) && S.platform !== "androidtv" ? `<p class="when">Changes at once, also in the Control Center while you play</p>`
         : (!row.group || row.group === "stream" || row.group === "watchdog") && ["seg", "range"].includes(row.kind) ? `<p class="when">From your next stream</p>` : ""}`;
     if (landed && row) MOTION.act($("#set-side .pf"), row.key);
+    if (changed && row) MOTION.show($("#set-side"), row.key);
   }
 
   function openSettings(cat) {
@@ -926,6 +938,7 @@
   function closeModal(el) {
     if (el.classList.contains("show")) MOTION.fold(el);
     el.classList.remove("show");
+    if (el === conn.el) document.body.classList.remove("launching");
     if (!document.querySelector(".modal.show")) $("#modal-scrim").classList.remove("show");
     if (NAV.top() && NAV.top().root === el) NAV.pop();
   }
@@ -1248,9 +1261,10 @@
     $("#ph-cancel", m).addEventListener("confirm", () => stop(false));
     openModal(m, { prompts: [["cross", "Select"], ["circle", "Cancel"]], onBack: () => stop(false), initial: "#ph-cancel" });
     clearInterval(PHONE.timer);
+    MOTION.code($(".ph-qr", m));
     PHONE.timer = setInterval(async () => {
       let st; try { st = await api.psn_phone_state(); } catch { return; }
-      if (st.state === "done" || st.state === "stopped") { clearInterval(PHONE.timer); PHONE.timer = null; if (m.classList.contains("show")) closeModal(m); return; }
+      if (st.state === "done" || st.state === "stopped") { if (st.state === "done") MOTION.signed($(".ph-qr img", m)); clearInterval(PHONE.timer); PHONE.timer = null; if (m.classList.contains("show")) closeModal(m); return; }
       paint(st.state);
     }, 1000);
   }
@@ -1622,11 +1636,14 @@
     $("#ck-cancel", m).addEventListener("confirm", () => closeModal(m));
     openModal(m, { prompts: [["cross", "Select"], ["circle", "Cancel"]], onBack: () => closeModal(m) });
   }
+  // The ping on a dial, 0 to 100 ms: swinging while it measures, then at rest on the result.
+  const GAUGE = (state, ms) => `<svg class="gauge ${state}" viewBox="0 0 120 68" aria-hidden="true"><path class="g-back" d="M12 60a48 48 0 0 1 96 0"/><path class="g-good" d="M12 60a48 48 0 0 1 48 -48"/><g class="needle" style="--at:${(-90 + Math.min(100, ms || 0) * 1.8).toFixed(0)}deg"><path d="M60 60V24"/></g><circle cx="60" cy="60" r="4"/></svg>`;
   async function runCheck(m) {
     if (NAV.top() && NAV.top().root === m) NAV.pop();
     m.innerHTML = `<h2>Recommended settings for this PC</h2>
       <p>Looking at your graphics card, your connection to ${esc((S.cfg.consoles[S.cfg.last_console] || {}).name || "your console")} and how steady it is. This takes a few seconds.</p>
       <ol class="steps"><li class="now"><span class="n">1</span>Graphics chip and processor</li><li class="now"><span class="n">2</span>Network adapter, band and signal</li><li class="now"><span class="n">3</span>10 pings to your console</li></ol>
+      ${GAUGE("busy")}
       <p class="ck-time" style="color:var(--text-3);font-size:var(--fs-2)">Checking… <span id="ck-secs">0 s</span></p>`;
     // v1.88 (UX laws: Doherty threshold): what's being checked and a live
     // clock, in place of a bar that only pretended to know the progress.
@@ -1650,6 +1667,7 @@
     }).join("");
     const changes = Object.keys(FIELD_LABEL).filter((k) => r.current[k] !== r.recommended[k]).length;
     m.innerHTML = `<h2>Recommended settings</h2>
+      ${lat.ping_ms != null ? `<div class="g-line">${GAUGE("", lat.ping_ms)}<b>${lat.ping_ms} ms to your PS5</b></div>` : ""}
       <div style="display:grid;grid-template-columns:110px 1fr;gap:6px 14px;font-size:var(--fs-2);margin:6px 0 14px">
         <span style="color:var(--text-3)">Graphics</span><span>${gpu}</span>
         <span style="color:var(--text-3)">Processor</span><span>${rep.cpu_cores || "?"} cores${rep.cpu_ghz ? `, ${rep.cpu_ghz} GHz` : ""}</span>
@@ -1669,6 +1687,7 @@
       toast("Recommended settings applied. They take effect on your next stream.");
     });
     $("#ck-keep", m).addEventListener("confirm", () => { closeModal(m); if (apply) toast("Kept your current settings."); });
+    MOTION.settle($(".needle", m));
     NAV.setFocus(apply || $("#ck-keep", m), { instant: true });
     NAV.top().prompts = [["cross", "Select"], ["circle", "Keep current"]];
     NAV.renderPrompts();
@@ -1719,13 +1738,17 @@
     const tick = () => {
       if (!S.connecting && !conn.el.classList.contains("show")) return clearInterval(conn.timer);
       if (document.body.classList.contains("reconnecting")) return;
-      $("#conn-text").textContent = `${Math.floor((Date.now() - t0) / 1000)} s so far${usual ? `, usually about ${usual} s` : ""}${conn.detail ? `. ${conn.detail}` : ""}`;
+      const s = Math.floor((Date.now() - t0) / 1000), more = conn.detail ? `. ${conn.detail}` : "";
+      $("#conn-ring").hidden = !usual;
+      if (usual) { $("#conn-ring b").textContent = s; $("#conn-ring .done").style.strokeDashoffset = 100 - Math.min(100, (s + 1) / usual * 100); }
+      $("#conn-text").textContent = usual ? `second${s === 1 ? "" : "s"} so far, usually about ${usual} s${more}` : `${s} s so far${more}`;
     };
     clearInterval(conn.timer); tick(); conn.timer = setInterval(tick, 1000);
     connActions([["conn-cancel", "Cancel", cancelConnect]]);
     $("#conn-tip").innerHTML = ccTip();
     openModal(conn.el, { prompts: [["circle", "Cancel"]], onBack: cancelConnect });
     MOTION.stretch(button, $("#conn-steps"));
+    document.body.classList.add("launching"); AMBIENT.surge();
     // v2.9: every attempt has a number; the shell stamps it on the events of
     // that stream, so a late event from an earlier attempt can't repaint this one.
     const attempt = S.attempt = (S.attempt || 0) + 1;
@@ -1972,9 +1995,10 @@
     if (document.body.classList.contains("streaming")) return setTimeout(pollTelemetry, 3000);
     try {
       const t = await api.get_telemetry();
-      const b = t.battery || {};
+      const b = t.battery || {}, was = S.batt; S.batt = b.pct;
       // A level only comes with a controller on Bluetooth: on a cable, or without one, nothing shows.
       $("#battery").innerHTML = b.pct != null ? `${GLYPH.battery(b.pct)}<span>${b.pct}%</span>` : "";
+      if (was > 20 && b.pct != null && b.pct <= 20) MOTION.low($("#battery"), was, b.pct);
     } catch {}
     setTimeout(pollTelemetry, 2000);
   }
@@ -2020,6 +2044,7 @@
     if (api.get_update_state) { try { S.update = await api.get_update_state(); } catch {} }
     S.focusIndex = Math.min(S.cfg.last_console || 0, Math.max(0, S.cfg.consoles.length - 1));
     renderConsoles();
+    if (S.cfg.consoles.length && S.cfg.on_start !== "connect") MOTION.open($(".hero-pic"), [$(".topbar"), $("#hero h1"), $("#hero-meta"), $("#hero .play-line"), $("#hero-last"), $("#prompts")].filter(Boolean));
     if (st.controller) setController(st.controller);
     if (api.psn_state) { try { S.psn = await api.psn_state(); } catch {} renderConsoles(); }
     NAV.renderPrompts();

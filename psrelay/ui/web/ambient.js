@@ -29,7 +29,7 @@
       const [cr, cg, cb] = THEME.rgb();
       for (let k = 0; k < 3; k++) {
         ctx.beginPath();
-        const amp = h * (0.05 + k * 0.025), base = h * (0.58 + k * 0.09), ph = t * (0.00011 + k * 0.00004) + k * 1.7;
+        const amp = h * (0.05 + k * 0.025) * (1 + 1.6 * lift), base = h * (0.58 + k * 0.09), ph = t * (0.00011 + k * 0.00004) + k * 1.7;
         for (let x = 0; x <= w; x += 12) {
           const y = base + Math.sin(x / w * 5.2 + ph) * amp + Math.sin(x / w * 2.1 - ph * 0.7) * amp * 0.6;
           x === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
@@ -37,7 +37,7 @@
         const mix = (c) => Math.min(255, Math.round(c + (255 - c) * (0.25 + k * 0.12)));
         const g = ctx.createLinearGradient(0, 0, w, 0);
         g.addColorStop(0, `rgba(${cr},${cg},${cb},0)`);
-        g.addColorStop(0.5, `rgba(${mix(cr)},${mix(cg)},${mix(cb)},${0.22 - k * 0.05})`);
+        g.addColorStop(0.5, `rgba(${mix(cr)},${mix(cg)},${mix(cb)},${(0.22 - k * 0.05) * (1 + 1.5 * lift)})`);
         g.addColorStop(1, `rgba(${cr},${cg},${cb},0)`);
         ctx.strokeStyle = g; ctx.lineWidth = 1.2 + k * 0.6; ctx.stroke();
       }
@@ -412,9 +412,15 @@
   function frame(now) {
     raf = requestAnimationFrame(frame);
     if (now - last < 33) return; // 30 fps is plenty for ambience
-    const dt = Math.min(64, now - last); last = now; t += dt;
+    let dt = Math.min(64, now - last); last = now;
+    const k = (now - woke) / SURGE; lift = k >= 0 && k < 1 ? Math.sin(Math.PI * Math.sqrt(k)) : 0;
+    dt *= 1 + 5 * lift; t += dt;
     draw(dt);
   }
+  // Connect wakes it (v2.37): it runs faster and Waves rise for a moment, then it calms down.
+  const SURGE = 3200;
+  let woke = -SURGE, lift = 0;
+  const surge = () => { woke = performance.now(); };
   function draw(dt) {
     scene(main, w, h, t, dt);
   }
@@ -445,7 +451,7 @@
   if (reduced.addEventListener) reduced.addEventListener("change", () => { stop(); start(); });
   document.addEventListener("visibilitychange", () => (document.hidden ? stop() : start()));
   resize();
-  window.AMBIENT = { start, stop, preview };
+  window.AMBIENT = { start, stop, preview, surge };
   // Start after first paint so it never delays the launch screen.
   requestAnimationFrame(() => setTimeout(start, 120));
 })();

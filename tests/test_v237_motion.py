@@ -32,9 +32,20 @@ def test_every_move_is_500_ms_or_less():
 
 def test_loops_only_show_work_in_progress():
     block = CSS[CSS.index("Menu motion (v2.37"):]
-    assert set(re.findall(r"animation: (\w+) [^;]*infinite", block)) == {"ping", "breathe", "drop"}
+    assert set(re.findall(r"animation: (\w+) [^;]*infinite", block)) == {"ping", "breathe", "drop", "swing"}
     secs, n = re.search(r"animation: frames ([\d.]+)s linear (\d+);", block).groups()
     assert float(secs) * int(n) <= 5  # WCAG 2.2.2
+
+
+def test_every_offered_move_is_used():
+    offered = set(re.findall(r"(\w+)(?=[,:}\s])", MOTION[MOTION.index("window.MOTION = {"):].split("};")[0])) - {"window", "MOTION", "doze", "on", "el", "null"}
+    assert not {f for f in offered if f"MOTION.{f}(" not in APP + NAV}
+
+
+def test_the_background_behind_connecting_never_shows_over_a_stream():
+    for rule in re.findall(r"^body\.launching.*$", CSS, re.M):
+        assert rule.startswith("body.launching:not(.streaming)"), rule
+    assert 'classList.remove("launching")' in APP[APP.index("function closeModal("):][:300]
 
 
 def test_home_rests_only_when_nothing_else_is_open():
@@ -42,3 +53,8 @@ def test_home_rests_only_when_nothing_else_is_open():
     assert "NAV.top() !== base" in rest and "S.connecting" in rest and '"streaming"' in rest
     act = NAV[NAV.index("function action(name)"):][:400]
     assert act.index("NAV.woke()") < act.index("act(layer, name)")  # the press that wakes it does nothing else
+
+
+def test_the_drawing_ps5_is_the_same_ps5():
+    lines = lambda f: re.findall(r' d="([^"]+)"', (WEB / f).read_text(encoding="utf-8"))
+    assert lines("console-draw.svg") == lines("console.svg")
