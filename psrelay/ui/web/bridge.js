@@ -22,6 +22,9 @@
         timeline: { step_min: 1, mbps: mb, aim: mb.map(() => 30), fps: fp, rtt: mb.map(() => (route === "away" ? 62 : 14)), lost: lo, drops } };
     };
     out.push(mk(2, 48, "away", "Good", [21, 25], [{ at_s: 1380, len_s: 9 }]));
+    // v2.38: one with its likely cause, one after a changed setting (?helped shows that one first).
+    out[0].cause = { part: "internet", why: "Packets went missing between here and your PS5's home", tip: "Try a lower bitrate, or play at a quieter hour." };
+    if (/[?&]helped\b/.test(location.search)) out[0].compared = { changed: [["bitrate_mbps", 40, 20]], lost: [5.2, 0.8], verdict: "better" };
     out.push(mk(26, 95, "home", "Excellent", null, []));
     out.push(mk(50, 33, "away", "Fair", [8, 16], [{ at_s: 600, len_s: 14 }, { at_s: 900, len_s: 7 }]));
     for (let k = 0; k < 6; k++) out.push(mk(80 + k * 30, 20 + k * 9, k % 2 ? "home" : "away", ["Excellent", "Good", "Fair"][k % 3], k % 3 === 2 ? [4, 7] : null, []));

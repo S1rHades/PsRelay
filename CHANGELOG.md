@@ -12,6 +12,16 @@
 - **When a connection fails, the picture shows where it stopped:** this PC, the router, a VPN, PSN or the PS5, or a sign for "busy", "needs a PIN" and the others. When PSRelay doesn't know, the line is simply broken in the middle.
 - **Reconnecting has a dial** that counts down to the next try.
 - **A different tip each time you connect.** Rest mode help shows where the PS5's power button is.
+
+**Your streams say more** (Windows)
+
+- **Where a rough stream likely went wrong:** this PC, your Wi-Fi, the internet or the PS5's own Wi-Fi, lit orange on the way to your PS5, with one thing to try. Nothing shows when the numbers don't point at one place.
+- **Every minute of the graph:** move up to it, then Left and Right. Cross jumps between the worst and the best minute.
+- **Did a changed setting help?** The next summary compares it with the stream before, on the same PS5 and the same route.
+- **Month:** each day green or orange. Open a day to see its streams.
+- **Totals:** home against PSN, and your records.
+- **Compare two streams:** Triangle marks one, then move to another.
+- **Your week:** on Mondays, last week takes the last stream's place on home until you open it.
 - Checked in the built-in demo, not on a PS5 or a TV.
 
 ## v2.36

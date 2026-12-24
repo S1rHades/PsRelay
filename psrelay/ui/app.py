@@ -92,7 +92,7 @@ class Api:
     # the history page show (newest first; every stream the history keeps).
     SESSION_KEYS = ("console", "grade", "played_s", "route", "started", "connect_s", "fps_avg", "fps_min", "fps_target",
                     "mbps_avg", "ps_target_mbps", "rtt_ms", "loss_avg_pct", "loss_max_pct", "unrepaired_per_min",
-                    "frames_lost", "reconnects", "pc_ms", "decode", "decode_ms", "resolution", "timeline")
+                    "frames_lost", "reconnects", "pc_ms", "decode", "decode_ms", "resolution", "timeline", "compared")
 
     @classmethod
     def _recent_sessions(cls):
@@ -104,6 +104,7 @@ class Api:
                 if not sm.get("played_s"):
                     continue
                 d = {k: sm.get(k) for k in cls.SESSION_KEYS}
+                d["cause"] = report.cause(sm)  # also for streams from before v2.38
                 st = sm.get("settings") or {}
                 d["settings"] = {k: st.get(k) for k in ("codec", "bitrate_mbps", "resolution", "fps")}
                 out.append(d)
@@ -1031,6 +1032,7 @@ class Shell:
 
         try:
             summary = s.report.summary()
+            summary["compared"] = report.compared(summary, report.recent(30))
             report.save(summary)
             e = summary["ending"]
             log.info("Stream summary: %s, played %ss, %s fps avg, %s Mbps, %s reconnects, grade %s",

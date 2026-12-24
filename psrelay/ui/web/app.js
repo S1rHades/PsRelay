@@ -281,6 +281,14 @@
   function played() { const a = (S.recent || []).filter((x) => x.played_s); return a.length || !(S.lastSession && S.lastSession.played_s) ? a : [S.lastSession]; }
   function lastStreamLine() {
     const el = $("#hero-last"), sm = played()[0], had = base.focused && base.focused.id === "last-stream";
+    // On Mondays, last week in this place, until it's been opened once.
+    const wk = ST.week(played());
+    if (wk && wk.monday && localStorage.getItem("psr-week") !== wk.id) {
+      el.innerHTML = `<div class="last" data-focus id="last-stream" data-week role="button"><b>Your week</b><span>${fmtMin(wk.total)} in ${wk.count} stream${wk.count === 1 ? "" : "s"}</span>${ST.weekBars(wk)}<span class="all">Open ${ICON.chev}</span></div>`;
+      $("#last-stream").addEventListener("confirm", () => openWeek(wk));
+      if (had) { if (NAV.top() === base) NAV.setFocus($("#last-stream"), { instant: true, silent: true }); else base.focused = $("#last-stream"); }
+      return;
+    }
     const n = sm ? sm.reconnects || 0 : 0;
     el.innerHTML = !sm ? S.platform === "androidtv" ? "" /* the TV keeps no history */ : `<div class="last none"><span><b>Your first stream goes here</b> How long you played and how smooth it was</span><svg viewBox="0 0 300 40" aria-hidden="true"><path d="M4 28C40 6 70 6 104 20S180 36 214 18S270 10 296 20"/></svg></div>`
       : `<div class="last" data-focus id="last-stream" role="button"><b class="${gradeCls(sm.grade)}">${esc(sm.grade || "Stream")}</b><span>Last stream, ${fmtMin(sm.played_s)}${n ? ` with ${n === 1 ? "one reconnect" : `${n} reconnects`}` : ""}</span>${sessionChart(sm, 36, true)}<span class="all">All streams ${ICON.chev}</span></div>`;
@@ -344,11 +352,50 @@
     const at = top && n > 1 ? Math.min(80, Math.max(18, ((top.from + top.to) / 2 / (n - 1)) * 100)) : 0;
     const say = [bad && sm.played_s ? `${e.title}.` : "", bad ? e.detail : "", bad ? e.tip : "", sm.played_s ? story(sm) : ""].filter(Boolean).join(" ");
     const graph = !sm.played_s ? "" : !chart ? `<p class="say">No minute by minute record for this stream.</p>`
-      : `<div class="s-chart">${chart}<div class="axis"><span>Start</span>${top ? `<b class="warn" style="left:${at.toFixed(1)}%">${patchText(top, sm).replace("m", "M")}</b>` : ""}<span>${fmtMin(sm.played_s)}</span></div></div>`;
+      : `<div class="s-chart" data-focus id="s-graph" role="slider" aria-label="Bitrate, minute by minute">${chart}<div class="axis"><span>Start</span>${top ? `<b class="warn" style="left:${at.toFixed(1)}%">${patchText(top, sm).replace("m", "M")}</b>` : ""}<span>${fmtMin(sm.played_s)}</span></div></div>`;
     const head = `<h2>${!sm.played_s ? esc(e.title || "The stream ended") : `${g ? `<span class="${gradeCls(g)}">${g}</span>, ` : ""}${fmtMin(sm.played_s, true)}`}</h2>
       <p class="say">${esc(say)}</p>`;
-    return `${g && sm.played_s ? `<div class="s-top">${dial(GRADE_BARS[g] / 4, gradeCls(g), gradeBars(g))}<div>${head}</div>${feelBars(sm)}</div>` : head}${all ? "" : graph}
+    return `${g && sm.played_s ? `<div class="s-top">${dial(GRADE_BARS[g] / 4, gradeCls(g), gradeBars(g))}<div>${head}</div>${feelBars(sm)}</div>` : head}${all ? "" : graph}${all ? "" : ST.helped(sm, changedText) || ST.why(sm)}
       ${sm.played_s || all ? `<div class="n-tiles">${mainTiles(sm)}${all ? moreTiles(sm) : ""}</div>` : ""}`;
+  }
+
+  // A changed setting in words: "Bitrate 40 to 20".
+  function changedText(key, was, now) {
+    const r = [...PIC_ROWS, ...SMOOTH_ROWS].find((x) => x.key === key), say = (v) => { const o = r && (r.options || []).find((x) => x[0] === v || String(x[0]) === String(v)); return o ? o[1] : v === true ? "On" : v === false ? "Off" : String(v); };
+    return `${r ? r.label : key === "bitrate_mbps" ? "Bitrate" : key.replace(/_/g, " ")} ${say(was)} to ${say(now)}`;
+  }
+  const ST = STREAMS({ esc: (x) => esc(x), startedAt, whenText, fmtMin, gradeCls, gradeBars, minuteCells, nTile, dial });
+  // The graph under the pad: Left / Right move a minute, Cross swaps the worst
+  // and the best one, Circle goes back to the buttons. For the summary and history.
+  function graphKeys(m, back) {
+    let at = null, of = null;
+    const on = (sm, a, el) => {
+      if (!el || el.id !== "s-graph") return false;
+      const r = ST.minutes(sm); if (!r) return false;
+      if (a === "left" || a === "right") at = Math.min(r.n - 1, Math.max(0, at + (a === "right" ? 1 : -1)));
+      else if (a === "cross") at = at === r.worst ? r.best : r.worst;
+      else if (a === "circle") { NAV.setFocus($(back(), m)); return true; } else return false;
+      ST.showMinute(el, sm, at); NAV.renderPrompts(); return true;
+    };
+    const focus = (sm, el) => {
+      const g = $("#s-graph", m); if (!g) return;
+      if (el !== g) { ST.showMinute(g, sm, null); return; }
+      const r = ST.minutes(sm); if (!r) return;
+      if (of !== sm || at == null) { at = r.worst; of = sm; }
+      ST.showMinute(g, sm, at);
+    };
+    const prompts = (sm) => { const r = ST.minutes(sm); return [["dpad", "Minute"], ["cross", r && at === r.worst ? "Best minute" : "Worst minute"], ["circle", "Back"]]; };
+    return { on, focus, prompts };
+  }
+  function openWeek(wk) {
+    const m = $("#modal-options"), close = () => { closeModal(m); lastStreamLine(); };
+    localStorage.setItem("psr-week", wk.id);
+    m.innerHTML = `<h2>Your week</h2><div class="week-card">${ST.weekBars(wk)}<div class="n">${fmtMin(wk.total)}<small>in ${wk.count} stream${wk.count === 1 ? "" : "s"}</small></div></div>
+      <p><b>Best:</b> ${esc(whenText(wk.best))}, ${esc(wk.best.grade || "")} for ${fmtMin(wk.best.played_s)}.</p>${wk.tip ? `<p><b>One tip:</b> ${esc(wk.tip.tip)}</p>` : ""}
+      <div class="actions"><span class="btn" data-focus id="wk-ok">OK</span><span class="btn" data-focus id="wk-all">All streams</span></div>`;
+    $("#wk-ok", m).addEventListener("confirm", close);
+    $("#wk-all", m).addEventListener("confirm", () => { close(); openHistory(); });
+    openModal(m, { prompts: [["cross", "Select"], ["circle", "Back"]], onBack: close });
   }
 
   // The last 14 days, one light a day, as tall as that day was long.
@@ -361,31 +408,54 @@
   }
 
   // Every stream: the list on the left, the focused one's page on the right.
-  // L1 / R1 change the filter (the PS5's tab buttons).
+  // L1 / R1 change the page (the PS5's tab buttons): the three lists, a month
+  // of days, and what it all adds up to (v2.38).
   function openHistory() {
-    const m = $("#modal-history"), FILTERS = [["", "All"], ["home", "Home network"], ["away", "PSN"]];
-    let f = 0, all = false, list = [], at = 0;
+    const m = $("#modal-history"), TABS = [["", "All"], ["home", "Home network"], ["away", "PSN"], ["month", "Month"], ["sum", "Totals"]];
+    let f = 0, all = false, list = [], at = 0, day = "", back = 0, cmp = null, mon = null;
+    const every = () => played(), lists = () => f < 3;
+    const G = graphKeys(m, () => "#h-again");
     const detail = () => {
-      const sm = list[at];
-      $("#h-one", m).innerHTML = !sm ? "" : `${streamPage(sm, 120, all)}<div class="actions"><span class="btn" data-focus id="h-again" data-left="[data-stream='${at}']">Play again</span></div>`;
+      const sm = list[at], two = cmp && sm && cmp !== sm;
+      $("#h-one", m).innerHTML = !sm ? "" : `${two ? ST.pair(sm, cmp) : streamPage(sm, 120, all)}${cmp && !two ? '<p class="say tip">Pick another stream to put over this one.</p>' : ""}<div class="actions"><span class="btn" data-focus id="h-again" data-left="[data-stream='${at}']">Play again</span></div>`;
       if (sm) $("#h-again", m).addEventListener("confirm", () => { closeModal(m); playAgain(sm); });
     };
     const item = (x, i) => {
-      return `<div class="row s-row" data-focus data-stream="${i}" data-right="#h-again" role="button" aria-label="${esc(`${x.grade || ""} stream, ${whenText(x)}, ${fmtMin(x.played_s)}`)}"><div><div class="label">${esc(whenText(x))}</div><div class="help">${fmtMin(x.played_s)}</div></div><div class="value"><b class="${gradeCls(x.grade)}">${esc(x.grade || "")}</b>${gradeBars(x.grade)}</div></div>`;
+      return `<div class="row s-row${x === cmp ? " marked" : ""}" data-focus data-stream="${i}" data-right="#h-again" role="button" aria-label="${esc(`${x.grade || ""} stream, ${whenText(x)}, ${fmtMin(x.played_s)}`)}"><div><div class="label">${esc(whenText(x))}</div><div class="help">${fmtMin(x.played_s)}</div></div><div class="value"><b class="${gradeCls(x.grade)}">${esc(x.grade || "")}</b>${gradeBars(x.grade)}</div></div>`;
     };
-    const draw = () => {
-      const every = played(), month = every.filter((x) => { const d = startedAt(x); return d && Date.now() - d.getTime() < 30 * 864e5; });
-      list = every.filter((x) => !f || (x.route === "away") === (FILTERS[f][0] === "away")); at = 0;
-      m.innerHTML = `<div class="h-head"><div><h2>Your streams</h2><p>${month.length} stream${month.length === 1 ? "" : "s"}, ${fmtMin(month.reduce((a, x) => a + x.played_s, 0))} in 30 days</p></div>
-          ${twoWeeks(every)}<div class="h-filter">${GLYPH.l1}<span class="seg">${FILTERS.map(([, t], k) => `<span class="${k === f ? "on" : ""}">${t}</span>`).join("")}</span>${GLYPH.r1}</div></div>
-        <div class="h-body"><div class="h-list" data-scroll-col data-nav-group>${list.map(item).join("") || `<p>No streams ${f === 2 ? "through PSN" : "on the home network"} yet.</p>`}</div><div class="h-one" id="h-one"></div></div>`;
-      detail();
-      NAV.setFocus(m.querySelector("[data-stream]") || m, { instant: true });
+    const body = () => {
+      if (f === 4) return every().length ? `<div class="h-sum">${ST.totals(every())}</div>` : "<p>No streams yet.</p>";
+      if (f === 3) { mon = ST.month(every(), back); return `<div class="h-body h-month"><div><h3>${esc(mon.title)}</h3>${mon.html}</div><div class="h-one" id="h-one"></div></div>`; }
+      return `<div class="h-body"><div class="h-list" data-scroll-col data-nav-group>${list.map(item).join("") || `<p>No streams ${f === 2 ? "through PSN" : f ? "on the home network" : ""} yet.</p>`}</div><div class="h-one" id="h-one"></div></div>`;
     };
-    openModal(m, { prompts: () => [["dpad", "Other streams"], ["square", all ? "Fewer numbers" : "Every number"], ["l1", "Filter"], ["circle", "Back"]], onBack: () => closeModal(m),
-      onFocus: (el) => { const i = +el.dataset.stream; if (el.dataset.stream !== undefined && i !== at) { at = i; detail(); } },
+    const draw = (open) => {
+      const a = every(), in30 = a.filter((x) => { const d = startedAt(x); return d && Date.now() - d.getTime() < 30 * 864e5; });
+      list = lists() ? a.filter((x) => (!f || (x.route === "away") === (TABS[f][0] === "away")) && (!day || dayOf(x) === day)) : [];
+      at = Math.max(0, open ? list.indexOf(open) : 0);
+      m.innerHTML = `<div class="h-head"><div><h2>Your streams</h2><p>${day ? esc(whenText(list[0], false)) + " only" : `${in30.length} stream${in30.length === 1 ? "" : "s"}, ${fmtMin(in30.reduce((t, x) => t + x.played_s, 0))} in 30 days`}</p></div>
+          ${lists() ? twoWeeks(a) : ""}<div class="h-filter">${GLYPH.l1}<span class="seg">${TABS.map(([, t], k) => `<span class="${k === f ? "on" : ""}">${t}</span>`).join("")}</span>${GLYPH.r1}</div></div>${body()}`;
+      if (lists()) detail();
+      NAV.setFocus(m.querySelector(`[data-stream="${at}"]`) || m.querySelector(".day.today") || m.querySelector(".day[data-focus].ok, .day[data-focus].rough, [data-focus]") || m, { instant: true });
+    };
+    const dayOf = (x) => { const d = startedAt(x); return d ? `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}` : ""; };
+    openModal(m, { prompts: (el) => (el && el.id === "s-graph" ? G.prompts(list[at]) : f === 3 ? [["cross", "This day's streams"], ["l2r2", "Other month"], ["l1", "Page"], ["circle", "Back"]]
+        : f === 4 ? [["cross", "Open"], ["l1", "Page"], ["circle", "Back"]]
+        : [["triangle", cmp ? "Stop comparing" : "Compare"], ["square", all ? "Fewer numbers" : "Every number"], ["l1", "Page"], ["circle", day ? "All days" : "Back"]]),
+      onBack: () => { if (day) { day = ""; f = 3; draw(); } else closeModal(m); },
+      onFocus: (el) => {
+        if (el.dataset.day) { $("#h-one", m).innerHTML = ST.dayPage(el.dataset.day, mon.by); return; }
+        const i = +el.dataset.stream; if (el.dataset.stream !== undefined && i !== at) { at = i; detail(); }
+        if (lists() && list[at]) G.focus(list[at], el);
+      },
       onAction: (a, el) => {
-        if (a === "l1" || a === "r1") { f = (f + (a === "r1" ? 1 : FILTERS.length - 1)) % FILTERS.length; draw(); return true; }
+        if (list[at] && G.on(list[at], a, el)) return true;
+        if (a === "l1" || a === "r1") { f = (f + (a === "r1" ? 1 : TABS.length - 1)) % TABS.length; day = ""; draw(); return true; }
+        if (f === 3 && (a === "l2" || a === "r2")) { back = Math.max(0, Math.min(11, back + (a === "l2" ? 1 : -1))); draw(); return true; }
+        if (a === "cross" && el && el.dataset.day) { if (!mon.by[el.dataset.day]) return toast("No streams that day."), true; day = el.dataset.day; f = 0; draw(); return true; }
+        if (a === "cross" && el && el.dataset.route) { f = el.dataset.route === "away" ? 2 : 1; draw(); return true; }
+        if (a === "cross" && el && el.dataset.open) { const x = every()[+el.dataset.open]; f = 0; draw(x); return true; }
+        if (!lists() || !list[at]) return false;
+        if (a === "triangle") { cmp = cmp ? null : list[at]; draw(list[at]); return true; }
         if (a === "square") { all = !all; const on = el && el.id === "h-again"; detail(); if (on) NAV.setFocus($("#h-again", m), { instant: true }); NAV.renderPrompts(); return true; }
         return false;
       } });
@@ -412,7 +482,7 @@
       if (el && el.id === "full-icon") return [["cross", fullLabel()], ["circle", "Back"]];
       if (el && el.id === "gear-icon") return [["cross", "Open settings"], ["circle", "Back"]];
       if (el && el.id === "ps5-pill") return [["cross", "Your PS5s"], ["circle", "Back"], ["triangle", "Settings"]];
-      if (el && el.id === "last-stream") return [["cross", "All streams"], ["circle", "Back"], ["triangle", "Settings"]];
+      if (el && el.id === "last-stream") return [["cross", el.dataset.week !== undefined ? "Your week" : "All streams"], ["circle", "Back"], ["triangle", "Settings"]];
       if (!S.cfg || !el || el.id !== "btn-connect") return [["cross", "Select"], ["triangle", "Settings"]];
       return [["cross", el.textContent], S.cfg.consoles.length > 1 ? ["l1", "Other PS5"] : ["dpad", "Up for your PS5s"], ["triangle", "Settings"], ...(S.platform === "androidtv" ? [] : [["options", fullLabel()]])];
     },
@@ -1913,9 +1983,10 @@
     if (conn.el.classList.contains("show")) closeModal(conn.el);
     S.playedThis = false;
     draw();
+    const G = graphKeys(m, () => "#db-done");
     // Focus on Done, not Play again: a stray Cross never starts a stream.
-    openModal(m, { prompts: () => [["cross", "Select"], ["square", all ? "Fewer numbers" : "Every number"], ["circle", "Home"]], onBack: close, initial: "#db-done",
-      onAction: (a, el) => { if (a !== "square") return false; all = !all; const id = el && el.id; draw(); NAV.setFocus((id && $(`#${id}`, m)) || $("#db-done", m), { instant: true }); NAV.renderPrompts(); return true; } });
+    openModal(m, { onFocus: (el) => G.focus(sm, el), prompts: (el) => el && el.id === "s-graph" ? G.prompts(sm) : [["cross", "Select"], ["square", all ? "Fewer numbers" : "Every number"], ["circle", "Home"]], onBack: close, initial: "#db-done",
+      onAction: (a, el) => { if (G.on(sm, a, el)) return true; if (a !== "square") return false; all = !all; const id = el && el.id; draw(); NAV.setFocus((id && $(`#${id}`, m)) || $("#db-done", m), { instant: true }); NAV.renderPrompts(); return true; } });
   }
 
   function openBackgrounds() {
