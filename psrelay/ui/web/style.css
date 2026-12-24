@@ -958,6 +958,28 @@ body.resting .rest-clock { opacity: 0.85; }
 .rest-clock[data-at="1"] { right: 80px; } .rest-clock[data-at="2"] { right: 80px; bottom: 72px; } .rest-clock[data-at="3"] { bottom: 72px; }
 /* PSRelay opening: the PS5 drawn in light; motion.js reads its zoom from this width. */
 .drawing, .signed { position: fixed; left: 0; top: 0; width: 100px; height: 100px; z-index: 5; pointer-events: none; }
+.depart > div { grid-area: 1 / 1; } .depart > :first-child { opacity: 0.25; filter: grayscale(1); }
+.filed svg { width: 240px; fill: var(--ink-2); stroke: var(--text); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.f-page rect { stroke: var(--accent-2); } .f-line { stroke: var(--accent-2); stroke-width: 4; } .f-tick { fill: none; stroke: var(--good); stroke-width: 5; }
+/* The chosen background on its way from its tile to the whole screen. */
+.opens { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 280; transform-origin: 0 0; pointer-events: none; }
+.nib { position: fixed; width: 3px; z-index: 290; border-radius: 2px; background: var(--text); box-shadow: 0 0 14px 4px var(--glow); pointer-events: none; }
+.closing { position: fixed; inset: 0; z-index: 500; pointer-events: none; }
+.closing i { position: absolute; left: 0; right: 0; height: 50%; background: var(--ink-0); transform-origin: 0 0; } .closing i + i { bottom: 0; transform-origin: 0 100%; }
+.closing b { position: absolute; left: 0; right: 0; top: calc(50% - 2px); height: 4px; border-radius: 2px; background: var(--text); box-shadow: 0 0 22px 5px var(--glow); }
+/* The "Saved" tick writes itself from the left. */
+.row.saved .label::after { animation: saved 0.32s ease-out; } @keyframes saved { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+/* The tries left while PSRelay reconnects. */
+.tries { display: none; gap: 12px; margin: 0 0 20px; } .rc .tries:not(:empty) { display: flex; }
+.tries i { width: 48px; height: 8px; border-radius: 4px; background: var(--w3); } .tries .on { background: var(--accent-2); box-shadow: 0 0 10px var(--glow); }
+/* One ball, moved 30 or 60 times a second, four times slower; it stops within five seconds. */
+.lanes.fps em { position: absolute; left: 0; top: 4px; width: 100%; height: 16px; animation: ball 2.4s steps(18) 2; } .lanes.fps .f60 em { animation-timing-function: steps(36); }
+.lanes.fps em::before { content: ""; display: block; width: 16px; height: 16px; border-radius: 50%; background: var(--w5); } .lanes.fps .on em::before { background: var(--accent-2); box-shadow: 0 0 10px var(--glow); }
+@keyframes ball { to { transform: translateX(100%); } }
+/* The way to a PS5 in Your PS5s. */
+.r-way { width: 150px; height: 50px; flex: none; fill: none; stroke: var(--text-2); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.r-way .r-lit { stroke: var(--accent-2); stroke-width: 2.6; filter: drop-shadow(0 0 4px var(--glow)); } .r-way .r-dots { stroke: var(--w5); stroke-dasharray: 1 6; } .r-way .r-off { display: none; } .r-way g { opacity: 0.45; }
+@media (max-width: 1180px) { .r-way { display: none; } }
 .drawing { filter: drop-shadow(0 0 8px var(--glow)); }
 /* A clock digit that changed: the old one goes up as the new one comes in. */
 .roll { display: inline-block; position: relative; } .clock, .rest-clock { overflow: clip; }

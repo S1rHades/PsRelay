@@ -588,6 +588,16 @@ class Api:
 # Disconnect, a console added). Name -> which arguments may be logged: only
 # plain choices (an index, on/off, a mode), never a name, address, PIN or
 # token. Polling calls (get_state, psn_state ...) aren't logged.
+def _windows_is_closing() -> bool:
+    """Windows is shutting down or signing out, so it mustn't be kept waiting."""
+    try:
+        import ctypes
+
+        return bool(ctypes.windll.user32.GetSystemMetrics(0x2000))  # SM_SHUTTINGDOWN
+    except Exception:
+        return False
+
+
 def icon_file(finish: str) -> Path:
     """The window icon for Settings > Appearance > App icon (v2.5). The exe's
     own icon (Explorer, pinned shortcuts) stays Night: Windows reads that
@@ -702,6 +712,7 @@ class Shell:
             fullscreen=self.cfg.fullscreen,
         )
         self.main.events.loaded += self._after_load
+        self.main.events.closing += self._on_closing
         self.main.events.closed += self.quit
         # v2.23: read the controller from the start, in parallel with WebView2
         # starting up. Importing pygame and opening SDL's controller drivers
@@ -710,6 +721,7 @@ class Shell:
         # after the window appeared. Presses before the page is ready are
         # dropped (there is nothing to move yet); the pad's state is pushed
         # the moment the page loads.
+        self._closing = False
         self._page_ready = threading.Event()
         self._nav_q: queue.SimpleQueue = queue.SimpleQueue()
         threading.Thread(target=self._nav_sender, name="psrelay-nav", daemon=True).start()
@@ -895,7 +907,20 @@ class Shell:
         threading.Thread(target=work, name="psrelay-update", daemon=True).start()
         return {"ok": True}
 
+    def _on_closing(self):
+        """v2.37: the page folds into a line of light first (0.4 s). Returning
+        False keeps the window that long; it closes on a timer, whatever the
+        page does. A second press on X, a stream, Reduce motion, an update or
+        Windows shutting down closes it at once."""
+        if self._closing or not self._page_ready.is_set() or self.cfg.reduce_motion or (self.session and self.session.active) or _windows_is_closing():
+            return None
+        self._closing = True
+        threading.Thread(target=self._push, args=(self.main, {"type": "closing"}), daemon=True).start()
+        threading.Timer(0.42, self.quit).start()
+        return False
+
     def quit(self):
+        self._closing = True
         self.disconnect("PSRelay closed")
         if self.gamepad:
             self.gamepad.stop()

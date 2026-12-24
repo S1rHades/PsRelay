@@ -44,6 +44,24 @@
     play(from, [{ opacity: 0 }, { opacity: 0 }], 200, { pseudoElement: "::before" }); // one ring, never two
     play(el, [{ opacity: 1 }, { opacity: 1 }], 200, { pseudoElement: "::before" });
     carry(was, el, 200);
+    // 46. Holding a direction: the ring leaves a tail of light behind it.
+    const r = box(el), dx = r.left - was.left, dy = r.top - was.top, side = Math.abs(dx) > Math.abs(dy), d = -Math.sign(side ? dx : dy), now = performance.now();
+    if (now - moved < 170) play(el, [{ offset: 0, boxShadow: [12, 28, 48].map((far, i) => `${side ? d * far : 0}px ${side ? 0 : d * far}px ${10 + i * 8}px ${-2 - i * 5}px var(--glow)`).join(", ") }], 260, { pseudoElement: "::before" });
+    moved = now;
+  }
+  let moved = 0;
+
+  // 53. A name too long for its place slides past once while you are on it. A
+  // list that is drawn again meanwhile picks the slide up where it was.
+  let slid = null;
+  function glide(el) {
+    const own = on() && el.classList.contains("ps5-card") && el.querySelector("b"), now = performance.now();
+    const far = own ? own.scrollWidth - own.clientWidth : 0;
+    if (far < 2) { slid = null; return; }
+    if (!slid || slid.name !== own.textContent) slid = { name: own.textContent, at: now };
+    const ms = Math.min(4500, 1400 + far * 14), done = now - slid.at; if (done > ms) return;
+    const x = `${-far - 2}px`;
+    own.animate([{ textIndent: 0 }, { textIndent: 0, offset: 0.2 }, { textIndent: x, offset: 0.75 }, { textIndent: x, offset: 0.92 }, { textIndent: 0 }], { duration: ms, easing: "linear" }).currentTime = done;
   }
 
   // 2. A switch's lit part slides to the new choice, then glows once.
@@ -173,6 +191,18 @@
     };
     timer = setTimeout(away, 1500);
   }
+  // 48. One that leaves: its light runs out from the edges to the middle.
+  function depart(svg) {
+    if (!on()) return;
+    if (away) away(true);
+    const el = document.createElement("div"); el.className = "arrive depart"; el.setAttribute("aria-hidden", "true"); // the notice is read out
+    el.innerHTML = `<div>${svg}</div><div>${svg}</div>`; document.body.append(el);
+    let timer = 0;
+    away = () => { clearTimeout(timer); away = null; play(el, [{ opacity: 1 }, { opacity: 0 }], 140, { fill: "forwards" }).finished.catch(() => {}).then(() => el.remove()); };
+    play(el, [{ opacity: 0 }, { opacity: 1 }], 120);
+    play(el.lastChild, [{ clipPath: "circle(75% at 50% 50%)" }, { clipPath: "circle(0% at 50% 50%)" }], 460, { delay: 120, fill: "both", easing: "ease-in" });
+    timer = setTimeout(away, 800);
+  }
   const press = () => { if (away) away(true); };
 
   // 9. The hint of the button you press dips and lights up in its own colour.
@@ -294,6 +324,63 @@
     way.querySelectorAll(".w-line").forEach((p, i) => play(p, [{ transform: "none" }, { transform: `translateX(${i ? -14 : 14}px)`, offset: 0.5 }, { transform: "none" }], 500));
   }
 
+  // 51. A try that failed: its light flares orange and goes out.
+  function spent(lamp) {
+    if (still() || !lamp) return;
+    play(lamp, [{ background: "var(--accent-2)", transform: "none", opacity: 1 }, { background: "var(--warn)", transform: "scale(1.15)", opacity: 1, offset: 0.4 }, { background: "var(--w3)", transform: "none", opacity: 1 }], 420);
+  }
+
+  // 43. Home or PSN: the way to that PS5 draws itself again.
+  const route = (svg) => { if (on() && svg) svg.querySelectorAll(".r-lit").forEach((p) => trace(p, 420)); };
+
+  // 45. The background you choose opens from its tile to the whole screen.
+  function opens(tile) {
+    const r = on() && box(tile); if (!r) return;
+    const el = document.createElement("canvas"); el.className = "opens"; el.width = tile.width; el.height = tile.height; el.setAttribute("aria-hidden", "true");
+    el.getContext("2d").drawImage(tile, 0, 0); document.body.append(el);
+    const all = el.getBoundingClientRect(), k = zoomOf(el), at = `translate(${(r.left - all.left) / k}px, ${(r.top - all.top) / k}px) scale(${r.width / all.width}, ${r.height / all.height})`;
+    play(el, [{ transform: at, opacity: 1 }, { transform: "none", opacity: 1, offset: 0.6 }, { transform: "none", opacity: 0 }], 500).finished.catch(() => {}).then(() => el.remove());
+  }
+
+  // 49. A new name writes itself behind a point of light.
+  function write(el) {
+    const r = on() && box(el); if (!r) return;
+    const words = document.createRange(); words.selectNodeContents(el);
+    const t = words.getBoundingClientRect(), k = zoomOf(el), from = Math.max(r.left, t.left), to = Math.min(r.right, t.right), nib = document.createElement("i");
+    nib.className = "nib"; nib.setAttribute("aria-hidden", "true"); Object.assign(nib.style, { left: `${from / k}px`, top: `${r.top / k}px`, height: `${r.height / k}px` });
+    document.body.append(nib);
+    play(el, [{ clipPath: `inset(-8px ${(r.right - from) / k}px -8px 0)` }, { clipPath: `inset(-8px ${(r.right - to) / k}px -8px 0)` }], 480, { easing: "linear" });
+    play(nib, [{ opacity: 1, transform: "none" }, { opacity: 1, transform: `translateX(${(to - from) / k}px)`, offset: 0.92 }, { opacity: 0, transform: `translateX(${(to - from) / k}px)` }], 500, { easing: "linear" }).finished.catch(() => {}).then(() => nib.remove());
+  }
+
+  // 52. A saved report: its lines gather on a page, and the page drops into a folder.
+  function filed() {
+    if (!on()) return;
+    if (away) away(true);
+    const el = document.createElement("div"); el.className = "arrive filed"; el.setAttribute("aria-hidden", "true"); // the notice is read out
+    el.innerHTML = `<svg viewBox="0 0 200 230"><path class="f-body" d="M10 118q0-8 8-8h44l14 16h106q8 0 8 8v78q0 8-8 8H18q-8 0-8-8z"/><g class="f-page"><rect x="52" y="8" width="96" height="124" rx="7"/>${[62, 48, 66, 40, 56].map((w, i) => `<path class="f-line" d="M66 ${32 + i * 18}h${w}"/>`).join("")}</g><path class="f-body" d="M10 146H190V212q0 8-8 8H18q-8 0-8-8z"/><path class="f-tick" d="M84 184l12 12L120 172"/></svg>`;
+    document.body.append(el);
+    const q = (s) => [...el.querySelectorAll(s)];
+    play(el, [{ opacity: 0 }, { opacity: 1 }], 140);
+    q(".f-line").forEach((p, i) => play(p, [{ opacity: 0, transform: `translateX(${i % 2 ? 90 : -90}px)` }, { opacity: 1, transform: "none" }], 300, { delay: 80 + i * 50, fill: "backwards" }));
+    play(q(".f-page")[0], [{ transform: "none" }, { transform: "translateY(-8px)", offset: 0.3 }, { transform: "translateY(84px)" }], 420, { delay: 620, fill: "forwards", easing: "ease-in-out" });
+    trace(q(".f-tick")[0], 260, { delay: 1040 });
+    let timer = 0;
+    away = () => { clearTimeout(timer); away = null; play(el, [{ opacity: 1 }, { opacity: 0 }], 160, { fill: "forwards" }).finished.catch(() => {}).then(() => el.remove()); };
+    timer = setTimeout(away, 1600);
+  }
+
+  // 54. Closing PSRelay: the screen folds into one line of light, which goes
+  // out. The window closes by itself (app.py), whether or not this ran.
+  function close() {
+    if (!on()) return;
+    const el = document.createElement("div"); el.className = "closing"; el.setAttribute("aria-hidden", "true"); el.innerHTML = "<i></i><i></i><b></b>"; document.body.append(el);
+    const [top, bottom, line] = el.children;
+    for (const half of [top, bottom]) play(half, [{ transform: "scaleY(0)" }, { transform: "none" }], 200, { fill: "both", easing: "ease-in" });
+    play(line, [{ opacity: 0, transform: "none" }, { opacity: 1, transform: "none", offset: 0.5 }, { opacity: 1, transform: "scaleX(0.01)", offset: 0.95 }, { opacity: 0, transform: "scaleX(0)" }], 380, { fill: "both", easing: "ease-in" });
+    setTimeout(() => el.remove(), 2000); // still open: something kept the window
+  }
+
   // 19. In Settings the drawn controller does what the setting does.
   function act(pad, key) {
     const svg = on() && pad && pad.querySelector(".pf-svg"); if (!svg) return;
@@ -375,6 +462,7 @@
       q(".wipe .sharp").forEach((p) => play(p, [{ clipPath: "inset(0 100% 0 0)" }, { clipPath: "inset(0 0 0 0)" , offset: 0.55 }, { clipPath: "inset(0 0 0 50%)" }], 500, { easing: "ease-in-out" }));
       q(".wipe i").forEach((p) => play(p, [{ transform: "translateX(-50%)" }, { transform: "translateX(50%)", offset: 0.55 }, { transform: "none" }], 500, { easing: "ease-in-out" }));
     }
+    if (key === "color") q(".vivid img + img").forEach((p) => play(p, [{ clipPath: "circle(0% at 50% 50%)" }, { clipPath: "circle(75% at 50% 50%)" }], 500, { easing: "ease-out" }));
     if (key === "fit") q(".fits .on img").forEach((p) => play(p, [{ transform: p.parentElement.className === "stretch" ? "scaleY(0.76)" : "scaleY(1.31)" }, { transform: "none" }], 420));
   }
 
@@ -460,5 +548,5 @@
     });
   }
 
-  window.MOTION = { focus, lamps, slide, wake, page, draw, box: (el) => (on() ? box(el) : null), stretch, grow, fold, arrive, press, hint, leave, found, digits, tick, wire, spread, home, awake, snap, reach, act, shut, rest: doze, open, low, roll, show, heights, unfold, back, shape, bend, settle, corners, code, signed, coin };
+  window.MOTION = { focus, lamps, slide, wake, page, draw, box: (el) => (on() ? box(el) : null), stretch, grow, fold, arrive, press, hint, leave, found, digits, tick, wire, spread, home, awake, snap, reach, act, shut, rest: doze, open, low, roll, show, heights, unfold, back, shape, bend, settle, corners, code, signed, coin, glide, depart, spent, route, opens, write, filed, close };
 })();

@@ -39,6 +39,7 @@
     aria(el);
     if (document.activeElement !== el) { try { el.focus({ preventScroll: true }); } catch {} }
     if (!opts.instant && from !== el) MOTION.wake(el);
+    MOTION.glide(el);
     // Focus that follows the mouse never scrolls: scrolling would slide the
     // next item under the pointer and the focus would chase it.
     if (!opts.mouse && el.closest("[data-scroll-col]")) el.scrollIntoView({ block: "nearest", behavior: opts.instant ? "auto" : "smooth" });
