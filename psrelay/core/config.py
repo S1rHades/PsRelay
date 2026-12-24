@@ -19,6 +19,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from .controls import ControlsSettings
+from .desktop import clean_place
 from .validation import clamp, parse_host, parse_mtu
 
 # v2.25: the PS5 takes far more than 50 Mbps at 1080p. It reports a target of
@@ -322,6 +323,7 @@ class AppConfig:
     ps_long_press_ms: int = 600
     raise_stream_priority: bool = True
     fullscreen: bool = False  # PSRelay's own window (the stream is always full screen)
+    window_place: list = field(default_factory=list)  # v2.41: its last size and place (core/desktop.py)
     accent: str = "blue"  # Appearance colour (ui/web/themes.js)
     background: str = "animated"  # Appearance background (v2.34: Waves by default again)
     app_icon: str = "blueprint"  # Appearance > App icon (v2.5): blueprint (Night), midnight (Black) or paper
@@ -429,6 +431,7 @@ class AppConfig:
         cfg.background = bg if bg in BACKGROUNDS else "black"
         cfg.app_icon = raw.get("app_icon") if raw.get("app_icon") in APP_ICONS else "blueprint"
         cfg.menu_sounds = raw.get("menu_sounds") is True
+        cfg.window_place = clean_place(raw.get("window_place"))
         cfg.dim_from = raw.get("dim_from") if raw.get("dim_from") in DIM_HOURS else 0
         for k, vals in LOOKS.items():
             setattr(cfg, k, raw.get(k) if raw.get(k) in vals else vals[0])

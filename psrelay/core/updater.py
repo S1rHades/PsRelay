@@ -39,6 +39,7 @@ import socket
 import subprocess
 import threading
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -66,6 +67,10 @@ def _log_warning(msg: str, *args) -> None:
 
 class UpdateError(Exception):
     """A failure with a message that can be shown to the user as-is."""
+
+
+class _Unreachable(UpdateError):
+    """GitHub couldn't be reached: worth trying again."""
 
 
 def parse_version(text: str) -> tuple[int, ...] | None:
@@ -209,15 +214,24 @@ def _request(url: str, token: str, accept: str) -> urllib.request.Request:
     return req
 
 
-def _open(url: str, token: str, accept: str, timeout: float = 15):
+RETRY_S = (1, 3, 8, 20)  # waits before trying a dropped download again
+
+
+def _open(url: str, token: str, accept: str, timeout: float = 15, start: int = 0):
+    def request(tok: str) -> urllib.request.Request:
+        req = _request(url, tok, accept)
+        if start:
+            req.add_header("Range", f"bytes={start}-")
+        return req
+
     try:
-        return _opener.open(_request(url, token, accept), timeout=timeout)
+        return _opener.open(request(token), timeout=timeout)
     except urllib.error.HTTPError as e:
         if e.code in (401, 403, 404) and token:
             # The repository is public: a saved token that expired or lost
             # access must not block updates (v1.72 couldn't see v1.73/v1.74).
             try:
-                r = _opener.open(_request(url, "", accept), timeout=timeout)
+                r = _opener.open(request(""), timeout=timeout)
             except Exception:
                 r = None
             if r is not None:
@@ -235,7 +249,7 @@ def _open(url: str, token: str, accept: str, timeout: float = 15):
         # Say why: v1.72 showed only this line, and nothing was logged.
         why = getattr(e, "reason", None) or e
         _log_warning("Couldn't reach GitHub (%s): %r", url, why)
-        raise UpdateError(f"Couldn't reach GitHub ({why}). Check your internet connection.") from e
+        raise _Unreachable(f"Couldn't reach GitHub ({why}). Check your internet connection.") from e
 
 
 def check(token: str = "") -> tuple[Release | None, bool]:
@@ -252,60 +266,71 @@ def check(token: str = "") -> tuple[Release | None, bool]:
     return rel, is_newer(rel.version)
 
 
-def download(rel: Release, dest_dir: Path, token: str = "", progress: Callable[[float], None] | None = None) -> Path:
-    dest_dir.mkdir(parents=True, exist_ok=True)
-    target = dest_dir / rel.asset_name
-    part = target.with_suffix(".part")
-    digest = hashlib.sha256()
-    done = 0
-    with _open(rel.asset_api_url, token, "application/octet-stream", timeout=60) as r, open(part, "wb") as f:
-        total = int(r.headers.get("Content-Length") or rel.asset_size or 0)
-        while True:
-            chunk = r.read(256 * 1024)
-            if not chunk:
+def _get(api_url: str, dest: Path, token: str, size: int, sha: str, progress: Callable[[int], None]) -> Path:
+    """Download one file and check it. A dropped line carries on from where it
+    stopped (v2.41), a few seconds later or at the next try: what arrived stays
+    in a .part file named after its address, so another release's never mixes in."""
+    part = dest.with_name(f"{dest.name}.{hashlib.sha256(api_url.encode()).hexdigest()[:10]}.part")
+    seen = 0  # bytes told to progress()
+    idle = 0  # tries in a row that brought nothing
+    while True:
+        have = part.stat().st_size if part.exists() else 0
+        if size and have > size:
+            part.unlink()
+            have = 0
+        if have > seen:
+            progress(have - seen)
+            seen = have
+        if size and have == size:
+            break
+        before = have
+        try:
+            with _open(api_url, token, "application/octet-stream", timeout=60, **({"start": have} if have else {})) as r:
+                if have and getattr(r, "status", 200) != 206:  # sent from the beginning again
+                    have = 0
+                length = int((getattr(r, "headers", None) or {}).get("Content-Length") or 0)
+                with open(part, "ab" if have else "wb") as f:
+                    while chunk := r.read(256 * 1024):
+                        f.write(chunk)
+                        have += len(chunk)
+                        if have > seen:
+                            progress(have - seen)
+                            seen = have
+            if not size and (not length or have >= length):
+                break  # the release doesn't say how big it is
+            if have == size:
                 break
-            f.write(chunk)
-            digest.update(chunk)
-            done += len(chunk)
-            if progress and total:
-                progress(min(1.0, done / total))
-    if rel.asset_size and done != rel.asset_size:
-        part.unlink(missing_ok=True)
-        raise UpdateError("The download was incomplete. Try again.")
-    if not rel.sha256_api_url:
-        part.unlink(missing_ok=True)
-        raise UpdateError("This release has no checksum, so PSRelay won't install it. Try again later.")
-    if rel.sha256_api_url:
-        with _open(rel.sha256_api_url, token, "application/octet-stream") as r:
-            expected = (r.read().decode("ascii", "replace").split() or [""])[0].lower()  # empty file: no match, refused
-        if digest.hexdigest() != expected:
-            part.unlink(missing_ok=True)
-            raise UpdateError("The download didn't match its checksum, so it wasn't installed.")
-    os.replace(part, target)
-    return target
-
-
-def _fetch(api_url: str, dest: Path, token: str, size: int, sha: str | None, progress: Callable[[int], None]) -> Path:
-    part = dest.with_suffix(dest.suffix + ".part")
+        except (_Unreachable, http.client.HTTPException, OSError) as e:
+            _log_warning("The download stopped at %d of %d bytes: %r", have, size, e)
+        idle = 0 if have > before else idle + 1
+        if idle >= len(RETRY_S):
+            raise UpdateError("The download was incomplete. Try again: it carries on from where it stopped.")
+        time.sleep(RETRY_S[idle])
     digest = hashlib.sha256()
-    done = 0
-    with _open(api_url, token, "application/octet-stream", timeout=60) as r, open(part, "wb") as f:
-        while True:
-            chunk = r.read(256 * 1024)
-            if not chunk:
-                break
-            f.write(chunk)
+    with open(part, "rb") as f:
+        while chunk := f.read(1024 * 1024):
             digest.update(chunk)
-            done += len(chunk)
-            progress(len(chunk))
-    if size and done != size:
-        part.unlink(missing_ok=True)
-        raise UpdateError("The download was incomplete. Try again.")
-    if sha and digest.hexdigest() != sha.lower():
+    if digest.hexdigest() != sha.lower():
         part.unlink(missing_ok=True)
         raise UpdateError("The download didn't match its checksum, so it wasn't installed.")
     os.replace(part, dest)
     return dest
+
+
+def download(rel: Release, dest_dir: Path, token: str = "", progress: Callable[[float], None] | None = None) -> Path:
+    if not rel.sha256_api_url:
+        raise UpdateError("This release has no checksum, so PSRelay won't install it. Try again later.")
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    with _open(rel.sha256_api_url, token, "application/octet-stream") as r:
+        expected = (r.read().decode("ascii", "replace").split() or [""])[0].lower()  # empty file: no match, refused
+    done = [0]
+
+    def tick(n: int) -> None:
+        done[0] += n
+        if progress and rel.asset_size:
+            progress(min(1.0, done[0] / rel.asset_size))
+
+    return _get(rel.asset_api_url, dest_dir / rel.asset_name, token, rel.asset_size, expected, tick)
 
 
 def installed_component_id(name: str, install: Path | None = None) -> str:
@@ -352,7 +377,7 @@ def download_parts(rel: Release, dest_dir: Path, token: str = "", progress: Call
         url = (rel.assets.get(meta["asset"]) or (None, 0))[0]
         if not url:
             return None  # incomplete release: fall back to the full zip
-        files[name] = _fetch(url, dest_dir / meta["asset"], token, int(meta.get("size") or 0), meta.get("sha256"), tick)
+        files[name] = _get(url, dest_dir / meta["asset"], token, int(meta.get("size") or 0), str(meta["sha256"]), tick)
     new_build = stage(files["app"], dest_dir / "staging")
     for name in want:
         target = new_build / name
@@ -365,6 +390,8 @@ def clear_downloads(folder: Path) -> None:
     release added its own). Called at start, when no download is running."""
     for p in [*folder.glob("*.zip"), *folder.glob("*.part")]:
         try:
+            if p.suffix == ".part" and time.time() - p.stat().st_mtime < 7 * 86400:
+                continue  # a download that stopped carries on from here
             p.unlink()
         except OSError:
             pass  # in use: next start

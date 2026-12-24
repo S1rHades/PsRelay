@@ -24,6 +24,18 @@ def pick(names: list[str], wanted: str = "") -> str | None:
     return None
 
 
+def names() -> list[str] | None:
+    """The microphones Windows has, as the engine will see them. None: couldn't ask."""
+    try:
+        from pygame._sdl2 import audio, sdl2
+
+        sdl2.init_subsystem(sdl2.INIT_AUDIO)
+        # As StreamSettings keeps a name: single spaces, 120 characters.
+        return list(dict.fromkeys(" ".join(n.split())[:120] for n in audio.get_audio_device_names(True)))
+    except Exception:
+        return None
+
+
 def level(samples) -> int:
     """0 to 100 for one chunk of 16-bit samples: -50 dB and quieter is 0, full volume 100."""
     import math

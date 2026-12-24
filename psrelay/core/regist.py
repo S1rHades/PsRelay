@@ -188,8 +188,8 @@ REASONS = {
     0x80108B09: "Pairing failed, most likely a wrong or expired code. Get a new code on the PS5 (Link Device) and try again.",
     0x80108B02: "The PS5 didn't accept your PSN account. Sign out of PSN in PSRelay, sign in again, then retry.",
     0x80108B10: "Remote Play is already in use on this PS5. Close the other Remote Play session, then try again.",
-    0x80108B15: "Remote Play crashed on the PS5. Restart the console, then try again.",
-    0x80108B11: "This PS5's Remote Play version isn't supported. Update the console's system software.",
+    0x80108B15: "Remote Play crashed on the PS5. Restart it, then try again.",
+    0x80108B11: "This PS5's Remote Play version isn't supported. Update its system software.",
 }
 
 

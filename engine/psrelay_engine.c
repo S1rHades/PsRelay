@@ -69,6 +69,7 @@
 #define SDL_MAIN_HANDLED
 #include <SDL.h>
 #include "cc_layout.h"
+#include "cc_symbols.h"
 #include "latency.h"
 #include <chiaki/time.h>
 #include "dualsense.h"
@@ -280,6 +281,7 @@ static void read_stdin_config(void)
 		else if(!strcmp(k, "overlay_place")) cfg.overlay_place = atoi(v);
 		else if(!strcmp(k, "overlay_size")) cfg.overlay_size = !strcmp(v, "small") ? 0.8f : !strcmp(v, "large") ? 1.3f : 1;
 		else if(!strcmp(k, "cc_buttons")) snprintf(cfg.cc_buttons, sizeof(cfg.cc_buttons), "%s", v);
+		else if(!strcmp(k, "language")) cc_set_lang(v);
 		else if(!strcmp(k, "cc_timer")) cfg.cc_timer = atoi(v);
 		else if(!strcmp(k, "cc_timer_left_s")) cfg.cc_timer_left_s = atoi(v);
 		else if(!strcmp(k, "sound_output")) snprintf(cfg.sound_output, sizeof(cfg.sound_output), "%s", v);
@@ -1084,7 +1086,8 @@ static bool text_texture(pl_gpu g, const wchar_t *text, HFONT font, int pad_x, i
 		return false;
 	HGDIOBJ oldf = SelectObject(dc, font);
 	RECT tr = {0, 0, 0, 0};
-	DrawTextW(dc, text, -1, &tr, DT_CALCRECT | DT_NOPREFIX);
+	UINT rtl = cc_rtl_text(text) ? DT_RTLREADING : 0;
+	DrawTextW(dc, text, -1, &tr, DT_CALCRECT | DT_NOPREFIX | rtl);
 	int w = tr.right + 2 * pad_x, h = tr.bottom + 2 * pad_y;
 	BITMAPINFO bi = {0};
 	bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
@@ -1106,7 +1109,7 @@ static bool text_texture(pl_gpu g, const wchar_t *text, HFONT font, int pad_x, i
 		SetBkMode(dc, TRANSPARENT);
 		SetTextColor(dc, RGB(238, 240, 245)); // tx-1
 		InflateRect(&r, -pad_x, -pad_y);
-		DrawTextW(dc, text, -1, &r, DT_LEFT | DT_TOP | DT_NOPREFIX);
+		DrawTextW(dc, text, -1, &r, DT_LEFT | DT_TOP | DT_NOPREFIX | rtl);
 		GdiFlush();
 		// GDI writes BGRx: make it RGBA, see-through by `alpha`.
 		for(int i = 0; i < w * h; i++)
@@ -2303,6 +2306,21 @@ static void cc_widen(wchar_t *dst, size_t n, const char *utf8)
 	dst[n - 1] = 0;
 }
 
+// A time of day the way Windows' own clock shows it: "23:30" or "11:30 PM".
+static void cc_clock(wchar_t *out, int hour, int minute)
+{
+	static int h24 = -1;
+	if(h24 < 0)
+	{
+		wchar_t f[80];
+		h24 = !GetLocaleInfoEx(LOCALE_NAME_USER_DEFAULT, LOCALE_SSHORTTIME, f, 80) || wcschr(f, L'H') ? 1 : 0;
+	}
+	if(h24)
+		swprintf(out, 12, L"%02d:%02d", hour, minute);
+	else
+		swprintf(out, 12, L"%d:%02d %ls", (hour + 11) % 12 + 1, minute, hour < 12 ? L"AM" : L"PM");
+}
+
 // With cc_lock held: the sleep timer runs out in `s` seconds (0: it's off).
 static void cc_timer_set(double s)
 {
@@ -2316,7 +2334,7 @@ static void cc_timer_set(double s)
 	time_t t = time(NULL) + (time_t)s;
 	struct tm *at = localtime(&t);
 	if(at)
-		swprintf(cc.timer_at, 8, L"%02d:%02d", at->tm_hour, at->tm_min);
+		cc_clock(cc.timer_at, at->tm_hour, at->tm_min);
 }
 
 // The words for an output: "Speakers (Realtek(R) Audio)" is "Speakers".
@@ -2367,7 +2385,7 @@ static void cc_relayout(void)
 {
 	SYSTEMTIME t;
 	GetLocalTime(&t);
-	swprintf(cc.clock, 8, L"%02d:%02d", t.wHour, t.wMinute);
+	cc_clock(cc.clock, t.wHour, t.wMinute);
 	cc_build(&cc, cc_w, cc_h, &cc_list);
 	cc_dirty = true;
 	if(frame_event)
@@ -2502,7 +2520,7 @@ static void cc_do(CcAction a)
 		cc_set_open(false);
 		say("MARK");
 		AcquireSRWLockExclusive(&note_lock);
-		wcscpy(note_text, L"Marked. You'll find it on this stream's graph.");
+		wcscpy(note_text, cc_tr(L"Marked. You'll find it on this stream's graph."));
 		ReleaseSRWLockExclusive(&note_lock);
 		note_new = true;
 		return;
@@ -2863,7 +2881,7 @@ static void cc_live(double fps, double mbps, double rtt, int net, int local, dou
 	hud = (CcHud){ fps, mbps, target_kbps / 1000.0, rtt, pc_ms_avg, hw_decode ? 0 : decode_ms_avg, draw, net, local, hw_decode, weak, (unsigned)cfg.overlay_show, -1, L"" };
 	SYSTEMTIME lt;
 	GetLocalTime(&lt);
-	swprintf(hud.clock, 8, L"%02d:%02d", lt.wHour, lt.wMinute);
+	cc_clock(hud.clock, lt.wHour, lt.wMinute);
 	hud_dirty = true;
 	// v2.2: the last minute is kept whether the menu is open or not (a few
 	// hundred bytes, once a second), so its tiles have history when it opens.
@@ -2997,38 +3015,78 @@ static void cc_shape(const CcDraw *d)
 		}
 }
 
-static const wchar_t *cc_icon_glyph(const wchar_t *name)
+// A menu symbol (cc_symbols.h): its lines 1.5 of 24 thick, as in the menus,
+// and the part in the light's colour blue where the rest is white. Each colour
+// is worked out as a whole before it is blended, so lines that cross don't show.
+static void cc_symbol(const CcDraw *d)
 {
-	static const struct { const wchar_t *name, *glyph; } map[] = {
-		{L"play", L""}, {L"refresh", L""}, {L"stats", L""}, {L"wifi", L""},
-		{L"shield", L""}, {L"fullscreen", L""}, {L"power", L""}, {L"volume", L""},
-		{L"mute", L""}, {L"sharp", L""}, {L"plus", L""}, {L"minus", L""},
-		{L"prev", L""}, {L"next", L""}, {L"menu", L""}, {L"lr", L""},
-		{L"cross", L""}, {L"circle", L""}, {L"mic", L""},
-		{L"frames", L""}, {L"clock", L""}, {L"rate", L""}, {L"lost", L""},
-		{L"timer", L"\uE708"}, {L"flag", L"\uE7C1"}, {L"sound", L"\uE7F6"}, {L"quality", L"\uE870"}, {L"battery", L"\uE83F"},
-	};
-	for(size_t i = 0; i < sizeof(map) / sizeof(map[0]); i++)
-		if(!wcscmp(name, map[i].name))
-			return map[i].glyph;
-	return L"";
+	const short (*p)[3] = NULL;
+	int n = 0;
+	for(size_t i = 0; i < sizeof(cc_symbols) / sizeof(cc_symbols[0]); i++)
+		if(!wcscmp(d->text, cc_symbols[i].name))
+			p = cc_symbol_points + cc_symbols[i].first, n = cc_symbols[i].n;
+	float u = d->size * 1.2f / 24, r = 0.75f * u;
+	int box = (int)(24 * u) + 4;
+	uint8_t *cov = n ? malloc((size_t)box * box) : NULL;
+	if(!cov)
+		return;
+	int ox = (int)floorf(d->x + d->w / 2 - 12 * u) - 1, oy = (int)floorf(d->y + d->h / 2 - 12 * u) - 1;
+	float dx = d->x + d->w / 2 - 12 * u - ox, dy = d->y + d->h / 2 - 12 * u - oy;
+	for(int how = 0; how < 4; how++)
+	{
+		bool any = false;
+		for(int i = 1; i < n; i++)
+		{
+			if(p[i][2] != how)
+				continue;
+			if(!any)
+				memset(cov, 0, (size_t)box * box);
+			any = true;
+			float ax = p[i - 1][0] * u / 100 + dx, ay = p[i - 1][1] * u / 100 + dy, vx = p[i][0] * u / 100 + dx - ax, vy = p[i][1] * u / 100 + dy - ay;
+			float len2 = vx * vx + vy * vy;
+			int x0 = (int)(fminf(ax, ax + vx) - r - 1), x1 = (int)(fmaxf(ax, ax + vx) + r + 2);
+			int y0 = (int)(fminf(ay, ay + vy) - r - 1), y1 = (int)(fmaxf(ay, ay + vy) + r + 2);
+			x0 = x0 < 0 ? 0 : x0; y0 = y0 < 0 ? 0 : y0; x1 = x1 > box ? box : x1; y1 = y1 > box ? box : y1;
+			for(int y = y0; y < y1; y++)
+				for(int x = x0; x < x1; x++)
+				{
+					float px = x + 0.5f - ax, py = y + 0.5f - ay, k = len2 > 0 ? (px * vx + py * vy) / len2 : 0;
+					k = k < 0 ? 0 : k > 1 ? 1 : k;
+					px -= k * vx;
+					py -= k * vy;
+					float c = r + 0.5f - sqrtf(px * px + py * py);
+					uint8_t v = c >= 1 ? 255 : c > 0 ? (uint8_t)(c * 255) : 0;
+					if(v > cov[y * box + x])
+						cov[y * box + x] = v;
+				}
+		}
+		uint32_t rgba = how & 1 && d->rgba == CC_WHITE ? CC_ACCENT : d->rgba;
+		for(int y = 0; any && y < box; y++)
+			for(int x = 0; x < box; x++)
+			{
+				int px = ox + x, py = oy + y;
+				if(cov[y * box + x] && px >= 0 && px < cc_pw && py >= cc_clip_y0 && py < cc_clip_y1)
+					cc_blend(cc_px + ((size_t)py * cc_pw + px) * 4, rgba, cov[y * box + x] / (how & 2 ? 510.0f : 255.0f));
+			}
+	}
+	free(cov);
 }
 
-// Text and icons: drawn white-on-black with GDI into a small bitmap, whose
+// Text: drawn white-on-black with GDI into a small bitmap, whose
 // brightness is how much of each pixel the glyphs cover.
 // The Control Center's fonts, made once per size/weight/face (v1.57): it is
 // redrawn every second while open and on each key press, and made a new
-// Windows font for every text item and icon each time. Render thread only.
-static HFONT cc_font(int px, bool bold, bool icon)
+// Windows font for every text item each time. Render thread only.
+static HFONT cc_font(int px, bool bold)
 {
-	static struct { int px; bool bold, icon; HFONT f; } cache[32];
+	static struct { int px; bool bold; HFONT f; } cache[32];
 	static int n, next;
 	for(int i = 0; i < n; i++)
-		if(cache[i].px == px && cache[i].bold == bold && cache[i].icon == icon)
+		if(cache[i].px == px && cache[i].bold == bold)
 			return cache[i].f;
 	HFONT f = CreateFontW(-px, 0, 0, 0, bold ? FW_SEMIBOLD : FW_NORMAL, FALSE, FALSE, FALSE,
 			DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH,
-			icon ? L"Segoe MDL2 Assets" : L"Segoe UI");
+			L"Segoe UI");
 	if(!f)
 		return NULL;
 	int slot = n < 32 ? n++ : (next++ % 32); // full (window resized many times): reuse the oldest
@@ -3036,31 +3094,30 @@ static HFONT cc_font(int px, bool bold, bool icon)
 		DeleteObject(cache[slot].f);
 	cache[slot].px = px;
 	cache[slot].bold = bold;
-	cache[slot].icon = icon;
 	cache[slot].f = f;
 	return f;
 }
 
 static void cc_glyphs(const CcDraw *d, HDC dc)
 {
-	bool icon = d->kind == CC_ICON;
-	const wchar_t *text = icon ? cc_icon_glyph(d->text) : d->text;
+	const wchar_t *text = d->text;
+	if(d->kind == CC_ICON)
+	{
+		cc_symbol(d);
+		return;
+	}
 	if(!text[0])
 		return;
-	HFONT font = cc_font((int)(d->size + 0.5f), d->bold, icon);
+	HFONT font = cc_font((int)(d->size + 0.5f), d->bold);
 	if(!font)
 		return;
 	HGDIOBJ oldf = SelectObject(dc, font);
+	UINT how = DT_SINGLELINE | DT_NOPREFIX | (cc_rtl_text(text) ? DT_RTLREADING : 0);
 	RECT tr = {0, 0, 0, 0};
-	DrawTextW(dc, text, -1, &tr, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+	DrawTextW(dc, text, -1, &tr, DT_CALCRECT | how);
 	int tw = tr.right + 2, th = tr.bottom + 2;
 	float x = d->x, y = d->y;
-	if(icon)
-	{
-		x = d->x + (d->w - tw) / 2;
-		y = d->y + (d->h - th) / 2;
-	}
-	else if(d->align == CC_CENTER)
+	if(d->align == CC_CENTER)
 		x -= tw / 2.0f;
 	else if(d->align == CC_RIGHT)
 		x -= tw;
@@ -3080,7 +3137,7 @@ static void cc_glyphs(const CcDraw *d, HDC dc)
 		SetBkMode(dc, TRANSPARENT);
 		SetTextColor(dc, RGB(255, 255, 255));
 		RECT r = {1, 1, tw, th};
-		DrawTextW(dc, text, -1, &r, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX);
+		DrawTextW(dc, text, -1, &r, DT_LEFT | DT_TOP | how);
 		GdiFlush();
 		int ix = (int)floorf(x + 0.5f), iy = (int)floorf(y + 0.5f);
 		for(int j = 0; j < th; j++)
@@ -3418,7 +3475,8 @@ static int hud_overlays(pl_gpu g, const pl_rect2df *pic, struct pl_overlay_part 
 		n = hud_put(parts, ovs, n, &hud_card, x, y);
 		// Its bar drains from full to where the battery is (400 ms).
 		float k = hud_card.h / 158.0f, full = cc_meter(card_level), f = 1 - (1 - full) * hud_ease(card_from, 400);
-		n = hud_column(g, parts, ovs, n, HUD_ORANGE, (pl_rect2df){ x + CC_METER_X * k, y + CC_METER_Y * k, x + (CC_METER_X + CC_METER_W * f) * k, y + (CC_METER_Y + CC_METER_H) * k });
+		float from = cc_lang == CC_AR ? hud_card.w / k - CC_METER_X - CC_METER_W * f : CC_METER_X; // mirrored: from the right
+		n = hud_column(g, parts, ovs, n, HUD_ORANGE, (pl_rect2df){ x + from * k, y + CC_METER_Y * k, x + (from + CC_METER_W * f) * k, y + (CC_METER_Y + CC_METER_H) * k });
 	}
 	return n;
 }
@@ -5804,6 +5862,11 @@ static DWORD WINAPI input_thread(LPVOID arg)
 {
 	(void)arg;
 	boost_thread("input");
+	// v2.41: Windows leaves the screen on and the PC awake while a game is
+	// played by controller, which it doesn't count as being used. It lasts as
+	// long as this thread, which is as long as the stream.
+	if(!SetThreadExecutionState(ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED))
+		fprintf(stderr, "[psrelay] Windows may turn the screen off during the stream (error %lu)\n", GetLastError());
 	SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
 	SDL_SetHint(SDL_HINT_GAMECONTROLLER_USE_BUTTON_LABELS, "0"); // by position, like PSRelay's menus
 	SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_PS4_RUMBLE, "1");
@@ -5951,7 +6014,7 @@ static void cant_display_cb(void *user, bool cant)
 		return; // it repeats itself
 	say("BLOCKED %d", cant);
 	AcquireSRWLockExclusive(&note_lock);
-	wcscpy(note_text, cant ? L"" : L"Your PS5 can be shown again."); // blocked: cc_blocked_card says it
+	wcscpy(note_text, cant ? L"" : cc_tr(L"Your PS5 can be shown again.")); // blocked: cc_blocked_card says it
 	ReleaseSRWLockExclusive(&note_lock);
 	note_new = true;
 }
@@ -6834,6 +6897,9 @@ static DWORD WINAPI command_thread(LPVOID arg)
 			AcquireSRWLockExclusive(&note_lock);
 			if(!MultiByteToWideChar(CP_UTF8, 0, line + 5, -1, note_text, (int)(sizeof(note_text) / sizeof(note_text[0]))))
 				note_text[0] = 0;
+			const wchar_t *mine = cc_tr(note_text);
+			if(mine != note_text)
+				wcscpy(note_text, mine);
 			ReleaseSRWLockExclusive(&note_lock);
 			note_new = true;
 			fprintf(stderr, "[psrelay] note shown: %s\n", line + 5);
@@ -6954,6 +7020,7 @@ int main(int argc, char **argv)
 		else if(!strcmp(a, "--test-frames") && v) { cfg.test_frames = atoi(v); i++; }
 		else if(!strcmp(a, "--test-dump") && v) { cfg.test_dump = v; i++; }
 		else if(!strcmp(a, "--test-dump-size") && v) { sscanf(v, "%dx%d", &cfg.test_dump_w, &cfg.test_dump_h); i++; }
+		else if(!strcmp(a, "--test-lang") && v) { cc_set_lang(v); i++; }
 		else if(!strcmp(a, "--test-cc") && v) { cfg.test_cc = v; i++; }
 		else if(!strcmp(a, "--color") && v) { cfg.vivid = !strcmp(v, "vivid"); i++; }
 		else if(!strcmp(a, "--hdr") && v) { cfg.hdr_output = strcmp(v, "off") != 0; i++; }

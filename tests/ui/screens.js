@@ -19,10 +19,11 @@ const SUMMARY = (page) => page.evaluate(() => { const s = window.__mockSessions(
 // Down to a setting, by its key: its name changes with the language.
 async function toRow(k, page, key) {
   for (let i = 0; i < 40 && !(await page.evaluate((x) => { const r = document.querySelector(".focused")._row; return !!r && r.key === x; }, key)); i++) await k("ArrowDown");
+  if (!(await page.evaluate((x) => ((document.querySelector(".focused") || {})._row || {}).key === x, key))) throw new Error(`no row ${key} on this page`);
 }
 // Settings, PSRelay, down to a row, then one thing on the page it opens.
 async function helpPage(k, page, row, then) {
-  await k("t"); await k("Enter"); await k("ArrowDown"); await k("ArrowRight"); await k("Enter");
+  await k("t"); await k("Enter"); await k("ArrowDown", 2); await k("Enter");
   await toRow(k, page, row);
   await k("Enter");
   if (then) { await page.evaluate((id) => NAV.setFocus(document.querySelector(id)), then); await k("Enter"); }
@@ -63,10 +64,18 @@ const SCREENS = {
   "control center buttons, choose": { pc: true, go: async (k, page) => { await smoothPage(k, page, "cc_buttons"); await k("Enter"); } },
   "about": { go: async (k, page) => { await helpPage(k, page, "about"); } },
   "what's new": { go: async (k, page) => { await helpPage(k, page, "about", "#gb-news"); } },
-  "what you changed": { go: async (k, page) => { await k("t"); await k("Enter"); await k("ArrowDown"); await k("ArrowRight"); await k("Enter"); await toRow(k, page, "changed"); await k("Enter"); } },
+  "what you changed": { go: async (k, page) => { await k("t"); await k("Enter"); await k("ArrowDown", 2); await k("Enter"); await toRow(k, page, "changed"); await k("Enter"); } },
   "button mapping": { go: async (k, page) => { await k("t"); await k("Enter"); await k("ArrowDown"); await k("Enter"); await toRow(k, page, "mapping"); await k("Enter"); await sleep(300); await page.evaluate(() => PSR.onEvent({ type: "remap_found", button: "l2" })); await sleep(300); } },
-  "settings, PSRelay, last row": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown"); await k("ArrowRight"); await k("Enter"); await k("ArrowDown", 22); } },
+  "settings, PSRelay, last row": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown", 2); await k("Enter"); await k("ArrowDown", 22); } },
   "background picker, last": { go: async (k, page) => { await k("t"); await k("Enter"); await k("ArrowDown"); await k("ArrowRight"); await k("Enter"); await toRow(k, page, "background"); await k("Enter"); await k("ArrowDown"); await k("ArrowRight", 4); if (!(await page.evaluate(() => document.querySelector(".focused").dataset.bg === "black"))) throw new Error("the picker did not open on its last tile"); } },
+  "settings, look": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown"); await k("ArrowRight"); await k("Enter"); await k("ArrowDown", 6); } },
+  "settings, look, last row": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown"); await k("ArrowRight"); await k("Enter"); await k("ArrowDown", 14); } },
+  "settings, last tile": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown", 2); } },
+  "bitrate it learned": { q: "&learned", go: async (k, page) => { await smoothPage(k, page, "learned"); } },
+  "HDR off in Windows": { pc: true, q: "&hdr=off", go: async (k, page) => { await k("t"); await k("Enter", 2); await toRow(k, page, "hdr_mode"); await k("ArrowRight"); } },
+  "report saved": { pc: true, go: async (k, page) => { await helpPage(k, page, "diagnostics"); await sleep(2500); } },
+  "defaults restored": { go: async (k, page) => { await helpPage(k, page, "reset"); await sleep(300); await HIT(page, "#cf-yes"); } },
+  keyboard: { go: async (k, page) => { await k("ArrowUp"); await k("s"); await HIT(page, "#opt-rename"); await k("ArrowDown"); } },
   "stream history, one minute": { go: async (k) => { await k("ArrowDown"); await k("Enter"); await sleep(300); await k("ArrowRight"); await k("ArrowUp"); } },
   "stream history, compared": { go: async (k) => { await k("ArrowDown"); await k("Enter"); await sleep(300); await k("ArrowDown", 2); await k("t"); await k("ArrowUp", 2); } },
   "stream history, month": { go: async (k) => { await k("ArrowDown"); await k("Enter"); await sleep(300); await k("e", 3); } },

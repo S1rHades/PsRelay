@@ -39,7 +39,7 @@
     return t;
   }
   function tr(raw) {
-    const t = raw.trim().replace(/\s+/g, " ");
+    const t = raw.trim().replace(/[ \t\r\n]+/g, " "); // not the spaces that keep a name in one piece
     if (!exact || !/[A-Za-z]/.test(t)) return raw;
     let to = known.get(t);
     if (to === undefined) { if (known.size > 4000) known.clear(); known.set(t, (to = say(t))); }
@@ -87,6 +87,11 @@
     learn(CODES.indexOf(code)); walk(document.body);
     eye.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS });
   }
-  window.LANG = { set, tr: (t) => tr(t), code: () => code, rtl: () => code === "ar", loc: () => LOC[code] || [],
+  // One clock (v2.41): 12 or 24 hours as Windows or the TV is set, "7:55 PM" or "19:55".
+  let h24 = null;
+  const clock24 = () => h24 ?? !new Intl.DateTimeFormat([], { hour: "numeric" }).resolvedOptions().hour12;
+  const time = (d) => d.toLocaleTimeString(LOC[code] || [], clock24() ? { hour: "2-digit", minute: "2-digit", hourCycle: "h23" } : { hour: "numeric", minute: "2-digit", hour12: true });
+  const hour = (h) => (clock24() ? `${String(h).padStart(2, "0")}:00` : new Date(2000, 0, 1, h).toLocaleTimeString(LOC[code] || [], { hour: "numeric", hour12: true }));
+  window.LANG = { set, time, hour, clock: (v) => { h24 = typeof v === "boolean" ? v : null; }, tr: (t) => tr(t), code: () => code, rtl: () => code === "ar", loc: () => LOC[code] || [],
     NAMES: [["en", "English"], ["fr", "Français"], ["de", "Deutsch"], ["ar", "العربية"]] };
 })();

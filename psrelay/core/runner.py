@@ -294,7 +294,7 @@ def set_own_priority(background: bool) -> None:
 
 
 class StreamSession:
-    STEPS = ("Starting the streaming engine", "Loading your settings", "Checking your network", "Waking your PS5", "Connecting to console", "Streaming")
+    STEPS = ("Starting the streaming engine", "Loading your settings", "Checking your network", "Waking your PS5", "Connecting to PS5", "Streaming")
     AWAY_STEPS = ("Starting the streaming engine", "Loading your settings", "Checking your network", "Signing in to PSN", "Connecting through PSN", "Streaming")
     # Through PSN, connecting can take a while: several round trips to Sony's
     # servers (each allowed 30 s in PSRelay's engine) before the console answers.
@@ -817,6 +817,7 @@ class StreamSession:
                 "overlay": OVERLAY_MODES.index(s.overlay),
                 # The in-stream Control Center's header and switches.
                 "cc_console": self.console.name,
+                "language": self.cfg.language,  # v2.41: the menus' own
                 "cc_route": f"{where} \u00b7 {s.resolution}p {s.fps} \u00b7 {codec}",
                 "cc_band": (self.wifi.band if self.wifi and self.wifi.band else ""),
                 "cc_wifi": int(s.wifi_mode),

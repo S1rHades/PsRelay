@@ -20,7 +20,7 @@
     const extra = state.layout === "text"
       ? `<span class="key wide" data-focus data-k="SHIFT">⇧ Shift</span><span class="key wide" data-focus data-k=" " style="min-width:240px">Space</span>`
       : "";
-    el.innerHTML = `<div class="preview" id="osk-preview"></div>${rows}<div class="krow">${extra}<span class="key wide" data-focus data-k="BS">⌫ Delete</span><span class="key wide done" data-focus data-k="DONE">Done</span></div>`;
+    el.innerHTML = `<div class="preview" id="osk-preview"></div>${rows}<div class="krow">${extra}<span class="key wide" data-focus data-k="BS">⌫ <span>Delete</span></span><span class="key wide done" data-focus data-k="DONE">Done</span></div>`;
     paint();
   }
   function paint() {
@@ -35,11 +35,18 @@
   }
   function escapeHtml(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]); }
 
+  // 0 off, 1 for the next letter, 2 (Shift again) until it's pressed once more.
+  function setShift(n) {
+    state.shift = n;
+    el.querySelectorAll(".key[data-k]").forEach((x) => { if (x.dataset.k.length === 1) x.textContent = n ? x.dataset.k.toUpperCase() : x.dataset.k; });
+    const s = el.querySelector('[data-k="SHIFT"]');
+    if (s) { s.textContent = n === 2 ? "⇪ Capitals" : "⇧ Shift"; s.classList.toggle("on", n > 0); }
+  }
   function press(k) {
     if (k === "BS") state.value = state.value.slice(0, -1);
     else if (k === "DONE") return finish(true);
-    else if (k === "SHIFT") { state.shift = !state.shift; el.querySelectorAll(".key[data-k]").forEach((n) => { if (n.dataset.k.length === 1) n.textContent = state.shift ? n.dataset.k.toUpperCase() : n.dataset.k; }); return; }
-    else if (state.value.length < (state.max || 64)) state.value += state.shift ? k.toUpperCase() : k;
+    else if (k === "SHIFT") { setShift((state.shift + 1) % 3); return; }
+    else if (state.value.length < (state.max || 64)) { state.value += state.shift ? k.toUpperCase() : k; if (state.shift === 1 && /[a-z]/.test(k)) setShift(0); }
     paint();
   }
   function finish(ok) {
@@ -55,7 +62,7 @@
   window.OSK = {
     open({ layout = "text", value = "", placeholder = "", max = 64, mask = false, boxes = 0, onInput } = {}) {
       return new Promise((resolve) => {
-        state = { layout, value: String(value || ""), placeholder, max, mask, boxes, onInput, resolve, shift: false };
+        state = { layout, value: String(value || ""), placeholder, max, mask, boxes, onInput, resolve, shift: 0 };
         render();
         el.classList.add("show"); scrim.classList.add("show");
         // Physical keyboard typing goes straight into the field.
@@ -67,7 +74,7 @@
         };
         NAV.push({
           root: el,
-          initial: '.key[data-k="1"]',
+          initial: `.key[data-k="${layout === "text" ? "q" : "1"}"]`,
           prompts: [["cross", "Enter"], ["square", "Delete"], ["triangle", "Space"], ["options", "Done"], ["circle", "Cancel"]],
           onBack: () => finish(false),
           onAction: (a) => {

@@ -347,7 +347,7 @@
 
   // 52. A saved report: its lines gather on a page, and the page drops into a folder.
   function filed() {
-    if (!on()) return;
+    if (!on()) return 0;
     if (away) away(true);
     const el = document.createElement("div"); el.className = "arrive filed"; el.setAttribute("aria-hidden", "true"); // the notice is read out
     el.innerHTML = `<svg viewBox="0 0 200 230"><path class="f-body" d="M10 118q0-8 8-8h44l14 16h106q8 0 8 8v78q0 8-8 8H18q-8 0-8-8z"/><g class="f-page"><rect x="52" y="8" width="96" height="124" rx="7"/>${[62, 48, 66, 40, 56].map((w, i) => `<path class="f-line" d="M66 ${32 + i * 18}h${w}"/>`).join("")}</g><path class="f-body" d="M10 146H190V212q0 8-8 8H18q-8 0-8-8z"/><path class="f-tick" d="M84 184l12 12L120 172"/></svg>`;
@@ -360,6 +360,7 @@
     let timer = 0;
     away = () => { clearTimeout(timer); away = null; play(el, [{ opacity: 1 }, { opacity: 0 }], 160, { fill: "forwards" }).finished.catch(() => {}).then(() => el.remove()); };
     timer = setTimeout(away, 1600);
+    return 1760; // how long it is on screen
   }
 
   // 54. Closing PSRelay: the screen folds into one line of light, which goes

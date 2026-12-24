@@ -34,4 +34,4 @@ def test_listening_offers_no_prompts_and_ps_says_why():
     assert "self.capture is not None and ev.type not in (pygame.CONTROLLERDEVICEADDED, pygame.CONTROLLERDEVICEREMOVED)" in gp  # a pad can sleep while listening (ponytail)
     assert "MAP.listening = true;  // still listening" in APP
     assert "if (MAP.listening) return [];" in APP
-    assert "PS stays as it is, so it always reaches the console" in APP
+    assert "PS stays as it is, so it always reaches the PS5" in APP

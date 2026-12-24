@@ -67,12 +67,14 @@
       <div class="set-cat" data-focus data-cat="picture"><span class="set-ico"></span>Picture</div>
       <div class="set-cat" data-focus data-cat="smooth"><span class="set-ico"></span>Smoothness</div>
       <div class="set-cat" data-focus data-cat="controls"><span class="set-ico"></span>Controller and sound</div>
+      <div class="set-cat" data-focus data-cat="look"><span class="set-ico"></span>Look</div>
       <div class="set-cat" data-focus data-cat="system"><span class="set-ico"></span>PSRelay</div>
     </nav>
     <div class="set-panels" data-scroll-col data-nav-group>
       <div class="set-panel" data-panel="picture"><h2>Picture</h2><div class="list" id="pic-list"></div></div>
       <div class="set-panel" data-panel="smooth" hidden><h2>Smoothness</h2><div class="list" id="smooth-list"></div></div>
       <div class="set-panel" data-panel="controls" hidden><h2>Controller and sound</h2><div class="list" id="ctrl-list"></div></div>
+      <div class="set-panel" data-panel="look" hidden><h2>Look</h2><div class="list" id="look-list"></div></div>
       <div class="set-panel" data-panel="system" hidden><h2>PSRelay</h2><div class="list" id="sys-list"></div></div>
     </div>
     <!-- What the focused row does, with a picture when one helps, and when a change takes effect. -->
@@ -81,8 +83,8 @@
 </section>
 
 <!-- Pairing: full page, one step at a time -->
-<section class="settings-page" id="pair" aria-label="Pair a console">
-  <header class="set-head"><h1>Pair a console</h1></header>
+<section class="settings-page" id="pair" aria-label="Add a PS5">
+  <header class="set-head"><h1>Add a PS5</h1></header>
   <div class="psteps" id="pair-steps"></div>
   <div class="pair-body" id="pair-body" data-scroll-col></div>
 </section>
@@ -109,7 +111,7 @@
 <!-- Sharing stream logs: asked once, after the first stream (v2.26). -->
 <div class="modal launch consent" id="modal-consent" role="dialog" aria-label="Stream logs"></div>
 <div class="modal side" id="modal-ps5s" role="dialog" aria-modal="true" aria-label="Your PS5s"></div>
-<div class="modal" id="modal-options" role="dialog" aria-label="Console options"></div>
+<div class="modal" id="modal-options" role="dialog" aria-label="PS5 options"></div>
 <div class="modal" id="modal-update" role="dialog" aria-label="Software update"></div>
 <div class="modal" id="modal-check" role="dialog" aria-label="Recommended settings for this PC"></div>
 <div class="modal launch consent" id="modal-lan" role="dialog" aria-modal="true" aria-label="Look for PS5s on this network"></div>

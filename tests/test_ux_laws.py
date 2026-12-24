@@ -63,8 +63,8 @@ def test_leftovers_only_when_needed():
 def test_icons_are_drawn_not_characters():
     nav = HTML[HTML.index('id="set-nav"'):HTML.index("</nav>")]
     sym = (ROOT / "psrelay" / "ui" / "web" / "symbols.js").read_text(encoding="utf-8")  # drawn in by app.js
-    assert nav.count('class="set-ico"') == 4 and "SYM(c.dataset.cat)" in APP
-    assert all(f"    {k}: [" in sym for k in ("picture", "smooth", "controls", "system"))
+    assert nav.count('class="set-ico"') == 5 and "SYM(c.dataset.cat)" in APP
+    assert all(f"    {k}: [" in sym for k in ("picture", "smooth", "controls", "look", "system"))
     for ch in "▶≋✚▣✦⚙":
         assert ch not in nav
     assert '<div class="pcard-art big">⌨</div>' not in APP

@@ -24,7 +24,7 @@
     if (edge) { if (g) glow(g, edge); c.strokeStyle = edge; c.lineWidth = lw; c.stroke(); }
     c.restore();
   };
-  const say = (s, x, y, size = 14, colour = W, align = "center", weight = 600) => { c.fillStyle = colour; c.font = `${weight} ${size}px Inter, system-ui, sans-serif`; c.textAlign = align; c.textBaseline = "middle"; c.fillText(s, x, y); };
+  const say = (s, x, y, size = 14, colour = W, align = "center", weight = 600) => { c.fillStyle = colour; c.font = `${weight} ${size}px Inter, system-ui, sans-serif`; c.textAlign = align; c.textBaseline = "middle"; c.fillText(LANG.tr(s), x, y, align === "center" ? 300 : 296 - x); };
 
   const load = (src) => { const i = new Image(); i.src = src; return i; };
   const lit = load("console.svg"), unlit = load("console-off.svg"), scene = load(FIG.scene);

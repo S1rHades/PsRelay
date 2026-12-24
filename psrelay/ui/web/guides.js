@@ -130,7 +130,7 @@ window.GUIDES = function (U) {
     localStorage.setItem("psr-msgs", JSON.stringify([[Date.now(), text, sub || "", level || "info"], ...a].slice(0, KEEP)));
   }
   function when(t) {
-    const d = new Date(t), hm = d.toLocaleTimeString(LANG.loc(), { hour: "2-digit", minute: "2-digit" });
+    const d = new Date(t), hm = LANG.time(d);
     return d.toDateString() === new Date().toDateString() ? hm : `${d.toLocaleDateString(LANG.loc(), { weekday: "short" })} ${hm}`;
   }
   function openMessages(back) {

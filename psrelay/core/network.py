@@ -282,7 +282,7 @@ def apply_mtu(host: str, mtu: int) -> tuple[bool, str]:
         return False, "MTU tuning is only available on Windows."
     iface = interface_for(host)
     if not iface:
-        return False, "Couldn't tell which network adapter reaches the console; MTU left unchanged."
+        return False, "Couldn't tell which network adapter reaches the PS5; packet size left unchanged."
     args = f'interface ipv4 set subinterface "{iface}" mtu={int(mtu)} store=active'
     try:
         import ctypes
