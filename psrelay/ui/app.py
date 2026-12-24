@@ -51,7 +51,7 @@ class Api:
         return {
             "version": __version__,
             "config": _config_for_ui(s.cfg),
-            "defaults": _config_for_ui(AppConfig()),  # v2.39: which settings you changed
+            "defaults": _config_for_ui(AppConfig()),  # v2.40: which settings you changed
             "chiaki_found": str(s.chiaki_exe) if s.chiaki_exe else "",
             "chiaki_bundled": chiaki.is_bundled(s.chiaki_exe),
             "registered": s.registered,
@@ -117,7 +117,7 @@ class Api:
                 if not sm.get("played_s"):
                     continue
                 d = {k: sm.get(k) for k in cls.SESSION_KEYS}
-                d["cause"] = report.cause(sm)  # also for streams from before v2.39
+                d["cause"] = report.cause(sm)  # also for streams from before v2.40
                 st = sm.get("settings") or {}
                 d["settings"] = {k: st.get(k) for k in ("codec", "bitrate_mbps", "resolution", "fps")}
                 out.append(d)
@@ -585,7 +585,7 @@ class Api:
             return {"ok": False, "error": f"Couldn't save the mapping: {e}"}
         return {"ok": True, "info": self.controller_info()}
 
-    # ---- v2.39: try the controller and the microphone (Settings, before a stream)
+    # ---- v2.40: try the controller and the microphone (Settings, before a stream)
     def controllers(self):
         gp = self._shell.gamepad
         return list(gp.pads) if gp else []
@@ -1060,7 +1060,7 @@ class Shell:
         return {"ok": True}
 
     def _on_stream_event(self, evt: dict):
-        if evt.get("type") in ("progress", "watchdog"):  # v2.39: the taskbar icon fills while it connects
+        if evt.get("type") in ("progress", "watchdog"):  # v2.40: the taskbar icon fills while it connects
             from ..core import taskbar
 
             taskbar.follow(evt)

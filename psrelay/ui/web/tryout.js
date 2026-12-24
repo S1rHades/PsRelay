@@ -1,4 +1,4 @@
-// Try things before a stream (v2.39): the controller test, the list of
+// Try things before a stream (v2.40): the controller test, the list of
 // controllers and the microphone. app.js opens them from Settings.
 window.TRYOUT = function (U) {
   const { $, esc, S, api, openModal, closeModal, toast } = U;

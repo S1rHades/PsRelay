@@ -28,6 +28,9 @@
     const layer = top();
     if (!layer || !el) return;
     const from = layer.focused;
+    // The ring sits 5 px outside the item, so its corners need 5 px more to run parallel.
+    const r = parseFloat(getComputedStyle(el).borderTopLeftRadius);
+    el.style.setProperty("--ring-r", `${r ? r + 5 : 4}px`);
     if (!opts.instant && !opts.mouse) MOTION.focus(from, el);
     if (from && from !== el) from.classList.remove("focused");
     layer.focused = el;

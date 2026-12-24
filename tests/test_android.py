@@ -61,7 +61,7 @@ def test_in_stream_menu_hold_options_and_end_asks_first():
     menu = read(KT / "stream" / "StreamMenu.kt")
     assert "const val HOLD_MS = 600L" in menu
     assert "SONY_VENDOR_ID = 0x054C" in menu
-    # v2.39: "End the stream?" with Keep playing first, as on Windows, and End and rest.
+    # v2.40: "End the stream?" with Keep playing first, as on Windows, and End and rest.
     assert menu.index("Row(End.KEEP") < menu.index("Row(End.END") < menu.index("Row(End.REST")
     act = read(KT / "stream" / "StreamActivity.kt")
     assert "KeyEvent.KEYCODE_BUTTON_START" in act and "postDelayed(openMenuRunnable, StreamMenu.HOLD_MS)" in act

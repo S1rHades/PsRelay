@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- PSRelay v2.39: the edge of light while the connection is weak, as on Windows: bright at the edge, gone 14dp in. -->
+<!-- PSRelay v2.40: the edge of light while the connection is weak, as on Windows: bright at the edge, gone 14dp in. -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item><shape><stroke android:width="14dp" android:color="#24F0954B"/><solid android:color="#00000000"/></shape></item>
     <item><shape><stroke android:width="8dp" android:color="#4DF0954B"/><solid android:color="#00000000"/></shape></item>

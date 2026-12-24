@@ -52,10 +52,10 @@ STREAM_WINDOWS = ("app", "fullscreen")
 ENGINES = ("chiaki", "psrelay")
 ACCENTS = ("blue", "teal", "violet", "rose", "bronze", "silver")
 APP_ICONS = ("blueprint", "midnight", "paper", "teal", "violet", "rose", "bronze", "silver")  # icon finishes; the first three are shown as Night, Black and Paper since v2.36
-# v2.39: how the menus look, never the stream. The first of each is the default.
+# v2.40: how the menus look, never the stream. The first of each is the default.
 LOOKS = {"text_size": ("normal", "large", "largest"), "glow": ("soft", "off", "bright"), "density": ("normal", "compact", "roomy"),
          "settings_view": ("full", "simple"), "hints": ("outlined", "filled", "names")}
-# v2.39: what the performance overlay can show, where and how big; the round
+# v2.40: what the performance overlay can show, where and how big; the round
 # controls the player can choose from (engine/cc_layout.h, cc_choices); and
 # Quality's presets for the Control Center, as in the page's presetValues.
 OVERLAY_NUMBERS = ("fps", "delay", "bitrate", "lost", "battery", "clock")
@@ -84,7 +84,7 @@ def app_dir() -> Path:
 
 OVERLAY_MODES = ("off", "top", "side")
 RECOVERY_MODES = ("off", "smart", "strong")
-LEVELS = ("weak", "medium", "strong")  # v2.39: vibration and triggers
+LEVELS = ("weak", "medium", "strong")  # v2.40: vibration and triggers
 LIGHT_BARS = ("", "ffffff", "00a8b0", "7a5cff", "e0409a", "ff8a1f", "30c060")
 STICK_RESTS = (0, 5, 10, 15, 20)
 SOUNDS = ("normal", "night", "voices")
@@ -122,10 +122,10 @@ class StreamSettings:
     hdr_sdr: str = "sdr"
     hide_broken: bool = True  # keep the last good picture after a frame FEC couldn't repair
     overlay: str = "off"  # performance strip: "off", "top" (one line) or "side" (stacked, left)
-    overlay_show: int = 0  # v2.39: the numbers ticked for it, bits in OVERLAY_NUMBERS' order (0: the usual ones)
+    overlay_show: int = 0  # v2.40: the numbers ticked for it, bits in OVERLAY_NUMBERS' order (0: the usual ones)
     overlay_place: str = "usual"  # OVERLAY_PLACES
     overlay_size: str = "normal"  # OVERLAY_SIZES
-    cc_buttons: str = ""  # v2.39: the Control Center's five free round controls, CC_BUTTONS names ("": the first five)
+    cc_buttons: str = ""  # v2.40: the Control Center's five free round controls, CC_BUTTONS names ("": the first five)
     recovery: str = "smart"  # smart frame recovery: "off", "smart" or "strong" (see engine)
     present: str = "smooth"  # latency: "smooth" (no tearing) or "immediate" (may tear, a little sooner)
     boost: bool = True  # latency: Windows' game scheduling for the engine's threads
@@ -134,7 +134,7 @@ class StreamSettings:
     latency_test: bool = False  # v1.71: press marker, button-to-picture timing and a per-frame CSV (docs/latency-test.md)
     dualsense: bool = True  # haptics, adaptive triggers and light bar when a DualSense is connected
     motion: bool = True  # the controller's gyro and accelerometer go to the PS5
-    vibration: str = "strong"  # v2.39: LEVELS, never more than the PS5's own setting
+    vibration: str = "strong"  # v2.40: LEVELS, never more than the PS5's own setting
     triggers: str = "strong"
     light_bar: str = ""  # LIGHT_BARS: the DualSense's light while the game sets none; "" = the PS5's
     stick_rest: int = 0  # percent of a stick's way that counts as resting (STICK_RESTS)
@@ -257,7 +257,7 @@ class Console:
     # "home" (home network only) or "psn" (always through PSN: the home
     # network isn't searched first, which saves time away from home).
     route: str = "auto"
-    model: str = ""  # v2.39: which PS5 it is, for its drawing (CONSOLE_MODELS), "" = the first PS5
+    model: str = ""  # v2.40: which PS5 it is, for its drawing (CONSOLE_MODELS), "" = the first PS5
     # Auto bitrate (v1.69): the rate learned to hold on each route, 0 = not yet.
     auto_home_mbps: int = 0
     auto_away_mbps: int = 0
@@ -345,14 +345,14 @@ class AppConfig:
     logs_consent: bool = False
     logs_answered: bool = False
     # v1.92: Settings > Appearance > Reduce motion (else the system's setting).
-    reduce_motion: bool = False
-    text_size: str = "normal"  # v2.39, these five: LOOKS
+    reduce_motion: bool | None = None  # None: never started yet, so the page takes the system's choice
+    text_size: str = "normal"  # v2.40, these five: LOOKS
     glow: str = "soft"
     density: str = "normal"
     settings_view: str = "full"  # simple: only the ten settings that matter most
     hints: str = "outlined"  # how the button prompts look
     high_contrast: bool = False
-    dim_from: int = 0  # v2.39: Dim at night: the hour the menus get darker and warmer (until 7), 0 = off
+    dim_from: int = 0  # v2.40: Dim at night: the hour the menus get darker and warmer (until 7), 0 = off
     # v1.92: the player's own Quality mix, kept when they try a preset, so
     # Custom can bring it back (keys: resolution, bitrate_mbps, bitrate_auto,
     # upscale, upscale_to; checked by StreamSettings when applied).
@@ -482,7 +482,7 @@ class AppConfig:
         cfg.lan_search = raw.get("lan_search") if raw.get("lan_search") in ("ask", "yes", "no") else "ask"
         cfg.logs_consent = raw.get("logs_consent") is True
         cfg.logs_answered = raw.get("logs_answered") is True or cfg.logs_consent
-        cfg.reduce_motion = raw.get("reduce_motion") is True
+        cfg.reduce_motion = raw["reduce_motion"] if isinstance(raw.get("reduce_motion"), bool) else None
         cfg.custom_mix = clean_mix(raw.get("custom_mix"))
         cfg.custom_lag = clean_mix(raw.get("custom_lag"), LAG_KEYS)
         return cfg

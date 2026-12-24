@@ -436,7 +436,7 @@ class StreamReport:
     vpn_worked: bool = False  # v2.27: a picture came while this PC was on a VPN
     uplink_stalls: int = 0  # v1.93: times nothing sent from here was acknowledged for 2+ s
     stat_times: list[float] = field(default_factory=list)  # v2.2: when each STATS sample came (for the timeline)
-    marks: list[float] = field(default_factory=list)  # v2.39: moments the player marked
+    marks: list[float] = field(default_factory=list)  # v2.40: moments the player marked
     drops: list[list] = field(default_factory=list)  # v2.2: [start, end or None] of each reconnect
 
     # ---- feeding -----------------------------------------------------------
@@ -463,7 +463,7 @@ class StreamReport:
         if line.startswith("CRASH code="):
             self.crashes.append(line[6:])
             return
-        if line == "MARK":  # v2.39: "Mark this" in the Control Center
+        if line == "MARK":  # v2.40: "Mark this" in the Control Center
             self.marks.append(time.time())
             return
         if line.startswith("BLOCKED "):
@@ -780,7 +780,7 @@ def suggested_fix(s: dict) -> dict | None:
 
 
 def cause(s: dict) -> dict | None:
-    """v2.39: where a stream that wasn't smooth most likely went wrong, for the
+    """v2.40: where a stream that wasn't smooth most likely went wrong, for the
     summary's picture: {"part": "device" | "wifi" | "home" | "internet", "why",
     "tip"}. None when it was fine or nothing measured points at one place."""
     if not s.get("played_s"):
@@ -812,7 +812,7 @@ COMPARE_MIN_S = 300
 
 
 def compared(s: dict, earlier: list[dict]) -> dict | None:
-    """v2.39: did a changed setting help? Against the last stream of 5 minutes
+    """v2.40: did a changed setting help? Against the last stream of 5 minutes
     or more on the same PS5 and route, when one or two settings differ:
     {"changed": [[key, was, now]], "lost": [was, now] frames a minute,
     "verdict": "better" | "worse" | "same"}. One stream each: a hint, not proof."""

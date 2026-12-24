@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- PSRelay v2.39: over the stream (StreamHud.kt). Everything but the edge keeps
+<!-- PSRelay v2.40: over the stream (StreamHud.kt). Everything but the edge keeps
      the 5% a TV may cut off (48dp and 27dp of 960 x 540). -->
 <merge xmlns:android="http://schemas.android.com/apk/res/android">
     <View

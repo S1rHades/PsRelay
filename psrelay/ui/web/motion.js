@@ -5,8 +5,7 @@
 // old state to what is already on screen.
 (function () {
   const EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
-  const quiet = window.matchMedia ? matchMedia("(prefers-reduced-motion: reduce)") : { matches: false };
-  const on = () => !quiet.matches && !document.body.classList.contains("reduce-motion") && !document.body.classList.contains("streaming") && !document.hidden;
+  const on = () => !document.body.classList.contains("reduce-motion") && !document.body.classList.contains("streaming") && !document.hidden;
   const play = (el, frames, ms, more) => el.animate(frames, { duration: ms, easing: EASE, ...more });
   const box = (el) => { const r = el && el.isConnected && el.getBoundingClientRect(); return r && r.width && r.height ? r : null; };
   // Screen pixels to one CSS pixel (the page is zoomed on large screens).
@@ -207,22 +206,15 @@
 
   // 9. The hint of the button you press dips and lights up in its own colour.
   // hint(name) before the press acts, and what it gives back after: when the
-  // press changed the hints, a copy finishes the move where the old one was.
+  // press changed the hints, the new hint of that button does it, if any.
   const HINT = { up: "dpad", down: "dpad", left: "dpad", right: "dpad", r1: "l1" };
   function hint(name) {
-    const none = () => {}, g = on() && document.querySelector(`#prompts .prompt[data-act="${HINT[name] || name}"] :is(.glyph, .glyph-pill)`), r = g && box(g);
-    if (!r) return none;
-    const mark = g.lastElementChild || g, s = getComputedStyle(mark), lit = s.stroke && s.stroke !== "none" ? s.stroke : s.fill && mark !== g ? s.fill : s.color;
+    const find = () => document.querySelector(`#prompts .prompt[data-act="${HINT[name] || name}"] :is(.glyph, .glyph-pill)`);
+    if (!on() || !box(find())) return () => {};
     return () => {
-      let el = g;
-      if (!on()) return;
-      if (!g.isConnected) {
-        el = g.cloneNode(true); el.classList.add("hint-copy"); el.setAttribute("aria-hidden", "true"); document.body.append(el);
-        const k = el.getBoundingClientRect().height / 24 || 1; // .hint-copy is 24 px high
-        el.style.left = `${r.left / k}px`; el.style.top = `${r.top / k}px`;
-      }
-      const glow = `drop-shadow(0 0 7px ${lit})`, a = play(el, [{ transform: "none", filter: "none", opacity: 1 }, { transform: "scale(0.8)", filter: glow, opacity: 1, offset: 0.3 }, { transform: "none", filter: el === g ? "none" : glow, opacity: el === g ? 1 : 0 }], 260);
-      if (el !== g) a.finished.catch(() => {}).then(() => el.remove());
+      const g = on() && find(); if (!box(g)) return;
+      const mark = g.lastElementChild || g, s = getComputedStyle(mark), lit = s.stroke && s.stroke !== "none" ? s.stroke : s.fill && mark !== g ? s.fill : s.color;
+      play(g, [{ transform: "none", filter: "none" }, { transform: "scale(0.8)", filter: `drop-shadow(0 0 7px ${lit})`, offset: 0.3 }, { transform: "none", filter: "none" }], 260);
     };
   }
 
@@ -313,7 +305,7 @@
 
   // 18. The way to the PS5 breaks, and reaches out again when the next try
   // starts. The picture is gone then, so this may run in the middle of a stream.
-  const still = () => quiet.matches || document.body.classList.contains("reduce-motion") || document.hidden;
+  const still = () => document.body.classList.contains("reduce-motion") || document.hidden;
   function snap(way) {
     const x = !still() && way && way.querySelector(".w-x"); if (!x) return;
     play(x, [{ transform: "scale(0.2)", opacity: 0 }, { transform: "scale(1.5)", opacity: 1, offset: 0.4 }, { transform: "none", opacity: 1 }], 380);

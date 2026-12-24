@@ -26,7 +26,7 @@ WEB = ROOT / "psrelay" / "ui" / "web"
 FINISHES = {
     "blueprint": dict(bg=("#1a2236", "#07090f"), line="#8cc2ff", glow="#2f7bff", end="#f3f6fc", halo=0.22, edge="#9cc4ff", edgeo=0.35),
     "midnight": dict(bg=("#11131a", "#000000"), line="#f3f6fc", glow="#8a93a8", end="#f3f6fc", halo=0.0, edge="#ffffff", edgeo=0.25),
-    # v2.39: one for each Colour (psrelay/ui/web/themes.js ACCENTS)
+    # v2.40: one for each Colour (psrelay/ui/web/themes.js ACCENTS)
     **{k: dict(bg=(top, bottom), line=line, glow=glow, end="#f3f6fc", halo=0.22, edge=line, edgeo=0.35) for k, top, bottom, line, glow in (
         ("teal", "#12302f", "#050d0e", "#6fd0d2", "#0b9aa2"), ("violet", "#231d42", "#0a0814", "#b0a4f6", "#7a5cff"),
         ("rose", "#381a2c", "#12070d", "#f09bcb", "#d63c95"), ("bronze", "#33261a", "#0f0a06", "#e3c08a", "#c4883e"),

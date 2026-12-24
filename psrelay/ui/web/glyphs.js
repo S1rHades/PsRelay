@@ -49,7 +49,7 @@
     generic: { cross: "bottom button", circle: "right button", square: "left button", triangle: "top button", options: "Start", ps: "Home" },
   };
   G.family = "ps5"; G.style = "outlined";
-  // v2.39, Settings > Button hints: the symbol cut out of a filled disc, or the button's name.
+  // v2.40, Settings > Button hints: the symbol cut out of a filled disc, or the button's name.
   const FACE = ["cross", "circle", "square", "triangle"];
   const restyle = (set) => (G.family === "keyboard" || G.family === "remote" || (G.family === "generic" && G.style === "names") ? set : { ...set, ...Object.fromEntries(FACE.map((k) => [k, G.style === "names" ? pill(NAMES[G.family][k]) : G.style === "filled" ? CUT.get(set[k]) : set[k]])) });
   G.setFamily = (f) => { G.family = FAMILIES[f] ? f : "generic"; Object.assign(G, restyle(FAMILIES[G.family])); };

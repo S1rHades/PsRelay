@@ -1,4 +1,4 @@
-"""v2.39 in a stream: the Control Center's new controls, what PSRelay does with
+"""v2.40 in a stream: the Control Center's new controls, what PSRelay does with
 them, the overlay's choices, marks on the graph and the taskbar light."""
 
 import re

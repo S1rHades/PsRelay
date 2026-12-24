@@ -12,7 +12,7 @@ import android.widget.TextView
 import com.metallic.chiaki.R
 
 /**
- * PSRelay v2.39: what lies over the stream on a TV, as on Windows: the overlay's
+ * PSRelay v2.40: what lies over the stream on a TV, as on Windows: the overlay's
  * numbers, the orange edge while the connection is weak, and one notice card
  * (hold Options, a controller's battery, a picture the PS5 won't share).
  * Still views, changed on the activity's 5 s tick at most, so the TV draws

@@ -90,7 +90,7 @@ struct psrelay_decoder_private
 
 	// stats (approximate counters, logged every 5 s like the Windows STATS line)
 	volatile long frames_in, bytes_in, frames_shown, frames_hidden, net_lost, local_dropped, queue_flushes, fec_failures;
-	volatile long shown_total; // v2.39: never reset (the stream menu's frame rate)
+	volatile long shown_total; // v2.40: never reset (the stream menu's frame rate)
 	// v2.0 (output thread only): how long the decoder held each picture, and
 	// frame complete -> picture out (the Windows LATENCY line's net..decode)
 	double dec_sum, dec_max, pipe_sum, pipe_max;

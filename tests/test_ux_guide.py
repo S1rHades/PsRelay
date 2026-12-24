@@ -73,7 +73,7 @@ def test_control_center_toggles_say_their_state_in_words():
 
 def test_focus_has_a_role_name_and_value_for_screen_readers():
     i = NAV.index("function setFocus(")
-    assert "aria(el)" in NAV[i:i + 600] and "el.focus({ preventScroll: true })" in NAV[i:i + 800]
+    assert "aria(el)" in NAV[i:i + 900] and "el.focus({ preventScroll: true })" in NAV[i:i + 1100]
     a = NAV[NAV.index("function aria("):NAV.index("function pressed(")]
     assert '"slider"' in a and '"button"' in a and "aria-valuetext" in a and "aria-label" in a
     assert 'role="status"' in HTML or 'aria-live' in HTML
@@ -83,7 +83,7 @@ def test_press_and_reduce_motion():
     assert "pressed(layer.focused)" in NAV and "[data-focus].pressed" in CSS
     assert 'key: "reduce_motion"' in APP and "body.reduce-motion *" in CSS
     from psrelay.core.config import AppConfig
-    assert AppConfig().reduce_motion is False
+    assert AppConfig().reduce_motion is None  # the first start takes the system's choice
 
 
 def test_logs_are_a_real_choice():

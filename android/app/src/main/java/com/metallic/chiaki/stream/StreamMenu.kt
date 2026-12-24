@@ -12,7 +12,7 @@ import android.widget.ImageView
 import android.widget.TextView
 import com.metallic.chiaki.R
 
-/** PSRelay: which glyphs to show, from what is in the user's hands. REMOTE (v2.39): the TV's own remote. */
+/** PSRelay: which glyphs to show, from what is in the user's hands. REMOTE (v2.40): the TV's own remote. */
 enum class ButtonPrompts(val confirm: String, val back: String, val menu: String)
 {
 	PLAYSTATION("\u2715", "\u25EF", "Options"),   // Cross, Circle
@@ -61,7 +61,7 @@ class MenuRows<T>(val rows: List<Row<T>>): BaseAdapter()
 /**
  * PSRelay: the in-stream menu, with the names, order and look of the Windows
  * Control Center (UX laws: similarity, serial position). Still a list, so the
- * TV's D-pad and A/Cross/OK work. v2.39: Overlay and Sleep timer, and End
+ * TV's D-pad and A/Cross/OK work. v2.40: Overlay and Sleep timer, and End
  * stream asks first, with Keep playing picked, as on Windows (it used to need
  * a second press).
  */

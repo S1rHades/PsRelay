@@ -65,7 +65,7 @@
   // v2.36: the S mark, from one point to another. Settings > Appearance >
   // App icon picks the finish. The opening screen draws it (logo-draw.svg).
   const APP_ICONS = ["blueprint", "midnight", "paper", "teal", "violet", "rose", "bronze", "silver"];
-  const LOOKS = { text_size: ["large", "largest"], glow: ["off", "bright"], density: ["compact", "roomy"] }; // body classes, style.css "v2.39: look and reading"
+  const LOOKS = { text_size: ["large", "largest"], glow: ["off", "bright"], density: ["compact", "roomy"] }; // body classes, style.css "v2.40: look and reading"
   let icon = "blueprint";
   window.THEME = { ACCENTS, BACKGROUNDS, APP_ICONS, apply, icon: () => icon, accentOf, backgroundOf,
     key: () => Object.keys(ACCENTS).find((k) => ACCENTS[k] === cur), background: () => bg, rgb: () => cur.rgb, deep: () => cur.deep, light: () => hex(cur.light), glow: () => cur.glow, ink: () => ink(1), dust: () => cur.dust || cur.light };

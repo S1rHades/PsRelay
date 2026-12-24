@@ -126,7 +126,7 @@ typedef struct {
 	// starts, the PS5 is told the controller is one, and sends haptics,
 	// adaptive trigger effects, light bar colour and its intensity settings.
 	bool dualsense;
-	int vibration, triggers; // v2.39, chosen in PSRelay: 1 strong, 2 medium, 3 weak (dualsense.h ds_weaker)
+	int vibration, triggers; // v2.40, chosen in PSRelay: 1 strong, 2 medium, 3 weak (dualsense.h ds_weaker)
 	int light_bar;           // 0xRRGGBB while the game sets none, -1 the PS5's
 	int stick_rest;          // percent of a stick's way that counts as resting
 	int sound;               // SOUND_* (soundshape.h)
@@ -147,7 +147,7 @@ typedef struct {
 	int cc_played_s; // seconds already played before this connection (a reconnect)
 	bool cc_wifi, cc_fullscreen;
 	int cc_volume; // 0..100
-	// v2.39, chosen in PSRelay: the round controls (cc_set_slots), the sleep
+	// v2.40, chosen in PSRelay: the round controls (cc_set_slots), the sleep
 	// timer carried over a reconnect, where the sound plays (a device's name,
 	// "": Windows' default), and what the overlay shows, where and how big.
 	char cc_buttons[96], sound_output[128];
@@ -1134,7 +1134,7 @@ static bool text_texture(pl_gpu g, const wchar_t *text, HFONT font, int pad_x, i
 }
 
 // The Control Center hint (v1.42): for a player's first few streams, a card at
-// the bottom of the picture for 8 s (cc_hold_card since v2.39).
+// the bottom of the picture for 8 s (cc_hold_card since v2.40).
 static double hint_until;
 // A note at the bottom for 12 s ("NOTE <text>" on stdin, v1.45), e.g. when the
 // picture quality dropped and a reconnect would help.

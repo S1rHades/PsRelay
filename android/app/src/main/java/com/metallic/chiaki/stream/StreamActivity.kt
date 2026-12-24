@@ -77,7 +77,7 @@ class StreamActivity : AppCompatActivity()
 		/** v2.32: the display mode the last stream asked for (0: none). The home screen keeps it while it reconnects. */
 		var screenModeId = 0
 			private set
-		/** v2.39: the sleep timer, in minutes (0: off), and when it ends the stream (elapsedRealtime). Here, so it
+		/** v2.40: the sleep timer, in minutes (0: off), and when it ends the stream (elapsedRealtime). Here, so it
 		 *  goes on through a reconnect; a stream the user starts begins without one (PsrApi.connect). */
 		@Volatile var sleepMin = 0
 			private set
@@ -348,7 +348,7 @@ class StreamActivity : AppCompatActivity()
 		}
 	}
 
-	// v2.39: the numbers, the edge of light and the controller's battery, on the
+	// v2.40: the numbers, the edge of light and the controller's battery, on the
 	// same 5 s tick: between ticks nothing over the picture is drawn again.
 	private fun paintHud()
 	{
@@ -389,7 +389,7 @@ class StreamActivity : AppCompatActivity()
 			getString(R.string.psrelay_hud_hold_sub), 8000L)
 	}
 
-	// ---- the sleep timer (v2.39), as on Windows: it asks "Still playing?" in its
+	// ---- the sleep timer (v2.40), as on Windows: it asks "Still playing?" in its
 	// last minute, and ends the stream when nobody answers.
 	private val sleepAsks = Runnable { askSleep() }
 

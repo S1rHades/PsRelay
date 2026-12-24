@@ -18,10 +18,10 @@ def test_every_hook_exists():
 
 def test_nothing_moves_with_reduce_motion_or_while_streaming():
     guard = MOTION[MOTION.index("const on = "):].split("\n")[0]
-    for part in ("quiet.matches", '"reduce-motion"', '"streaming"', "document.hidden"):
+    for part in ('"reduce-motion"', '"streaming"', "document.hidden"):
         assert part in guard
     still = MOTION[MOTION.index("const still = "):].split("\n")[0]  # the reconnecting picture: no game on screen then
-    assert "quiet.matches" in still and '"reduce-motion"' in still
+    assert '"reduce-motion"' in still
     for name in ("snap", "reach", "spent"):
         assert "still()" in MOTION[MOTION.index(f"function {name}("):][:200]
     assert MOTION.count("still()") == 3

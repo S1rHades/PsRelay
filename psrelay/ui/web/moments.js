@@ -130,7 +130,7 @@
   // 97. Rings go out from this screen over the drawing until they touch the PS5.
   function rings(svg) {
     if (!on() || !svg) return;
-    for (let i = 0; i < 3; i++) { const c = shape(svg, "circle", { cx: 168, cy: 215, r: 330 }, "w-ring"); after(play(c, [{ transform: "scale(0.35)", opacity: 0 }, { opacity: 0.9, offset: 0.2 }, { transform: "none", opacity: 0 }], 1300, { delay: 250 + i * 320, fill: "both", easing: "ease-out" }), () => c.remove()); }
+    for (let i = 0; i < 3; i++) { const c = shape(svg, "circle", { cx: 168, cy: 215, r: 300 }, "w-ring"); after(play(c, [{ transform: "scale(0.35)", opacity: 0 }, { opacity: 0.9, offset: 0.2 }, { transform: "none", opacity: 0 }], 1300, { delay: 250 + i * 320, fill: "both", easing: "ease-out" }), () => c.remove()); }
   }
   // 98. A step that is done ticks itself off.
   function ticked(els) { if (on()) els.forEach((el) => play(el, [{ transform: "scale(0.2)", opacity: 0 }, { transform: "scale(1.5)", opacity: 1, offset: 0.6 }, { transform: "none", opacity: 1 }], 320)); }
@@ -256,8 +256,10 @@
   function notice(n, older) {
     if (!on() || !box(n)) return;
     if (older) { document.body.append(older); after(play(older, [{ transform: "none", opacity: 1 }, { transform: "translateY(-46px) scale(0.8)", opacity: 0 }], 300, { fill: "forwards" }), () => older.remove()); }
-    play(n, [{ clipPath: "inset(calc(50% - 7px) calc(50% - 7px) round 999px)" }, { clipPath: "inset(calc(50% - 7px) calc(50% - 7px) round 999px)", offset: 0.25 }, { clipPath: "inset(-24px round 999px)" }], 460);
-    [...n.children].forEach((el) => play(el, [{ opacity: 0 }, { opacity: 1 }], 160, { delay: 280, fill: "backwards" }));
+    // The box itself widens, so its lit edge is closed all the way round in every frame.
+    const { width, height } = getComputedStyle(n);
+    play(n, [{ width: height, scale: "0.3", opacity: 0, overflow: "hidden" }, { width: height, scale: "1", opacity: 1, overflow: "hidden", offset: 0.3 }, { width, scale: "1", opacity: 1, overflow: "hidden" }], 460);
+    [...n.children].forEach((el) => play(el, [{ opacity: 0 }, { opacity: 1 }], 180, { delay: 120, fill: "backwards" }));
   }
   const older = (n) => { const g = on() && n.classList.contains("show") && ghost(n); if (g) g.remove(); return g || null; };
   function warn(el) { if (on()) play(el, [{ boxShadow: "0 0 0 0 var(--warn-a2)" }, { boxShadow: "0 0 0 14px transparent" }], 480, { delay: 120 }); }

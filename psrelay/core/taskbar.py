@@ -1,5 +1,5 @@
 """PSRelay's icon on the Windows taskbar fills while it wakes and connects
-(v2.39), so the progress can be seen from another window. Windows'
+(v2.40), so the progress can be seen from another window. Windows'
 ITaskbarList3 through ctypes; anything that fails is only logged once."""
 
 from __future__ import annotations

@@ -345,7 +345,7 @@ class StreamSession:
 
     PSN_SETTLE_S = 4.0
     CC_HINT_STREAMS = 3
-    # v2.39, set in the Control Center for this stream only: (minutes, when it
+    # v2.40, set in the Control Center for this stream only: (minutes, when it
     # ends) and the output's name ("": Windows' default).
     sleep_timer: tuple | None = None
     sound_output = ""

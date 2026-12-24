@@ -1,4 +1,4 @@
-"""v2.39: controller test, vibration and trigger strength, light bar, stick rest zone, sound balance, mic check."""
+"""v2.40: controller test, vibration and trigger strength, light bar, stick rest zone, sound balance, mic check."""
 import math
 import shutil
 import subprocess

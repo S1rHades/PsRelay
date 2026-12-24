@@ -1,4 +1,4 @@
-// Help pages (v2.39): what to do when something looks wrong, the PS5's own
+// Help pages (v2.40): what to do when something looks wrong, the PS5's own
 // settings drawn, playing away from home, the Wi-Fi where you sit, recent
 // messages, what's new and About. app.js opens them; all share one pop-up.
 window.GUIDES = function (U) {
@@ -153,7 +153,7 @@ window.GUIDES = function (U) {
   const bringsHtml = (notes, max = 6) => { const a = brings(notes); return a.length ? `<ul class="brings">${a.slice(0, max).map(([k, t]) => `<li><span class="${k === "Fixed" ? "fixed" : ""}">${k}</span>${esc(t)}</li>`).join("")}${a.length > max ? `<li class="more">and ${a.length - max} more</li>` : ""}</ul>` : ""; };
 
   // ---- What's new, once after updating and from About. Written per version.
-  const NEWS = { version: "2.39", pages: () => [
+  const NEWS = { version: "2.40", pages: () => [
     ["See where it stopped", `When a connection fails, the picture shows which part to look at: ${tv() ? "this TV" : "this PC"}, your router, PSN or the PS5.`, FAILS.fail("router", tv(), "home")],
     ["Try your controller first", "Settings, Controller and sound, Controller test. Press anything and it lights up.", PADFIG.draw({}).replace('class="pf"', 'class="pf part lamp"')],
     ["Help with pictures", "Settings, PSRelay, Help. Pick the picture that looks like your problem.", `<div class="g-tiles">${Object.values(WRONG).slice(0, 2).map(([t, p]) => `<div class="g-tile">${p}<b>${t}</b></div>`).join("")}</div>`],

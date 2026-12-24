@@ -1,4 +1,4 @@
-"""v2.39: what a stream's summary and "Your streams" add up to (ideas H1 to H10)."""
+"""v2.40: what a stream's summary and "Your streams" add up to (ideas H1 to H10)."""
 from psrelay.core.report import cause, compared
 
 FINE = {"played_s": 1800, "loss_avg_pct": 0.1, "unrepaired_per_min": 0, "reconnects": 0, "route": "home", "frames_lost": 30, "console": "A"}

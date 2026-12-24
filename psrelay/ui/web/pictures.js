@@ -225,7 +225,7 @@
 
   const MS = 3000;
   let run = 0;
-  const still = () => document.body.classList.contains("reduce-motion") || matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const still = () => document.body.classList.contains("reduce-motion");
   function show(canvas, key, value, was) {
     cancelAnimationFrame(run);
     if (!canvas || !PICTURES[key] || document.body.classList.contains("streaming")) return;

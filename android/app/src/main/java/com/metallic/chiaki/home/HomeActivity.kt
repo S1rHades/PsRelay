@@ -62,7 +62,7 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 			KeyEvent.KEYCODE_BUTTON_Y -> "triangle"
 			KeyEvent.KEYCODE_BUTTON_X -> "square"
 			KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_MENU -> "options"
-			// The TV remote's own keys do L1 and R1 (v2.39).
+			// The TV remote's own keys do L1 and R1 (v2.40).
 			KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_CHANNEL_DOWN -> "l1"
 			KeyEvent.KEYCODE_BUTTON_R1, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_CHANNEL_UP -> "r1"
 			KeyEvent.KEYCODE_BUTTON_L2 -> "l2"
@@ -133,7 +133,7 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 	override fun onCreate(savedInstanceState: Bundle?)
 	{
 		super.onCreate(savedInstanceState)
-		// v2.39: a PS5's card on the TV's home screen. While a stream runs it just goes back to it.
+		// v2.40: a PS5's card on the TV's home screen. While a stream runs it just goes back to it.
 		if(savedInstanceState == null && com.metallic.chiaki.common.LogUpload.streams == 0)
 			HomeCards.want(intent)
 		// v2.28: the TV's launcher and the installer's Open start PSRelay with
@@ -291,7 +291,7 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 
 	private var okHeld = false
 
-	/** v2.39: a TV remote has no Square. Holding its OK does Square's job (the item's own menu), so a short OK acts when it's let go. */
+	/** v2.40: a TV remote has no Square. Holding its OK does Square's job (the item's own menu), so a short OK acts when it's let go. */
 	private fun remoteOk(event: KeyEvent): Boolean
 	{
 		if(event.keyCode != KeyEvent.KEYCODE_DPAD_CENTER || fromPad(event.source) || !pageReady)
@@ -368,7 +368,7 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 		return JSONObject().put("connected", false).put("pct", JSONObject.NULL).put("name", "").put("family", "ps5")
 	}
 
-	/** Every connected controller, for the list in Settings (v2.39). */
+	/** Every connected controller, for the list in Settings (v2.40). */
 	fun controllers(): JSONArray = JSONArray(InputDevice.getDeviceIds().toList().mapNotNull { InputDevice.getDevice(it) }
 		.filter { !it.isVirtual && it.sources and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD }.map { d ->
 			val bat = if(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) d.batteryState else null
@@ -377,7 +377,7 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 				.put("bluetooth", if(onBattery) true else JSONObject.NULL).put("pct", if(onBattery) Math.round(bat!!.capacity * 100) else JSONObject.NULL)
 		})
 
-	// ---- controller test (v2.39): the page gets what is held, not menu presses. Only on home, never in a stream.
+	// ---- controller test (v2.40): the page gets what is held, not menu presses. Only on home, never in a stream.
 	@Volatile private var watching = false
 	private val heldKeys = linkedSetOf<String>()
 	private var axes = FloatArray(6) // left x y, right x y, triggers

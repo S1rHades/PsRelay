@@ -50,7 +50,7 @@ class StreamSession(val connectInfo: ConnectInfo, val logManager: LogManager, va
 	/** PSRelay v1.71: {PS5 target kbps, measured kbps, loss reports told, round trip us}. */
 	fun bitrate(): LongArray = session?.bitrate() ?: LongArray(4)
 
-	/** PSRelay v2.39: "End and rest". */
+	/** PSRelay v2.40: "End and rest". */
 	fun rest() = session?.gotoBed()
 
 	fun shutdown()

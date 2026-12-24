@@ -218,7 +218,7 @@ class PsrApi(private val home: HomeActivity)
 		homeCards()
 	}
 
-	/** v2.39: the PS5 cards on the TV's own home screen follow the list. */
+	/** v2.40: the PS5 cards on the TV's own home screen follow the list. */
 	fun homeCards() = synchronized(lock) { HomeCards.update(ctx, consoles) }
 
 	private fun configForUi(): JSONObject = synchronized(lock) { JSONObject(cfg.toString()) }
@@ -451,7 +451,7 @@ class PsrApi(private val home: HomeActivity)
 		return ok("nickname" to (rh.serverNickname ?: h))
 	}
 
-	/** v2.39: Wi-Fi strength for the bars beside the clock (Android 10+; older TVs don't tell without a location permission). */
+	/** v2.40: Wi-Fi strength for the bars beside the clock (Android 10+; older TVs don't tell without a location permission). */
 	private fun linkNow(): JSONObject
 	{
 		val cm = ctx.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
@@ -851,7 +851,7 @@ class PsrApi(private val home: HomeActivity)
 			save()
 			JSONObject(consoles.getJSONObject(index).toString()).also { if(viaPsn) it.put("route", "psn") } // this stream only
 		}
-		com.metallic.chiaki.stream.StreamActivity.setSleep(0) // v2.39: a new stream starts without a sleep timer
+		com.metallic.chiaki.stream.StreamActivity.setSleep(0) // v2.40: a new stream starts without a sleep timer
 		connecting = true
 		cancelled = false
 		sessIndex = index

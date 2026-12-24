@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- PSRelay v2.39: the DualSense drawing (psrelay/ui/web/pad.svg), for the notices over a stream. -->
+<!-- PSRelay v2.40: the DualSense drawing (psrelay/ui/web/pad.svg), for the notices over a stream. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="78dp" android:height="54dp" android:viewportWidth="988" android:viewportHeight="684">
     <group android:translateX="14" android:translateY="6">
         <path android:pathData="M163 90h36q5 0 5 5v44l-23 24l-23 -24v-44q0 -5 5 -5ZM163 267h36q5 0 5 -5v-44l-23 -24l-23 24v44q0 5 5 5ZM93 161v36q0 5 5 5h44l24 -23l-24 -23h-44q-5 0 -5 5ZM269 161v36q0 5 -5 5h-44l-24 -23l24 -23h44q5 0 5 5Z" android:strokeColor="#A7B1C6" android:strokeWidth="20" android:strokeLineCap="round" android:strokeLineJoin="round"/>

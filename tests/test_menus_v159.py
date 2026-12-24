@@ -69,7 +69,7 @@ def test_l1_r1_and_settings_memory():
 
 def test_motion():
     assert "e * dist * 3" not in ENGINE and "SPI_GETCLIENTAREAANIMATION" in ENGINE
-    assert "prefers-reduced-motion" in AMB and "draw(0)" in AMB
+    assert "reduce-motion" in AMB and "draw(0)" in AMB
     assert "transform 260ms" in CSS
     assert "else nudge(cur, dir);" in NAV and "@keyframes nudge-down" in CSS
     assert ".row .help { font-size: var(--fs-2)" in CSS  # v1.92: 15 px, as a type token

@@ -1,4 +1,4 @@
-"""Mic check (v2.39): how loud the microphone is, for Settings, before a stream.
+"""Mic check (v2.40): how loud the microphone is, for Settings, before a stream.
 
 Only the loudness leaves this file: no sound is kept, written or sent."""
 

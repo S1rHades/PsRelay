@@ -1,4 +1,4 @@
-"""v2.39 on Android TV: the overlay and notices, the sleep timer, the PS5 cards
+"""v2.40 on Android TV: the overlay and notices, the sleep timer, the PS5 cards
 on the TV's own home screen, and the remote's prompts."""
 import re
 from pathlib import Path

@@ -17,7 +17,7 @@ import com.metallic.chiaki.R
 import org.json.JSONArray
 
 /**
- * PSRelay v2.39: a row on the TV's own home screen with one card per PS5; a
+ * PSRelay v2.40: a row on the TV's own home screen with one card per PS5; a
  * card opens PSRelay and connects straight away. Written again only when the
  * list of PS5s changes, never during a stream.
  */

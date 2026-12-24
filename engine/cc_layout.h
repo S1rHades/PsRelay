@@ -36,7 +36,7 @@ enum
 	CC_FULLSCREEN,
 	CC_MIC,
 	CC_END,
-	CC_TIMER,   // v2.39: the sleep timer, a mark, the sound's output, quality
+	CC_TIMER,   // v2.40: the sleep timer, a mark, the sound's output, quality
 	CC_MARK,
 	CC_OUTPUT,
 	CC_QUALITY,
@@ -81,7 +81,7 @@ static int cc_bitrate_index(int mbps)
 	return best;
 }
 
-// v2.39: the round controls. Resume, Reconnect and End stream keep their
+// v2.40: the round controls. Resume, Reconnect and End stream keep their
 // places; the player picks the five between them (Settings, "Control Center
 // buttons"; the names are CC_BUTTONS in psrelay/core/config.py). The list is
 // also what fills a place nobody chose.

@@ -150,5 +150,5 @@ dependencies {
     implementation libs.oboe
 
     testImplementation 'junit:junit:4.13.2'
-    testImplementation 'org.robolectric:robolectric:4.14.1' // v2.39: draws the stream menu and notices in the unit tests
+    testImplementation 'org.robolectric:robolectric:4.14.1' // v2.40: draws the stream menu and notices in the unit tests
 }

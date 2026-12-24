@@ -1,4 +1,4 @@
-"""v2.39: setting up, help and updates (guides.js)."""
+"""v2.40: setting up, help and updates (guides.js)."""
 
 import json
 import shutil

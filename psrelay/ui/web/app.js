@@ -182,7 +182,7 @@
     user: SYM("user"), wifi: SYM("lan_search"), code: SYM("address"), plus: SYM("plus"),
     chev: line('<path d="M9 5l7 7-7 7"/>'),
   };
-  // Which PS5 it is (v2.39), chosen under Your PS5s; the drawing matches it.
+  // Which PS5 it is (v2.40), chosen under Your PS5s; the drawing matches it.
   const MODELS = [["", "PS5"], ["digital", "PS5 Digital"], ["slim", "Slim"], ["slim-digital", "Slim Digital"], ["pro", "Pro"]];
   const picOf = (c, off) => `console${c && c.model ? `-${c.model}` : ""}${off ? "-off" : ""}.svg`;
   // Sony's page is open: its outline, with a light circling it until you're done.
@@ -473,7 +473,7 @@
 
   // Every stream: the list on the left, the focused one's page on the right.
   // L1 / R1 change the page (the PS5's tab buttons): the three lists, a month
-  // of days, and what it all adds up to (v2.39).
+  // of days, and what it all adds up to (v2.40).
   function openHistory() {
     const m = $("#modal-history"), TABS = [["", "All"], ["home", "Home network"], ["away", "PSN"], ["month", "Month"], ["sum", "Totals"]];
     let f = 0, all = false, list = [], at = 0, day = "", back = 0, cmp = null, mon = null;
@@ -581,7 +581,7 @@
   const routeOf = (c) => (routesOf(c).some(([k]) => k === c.route) ? c.route : "auto");
   // The way there, small: a straight line at home, an arc over the globe
   // through PSN. Automatic takes the line first, with the arc behind it.
-  const routeWay = (r) => `<svg class="r-way" viewBox="0 0 150 50" aria-hidden="true"><path d="M10 34V20q0-3 3-3h22q3 0 3 3v14M5 34h38l1 3H4zM128 10h12v32h-12zM134 10v32"/><g class="${r === "home" ? "r-off" : ""}"><circle cx="85" cy="30" r="12"/><ellipse cx="85" cy="30" rx="5" ry="12"/></g><path class="${r === "psn" ? "r-off" : "r-lit"}" d="M50 30H122"/><path class="${r === "psn" ? "r-lit" : r === "auto" ? "r-dots" : "r-off"}" d="M50 28Q85 -14 122 28"/></svg>`;
+  const routeWay = (r) => `<svg class="r-way" viewBox="0 0 150 50" aria-hidden="true"><path d="${S.platform === "androidtv" ? "M5 13h38v23H5zM15 41h18" : "M10 34V20q0-3 3-3h22q3 0 3 3v14M5 34h38l1 3H4z"}M128 10h12v32h-12zM134 10v32"/><g class="${r === "home" ? "r-off" : ""}"><circle cx="85" cy="30" r="12"/><ellipse cx="85" cy="30" rx="5" ry="12"/></g><path class="${r === "psn" ? "r-off" : "r-lit"}" d="M50 30H122"/><path class="${r === "psn" ? "r-lit" : r === "auto" ? "r-dots" : "r-off"}" d="M50 28Q85 -14 122 28"/></svg>`;
   let routeAt = 0; // whose route the row in "Your PS5s" shows
   function openPs5s() {
     routeAt = S.focusIndex;
@@ -747,7 +747,7 @@
     { kind: "header", label: "Reading" },
     { group: "root", key: "text_size", label: "Text size", help: "Bigger words in every menu. The Control Center during a stream keeps its size.", kind: "seg", options: [["normal", "Normal"], ["large", "Large"], ["largest", "Very large"]] },
     { group: "root", key: "high_contrast", label: "High contrast", help: "Brighter words, stronger edges and a plain page behind them.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
-    { group: "root", key: "reduce_motion", label: "Reduce motion", help: "On swaps slides and zooms for plain fades and keeps the background still. Off follows your system's setting.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
+    { group: "root", key: "reduce_motion", label: "Reduce motion", help: "On swaps slides and zooms for plain fades and keeps the background still. Off: everything moves.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
     { group: "root", key: "menu_sounds", label: "Menu sounds", help: "A soft click when you move or choose in menus. Never during a stream.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
     { kind: "header", label: "Help and updates" },
     { group: "action", key: "help", label: "Help", help: "Blurry, stutters, feels late or won't connect: pick the picture that matches. Also what your PS5 needs, playing away from home, and recent messages.", kind: "try", open: () => GUIDE.openHelp() },
@@ -809,7 +809,7 @@
     if (el) NAV.setFocus(el, { instant: true });
   }
 
-  // ---- what you changed, and undoing the last change (v2.39)
+  // ---- what you changed, and undoing the last change (v2.40)
   const EVERY_ROW = () => [...PIC_ROWS, ...SMOOTH_ROWS, ...CTRL_ROWS, ...SYS_ROWS];
   // A row's value in a new install: read the same way, from the defaults.
   function defaultOf(row) {
@@ -941,7 +941,7 @@
   // Rows for a PC only (pc: true) aren't shown on Android TV (v1.65).
   // Rows for Android TV only (tv: true) aren't shown on Windows (v1.67).
   const onThisDevice = (row) => !(row.pc && S.platform === "androidtv") && !(row.tv && S.platform !== "androidtv");
-  // "Settings shown: Simple" (v2.39): these, and the way back to Full.
+  // "Settings shown: Simple" (v2.40): these, and the way back to Full.
   const SIMPLE = ["preset", "fsr_sharpness", "hdr_mode", "lag_mode", "fps", "mapping", "volume", "mic", "accent", "text_size", "software_update", "help", "settings_view"];
   const rowShown = (row, prefix) => (!row.when || row.when()) && (!row.adv || S.more[row.adv]) && onThisDevice(row) && (prefix === "eng" || row.kind === "header" || S.cfg.settings_view !== "simple" || SIMPLE.includes(row.key));
   function renderList(container, rows, prefix) {
@@ -2255,7 +2255,7 @@
   function openBackgrounds() {
     const m = $("#modal-options");
     const cur = THEME.backgroundOf(S.cfg);
-    m.innerHTML = `<h2>Background</h2><p>Drawn in your colour, and stopped while you stream. Black never moves.</p>
+    m.innerHTML = `<h2>Background</h2><p>${S.cfg.reduce_motion ? "Reduce motion is on, so they all stand still. Turn it off in Settings, PSRelay to see them move." : "Drawn in your colour, and stopped while you stream. Black never moves."}</p>
       <div class="bg-grid">${Object.entries(THEME.BACKGROUNDS).map(([k, b]) => `<div class="bg-tile ${k === cur ? "on" : ""}" data-focus data-bg="${k}"><canvas class="bg-prev bgart-${k}" width="400" height="225" aria-hidden="true"></canvas><div class="bg-name">${b.name}</div></div>`).join("")}</div>`;
     m.querySelectorAll(".bg-tile").forEach((t) => {
       AMBIENT.preview($("canvas", t), t.dataset.bg);
@@ -2427,7 +2427,12 @@
     S.connectTimes = st.connect_times || {};
     S.platform = st.platform || "windows"; document.body.classList.toggle("androidtv", S.platform === "androidtv");
     if (S.platform === "androidtv") tvWording();
-    S.cfg = st.config; fullIcon(); paintNight(); paintLink(); THEME.apply(S.cfg); if (S.cfg.reduce_motion) $("#splash").remove(); S.registered = st.registered; S.chiakiFound = st.chiaki_found; S.chiakiBundled = !!st.chiaki_bundled;
+    S.cfg = st.config; fullIcon(); paintNight(); paintLink();
+    // The very first start takes the system's own choice; from then on the switch in Settings decides.
+    // It is also the default, so it counts as changed only when you change it.
+    if (S.defaults) S.defaults.reduce_motion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (S.cfg.reduce_motion == null) { S.cfg.reduce_motion = !!(S.defaults && S.defaults.reduce_motion); save({ reduce_motion: S.cfg.reduce_motion }); }
+    THEME.apply(S.cfg); if (S.cfg.reduce_motion) $("#splash").remove(); S.registered = st.registered; S.chiakiFound = st.chiaki_found; S.chiakiBundled = !!st.chiaki_bundled;
     S.version = st.version; $("#app-version").textContent = `v${st.version}`; $("#app-version").classList.toggle("fresh", !!st.updated); $("#app-version").addEventListener("animationend", (e) => e.target.classList.remove("fresh"), { once: true });
     if (st.notice) setTimeout(() => toast(st.notice, "warn", 9000, false), 1200);
     if (api.get_update_state) { try { S.update = await api.get_update_state(); } catch {} paintGear(); }

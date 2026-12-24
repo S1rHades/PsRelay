@@ -358,7 +358,7 @@ class Session(connectInfo: ConnectInfo, logFile: String?, logVerbose: Boolean)
 	fun start() = ErrorCode(ChiakiNative.sessionStart(nativePtr))
 	fun stop() = ErrorCode(ChiakiNative.sessionStop(nativePtr))
 
-	/** PSRelay v2.39: asks the PS5 to go into rest mode. */
+	/** PSRelay v2.40: asks the PS5 to go into rest mode. */
 	fun gotoBed() = ErrorCode(ChiakiNative.sessionGotoBed(nativePtr))
 
 	fun dispose()

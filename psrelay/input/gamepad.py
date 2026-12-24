@@ -114,7 +114,7 @@ class Gamepad:
         self.streaming = False  # while True: only the PS gesture is reported
         self.control_center = "ps_hold"  # or "view_menu_hold" (Xbox: Windows keeps the Xbox button)
         self.capture: Callable[[str], None] | None = None  # set while remapping: gets "b3", "h0.1", "a4"
-        self.watch: Callable[[dict], None] | None = None  # v2.39, the controller test: gets state() when it changes; the menu gets nothing
+        self.watch: Callable[[dict], None] | None = None  # v2.40, the controller test: gets state() when it changes; the menu gets nothing
         self.pads: list[dict] = []  # every connected controller, for the list in Settings
         self._last_used = None  # instance id of the one that moved last
         self._ask: Callable | None = None  # one thing to do with the active controller, on this thread (try a vibration, a light)
