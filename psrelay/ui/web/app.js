@@ -753,7 +753,7 @@
     const lamps = MOTION.lamps(container), said = new Map($$(".said", container).map((el) => [el.dataset.key, el.textContent]));
     container.innerHTML =
       rows.map((r, i) => rowHtml(r, i, prefix)).join("");
-    MOTION.slide(container, lamps); below();
+    MOTION.slide(container, lamps); requestAnimationFrame(below);
     $$(".said", container).forEach((el) => MOTION.tally(el, said.get(el.dataset.key)));
     rows.forEach((row, i) => {
       const el = container.querySelector(`#${prefix}-${i}`);
