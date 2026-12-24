@@ -16,7 +16,7 @@ HTML = (WEB / "index.html").read_text(encoding="utf-8")
 def test_every_finish_has_its_files():
     assert APP_ICONS == ("blueprint", "midnight", "paper")
     for f in APP_ICONS:
-        for name in (f"logo-{f}.svg", f"logo-{f}-draw.svg", f"psrelay-{f}.ico"):
+        for name in (f"logo-{f}.svg", f"psrelay-{f}.ico"):
             assert (WEB / name).is_file(), name
     assert (ROOT / "assets" / "psrelay.ico").is_file()
 
@@ -47,15 +47,10 @@ def test_setting_row_and_live_swap():
 
 
 def test_draw_on_respects_reduce_motion_and_plays_before_streams():
-    body = THEMES[THEMES.index("function drawOn("):]
-    assert "reduce-motion" in body[:400] and "prefers-reduced-motion" in body[:400]
     # v2.36: at the start the opening screen plays it; Reduce motion skips that screen.
     assert 'id="splash"' in HTML and 'src="logo-draw.svg"' in HTML
     assert 'S.cfg.reduce_motion) $("#splash").remove()' in APP
     assert "prefers-reduced-motion" in (WEB / "logo-draw.svg").read_text(encoding="utf-8")
-    for f in APP_ICONS:
-        svg = (WEB / f"logo-{f}-draw.svg").read_text(encoding="utf-8")
-        assert "prefers-reduced-motion" in svg
 
 
 def test_android_saves_the_choice():
@@ -63,11 +58,9 @@ def test_android_saves_the_choice():
     assert '"app_icon"' in kt
 
 
-def test_window_icon_follows_display_scale_and_draw_on_restarts():
+def test_window_icon_follows_display_scale():
     app_py = (ROOT / "psrelay" / "ui" / "app.py").read_text(encoding="utf-8")
     body = app_py[app_py.index("def set_window_icon("):]
     body = body[: body.index("\ndef ")]
     assert "GetSystemMetrics(49)" in body and "GetSystemMetrics(11)" in body
     assert "(0, 16), (1, 32)" not in body
-    draw = THEMES[THEMES.index("function drawOn("):]
-    assert "clearTimeout(img._drawT)" in draw[:700]

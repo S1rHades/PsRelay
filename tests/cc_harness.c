@@ -1,6 +1,7 @@
 // Test harness for engine/cc_layout.h (compiled by tests/test_control_center.py).
 //   cc_harness layout W H [focus] [adjusting] [end_armed] [apply_pending] [pad_family]
 //                                               -> the display list as JSON lines
+//   cc_harness is-weak <bits>     -> 1 or 0, one bit a second, the newest last
 //   cc_harness small top|side|battery|weak [weak or level] [scale] -> one of the small lists, its size first
 //   cc_harness open [lossy]                     -> what the menu opens on, and Cross
 //   cc_harness keys "down right cross ..."      -> state after each key
@@ -36,6 +37,11 @@ static void json_text(const wchar_t *t)
 int main(int argc, char **argv)
 {
 	CcState s; CcList l; init(&s);
+	if(argc >= 3 && !strcmp(argv[1], "is-weak"))
+	{
+		printf("%d\n", cc_weak((unsigned)strtoul(argv[2], NULL, 2)));
+		return 0;
+	}
 	bool small = argc >= 3 && !strcmp(argv[1], "small");
 	if(small || (argc >= 4 && !strcmp(argv[1], "layout")))
 	{

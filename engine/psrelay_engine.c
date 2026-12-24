@@ -3327,20 +3327,11 @@ static bool present_ex(AVFrame *prev, uint64_t prev_sig, AVFrame *f, uint64_t si
 		if(lat_text_tex && lat_text_w > 0)
 		{
 			float y0 = y1 - s - 10 - lat_text_h;
-			ov_parts[nov] = (struct pl_overlay_part) {
-				.src = {0, 0, (float)lat_text_w, (float)lat_text_h},
-				.dst = {x1 - lat_text_w, y0, x1, y0 + lat_text_h},
-			};
-			ovs[nov] = (struct pl_overlay) {
-				.tex = lat_text_tex, .mode = PL_OVERLAY_NORMAL, .coords = PL_OVERLAY_COORDS_DST_FRAME,
-				.repr = pl_color_repr_rgb, .color = pl_color_space_srgb, .parts = &ov_parts[nov], .num_parts = 1,
-			};
-			ovs[nov].repr.alpha = PL_ALPHA_INDEPENDENT;
-			nov++;
+			nov = hud_add(ov_parts, ovs, nov, lat_text_tex, (float)lat_text_w, (float)lat_text_h, (pl_rect2df) {x1 - lat_text_w, y0, x1, y0 + lat_text_h});
 		}
 	}
 	if(!nav_mode && frames_rendered > 0)
-		nov = hud_overlays(gpu, &target.crop, ov_parts, ovs, nov, cfg.cc_hint && hint_until == 0 ? true : now_ms() < hint_until);
+		nov = hud_overlays(gpu, &target.crop, ov_parts, ovs, nov, (cfg.cc_hint && hint_until == 0) || now_ms() < hint_until || atomic_load(&ps5_blocked));
 	if(atomic_exchange(&note_new, false))
 	{
 		// A note replaces whatever is showing at the bottom (the first-stream hint).
@@ -3384,16 +3375,7 @@ static bool present_ex(AVFrame *prev, uint64_t prev_sig, AVFrame *f, uint64_t si
 			if(hint_tex && hint_w > 0)
 			{
 				float x = (target.crop.x0 + target.crop.x1 - hint_w) / 2, y = target.crop.y1 - 40 - hint_h;
-				ov_parts[nov] = (struct pl_overlay_part) {
-					.src = {0, 0, (float)hint_w, (float)hint_h},
-					.dst = {x, y, x + hint_w, y + hint_h},
-				};
-				ovs[nov] = (struct pl_overlay) {
-					.tex = hint_tex, .mode = PL_OVERLAY_NORMAL, .coords = PL_OVERLAY_COORDS_DST_FRAME,
-					.repr = pl_color_repr_rgb, .color = pl_color_space_srgb, .parts = &ov_parts[nov], .num_parts = 1,
-				};
-				ovs[nov].repr.alpha = PL_ALPHA_INDEPENDENT;
-				nov++;
+				nov = hud_add(ov_parts, ovs, nov, hint_tex, (float)hint_w, (float)hint_h, (pl_rect2df) {x, y, x + hint_w, y + hint_h});
 			}
 		}
 	}
