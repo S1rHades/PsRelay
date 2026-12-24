@@ -91,9 +91,9 @@ It has two parts: a native **streaming engine** that receives, decodes and draws
 
 ### Control Center and stream summary (Windows)
 
-- **Control Center** (hold Options during a stream): one line says whether the stream is smooth, with frame rate, delay, bitrate and lost frames under it; then Volume, Sharpness, Bitrate and Picture; then Resume, Reconnect, Overlay, Wi-Fi mode, Recovery, Full screen, Microphone and End stream. The game stays clear above it. If the stream is breaking up, it opens with a lower bitrate ready: Cross applies it.
+- **Control Center** (hold Options during a stream): one line says whether the stream is smooth, with frame rate, delay, bitrate and lost frames under it; then Volume, Sharpness, Bitrate and Picture; then Resume, Reconnect, Overlay, Wi-Fi mode, Recovery, Full screen, Microphone and End stream. The game is blurred behind it, except while you change Sharpness. If the stream is breaking up, it opens with a lower bitrate ready: Cross applies it.
 
-<p align="center"><img src="docs/screenshots/control-center.jpg" width="80%" alt="The in-stream Control Center: the game stays clear above; below it a line saying Smooth, four live numbers with their last minute, sliders for Volume, Sharpness, Bitrate and Picture, and eight round buttons from Resume to End stream"></p>
+<p align="center"><img src="docs/screenshots/control-center.jpg" width="80%" alt="The in-stream Control Center: the game above; below it a line saying Smooth, four live numbers with their last minute, sliders for Volume, Sharpness, Bitrate and Picture, and eight round buttons from Resume to End stream"></p>
 
 <p align="center"><sub>Rendered from the engine's own layout code; on Windows the icons are drawn with the system's icon font.</sub></p>
 
