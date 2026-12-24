@@ -79,6 +79,7 @@ typedef struct
 {
 	int focus;      // CC_VOLUME .. CC_END
 	bool adjusting; // a card's value is being changed with left/right
+	bool game_clear; // the game behind isn't blurred (Sharpness is being changed)
 	// Settings shown and changed here.
 	int volume;     // 0..100
 	int fsr;        // index into cc_fsr_stops
@@ -162,7 +163,7 @@ typedef struct
 } CcList;
 
 // Design-space positions (1920 x 1080). v2.26 (the improved menus): the game
-// stays clear above; everything sits in the lower half, on the same four
+// shows above (blurred since v2.35, cc_blur.h); everything sits in the lower half, on the same four
 // columns. One line says how the stream is going, then four read-only numbers
 // (focus never visits them: still 12 stops), four settings and eight round
 // controls.
@@ -313,7 +314,7 @@ static void cc_hit(CcList *l, int item, int part, float x, float y, float w, flo
 #define CC_GOOD 0x4CC38AFFu   // = --good
 #define CC_DIM 0xFFFFFF2Eu    // an empty meter step
 #define CC_INK 0x07080C00u    // = --ink-0, the shade's colour (its strength is added)
-#define CC_TILE 0x0B0D13C7u   // ink-1 at 78%, a tile over the game
+#define CC_TILE 0x0B0D1380u   // ink-1 at 50%, a tile over the blurred game
 #define CC_TILE_ON 0x1A1E28F0u // the focused tile (ink-3)
 #define CC_EDGE 0xFFFFFF1Fu   // a tile's 1 px edge
 
@@ -502,9 +503,21 @@ static void cc_build(const CcState *s, int W, int H, CcList *l)
 	l->ox = (W - CC_DESIGN_W * l->scale) / 2;
 	l->oy = (H - CC_DESIGN_H * l->scale) / 2;
 	wchar_t b[CC_TEXT_MAX];
-	cc_shade(l, W, H, 0, 0.16f, 0x99, 0);
-	cc_shade(l, W, H, 0.24f, 0.5f, 0, 0xE0);
-	cc_shade(l, W, H, 0.5f, 1, 0xE0, 0xF5);
+	if(s->game_clear)
+	{
+		// Not blurred: strong behind the words, and the game bright between them.
+		cc_shade(l, W, H, 0, 0.12f, 0xB0, 0xB0);
+		cc_shade(l, W, H, 0.12f, 0.2f, 0xB0, 0);
+		cc_shade(l, W, H, 0.24f, 0.5f, 0, 0xE0);
+		cc_shade(l, W, H, 0.5f, 1, 0xE0, 0xF5);
+	}
+	else
+	{
+		// One light, even dim over the blurred game (v2.35): over a white one
+		// the small words keep 4.5:1 and the big one 3:1 (CC_BLUR_WHITE).
+		cc_shade(l, W, H, 0, 0.36f, 0x48, 0x74);
+		cc_shade(l, W, H, 0.36f, 1, 0x74, 0xB4);
+	}
 
 	// Header, as on the page's own stream screens: the game and its PS5 on the
 	// left; controller, Wi-Fi band and the time on the right.

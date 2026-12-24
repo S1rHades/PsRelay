@@ -32,3 +32,12 @@ static inline double cc_redraw_due(double last_redraw_ms, double frame_ms)
 {
 	return last_redraw_ms + frame_ms;
 }
+
+// Is the game blurred behind the menu (v2.35, cc_blur.h)? Not while Sharpness
+// is being changed, or for 2 s after (the mouse has no "done"): its effect has
+// to be seen. With FSR off there is none.
+//   changing: Sharpness is the setting being changed with left/right
+static inline bool cc_blur_wanted(bool open, bool fsr_on, bool changing, double since_sharp_ms)
+{
+	return open && !(fsr_on && (changing || since_sharp_ms < 2000.0));
+}
