@@ -74,6 +74,7 @@
 #include "mic.h"
 #include "framegen.h"
 #include "cc_redraw.h"
+#include "cc_blur.h"
 #include "crash.h"
 
 // Set in PSRelay's libchiaki patches (scripts/patch_libchiaki.py).
@@ -1669,6 +1670,7 @@ static void hdr_target(struct pl_frame *target, bool stream_hdr)
 // Presenting
 // ---------------------------------------------------------------------------
 static bool render_picture(const struct pl_frame *img, struct pl_frame *target);
+static bool draw_picture(const struct pl_frame *img, struct pl_frame *target);
 
 // Frame generation (v1.94, framegen.h): while .on, render_picture() draws a
 // blend of .prev and the picture it's given, through libplacebo's frame
@@ -1773,7 +1775,12 @@ static bool dump_frame_mix(AVFrame *prev, AVFrame *f, const char *path)
 		target.crop = (pl_rect2df){ 0, 0, (float)w, (float)h };
 		if(cfg.test_dump_w > 0 && !cfg.stretch)
 			pl_rect2df_aspect_copy(&target.crop, &img.crop, 0.0f); // as a stream window: Fit letterboxes
-		if(render_picture(&img, &target)) // as a stream draws it
+		for(int i = 0; cfg.test_cc && i < 5; i++)
+		{
+			Sleep(50); // the blur behind the menu fades in: draw it to the end
+			draw_picture(&img, &target);
+		}
+		if(draw_picture(&img, &target)) // as a stream draws it
 		{
 			size_t px = hdr_dump ? 8 : 4;
 			uint8_t *buf = malloc((size_t)w * h * px);
@@ -2237,6 +2244,7 @@ static atomic_bool fsr_rebuild;  // FSR sharpness changed: rebuild the shader (r
 static atomic_int audio_gain_pct = 100;
 static double cc_anim_t0;
 static bool cc_end_was_armed;  // for the engine log: asked / cancelled, once each
+static double cc_sharp_ms;     // when Sharpness was last changed (cc_blurs)
 static bool cc_animate = true; // Windows "Show animations" (read when the menu opens)
 static int cc_w = 1920, cc_h = 1200;
 static pl_tex cc_tex;
@@ -2333,6 +2341,46 @@ static bool cc_is_open(void)
 	return cc_visible && !cc_closing;
 }
 
+static bool cc_blurs(void)
+{
+	AcquireSRWLockShared(&cc_lock);
+	bool fsr_on = cc.fsr_on, changing = cc.adjusting && cc.focus == CC_FSR;
+	ReleaseSRWLockShared(&cc_lock);
+	return cc_blur_wanted(cc_is_open(), fsr_on, changing, now_ms() - cc_sharp_ms);
+}
+
+static bool draw_picture(const struct pl_frame *img, struct pl_frame *target)
+{
+	static bool failed;
+	static float amount; // how blurred: fades in and out as the menu slides (180 ms)
+	static double last;
+	double now = now_ms(), step = cc_animate ? fmin(now - last, 50) / 180 : 1;
+	bool on = cc_blurs();
+	last = now;
+	amount = !cc_visible ? 0 : (float)(on ? fmin(amount + step, 1) : fmax(amount - step, 0));
+	if(amount != (on ? 1 : 0))
+	{
+		cc_dirty = true; // on a frozen picture too: draw the rest of the fade
+		if(frame_event)
+			SetEvent(frame_event);
+	}
+	if(cc_is_open() && cc.game_clear != (failed || !on))
+	{
+		AcquireSRWLockExclusive(&cc_lock);
+		cc.game_clear = failed || !on; // a stronger shade behind the words
+		cc_relayout();
+		ReleaseSRWLockExclusive(&cc_lock);
+	}
+	if(!failed && amount > 0)
+	{
+		if(cc_blur_draw(plog, vk->gpu, renderer, img, target, &render_params, amount))
+			return true;
+		failed = true;
+		fprintf(stderr, "[psrelay] the game couldn't be blurred behind the Control Center: shown as it is\n");
+	}
+	return render_picture(img, target);
+}
+
 // Carry out what an input asked for. Call without cc_lock.
 static void cc_do(CcAction a)
 {
@@ -2384,6 +2432,7 @@ static void cc_do(CcAction a)
 		case CC_FSR:
 			cfg.fsr_sharpness = cc_fsr_stops[s.fsr];
 			fsr_rebuild = true;
+			cc_sharp_ms = now_ms();
 			say("CCSET fsr_sharpness %g", cfg.fsr_sharpness);
 			break;
 		case CC_BITRATE:
@@ -3278,20 +3327,11 @@ static bool present_ex(AVFrame *prev, uint64_t prev_sig, AVFrame *f, uint64_t si
 		if(lat_text_tex && lat_text_w > 0)
 		{
 			float y0 = y1 - s - 10 - lat_text_h;
-			ov_parts[nov] = (struct pl_overlay_part) {
-				.src = {0, 0, (float)lat_text_w, (float)lat_text_h},
-				.dst = {x1 - lat_text_w, y0, x1, y0 + lat_text_h},
-			};
-			ovs[nov] = (struct pl_overlay) {
-				.tex = lat_text_tex, .mode = PL_OVERLAY_NORMAL, .coords = PL_OVERLAY_COORDS_DST_FRAME,
-				.repr = pl_color_repr_rgb, .color = pl_color_space_srgb, .parts = &ov_parts[nov], .num_parts = 1,
-			};
-			ovs[nov].repr.alpha = PL_ALPHA_INDEPENDENT;
-			nov++;
+			nov = hud_add(ov_parts, ovs, nov, lat_text_tex, (float)lat_text_w, (float)lat_text_h, (pl_rect2df) {x1 - lat_text_w, y0, x1, y0 + lat_text_h});
 		}
 	}
 	if(!nav_mode && frames_rendered > 0)
-		nov = hud_overlays(gpu, &target.crop, ov_parts, ovs, nov, cfg.cc_hint && hint_until == 0 ? true : now_ms() < hint_until);
+		nov = hud_overlays(gpu, &target.crop, ov_parts, ovs, nov, (cfg.cc_hint && hint_until == 0) || now_ms() < hint_until || atomic_load(&ps5_blocked));
 	if(atomic_exchange(&note_new, false))
 	{
 		// A note replaces whatever is showing at the bottom (the first-stream hint).
@@ -3335,16 +3375,7 @@ static bool present_ex(AVFrame *prev, uint64_t prev_sig, AVFrame *f, uint64_t si
 			if(hint_tex && hint_w > 0)
 			{
 				float x = (target.crop.x0 + target.crop.x1 - hint_w) / 2, y = target.crop.y1 - 40 - hint_h;
-				ov_parts[nov] = (struct pl_overlay_part) {
-					.src = {0, 0, (float)hint_w, (float)hint_h},
-					.dst = {x, y, x + hint_w, y + hint_h},
-				};
-				ovs[nov] = (struct pl_overlay) {
-					.tex = hint_tex, .mode = PL_OVERLAY_NORMAL, .coords = PL_OVERLAY_COORDS_DST_FRAME,
-					.repr = pl_color_repr_rgb, .color = pl_color_space_srgb, .parts = &ov_parts[nov], .num_parts = 1,
-				};
-				ovs[nov].repr.alpha = PL_ALPHA_INDEPENDENT;
-				nov++;
+				nov = hud_add(ov_parts, ovs, nov, hint_tex, (float)hint_w, (float)hint_h, (pl_rect2df) {x, y, x + hint_w, y + hint_h});
 			}
 		}
 	}
@@ -3395,7 +3426,7 @@ static bool present_ex(AVFrame *prev, uint64_t prev_sig, AVFrame *f, uint64_t si
 		fg_mix.cur_sig = sig;
 		fg_mix.t = t;
 	}
-	bool drawn = render_picture(&img, &target);
+	bool drawn = draw_picture(&img, &target);
 	fg_mix.on = false;
 	// Timers report the previous run of each pass; 0 means no timer support.
 	last_gpu_ms = gpu_draw_ns ? gpu_draw_ns / 1e6 : -1;
@@ -6551,6 +6582,7 @@ int main(int argc, char **argv)
 		else if(!strcmp(a, "--test-dump") && v) { cfg.test_dump = v; i++; }
 		else if(!strcmp(a, "--test-dump-size") && v) { sscanf(v, "%dx%d", &cfg.test_dump_w, &cfg.test_dump_h); i++; }
 		else if(!strcmp(a, "--test-cc") && v) { cfg.test_cc = v; i++; }
+		else if(!strcmp(a, "--color") && v) { cfg.vivid = !strcmp(v, "vivid"); i++; }
 		else if(!strcmp(a, "--hdr") && v) { cfg.hdr_output = strcmp(v, "off") != 0; i++; }
 		else if(!strcmp(a, "--test-display-hdr") && v) { test_display_hdr_nits = atoi(v); i++; }
 		else if(!strcmp(a, "--test-dump-hdr") && v) { cfg.test_dump_hdr = atoi(v); i++; }
@@ -6725,6 +6757,7 @@ int main(int argc, char **argv)
 	pl_tex_destroy(vk->gpu, &hud_pill.tex);
 	pl_tex_destroy(vk->gpu, &hud_edge_tex);
 	pl_tex_destroy(vk->gpu, &cc_tex);
+	cc_blur_free(vk->gpu);
 	pl_tex_destroy(vk->gpu, &hint_tex);
 	pl_tex_destroy(vk->gpu, &lat_text_tex);
 	pl_tex_destroy(vk->gpu, &lat_on_tex);

@@ -77,5 +77,4 @@
   window.SYM = (k) => (SYMS[k] ? `<svg class="ico sym" viewBox="0 0 24 24" aria-hidden="true">${SYMS[k][0]}<g class="lit-part">${SYMS[k][1]}</g></svg>` : "");
   // The PS5 outline with its lights in one colour, for the Colour setting.
   window.SYM.console = (light) => `<span class="mini-ps5"><img src="console-off.svg" alt=""><svg viewBox="672 8 486 650" fill="none" stroke="${light}" stroke-width="22" stroke-linecap="round" aria-hidden="true"><path d="M819 74C819 77 821 82 823 90C824 98 828 108 830 122C832 136 833 156 834 176C836 196 837 218 838 240C840 262 841 285 842 310C843 335 845 365 846 390C847 415 849 437 850 460C852 483 853 507 854 530C855 553 856 586 856 597M871 75C873 75 880 75 884 78C888 80 892 84 895 89C898 94 900 100 901 108C903 116 904 124 904 140C904 156 905 183 904 205C904 227 903 249 902 270C901 291 900 310 899 330C898 350 897 368 896 390C895 412 894 437 893 460C892 483 891 507 890 530C890 553 889 586 888 597"/><path d="M985 491l5 26q3 16 20 16h47q16 0 20-16l5-26"/></svg></span>`;
-  window.SYM.has = (k) => k in SYMS;
 })();

@@ -19,8 +19,6 @@
     options: '<svg class="glyph wide" viewBox="0 0 20 24" aria-hidden="true"><rect x="5.5" y="1.5" width="9" height="21" rx="4.5" fill="none" stroke="rgba(238,240,245,0.75)" stroke-width="1.5"/><path class="lit" d="M8.3 9h3.4M8.3 12h3.4M8.3 15h3.4"/></svg>',
     ps: '<span class="glyph-pill">PS</span>',
   };
-  G.play = '<svg viewBox="0 0 24 24"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.4-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z" fill="currentColor"/></svg>';
-  G.signal = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2.5 9a14 14 0 0 1 19 0"/><path d="M5.5 12.5a9.5 9.5 0 0 1 13 0"/><path d="M8.7 16a5 5 0 0 1 6.6 0"/><circle cx="12" cy="19.3" r="1.2" fill="currentColor" stroke="none"/></svg>';
   G.battery = (pct) => `<svg viewBox="0 0 26 14"><rect x="0.9" y="0.9" width="21.2" height="12.2" rx="3.4" fill="none" stroke="rgba(238,240,245,0.85)" stroke-width="1.4"/><path d="M24.4 5v4" stroke="rgba(238,240,245,0.85)" stroke-width="1.6" stroke-linecap="round"/><path class="${pct <= 20 ? "low" : "lit"}" d="M5 7h${Math.max(0.1, (pct / 100) * 13).toFixed(1)}" stroke-width="5" stroke-linecap="round"/></svg>`;
   // Button artwork per controller family. Actions are positional (SDL maps
   // the bottom face button to "cross" on every pad), so only the art changes.

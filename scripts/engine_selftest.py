@@ -43,14 +43,14 @@ def check_control_center(path):
                 b += px[i] > 200 and px[i + 1] > 200 and px[i + 2] > 200
         return b / max(1, n)
 
-    def drawn(x0, x1, y0, y1):  # near-white text, or the blue slider fills (v2.13: blue = selected)
+    def drawn(x0, x1, y0, y1):  # near-white text, or the light blue slider fills (CC_LIT, #8CC2FF)
         n = b = 0
         for y in range(int(y0 * h), int(y1 * h)):
             for x in range(int(x0 * w), int(x1 * w)):
                 i = (y * w + x) * 3
                 r, g, bl = px[i], px[i + 1], px[i + 2]
                 n += 1
-                b += (r > 200 and g > 200 and bl > 200) or (r < 70 and 80 < g < 150 and bl > 170)
+                b += (r > 200 and g > 200 and bl > 200) or (115 < r < 165 and 170 < g < 215 and bl > 225)
         return b / max(1, n)
 
     # Where things are: the 1920 x 1080 design, scaled to fit and centred
@@ -147,6 +147,18 @@ def main():
     left = avg(px, w, 0, w // 2 - 8, 0, h)
     right = avg(px, w, w // 2 + 8, w, 0, h)
     print(f"{codec}: {w}x{h} left={left} right={right}")
+    # v2.35: behind the Control Center the picture is blurred (the red and blue
+    # halves run into each other) and held down. Without the menu their edge stays sharp.
+    edge = [avg(px, w, x, x + 1, 0, h) for x in (w // 2 - w // 100, w // 2 + w // 100)]
+    print(f"beside the edge: {edge}")
+    if "--test-cc" in extra:
+        assert all(min(c[0], c[2]) > 20 for c in edge), "the game should be blurred behind the Control Center"
+        # About 200; Vivid adds its 15% (229). Vivid twice, or HDR brightened again, clips at 255.
+        assert 90 < left[0] < 240 and left[2] < 40, f"left half should be a dimmed red: {left}"
+        assert 90 < right[2] < 240 and right[0] < 40, f"right half should be a dimmed blue: {right}"
+        print("ENGINE SELF-TEST PASSED")
+        return
+    assert all(min(c[0], c[2]) < 20 for c in edge), "the game should be sharp without the Control Center"
     assert left[0] > 180 and left[2] < 80, f"left half should be red: {left}"
     assert right[2] > 180 and right[0] < 80, f"right half should be blue: {right}"
     print("ENGINE SELF-TEST PASSED")

@@ -246,6 +246,11 @@ def test_overlay_says_a_weak_connection_in_words(harness):
     assert "Good" in texts(small(harness, "side", 0)[1]) and "Weak" in texts(small(harness, "side", 1)[1])
 
 
+@pytest.mark.parametrize("seconds,weak", [("0", 0), ("1", 0), ("11", 1), ("1000000001", 1), ("10000000001", 0)])
+def test_weak_means_frames_lost_in_two_of_the_last_ten_seconds(harness, seconds, weak):
+    assert subprocess.run([harness, "is-weak", seconds], capture_output=True, text=True, check=True).stdout.strip() == str(weak)
+
+
 def opened(h, *args):
     out = subprocess.run([h, "open", *args], capture_output=True, text=True, check=True).stdout.splitlines()
     return dict(kv.split("=") for kv in out[0].split()), [json.loads(x) for x in out[1:]]

@@ -177,7 +177,6 @@ body.streaming #ambient, body.streaming #ambient-still { display: none; }
 /* ---------- Console carousel ---------- */
 /* Padding larger than the focus glow's spread, so the focused card is never clipped. */
 
-.hero { margin-top: 8px; display: flex; flex-direction: column; gap: 16px; max-width: none; }
 .hero h1 { font-size: var(--fs-6); font-weight: 500; margin: 0; letter-spacing: -1px; line-height: 1.05; }
 .hero .meta { color: var(--text-2); font-size: var(--fs-2); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 
@@ -407,7 +406,6 @@ body.streaming.in-app.reconnecting #modal-connect, body.streaming.in-app.reconne
 
 /* ---- End-of-stream summary ---------------------------------------------- */
 .db-label { font-size: var(--fs-1); color: var(--text-2); letter-spacing: 0.3px; }
-.db-sub { font-size: var(--fs-1); color: var(--text-3); margin-top: 2px; }
 .conn-tip { margin-top: 12px; color: var(--text); font-size: var(--fs-2); }
 
 /* ---- Backgrounds (body.bgart-*; the same classes draw the picker previews) --- */
@@ -432,7 +430,6 @@ body:is(.bgart-chip, .bgart-joystick, .bgart-coil):not(.androidtv) :is(#ambient,
    let the stream summary scroll instead of running into them. */
 @media (max-height: 760px) {
   .app { grid-template-rows: 64px 1fr 56px; }
-  .hero { gap: 12px; margin-top: 2px; }
   .hero h1 { font-size: var(--fs-5); }
   .btn { height: 50px; min-width: 170px; font-size: var(--fs-3); }
   .prompts { height: 56px; }
@@ -451,7 +448,6 @@ body:is(.bgart-chip, .bgart-joystick, .bgart-coil):not(.androidtv) :is(#ambient,
 .pcard-art.big svg { width: 44px; height: 44px; }
 .hero-hint { color: var(--text-2); font-size: var(--fs-3); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .chip .dot { display: inline-block; margin-right: 8px; vertical-align: 1px; }
-.pstep.alt-path { margin-left: auto; color: var(--text-3); font-size: var(--fs-2); }
 /* v1.87: the first-launch page about stream logs (full window, above everything). */
 .modal.launch.consent { z-index: 40; overflow-y: auto; justify-content: flex-start; padding: 7vh 0; }
 .consent .launch-body { width: min(1100px, 84vw); }
@@ -536,7 +532,6 @@ body.androidtv .toast { right: var(--safe-x); }
 b.g-excellent, b.g-good, .good { color: var(--good); }
 .warn { color: var(--warn); }
 .bad { color: var(--bad); }
-.db-sub b.good, .db-sub b.warn, .db-sub b.bad { font-weight: 500; }
 /* The minute-by-minute chart. */
 .chart { display: block; width: 100%; overflow: visible; }
 .chart .area { fill: url(#chart-fade); } .chart stop { stop-color: var(--accent); stop-opacity: 0.5; } .chart stop + stop { stop-opacity: 0; }
