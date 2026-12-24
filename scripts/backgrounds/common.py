@@ -13,9 +13,9 @@ MAG, AMB, GOLD, PALE = lin("ee2f9a"), lin("ff7a2a"), lin("ffc07a"), lin("eaf2ff"
 rnd = random.Random(7)
 bpy.ops.wm.read_factory_settings(use_empty=True)
 S = bpy.context.scene
-def mat(name, col=(0, 0, 0), rough=.4, metal=0, emit=None, es=0, coat=0, trans=0, ior=1.45):
+def mat(name, col=(0, 0, 0), rough=.4, metal=0, emit=None, es=0, coat=0):
     m = bpy.data.materials.new(name); m.use_nodes = True; b = m.node_tree.nodes["Principled BSDF"]
-    for k, v in {"Base Color": (*col, 1), "Roughness": rough, "Metallic": metal, "Coat Weight": coat, "Transmission Weight": trans, "IOR": ior}.items(): b.inputs[k].default_value = v
+    for k, v in {"Base Color": (*col, 1), "Roughness": rough, "Metallic": metal, "Coat Weight": coat}.items(): b.inputs[k].default_value = v
     if emit: b.inputs["Emission Color"].default_value = (*emit, 1); b.inputs["Emission Strength"].default_value = es
     return m
 def mesh(name, V, F, m, smooth=False):
@@ -73,13 +73,12 @@ TONES = [("acc", ACC, 11), ("light", LIGHT, 4.5), ("deep", DEEP, 12), ("mag", MA
 WEIGHT = [5, 3, 3, 2.2, 2, 1.6]
 line = {n: mat("l"+n, c, emit=c, es=e*.13) for n, c, e in TONES}
 bead = {n: mat("b"+n, c, emit=tuple(x*.88+.12*y for x, y in zip(c, PALE)), es=e*.62) for n, c, e in TONES}
-white = mat("white", emit=PALE, es=9)
 
 def area(loc, size, col, e, target=(0, 0, .1)):
     l = bpy.data.lights.new("a", "AREA"); l.energy = e; l.size = size; l.color = tuple(x/max(col) for x in col); o = bpy.data.objects.new("a", l); S.collection.objects.link(o); o.location = loc; o.visible_glossy = False
     o.rotation_euler = (Vector(target)-Vector(loc)).to_track_quat("-Z", "Y").to_euler()
-def text(body, size, loc, m, align="RIGHT"):
-    tc = bpy.data.curves.new("name", "FONT"); tc.body = body; tc.size = size; tc.extrude = .001; tc.align_x = align
+def text(body, size, loc, m):
+    tc = bpy.data.curves.new("name", "FONT"); tc.body = body; tc.size = size; tc.extrude = .001; tc.align_x = "RIGHT"
     tc.font = bpy.data.fonts.load(os.path.abspath("Inter.ttf"))   # colors.sh makes it from the app's own font
     to = bpy.data.objects.new("name", tc); S.collection.objects.link(to); to.location = loc; tc.materials.append(m)
 def lathe(name, prof, m, n=128):   # a turned body, from (radius, height) points
