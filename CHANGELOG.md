@@ -42,7 +42,36 @@
 - **Sound balance:** Night makes quiet sounds louder and loud ones softer, Voices lifts speech. (Windows)
 - **Mic check:** bars move with your voice. Nothing is recorded or sent. (Windows)
 - **Button mapping draws every change** on the controller, and button hints can be outlined, filled or named.
-- Checked in the built-in demo, not on a PS5 or a TV.
+
+**Setting up, and help with pictures**
+
+- **The three things you need** are ticked on the first page as they are found, the PS5's own menus are drawn on the way to its code, and the code has a box for each digit.
+- **Help** (Settings, PSRelay): pick the picture that looks like your problem and see what to try first. It also has what your PS5 needs, a check for playing away from home, and the messages of the last seven days.
+- **Wi-Fi where you sit:** the signal as you move around, and the quality it can carry. (Windows)
+- **An update says what it brings** in short lines, and the first start after it shows what's new. About has the version, the licences and the project page.
+
+**During a stream** (Windows)
+
+- **Quality in one press:** Balanced, High or Best as three cards.
+- **Choose five of the Control Center's eight buttons** (Settings, Smoothness, Control Center buttons).
+- **Sleep timer:** ends the stream in 30, 60 or 90 minutes, and asks first.
+- **End and rest:** a third answer to the End stream question, which also puts the PS5 in rest mode.
+- **Mark this:** press it when something looks wrong, and the stream's graph shows where.
+- **Sound:** move it to the next speaker, headphones or controller without leaving the game.
+- **The overlay is yours:** which numbers, which corner and how big (Settings, Smoothness, Overlay).
+- A volume bar, "Steady again" when the connection is back, a notice when the laptop's battery is low, a drawing when the PS5 hides a cloud game or film, and once, where to find the Control Center.
+- **The taskbar icon fills** while PSRelay wakes the PS5 and connects.
+
+**Android TV**
+
+- **The stream menu shows four numbers** with their last minute: frame rate, delay, bitrate and frames lost.
+- **The same End stream question,** with End and rest, the overlay, the sleep timer, an orange edge when the connection is weak, and a battery notice (Android 12 and newer).
+- **Your PS5s on the TV's own home screen:** a card for each, which connects.
+- **With only the TV's remote,** the prompts show OK and Back, and holding OK opens the options.
+
+**Steadier pop-ups:** changing something inside a pop-up no longer plays its opening again.
+
+Checked in the built-in demo, with automatic tests and with the Android build. Not tried on a PS5, a TV or a real controller yet.
 
 ## v2.39
 
