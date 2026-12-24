@@ -416,8 +416,8 @@
     })(t0);
   }
 
-  // 38. The needle settles on the measured ping.
-  const settle = (el) => { if (on() && el) play(el, [{ transform: "rotate(-90deg)" }, { transform: `rotate(calc(var(--at) + 12deg))`, offset: 0.6 }, { transform: "rotate(var(--at))" }], 500); };
+  // 38. Each dial fills up to what was measured.
+  const settle = (els) => { if (on()) els.forEach((el, i) => play(el, [{ strokeDasharray: "0 100" }, { strokeDasharray: getComputedStyle(el).strokeDasharray }], 420, { delay: i * 60, fill: "backwards" })); };
 
   // 40. Full screen: four corners run out to the edges, or come back in.
   function corners(out) {

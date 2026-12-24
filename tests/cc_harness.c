@@ -1,6 +1,7 @@
 // Test harness for engine/cc_layout.h (compiled by tests/test_control_center.py).
 //   cc_harness layout W H [focus] [adjusting] [end_armed] [apply_pending] [pad_family]
 //                                               -> the display list as JSON lines
+//   cc_harness small top|side|battery|weak [weak or level] [scale] -> one of the small lists, its size first
 //   cc_harness open [lossy]                     -> what the menu opens on, and Cross
 //   cc_harness keys "down right cross ..."      -> state after each key
 //   cc_harness click W H x y                    -> the action a click gives
@@ -12,6 +13,7 @@ static void init(CcState *s)
 	memset(s, 0, sizeof(*s));
 	s->focus = CC_RESUME;
 	s->volume = 60; s->fsr = 1; s->fsr_on = true; s->bitrate = 30; s->picture = 3;
+	s->pad_level = 2; s->minutes = 48;
 	s->stats = 1; s->wifi = true; s->recovery = 1; s->fps = 59.8; s->mbps = 10.8; s->rtt = 94; s->ps_target = 11; s->asked = 40;
 	wcscpy(s->console, L"Living Room PS5"); wcscpy(s->route, L"Streaming through PSN · 1080p 60 · HEVC");
 	wcscpy(s->pad, L"DualSense"); wcscpy(s->band, L"5 GHz"); wcscpy(s->clock, L"21:47");
@@ -34,14 +36,30 @@ static void json_text(const wchar_t *t)
 int main(int argc, char **argv)
 {
 	CcState s; CcList l; init(&s);
-	if(argc >= 4 && !strcmp(argv[1], "layout"))
+	bool small = argc >= 3 && !strcmp(argv[1], "small");
+	if(small || (argc >= 4 && !strcmp(argv[1], "layout")))
 	{
+		if(small)
+		{
+			int n = argc > 3 ? atoi(argv[3]) : 0, w, h;
+			float k = argc > 4 ? (float)atof(argv[4]) : 1;
+			CcHud hud = {60, 1.8, 38.8, 14, 9, 0, 3.1, 2, 0, true, n != 0};
+			if(!strcmp(argv[2], "top")) cc_hud_top(&l, &hud, k, &w, &h);
+			else if(!strcmp(argv[2], "side")) cc_hud_side(&l, &hud, k, &w, &h);
+			else if(!strcmp(argv[2], "battery")) cc_battery_card(&l, n, k, &w, &h);
+			else cc_weak_pill(&l, k, &w, &h);
+			printf("{\"canvas\":[%d,%d]}\n", w, h);
+		}
+		else
+		{
 		if(argc > 4) s.focus = atoi(argv[4]);
 		if(argc > 5) s.adjusting = atoi(argv[5]);
 		if(argc > 6) s.end_armed = atoi(argv[6]);
 		if(argc > 7) s.apply_pending = atoi(argv[7]);
 		if(argc > 8) s.pad_family = atoi(argv[8]);
+		if(argc > 9) s.end_pick = atoi(argv[9]);
 		cc_build(&s, atoi(argv[2]), atoi(argv[3]), &l);
+		}
 		for(int i = 0; i < l.n; i++)
 		{
 			CcDraw *d = &l.d[i];
@@ -75,8 +93,8 @@ int main(int argc, char **argv)
 		while(k)
 		{
 			CcAction a = cc_key(&s, k);
-			printf("%s focus=%d adjusting=%d what=%d item=%d volume=%d fsr=%d bitrate=%d picture=%d stats=%d wifi=%d recovery=%d fullscreen=%d end_armed=%d apply_pending=%d\n",
-					k, s.focus, s.adjusting, a.what, a.item, s.volume, s.fsr, s.bitrate, s.picture, s.stats, s.wifi, s.recovery, s.fullscreen, s.end_armed, s.apply_pending);
+			printf("%s focus=%d adjusting=%d what=%d item=%d volume=%d fsr=%d bitrate=%d picture=%d stats=%d wifi=%d recovery=%d fullscreen=%d end_armed=%d end_pick=%d apply_pending=%d\n",
+					k, s.focus, s.adjusting, a.what, a.item, s.volume, s.fsr, s.bitrate, s.picture, s.stats, s.wifi, s.recovery, s.fullscreen, s.end_armed, s.end_pick, s.apply_pending);
 			k = strtok(NULL, " ");
 		}
 		return 0;
@@ -85,7 +103,7 @@ int main(int argc, char **argv)
 	{
 		cc_build(&s, atoi(argv[2]), atoi(argv[3]), &l);
 		CcAction a = cc_click(&s, &l, (float)atof(argv[4]), (float)atof(argv[5]));
-		// A second click at the same spot (End stream asks first).
+		// A second click at the same spot (End stream asks first: this one misses its dialog).
 		if(argc > 6 && !strcmp(argv[6], "twice"))
 			a = cc_click(&s, &l, (float)atof(argv[4]), (float)atof(argv[5]));
 		printf("what=%d item=%d focus=%d volume=%d bitrate=%d end_armed=%d\n", a.what, a.item, s.focus, s.volume, s.bitrate, s.end_armed);

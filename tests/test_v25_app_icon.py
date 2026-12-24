@@ -49,7 +49,10 @@ def test_setting_row_and_live_swap():
 def test_draw_on_respects_reduce_motion_and_plays_before_streams():
     body = THEMES[THEMES.index("function drawOn("):]
     assert "reduce-motion" in body[:400] and "prefers-reduced-motion" in body[:400]
-    assert 'THEME.drawOn($("#brand-mark"))' in APP
+    # v2.36: at the start the opening screen plays it; Reduce motion skips that screen.
+    assert 'id="splash"' in HTML and 'src="logo-draw.svg"' in HTML
+    assert 'S.cfg.reduce_motion) $("#splash").remove()' in APP
+    assert "prefers-reduced-motion" in (WEB / "logo-draw.svg").read_text(encoding="utf-8")
     for f in APP_ICONS:
         svg = (WEB / f"logo-{f}-draw.svg").read_text(encoding="utf-8")
         assert "prefers-reduced-motion" in svg

@@ -89,6 +89,7 @@ def write_svgs():
         (WEB / f"logo-{fin}.svg").write_text(icon(fin, mini=48), encoding="utf-8")
         (WEB / f"logo-{fin}-draw.svg").write_text(icon(fin, mini=48, draw=True), encoding="utf-8")
     (OUT / "symbol-blueprint.svg").write_text(icon("blueprint", bg=False), encoding="utf-8")
+    (WEB / "logo-draw.svg").write_text(icon("blueprint", draw=True, bg=False), encoding="utf-8")  # the opening screen
     (OUT / "blueprint-draw.svg").write_text(icon("blueprint", draw=True), encoding="utf-8")
     (ROOT / "assets" / "logo.svg").write_text(icon("blueprint"), encoding="utf-8")
     (WEB / "logo.svg").write_text(icon("blueprint", mini=48), encoding="utf-8")

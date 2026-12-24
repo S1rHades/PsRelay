@@ -63,7 +63,8 @@ def test_switch_pads_get_their_own_hints():
 def test_l1_r1_and_settings_memory():
     h = _handler("function openSettings(", 2400)
     assert 'a === "l1" || a === "r1"' in h
-    assert "lastRow" in h and "initial: lastRow" in h
+    # v2.36: Settings opens on its four tiles; a tile goes back to the row left there.
+    assert "lastRow = el.id" in h and "#${lastRow}" in _handler("function openTile(", 300)
 
 
 def test_motion():
@@ -74,12 +75,12 @@ def test_motion():
     assert ".row .help { font-size: var(--fs-2)" in CSS  # v1.92: 15 px, as a type token
 
 
-def test_end_stream_disarms_after_three_seconds():
-    assert "cc_end_armed_ms > 3000" in ENGINE
+def test_end_stream_question_waits_for_an_answer():
+    assert "cc_end_armed_ms" not in ENGINE  # v2.36: a dialog with Keep playing in focus; it doesn't time out
 
 
 def test_end_stream_arming_is_logged():
-    for line in ("End stream armed: press again to end", "End stream cancelled\\n", "End stream cancelled (3 s)"):
+    for line in ("End stream: asking first", "End stream cancelled\\n"):
         assert line in ENGINE, line
 
 

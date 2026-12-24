@@ -137,6 +137,7 @@ typedef struct {
 	// Control Center: what PSRelay knows that the engine doesn't (UTF-8), and
 	// settings shown there.
 	char cc_console[128], cc_route[192], cc_band[32];
+	int cc_played_s; // seconds already played before this connection (a reconnect)
 	bool cc_wifi, cc_fullscreen;
 	int cc_volume; // 0..100
 	// Saved button mappings: vid/pid ("0x054c:0x0ce6") and an SDL mapping
@@ -256,6 +257,7 @@ static void read_stdin_config(void)
 		else if(!strcmp(k, "latency_csv")) snprintf(cfg.latency_csv, sizeof(cfg.latency_csv), "%s", v);
 		else if(!strcmp(k, "cc_console")) snprintf(cfg.cc_console, sizeof(cfg.cc_console), "%s", v);
 		else if(!strcmp(k, "cc_route")) snprintf(cfg.cc_route, sizeof(cfg.cc_route), "%s", v);
+		else if(!strcmp(k, "cc_played_s")) cfg.cc_played_s = atoi(v);
 		else if(!strcmp(k, "cc_band")) snprintf(cfg.cc_band, sizeof(cfg.cc_band), "%s", v);
 		else if(!strcmp(k, "cc_wifi")) cfg.cc_wifi = atoi(v) != 0;
 		else if(!strcmp(k, "cc_fullscreen")) cfg.cc_fullscreen = atoi(v) != 0;
@@ -802,8 +804,7 @@ static void cc_key_input(const char *key);
 static void cc_mouse_input(int what, float x, float y, int wheel);
 static void cc_set_open(bool open);
 #define WM_STRIP_MODE (WM_APP + 3)
-static atomic_int strip_mode; // performance strip: 0 off, 1 top, 2 side
-static atomic_bool strip_dirty; // its text changed: redraw the texture
+static atomic_int strip_mode; // performance overlay: 0 off, 1 top, 2 side
 
 static void display_hdr_refresh(bool force);
 static double display_refresh_hz(HWND w);
@@ -855,7 +856,6 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 			break;
 		case WM_STRIP_MODE:
 			strip_mode = (int)wp;
-			strip_dirty = true;
 			fprintf(stderr, "[psrelay] performance overlay: %s\n", wp == 1 ? "top" : wp == 2 ? "side" : "off");
 			return 0;
 		case WM_CLOSE:
@@ -1026,32 +1026,17 @@ static bool create_window(int w, int h)
 }
 
 // ---------------------------------------------------------------------------
-// Performance strip: one small line of live numbers over the stream's corner
-// (horizontal at the top, or stacked down the left side). The text is drawn
-// with GDI into a small bitmap once a second (only when it changed), uploaded
-// as a texture, and libplacebo blends it into the frame it is drawing anyway.
+// Text over the stream. It is drawn with GDI into a small bitmap, uploaded as
+// a texture, and libplacebo blends it into the frame it is drawing anyway.
+// (v2.36: the performance overlay is drawn like the Control Center instead,
+// see hud_overlays.)
 // Until v1.33 it was a separate see-through window over the stream; a window
 // over a Vulkan swapchain makes Windows compose the whole screen every frame
 // instead of presenting the stream directly, which on integrated graphics
 // competes with the stream's own drawing (draw time 4.5 -> 11 ms seen).
 // ---------------------------------------------------------------------------
-static wchar_t strip_text[256];
-static SRWLOCK strip_lock = SRWLOCK_INIT;
-static HFONT strip_font;
-static pl_tex strip_tex;
-static int strip_w, strip_h;
-
-
-static void create_strip(void)
-{
-	// v2.13: 18 px, readable from the sofa.
-	strip_font = CreateFontW(-18, 0, 0, 0, FW_MEDIUM, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
-			OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, L"Segoe UI");
-}
-
-// Render thread: redraw the strip's bitmap and upload it (only when the text changed).
 // Text on a dark see-through box, drawn with GDI and uploaded as a texture
-// (the performance strip and the Control Center hint). Returns false on failure.
+// (notes and the Control Center hint). Returns false on failure.
 static bool text_texture(pl_gpu g, const wchar_t *text, HFONT font, int pad_x, int pad_y, uint8_t alpha,
 		pl_tex *tex, int *out_w, int *out_h)
 {
@@ -1109,19 +1094,6 @@ static bool text_texture(pl_gpu g, const wchar_t *text, HFONT font, int pad_x, i
 	return ok;
 }
 
-static void strip_refresh(pl_gpu g)
-{
-	if(!atomic_exchange(&strip_dirty, false))
-		return;
-	wchar_t text[256];
-	AcquireSRWLockShared(&strip_lock);
-	wcscpy(text, strip_text);
-	ReleaseSRWLockShared(&strip_lock);
-	if(!text[0] || !strip_font)
-		return;
-	text_texture(g, text, strip_font, 16, 8, 200, &strip_tex, &strip_w, &strip_h);
-}
-
 // The Control Center hint (v1.42): for a player's first few streams, a short
 // note at the bottom of the picture for 8 s, in the words of the controller
 // in use ("Hold OPTIONS ...", "Hold MENU ..." on Xbox).
@@ -1146,36 +1118,6 @@ static atomic_bool lat_text_new = true;
 static pl_tex lat_text_tex, lat_on_tex, lat_off_tex;
 static int lat_text_w, lat_text_h;
 static double present_submitted_ms; // present_ex(): when drawing was handed to the GPU
-
-// Render thread, once a second.
-// v1.88: the Mbps shown is what arrived, which falls to 1-2 Mbps in a menu or a
-// still scene while the PS5 still allows 20-39 (8 Dec: 55 of 63 readings under
-// 2.5 Mbps were like that), and read as the bitrate being cut. So the PS5's own
-// target follows it: "1.8 of 38.8 Mbps". A real cut shows in the second number.
-static void strip_set(double fps, double mbps, double rtt, int net, int local, double draw, bool hw, int target_kbps)
-{
-	if(!strip_mode)
-		return;
-	const wchar_t *sep = strip_mode == 2 ? L"\n" : L"      "; // v2.13: spaced pairs, no dots
-	wchar_t rate[48];
-	if(target_kbps > 0)
-		_snwprintf(rate, 47, L"%.1f of %.1f Mbps", mbps, target_kbps / 1000.0);
-	else
-		_snwprintf(rate, 47, L"%.1f Mbps", mbps);
-	rate[47] = 0;
-	AcquireSRWLockExclusive(&strip_lock);
-	// With hardware decoding FFmpeg returns the frame once the GPU decode is
-	// queued, so decode_ms is only the CPU part; PC latency (arrival to screen)
-	// includes the real decode. Show the decode figure only when it is whole.
-	wchar_t dec[32] = L"";
-	if(!hw)
-		_snwprintf(dec, 31, L" (decode %.0f)", decode_ms_avg);
-	_snwprintf(strip_text, 255, L"%.0f fps%ls%ls%ls%.0f ms net%lsPC %.0f ms%ls%lslost %d, dropped %d%lsdraw %.1f ms%ls%ls",
-			fps, sep, rate, sep, rtt, sep, pc_ms_avg, dec, sep, net, local, sep, draw, sep, hw ? L"HW decode" : L"SW decode");
-	strip_text[255] = 0;
-	ReleaseSRWLockExclusive(&strip_lock);
-	strip_dirty = true;
-}
 
 // Mailbox: the newest frame is shown at the next refresh, never queued behind
 // older ones, no tearing. Immediate shows a frame the moment it's drawn (may
@@ -2294,8 +2236,7 @@ static atomic_bool cc_dirty;
 static atomic_bool fsr_rebuild;  // FSR sharpness changed: rebuild the shader (render thread)
 static atomic_int audio_gain_pct = 100;
 static double cc_anim_t0;
-static double cc_end_armed_ms; // when End stream was armed (disarms after 3 s)
-static bool cc_end_was_armed;  // for the engine log: armed / cancelled, once each
+static bool cc_end_was_armed;  // for the engine log: asked / cancelled, once each
 static bool cc_animate = true; // Windows "Show animations" (read when the menu opens)
 static int cc_w = 1920, cc_h = 1200;
 static pl_tex cc_tex;
@@ -2333,6 +2274,7 @@ static void cc_init(void)
 	cc.recovery = cfg.recovery;
 	cc.fullscreen = cfg.cc_fullscreen;
 	cc.mic = cfg.mic ? 0 : 3;
+	cc.pad_level = -1;
 	cc_widen(cc.console, 64, cfg.cc_console[0] ? cfg.cc_console : "PS5");
 	cc_widen(cc.route, 96, cfg.cc_route);
 	cc_widen(cc.band, 16, cfg.cc_band);
@@ -2421,16 +2363,14 @@ static void cc_do(CcAction a)
 		return;
 	}
 	AcquireSRWLockExclusive(&cc_lock);
-	if(cc.end_armed && a.item == CC_END)
-		cc_end_armed_ms = now_ms();
 	bool armed_now = cc.end_armed, was = cc_end_was_armed;
 	cc_end_was_armed = armed_now;
 	CcState s = cc;
 	cc_relayout();
 	ReleaseSRWLockExclusive(&cc_lock);
-	// The engine log shows the two-step End stream (a press, never per frame).
+	// The engine log shows the question and its answer (a press, never per frame).
 	if(armed_now && !was)
-		fprintf(stderr, "[psrelay] End stream armed: press again to end\n");
+		fprintf(stderr, "[psrelay] End stream: asking first\n");
 	else if(!armed_now && was)
 		fprintf(stderr, "[psrelay] End stream cancelled\n");
 	if(a.what != CC_DO_SET)
@@ -2454,7 +2394,6 @@ static void cc_do(CcAction a)
 			break;
 		case CC_STATS:
 			strip_mode = s.stats;
-			strip_dirty = true;
 			say("CCSET overlay %s", s.stats == 1 ? "top" : s.stats == 2 ? "side" : "off");
 			break;
 		case CC_WIFI:
@@ -2672,12 +2611,32 @@ static void bitrate_nudge_tick(int target)
 	}
 }
 
-static void cc_live(double fps, double mbps, double rtt, int lost, int target_kbps)
+static CcHud hud;             // the live numbers (render thread)
+static bool hud_dirty = true; // they changed: draw the overlay again
+static unsigned hud_lossy;    // one bit a second: frames were lost on the way (cc_weak)
+static double hud_weak_since; // when the connection turned weak (0: it isn't)
+
+static void cc_live(double fps, double mbps, double rtt, int net, int local, double draw, int target_kbps)
 {
+	static int net_prev, seconds;
+	static double t0;
+	if(!t0)
+		t0 = now_ms();
+	hud_lossy = hud_lossy << 1 | (seconds++ >= 5 && net > net_prev); // the first seconds lose some on every start
+	net_prev = net;
+	bool weak = cc_weak(hud_lossy);
+	if(weak != (hud_weak_since > 0))
+	{
+		hud_weak_since = weak ? now_ms() : 0;
+		fprintf(stderr, "[psrelay] connection %s\n", weak ? "weak: frames lost in 2 of the last 10 s" : "steady again");
+	}
+	hud = (CcHud){ fps, mbps, target_kbps / 1000.0, rtt, pc_ms_avg, hw_decode ? 0 : decode_ms_avg, draw, net, local, hw_decode, weak };
+	hud_dirty = true;
 	// v2.2: the last minute is kept whether the menu is open or not (a few
 	// hundred bytes, once a second), so its tiles have history when it opens.
 	AcquireSRWLockExclusive(&cc_lock);
-	cc_history_push(&cc, fps, mbps, rtt, lost);
+	cc_history_push(&cc, fps, mbps, rtt, net + local);
+	cc.minutes = (int)((cfg.cc_played_s + (now_ms() - t0) / 1000.0) / 60.0);
 	cc.fps_target = cfg.fps > 0 ? cfg.fps : 60;
 	cc.fps = fps;
 	cc.mbps = mbps;
@@ -2688,12 +2647,6 @@ static void cc_live(double fps, double mbps, double rtt, int lost, int target_kb
 	{
 		ReleaseSRWLockExclusive(&cc_lock);
 		return;
-	}
-	if(cc.end_armed && now_ms() - cc_end_armed_ms > 3000)
-	{
-		cc.end_armed = false; // not confirmed: back to "End stream"
-		cc_end_was_armed = false;
-		fprintf(stderr, "[psrelay] End stream cancelled (3 s)\n");
 	}
 	cc_relayout();
 	ReleaseSRWLockExclusive(&cc_lock);
@@ -2734,6 +2687,12 @@ static int cc_clip_y0, cc_clip_y1 = 1 << 30;
 static void cc_rows(const CcDraw *d, float *y0, float *y1)
 {
 	float grow = d->kind == CC_RING ? d->stroke : 0;
+	if(d->kind == CC_LINE)
+	{
+		*y0 = fminf(d->y, d->y + d->h) - d->stroke / 2 - 2;
+		*y1 = fmaxf(d->y, d->y + d->h) + d->stroke / 2 + 2;
+		return;
+	}
 	float h = d->kind == CC_TEXT ? d->size * 1.6f : d->h;
 	*y0 = d->y - grow - 3;
 	*y1 = d->y + (h > d->h ? h : d->h) + grow + 4;
@@ -2751,6 +2710,28 @@ static void cc_shape(const CcDraw *d)
 			for(int x = 0; x < cc_pw; x++)
 				memcpy(cc_px + ((size_t)y * cc_pw + x) * 4, c, 4);
 		}
+		return;
+	}
+	if(d->kind == CC_LINE)
+	{
+		float r = d->stroke / 2, len2 = d->w * d->w + d->h * d->h, ya, yb;
+		cc_rows(d, &ya, &yb);
+		int x0 = (int)(fminf(d->x, d->x + d->w) - r - 1), x1 = (int)(fmaxf(d->x, d->x + d->w) + r + 2);
+		int y0 = (int)ya, y1 = (int)yb;
+		if(x0 < 0) x0 = 0;
+		if(y0 < cc_clip_y0) y0 = cc_clip_y0;
+		if(x1 > cc_pw) x1 = cc_pw;
+		if(y1 > cc_clip_y1) y1 = cc_clip_y1;
+		for(int y = y0; y < y1; y++)
+			for(int x = x0; x < x1; x++)
+			{
+				float px = x + 0.5f - d->x, py = y + 0.5f - d->y;
+				float t = len2 > 0 ? (px * d->w + py * d->h) / len2 : 0;
+				t = t < 0 ? 0 : t > 1 ? 1 : t;
+				float dx = px - t * d->w, dy = py - t * d->h, cov = r + 0.5f - sqrtf(dx * dx + dy * dy);
+				if(cov > 0)
+					cc_blend(cc_px + ((size_t)y * cc_pw + x) * 4, d->rgba, cov > 1 ? 1 : cov);
+			}
 		return;
 	}
 	float grow = d->kind == CC_RING ? d->stroke : 0;
@@ -2790,6 +2771,7 @@ static const wchar_t *cc_icon_glyph(const wchar_t *name)
 		{L"mute", L""}, {L"sharp", L""}, {L"plus", L""}, {L"minus", L""},
 		{L"prev", L""}, {L"next", L""}, {L"menu", L""}, {L"lr", L""},
 		{L"cross", L""}, {L"circle", L""}, {L"mic", L""},
+		{L"frames", L""}, {L"clock", L""}, {L"rate", L""}, {L"lost", L""},
 	};
 	for(size_t i = 0; i < sizeof(map) / sizeof(map[0]); i++)
 		if(!wcscmp(name, map[i].name))
@@ -2955,7 +2937,7 @@ static void cc_refresh(pl_gpu g, int w, int h)
 		cc_rows(d, &a, &b);
 		if(b < y0 || a > y1)
 			continue; // nothing of it in the rows being drawn
-		if(d->kind == CC_FILL || d->kind == CC_RING || d->kind == CC_SHADE)
+		if(d->kind == CC_FILL || d->kind == CC_RING || d->kind == CC_LINE || d->kind == CC_SHADE)
 			cc_shape(d);
 		else if(dc)
 			cc_glyphs(d, dc);
@@ -2977,6 +2959,142 @@ static void cc_refresh(pl_gpu g, int w, int h)
 	else
 		pl_tex_upload(g, pl_tex_transfer_params(.tex = cc_tex, .rc = { 0, y0, 0, w, y1, 1 },
 				.ptr = cc_px + (size_t)y0 * w * 4, .row_pitch = (size_t)w * 4));
+}
+
+// ---- small things over the game (v2.36) ---------------------------------------
+// The performance overlay, the edge of light while the connection is weak and
+// the low battery notice. Each is drawn into a small texture of its own only
+// when it changes (the overlay once a second), with the Control Center's
+// drawing code; every frame then only blends it. Render thread only.
+typedef struct
+{
+	pl_tex tex;
+	int w, h;
+} HudTex;
+static HudTex hud_strip, hud_card, hud_pill;
+static pl_tex hud_edge_tex;
+static CcList hud_list;
+static atomic_int hud_card_level = -1; // a low battery to tell about (input thread sets it)
+
+static bool hud_paint(pl_gpu g, HudTex *t, int w, int h)
+{
+	uint8_t *px = calloc((size_t)w * h, 4), *menu = cc_px;
+	pl_fmt fmt = pl_find_named_fmt(g, "rgba8");
+	HDC dc = px && fmt ? CreateCompatibleDC(NULL) : NULL;
+	if(!dc)
+	{
+		free(px);
+		return false;
+	}
+	// cc_shape and cc_glyphs draw into these: lend them this bitmap.
+	int pw = cc_pw, ph = cc_ph, y0 = cc_clip_y0, y1 = cc_clip_y1;
+	cc_px = px;
+	cc_pw = w;
+	cc_ph = h;
+	cc_clip_y0 = 0;
+	cc_clip_y1 = h;
+	for(int i = 0; i < hud_list.n; i++)
+	{
+		const CcDraw *d = &hud_list.d[i];
+		if(d->kind == CC_TEXT || d->kind == CC_ICON)
+			cc_glyphs(d, dc);
+		else
+			cc_shape(d);
+	}
+	cc_px = menu;
+	cc_pw = pw;
+	cc_ph = ph;
+	cc_clip_y0 = y0;
+	cc_clip_y1 = y1;
+	DeleteDC(dc);
+	bool ok = pl_tex_recreate(g, &t->tex, pl_tex_params(.w = w, .h = h, .format = fmt, .sampleable = true, .host_writable = true))
+			&& pl_tex_upload(g, pl_tex_transfer_params(.tex = t->tex, .ptr = px, .row_pitch = (size_t)w * 4));
+	free(px);
+	t->w = ok ? w : 0;
+	t->h = ok ? h : 0;
+	return ok;
+}
+
+static int hud_add(struct pl_overlay_part *parts, struct pl_overlay *ovs, int n, pl_tex tex, float w, float h, pl_rect2df dst)
+{
+	parts[n] = (struct pl_overlay_part) { .src = {0, 0, w, h}, .dst = dst };
+	ovs[n] = (struct pl_overlay) {
+		.tex = tex, .mode = PL_OVERLAY_NORMAL, .coords = PL_OVERLAY_COORDS_DST_FRAME,
+		.repr = pl_color_repr_rgb, .color = pl_color_space_srgb, .parts = &parts[n], .num_parts = 1,
+	};
+	ovs[n].repr.alpha = PL_ALPHA_INDEPENDENT;
+	return n + 1;
+}
+
+// Adds what's showing to the frame's overlays, at most four; returns how many
+// there are now. `note`: words are already shown at the bottom.
+static int hud_overlays(pl_gpu g, const pl_rect2df *pic, struct pl_overlay_part *parts, struct pl_overlay *ovs, int n, bool note)
+{
+	static float drawn_scale;
+	static int drawn_mode;
+	static double card_until;
+	float pw = pic->x1 - pic->x0, ph = pic->y1 - pic->y0;
+	float scale = ph / 1080.0f < 0.8f ? 0.8f : ph / 1080.0f; // readable in a small window too
+	float m = 0.05f * ph; // v2.13: inside the picture's 5% margin (a TV's safe area)
+	bool moved = scale != drawn_scale; // the window was resized
+	drawn_scale = scale;
+	int w, h, mode = strip_mode;
+	if(mode)
+	{
+		if(hud_dirty || moved || mode != drawn_mode)
+		{
+			hud_dirty = false;
+			drawn_mode = mode;
+			if(mode == 2)
+				cc_hud_side(&hud_list, &hud, scale, &w, &h);
+			else
+				cc_hud_top(&hud_list, &hud, scale, &w, &h);
+			hud_paint(g, &hud_strip, w, h);
+		}
+		if(hud_strip.w)
+		{
+			float x = roundf(mode == 2 ? pic->x0 + m : pic->x0 + (pw - hud_strip.w) / 2), y = roundf(pic->y0 + m);
+			n = hud_add(parts, ovs, n, hud_strip.tex, hud_strip.w, hud_strip.h, (pl_rect2df){ x, y, x + hud_strip.w, y + hud_strip.h });
+		}
+	}
+	if(hud_weak_since > 0)
+	{
+		if(!hud_edge_tex)
+		{
+			static uint8_t px[64 * 4];
+			for(int i = 0; i < 64; i++)
+				memcpy(px + i * 4, (uint8_t[4]){ 0xF0, 0x95, 0x4B, (uint8_t)(i >= 60 ? 230 : 130 * i * i / 3600) }, 4);
+			pl_fmt fmt = pl_find_named_fmt(g, "rgba8");
+			if(fmt)
+				hud_edge_tex = pl_tex_create(g, pl_tex_params(.w = 1, .h = 64, .format = fmt, .sampleable = true, .initial_data = px));
+		}
+		if(hud_edge_tex)
+			n = hud_add(parts, ovs, n, hud_edge_tex, 1, 64, (pl_rect2df){ pic->x0, pic->y1 - roundf(56 * scale), pic->x1, pic->y1 });
+		if(now_ms() - hud_weak_since < 6000.0 && !note) // the words only at first; the edge stays
+		{
+			if(!hud_pill.w || moved)
+			{
+				cc_weak_pill(&hud_list, scale, &w, &h);
+				hud_paint(g, &hud_pill, w, h);
+			}
+			float x = roundf(pic->x0 + (pw - hud_pill.w) / 2), y = roundf(pic->y1 - 72 * scale - hud_pill.h);
+			if(hud_pill.w)
+				n = hud_add(parts, ovs, n, hud_pill.tex, hud_pill.w, hud_pill.h, (pl_rect2df){ x, y, x + hud_pill.w, y + hud_pill.h });
+		}
+	}
+	int level = atomic_exchange(&hud_card_level, -1);
+	if(level >= 0)
+	{
+		cc_battery_card(&hud_list, level, scale, &w, &h);
+		if(hud_paint(g, &hud_card, w, h))
+			card_until = now_ms() + 8000.0;
+	}
+	if(now_ms() < card_until && hud_card.w)
+	{
+		float x = roundf(pic->x0 + (pw - hud_card.w) / 2), y = roundf(pic->y0 + m + (mode == 1 ? 60 * scale : 0));
+		n = hud_add(parts, ovs, n, hud_card.tex, hud_card.w, hud_card.h, (pl_rect2df){ x, y, x + hud_card.w, y + hud_card.h });
+	}
+	return n;
 }
 
 // Test mode: the menu as drawn, over mid grey (PPM).
@@ -3111,10 +3229,10 @@ static bool present_ex(AVFrame *prev, uint64_t prev_sig, AVFrame *f, uint64_t si
 		else
 			pl_rect2df_aspect_copy(&target.crop, &img.crop, 0.0f);
 	}
-	// The performance strip (top-left corner) and the Control Center hint
+	// The performance overlay (at the top or the side) and the Control Center hint
 	// (bottom centre), blended into the picture; not while the menu is up.
-	struct pl_overlay_part ov_parts[4];
-	struct pl_overlay ovs[4];
+	struct pl_overlay_part ov_parts[7]; // latency test 2, hud_overlays 4, a note
+	struct pl_overlay ovs[7];
 	int nov = 0;
 	if(cfg.latency_test && !nav_mode)
 	{
@@ -3172,27 +3290,8 @@ static bool present_ex(AVFrame *prev, uint64_t prev_sig, AVFrame *f, uint64_t si
 			nov++;
 		}
 	}
-	if(strip_mode && !nav_mode)
-	{
-		strip_refresh(gpu);
-		if(strip_tex && strip_w > 0)
-		{
-			// v2.13: inside the picture's 5% margin (a TV's safe area), not in its corner.
-			float m = 0.05f * (target.crop.y1 - target.crop.y0);
-			if(m < 10) m = 10;
-			float x = target.crop.x0 + m, y = target.crop.y0 + m;
-			ov_parts[nov] = (struct pl_overlay_part) {
-				.src = {0, 0, (float)strip_w, (float)strip_h},
-				.dst = {x, y, x + strip_w, y + strip_h},
-			};
-			ovs[nov] = (struct pl_overlay) {
-				.tex = strip_tex, .mode = PL_OVERLAY_NORMAL, .coords = PL_OVERLAY_COORDS_DST_FRAME,
-				.repr = pl_color_repr_rgb, .color = pl_color_space_srgb, .parts = &ov_parts[nov], .num_parts = 1,
-			};
-			ovs[nov].repr.alpha = PL_ALPHA_INDEPENDENT;
-			nov++;
-		}
-	}
+	if(!nav_mode && frames_rendered > 0)
+		nov = hud_overlays(gpu, &target.crop, ov_parts, ovs, nov, cfg.cc_hint && hint_until == 0 ? true : now_ms() < hint_until);
 	if(atomic_exchange(&note_new, false))
 	{
 		// A note replaces whatever is showing at the bottom (the first-stream hint).
@@ -3905,10 +4004,8 @@ static DWORD WINAPI render_thread(LPVOID arg)
 		if(secs1 >= 1.0)
 		{
 			uint64_t b1 = (uint64_t)InterlockedExchange64(&video_bytes_1s, 0);
-			strip_set(count1 / secs1, b1 * 8.0 / secs1 / 1e6, live_rtt_ms(),
-					(int)net_lost, (int)local_dropped, draw_ms, hw_decode, ps_target_kbps());
 			cc_live(count1 / secs1, b1 * 8.0 / secs1 / 1e6, live_rtt_ms(),
-					(int)net_lost + (int)local_dropped, ps_target_kbps());
+					(int)net_lost, (int)local_dropped, draw_ms, ps_target_kbps());
 			count1 = 0;
 			// The PS5 changing its target by more than a fifth: worth a log line
 			// (2 Dec: it dropped after a loss burst and never came back up).
@@ -5069,6 +5166,49 @@ static bool options_gesture(uint32_t *buttons)
 
 static bool options_polling;
 
+// The controller's battery, every 5 s: SDL knows it from the controller's own
+// reports. Only on Bluetooth (an SDL id starts with the bus, 5 = Bluetooth): on
+// a cable it charges. SDL gives four levels, not a percentage.
+static void pad_battery_poll(void)
+{
+	static double next;
+	static int told = 4; // the lowest level already told about
+	if(input_now_ms() < next)
+		return;
+	next = input_now_ms() + 5000.0;
+	int level = -1;
+	for(int i = 0; i < MAX_PADS && level < 0; i++)
+	{
+		SDL_Joystick *js = pads[i] ? SDL_GameControllerGetJoystick(pads[i]) : NULL;
+		if(!js || SDL_JoystickGetGUID(js).data[0] != 5)
+			continue;
+		switch(SDL_JoystickCurrentPowerLevel(js))
+		{
+			case SDL_JOYSTICK_POWER_EMPTY: level = 0; break;
+			case SDL_JOYSTICK_POWER_LOW: level = 1; break;
+			case SDL_JOYSTICK_POWER_MEDIUM: level = 2; break;
+			case SDL_JOYSTICK_POWER_FULL:
+			case SDL_JOYSTICK_POWER_MAX: level = 3; break;
+			default: break;
+		}
+	}
+	AcquireSRWLockExclusive(&cc_lock);
+	bool changed = cc.pad_level != level;
+	cc.pad_level = level;
+	if(changed && cc_is_open())
+		cc_relayout();
+	ReleaseSRWLockExclusive(&cc_lock);
+	if(changed)
+		fprintf(stderr, "[psrelay] controller battery: %s\n", level < 0 ? "not known, or on a cable" : level == 0 ? "almost empty" : level == 1 ? "low" : level == 2 ? "half" : "full");
+	if(level > 1)
+		told = 4; // charged since
+	else if(level >= 0 && level < told)
+	{
+		told = level;
+		hud_card_level = level;
+	}
+}
+
 static void rebuild_pad_state(void)
 {
 	static const struct { SDL_GameControllerButton sdl; uint32_t ps; } map[] = {
@@ -5292,6 +5432,7 @@ static DWORD WINAPI input_thread(LPVOID arg)
 				changed |= handle_sdl_event(&e);
 			while(SDL_PollEvent(&e));
 		}
+		pad_battery_poll();
 		// The Control Center opened or closed (on any thread): the game gets an
 		// idle pad at once, and the real one back on close, not only at the
 		// next input change (a held stick kept the character running).
@@ -6466,7 +6607,6 @@ int main(int argc, char **argv)
 		fprintf(stderr, "[psrelay] HDR asked for, but Windows HDR is off on this screen: %s\n",
 				cfg.hdr_keep_10bit ? "keeping 10-bit HDR, tone mapped to SDR here" : "asking the PS5 for SDR (HEVC)");
 	}
-	create_strip();
 	cc_init();
 	strip_mode = cfg.overlay;
 	if(!test)
@@ -6580,7 +6720,10 @@ int main(int argc, char **argv)
 		pl_tex_destroy(vk->gpu, &plane_tex[i]);
 		pl_tex_destroy(vk->gpu, &fg_plane_tex[i]);
 	}
-	pl_tex_destroy(vk->gpu, &strip_tex);
+	pl_tex_destroy(vk->gpu, &hud_strip.tex);
+	pl_tex_destroy(vk->gpu, &hud_card.tex);
+	pl_tex_destroy(vk->gpu, &hud_pill.tex);
+	pl_tex_destroy(vk->gpu, &hud_edge_tex);
 	pl_tex_destroy(vk->gpu, &cc_tex);
 	pl_tex_destroy(vk->gpu, &hint_tex);
 	pl_tex_destroy(vk->gpu, &lat_text_tex);

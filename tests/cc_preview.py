@@ -6,7 +6,8 @@ from PIL import Image, ImageDraw, ImageFont
 
 ICONS = {"play": "▶", "refresh": "↻", "stats": "☰", "wifi": "≈", "shield": "◐", "fullscreen": "⛶",
          "power": "⏻", "volume": "♪", "mute": "×", "sharp": "◆", "plus": "+", "minus": "−",
-         "prev": "‹", "next": "›", "menu": "≡", "lr": "↔", "cross": "✕", "circle": "○", "mic": "◉"}
+         "prev": "‹", "next": "›", "menu": "≡", "lr": "↔", "cross": "✕", "circle": "○", "mic": "◉",
+         "frames": "❐", "clock": "◷", "rate": "⌁", "lost": "⚠"}
 FONT = "/usr/share/fonts/opentype/inter/Inter-Regular.otf"
 BOLD = "/usr/share/fonts/opentype/inter/Inter-SemiBold.otf"
 SYM = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
@@ -16,11 +17,15 @@ def rgba(v):
     return ((v >> 24) & 255, (v >> 16) & 255, (v >> 8) & 255, v & 255)
 
 
-def render(harness, W, H, out, bg=None, focus=None, adjusting=None, end_armed=0, pending=0, family=0):
+def render(harness, W, H, out, bg=None, focus=None, adjusting=None, end_armed=0, pending=0, family=0, small=None):
     args = [harness, "layout", str(W), str(H)]
     if focus is not None:
         args += [str(focus), str(int(bool(adjusting))), str(end_armed), str(pending), str(family)]
+    if small:
+        args = [harness, "small", *(str(x) for x in small)]
     items = [json.loads(x) for x in subprocess.run(args, capture_output=True, text=True, check=True).stdout.splitlines()]
+    if "canvas" in items[0]:
+        W, H = items.pop(0)["canvas"]
     base = Image.open(bg).convert("RGB").resize((W, H)) if bg else Image.new("RGB", (W, H), (30, 60, 70))
     layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     S = 2  # supersample shapes
@@ -28,7 +33,19 @@ def render(harness, W, H, out, bg=None, focus=None, adjusting=None, end_armed=0,
         if "hit" in d:
             continue
         k = d["kind"]
-        if k == 4:  # a shade: alpha runs from rgba's to `stroke` down the rectangle
+        if k == 4:  # a line with round ends
+            pad = d["stroke"] / 2 + 2  # only the line's own box: a controller is some 70 of these
+            ox, oy = int(min(d["x"], d["x"] + d["w"]) - pad), int(min(d["y"], d["y"] + d["h"]) - pad)
+            bw, bh = int(abs(d["w"]) + 2 * pad) + 2, int(abs(d["h"]) + 2 * pad) + 2
+            sh = Image.new("RGBA", (bw * S, bh * S), (0, 0, 0, 0))
+            g = ImageDraw.Draw(sh)
+            x, y, r = (d["x"] - ox) * S, (d["y"] - oy) * S, d["stroke"] * S / 2
+            x1, y1 = x + d["w"] * S, y + d["h"] * S
+            g.line([x, y, x1, y1], fill=rgba(d["rgba"]), width=max(1, round(2 * r)))
+            for cx, cy in ((x, y), (x1, y1)):
+                g.ellipse([cx - r, cy - r, cx + r, cy + r], fill=rgba(d["rgba"]))
+            layer.alpha_composite(sh.resize((bw, bh), Image.LANCZOS), (max(0, ox), max(0, oy)))
+        elif k == 5:  # a shade: alpha runs from rgba's to `stroke` down the rectangle
             r, g, b, a0 = rgba(d["rgba"])
             sh = Image.new("RGBA", (W, H), (0, 0, 0, 0))
             pen = ImageDraw.Draw(sh)
