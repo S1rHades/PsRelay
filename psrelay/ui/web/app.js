@@ -1253,13 +1253,13 @@
 
   // ------------------------------------------------------------ modals
   function openModal(el, layer) {
-    const from = NAV.top() && NAV.top().focused;
+    const from = NAV.top() && NAV.top().focused, open = el.classList.contains("show");
     $("#modal-scrim").classList.add("show"); el.classList.add("show");
     // A notice never sits over a dialog (it covered the stream summary's corner).
     holdNotify();
     NAV.push({ root: el, ...layer });
     if (el !== conn.el) AMBIENT.pace(0.35);
-    MOTION.grow(el, from);
+    if (!open) MOTION.grow(el, from); // one that only turns its page stays where it is
   }
   function closeModal(el) {
     if (el.classList.contains("show")) MOTION.fold(el);

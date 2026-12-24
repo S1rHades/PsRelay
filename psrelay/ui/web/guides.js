@@ -10,12 +10,14 @@ window.GUIDES = function (U) {
   const on = (id, f) => { const el = $(id, M()); if (el) el.addEventListener("confirm", f); };
   // One pop-up, one page at a time. `back` is the page Circle returns to.
   function page(cls, label, html, { back, prompts, initial, onAction, onFocus } = {}) {
-    const m = M(), open = m.classList.contains("show");
+    const m = M(), open = m.classList.contains("show"), title = `${label} ${html.match(/<h2>.*?<\/h2>/)}`, turned = open && m.dataset.page !== title;
     if (open) NAV.pop();
+    m.dataset.page = title;
     m.className = `modal guide ${cls}${open ? " show" : ""}`; m.setAttribute("aria-label", label); m.innerHTML = html;
     const leave = () => (back ? back() : closeModal(m));
     if (!m.querySelector("[data-focus]")) { m.insertAdjacentHTML("beforeend", '<div class="actions"><span class="btn" data-focus id="g-ok">OK</span></div>'); on("#g-ok", leave); }
     openModal(m, { prompts: prompts || [["cross", "Select"], ["circle", back ? "Back" : "Close"]], initial, onAction, onFocus, onBack: leave });
+    if (turned && MOTION.kit.on()) for (const c of m.children) MOTION.kit.play(c, [{ opacity: 0 }, { opacity: 1 }], 140);
   }
   const row = (id, label, help, icon = "") => `<div class="row" data-focus id="${id}" role="button">${icon}<div class="r-say"><div class="label">${label}</div><div class="help">${help}</div></div><div class="value">›</div></div>`;
 
@@ -152,7 +154,7 @@ window.GUIDES = function (U) {
 
   // ---- What's new, once after updating and from About. Written per version.
   const NEWS = { version: "2.39", pages: () => [
-    ["See where it stopped", "When a connection fails, the picture shows which part to look at: this PC, your router, PSN or the PS5.", FAILS.fail("router", tv(), "home")],
+    ["See where it stopped", `When a connection fails, the picture shows which part to look at: ${tv() ? "this TV" : "this PC"}, your router, PSN or the PS5.`, FAILS.fail("router", tv(), "home")],
     ["Try your controller first", "Settings, Controller and sound, Controller test. Press anything and it lights up.", PADFIG.draw({}).replace('class="pf"', 'class="pf part lamp"')],
     ["Help with pictures", "Settings, PSRelay, Help. Pick the picture that looks like your problem.", `<div class="g-tiles">${Object.values(WRONG).slice(0, 2).map(([t, p]) => `<div class="g-tile">${p}<b>${t}</b></div>`).join("")}</div>`],
   ] };

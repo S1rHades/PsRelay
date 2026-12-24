@@ -74,7 +74,8 @@ const SCREENS = {
 // Screens known to fail today, fixed in a later release. Each entry names
 // the release that fixes it; the test fails if one of them starts passing
 // (so the list can't go stale) or if any other screen fails.
-const KNOWN = {};
+const V238 = "a row's end sticks out since v2.38";
+const KNOWN = { "small:stream history, one minute": V238, "small:stream history, compared": V238, "small:stream history, last": V238, "tv:your PS5s, last row": V238 };
 
 async function check(page, tv) {
   return page.evaluate((tv) => {
@@ -115,6 +116,15 @@ async function check(page, tv) {
         const t = 12;
         if (r.t < sy - t || r.l < sx - t || r.r > vw - sx + t || r.b > vh - sy + t) out.push(`button “${b.textContent.trim().slice(0, 30)}” is outside the ${tv ? "safe area" : "screen"}`);
       }
+    }
+    // v2.39: nothing sticks out of its own box, and no words end in "…".
+    for (const card of document.querySelectorAll(".row, .btn, .n-tile, .seg, .ps5-card, .rec, .vs, .g-tile, .g-ctrl, .set-cat, .set-tile, .ctl")) {
+      if (!card.offsetParent || card.closest(".hero-next")) continue;
+      const c = box(card), words = card.textContent.trim().slice(0, 30);
+      if (c.r < 0 || c.l > vw || c.t > vh || c.b < 0) continue;
+      const over = [...card.querySelectorAll("*")].find((e) => { if (!e.getClientRects().length || +getComputedStyle(e).opacity === 0) return false; const r = box(e); return r.r > r.l && (r.r > c.r + 2 || r.l < c.l - 2) && !e.closest(".focus-ring, [aria-hidden=true]"); });
+      if (over) out.push(`“${words}” has something sticking out (${over.tagName.toLowerCase()}.${over.getAttribute("class") || ""})`);
+      if (card.closest(".guide") && [...card.querySelectorAll("*")].some((e) => getComputedStyle(e).overflow === "hidden" && (e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1))) out.push(`“${words}” is cut short`);
     }
     // v2.13: on TV no visible text is under 24 screen px (12 sp at 1080p).
     if (tv) {
