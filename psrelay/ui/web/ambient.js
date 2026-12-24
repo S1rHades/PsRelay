@@ -113,17 +113,20 @@
   // shapes and Ripples. Sizes are for a screen 900 high. The unlit symbols are
   // painted once, behind; begin(t, W, H) gives the light at a place, 0 to 1, and
   // tint(t) the button colour all lit symbols share (without it, each has its own).
+  const scatter = []; let scattered = false;
   function symbols(begin, tint) {
     const TURNS = 30, S = 64, GAP = 36, FW = 1720, FH = 1020; // sprite angles and size; the field
     const BUTTON = [[92, 150, 255], [255, 92, 96], [52, 214, 176], [240, 120, 214]]; // cross, circle, triangle, square
     let seed = 13;
     const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     // An even scatter: try places at random, keep those with room around them.
-    const items = [];
-    for (let n = 0; n < 9000; n++) {
+    // Always the same, so it is worked out once for every field.
+    const items = scatter;
+    for (let n = 0; n < 9000 && !scattered; n++) {
       const p = { x: rnd() * FW - 60, y: rnd() * FH - 60, kind: Math.floor(rnd() * 4), a: Math.floor(rnd() * TURNS), own: rnd() };
       if (!items.some((q) => Math.abs(p.x - q.x) < GAP && Math.hypot(p.x - q.x, p.y - q.y) < GAP)) items.push(p);
     }
+    scattered = true;
     // Every symbol at every angle, dim or glowing.
     const sheet = (colour, lit) => {
       const cv = document.createElement("canvas"); cv.width = S * TURNS; cv.height = S * 4;
@@ -403,7 +406,7 @@
       };
       if (want) scene.ready(show); else show();
     };
-    if (want && painted) soon = setTimeout(paint, 250); else paint();
+    if (want && painted.startsWith(`${key} `)) soon = setTimeout(paint, 250); else paint(); // a new scene never waits: its lights are already moving
   }
   // "Reduce motion" (Windows: Settings → Accessibility → Visual effects →
   // Animation effects off): one still frame, no loop.

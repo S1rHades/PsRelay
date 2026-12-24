@@ -49,7 +49,6 @@
   --accent-rgb: 22, 112, 214;
   --blue-a1: rgba(var(--accent-rgb), 0.12);
   --blue-a2: rgba(var(--accent-rgb), 0.3);
-  --teal-a: rgba(40, 150, 190, 0.22);
   --good: #4cc38a;
   --good-a: rgba(76, 195, 138, 0.16);
   --good-a2: rgba(76, 195, 138, 0.4);
