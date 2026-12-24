@@ -22,7 +22,7 @@
         timeline: { step_min: 1, mbps: mb, aim: mb.map(() => 30), fps: fp, rtt: mb.map(() => (route === "away" ? 62 : 14)), lost: lo, drops } };
     };
     out.push(mk(2, 48, "away", "Good", [21, 25], [{ at_s: 1380, len_s: 9 }]));
-    // v2.38: one with its likely cause, one after a changed setting (?helped shows that one first).
+    // v2.39: one with its likely cause, one after a changed setting (?helped shows that one first).
     out[0].cause = { part: "internet", why: "Packets went missing between here and your PS5's home", tip: "Try a lower bitrate, or play at a quieter hour." };
     if (/[?&]helped\b/.test(location.search)) out[0].compared = { changed: [["bitrate_mbps", 40, 20]], lost: [5.2, 0.8], verdict: "better" };
     out.push(mk(26, 95, "home", "Excellent", null, []));
@@ -40,7 +40,7 @@
       watchdog: { handshake_timeout_s: 25.0, stall_timeout_s: 4.0, stall_min_kbps: 300, hang_timeout_s: 5.0, max_recoveries: 3, recovery_window_s: 120.0 },
       controls: { touchpad_enabled: true, touchpad_combo: "l1_r1_up", touchpad_speed: 30, chiaki_menu_enabled: false, chiaki_menu_combo: "l1_r1_l3_r3", control_center: "ps_hold" },
       consoles: [{ name: "Living Room PS5", host: "192.168.1.20", nickname: "PS5-123" }, { name: "Bedroom PS5", host: "192.168.1.31", nickname: "PS5-456" }],
-      last_console: 0,
+      last_console: 0, seen_version: "",
     };
     const defaults = JSON.parse(JSON.stringify(cfg));
     const emit = (e) => setTimeout(() => PSR.onEvent(e), 0);

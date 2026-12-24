@@ -107,7 +107,7 @@ ${STICK(g, "r3", 372, 250)}`; } },
       `<div class="pf-call ${side} ${cls}" style="left:${end[0] / 6}%;top:${end[1] / 4}%">${html}</div>`];
   }
 
-  // Many callouts at once (v2.38): down each side in the buttons' own order, never on top of each other.
+  // Many callouts at once (v2.39): down each side in the buttons' own order, never on top of each other.
   function spread(P, list) {
     const out = [];
     for (const side of ["l", "r"]) {

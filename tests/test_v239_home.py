@@ -1,4 +1,4 @@
-"""v2.38: home and connecting (ideas D1, D2, D4, D7, D8, E1, E3, E4, E5, E7, E8)."""
+"""v2.39: home and connecting (ideas D1, D2, D4, D7, D8, E1, E3, E4, E5, E7, E8)."""
 import json
 import re
 import shutil

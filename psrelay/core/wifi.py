@@ -177,7 +177,7 @@ class WifiPerformanceMode:
 
 
 def link_now() -> dict:
-    """v2.38: the network this PC is using, for the bars beside the clock:
+    """v2.39: the network this PC is using, for the bars beside the clock:
     {"kind": "wifi", "signal_pct": 80}, "ethernet" (a cable, or anything that
     isn't Wi-Fi) or "unknown". Windows' cached state: no scan, no packet."""
     from .hwcheck import _WIFI_HINT

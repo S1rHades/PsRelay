@@ -51,7 +51,7 @@ class Api:
         return {
             "version": __version__,
             "config": _config_for_ui(s.cfg),
-            "defaults": _config_for_ui(AppConfig()),  # v2.38: which settings you changed
+            "defaults": _config_for_ui(AppConfig()),  # v2.39: which settings you changed
             "chiaki_found": str(s.chiaki_exe) if s.chiaki_exe else "",
             "chiaki_bundled": chiaki.is_bundled(s.chiaki_exe),
             "registered": s.registered,
@@ -59,10 +59,19 @@ class Api:
             "controller": s.gamepad.battery if s.gamepad else None,
             # Once: the settings file couldn't be read in full (a copy was kept).
             "notice": self._take_load_problem(),
+            "updated": self._new_version(),
             "last_session": self._last_session(),
             "recent_sessions": self._recent_sessions(),
             "connect_times": self._connect_times(),
         }
+
+    def _new_version(self):
+        """True once after an update (v2.38): Settings lights up the version number."""
+        cfg, seen = self._shell.cfg, self._shell.cfg.seen_version
+        if seen != __version__:
+            cfg.seen_version = __version__
+            cfg.save()
+        return bool(seen) and seen != __version__
 
     @staticmethod
     def _connect_times():
@@ -105,7 +114,7 @@ class Api:
                 if not sm.get("played_s"):
                     continue
                 d = {k: sm.get(k) for k in cls.SESSION_KEYS}
-                d["cause"] = report.cause(sm)  # also for streams from before v2.38
+                d["cause"] = report.cause(sm)  # also for streams from before v2.39
                 st = sm.get("settings") or {}
                 d["settings"] = {k: st.get(k) for k in ("codec", "bitrate_mbps", "resolution", "fps")}
                 out.append(d)
@@ -573,7 +582,7 @@ class Api:
             return {"ok": False, "error": f"Couldn't save the mapping: {e}"}
         return {"ok": True, "info": self.controller_info()}
 
-    # ---- v2.38: try the controller and the microphone (Settings, before a stream)
+    # ---- v2.39: try the controller and the microphone (Settings, before a stream)
     def controllers(self):
         gp = self._shell.gamepad
         return list(gp.pads) if gp else []
@@ -659,6 +668,16 @@ class Api:
 # Disconnect, a console added). Name -> which arguments may be logged: only
 # plain choices (an index, on/off, a mode), never a name, address, PIN or
 # token. Polling calls (get_state, psn_state ...) aren't logged.
+def _windows_is_closing() -> bool:
+    """Windows is shutting down or signing out, so it mustn't be kept waiting."""
+    try:
+        import ctypes
+
+        return bool(ctypes.windll.user32.GetSystemMetrics(0x2000))  # SM_SHUTTINGDOWN
+    except Exception:
+        return False
+
+
 def icon_file(finish: str) -> Path:
     """The window icon for Settings > Appearance > App icon (v2.5). The exe's
     own icon (Explorer, pinned shortcuts) stays Night: Windows reads that
@@ -774,6 +793,7 @@ class Shell:
             fullscreen=self.cfg.fullscreen,
         )
         self.main.events.loaded += self._after_load
+        self.main.events.closing += self._on_closing
         self.main.events.closed += self.quit
         # v2.23: read the controller from the start, in parallel with WebView2
         # starting up. Importing pygame and opening SDL's controller drivers
@@ -782,6 +802,7 @@ class Shell:
         # after the window appeared. Presses before the page is ready are
         # dropped (there is nothing to move yet); the pad's state is pushed
         # the moment the page loads.
+        self._closing = False
         self._page_ready = threading.Event()
         self._nav_q: queue.SimpleQueue = queue.SimpleQueue()
         threading.Thread(target=self._nav_sender, name="psrelay-nav", daemon=True).start()
@@ -967,7 +988,20 @@ class Shell:
         threading.Thread(target=work, name="psrelay-update", daemon=True).start()
         return {"ok": True}
 
+    def _on_closing(self):
+        """v2.37: the page folds into a line of light first (0.4 s). Returning
+        False keeps the window that long; it closes on a timer, whatever the
+        page does. A second press on X, a stream, Reduce motion, an update or
+        Windows shutting down closes it at once."""
+        if self._closing or not self._page_ready.is_set() or self.cfg.reduce_motion or (self.session and self.session.active) or _windows_is_closing():
+            return None
+        self._closing = True
+        threading.Thread(target=self._push, args=(self.main, {"type": "closing"}), daemon=True).start()
+        threading.Timer(0.42, self.quit).start()
+        return False
+
     def quit(self):
+        self._closing = True
         self.disconnect("PSRelay closed")
         if self.gamepad:
             self.gamepad.stop()

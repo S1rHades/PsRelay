@@ -337,7 +337,7 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 		return JSONObject().put("connected", false).put("pct", JSONObject.NULL).put("name", "").put("family", "ps5")
 	}
 
-	/** Every connected controller, for the list in Settings (v2.38). */
+	/** Every connected controller, for the list in Settings (v2.39). */
 	fun controllers(): JSONArray = JSONArray(InputDevice.getDeviceIds().toList().mapNotNull { InputDevice.getDevice(it) }
 		.filter { !it.isVirtual && it.sources and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD }.map { d ->
 			val bat = if(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) d.batteryState else null
@@ -346,7 +346,7 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 				.put("bluetooth", if(onBattery) true else JSONObject.NULL).put("pct", if(onBattery) Math.round(bat!!.capacity * 100) else JSONObject.NULL)
 		})
 
-	// ---- controller test (v2.38): the page gets what is held, not menu presses. Only on home, never in a stream.
+	// ---- controller test (v2.39): the page gets what is held, not menu presses. Only on home, never in a stream.
 	@Volatile private var watching = false
 	private val heldKeys = linkedSetOf<String>()
 	private var axes = FloatArray(6) // left x y, right x y, triggers

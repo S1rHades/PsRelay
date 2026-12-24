@@ -8,4 +8,4 @@ def test_cross_enters_rows_with_choices_and_circle_cancels():
     assert 'const picks = (row) => row.kind === "range" || row.kind === "swatch" || (row.kind === "seg" && row.options.length > 2);' in APP
     assert "if (endPick(true)) return; // Circle while choosing" in APP
     assert '[["dpad", "Choose"], ["cross", "Done"], ["circle", "Cancel"]]' in APP
-    assert 'if (cancel && getVal(p.row) !== p.orig) setVal(p.row, p.orig);' in APP
+    assert 'const back = cancel && getVal(p.row) !== p.orig;\n    if (back) setVal(p.row, p.orig);' in APP

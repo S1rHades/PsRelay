@@ -20,9 +20,10 @@
     shapes:   { name: "Big shapes" },
     ripples:  { name: "Ripples" },
     signal:   { name: "Signal" },
-    chip:     { name: "Chip" },
-    joystick: { name: "Joystick" },
-    coil:     { name: "Coil" },
+    chip:     { name: "Chip", scene: true },
+    joystick: { name: "Joystick", scene: true },
+    coil:     { name: "Coil", scene: true },
+    city:     { name: "Night city" },
     black:    { name: "Black", still: true },
   };
   // Retired choices (v2.13, v2.34) fall back to the nearest one left; a still
@@ -49,6 +50,7 @@
     Object.keys(BACKGROUNDS).forEach((k) => b.classList.remove(`bgart-${k}`));
     b.classList.add(`bgart-${bg}`);
     b.classList.toggle("bg-still", !!BACKGROUNDS[bg].still);
+    b.classList.toggle("bg-3d", !!BACKGROUNDS[bg].scene);
     // v1.92 (field guide: WCAG 2.3.3, motion): Settings > PSRelay > Reduce
     // motion, for TVs and PCs whose system setting isn't reachable or isn't set.
     b.classList.toggle("reduce-motion", !!(cfg && cfg.reduce_motion));
@@ -63,7 +65,7 @@
   // v2.36: the S mark, from one point to another. Settings > Appearance >
   // App icon picks the finish. The opening screen draws it (logo-draw.svg).
   const APP_ICONS = ["blueprint", "midnight", "paper", "teal", "violet", "rose", "bronze", "silver"];
-  const LOOKS = { text_size: ["large", "largest"], glow: ["off", "bright"], density: ["compact", "roomy"] }; // body classes, style.css "v2.38: look and reading"
+  const LOOKS = { text_size: ["large", "largest"], glow: ["off", "bright"], density: ["compact", "roomy"] }; // body classes, style.css "v2.39: look and reading"
   let icon = "blueprint";
   window.THEME = { ACCENTS, BACKGROUNDS, APP_ICONS, apply, icon: () => icon, accentOf, backgroundOf,
     key: () => Object.keys(ACCENTS).find((k) => ACCENTS[k] === cur), background: () => bg, rgb: () => cur.rgb, deep: () => cur.deep, light: () => hex(cur.light), glow: () => cur.glow, ink: () => ink(1), dust: () => cur.dust || cur.light };

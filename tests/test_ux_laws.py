@@ -88,7 +88,7 @@ def test_home_status_first_hint_and_last_stream():
     pill = APP[i:APP.index("function renderWelcome(", i)]
     assert "consoleStatus(c)" in pill and "esc(c.host)" not in pill
     assert 'id="ps5-pill"' in HTML and 'id="hero-last"' in HTML
-    # The Control Center hint comes first while connecting, then others in turn (v2.38).
+    # The Control Center hint comes first while connecting, then others in turn (v2.39).
     assert '$("#conn-tip").innerHTML = waitTip()' in APP and "tips = [ccTip()]" in APP
     py = (ROOT / "psrelay" / "ui" / "app.py").read_text(encoding="utf-8")
     assert '"last_session": self._last_session()' in py

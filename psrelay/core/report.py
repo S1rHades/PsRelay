@@ -775,7 +775,7 @@ def suggested_fix(s: dict) -> dict | None:
 
 
 def cause(s: dict) -> dict | None:
-    """v2.38: where a stream that wasn't smooth most likely went wrong, for the
+    """v2.39: where a stream that wasn't smooth most likely went wrong, for the
     summary's picture: {"part": "device" | "wifi" | "home" | "internet", "why",
     "tip"}. None when it was fine or nothing measured points at one place."""
     if not s.get("played_s"):
@@ -807,7 +807,7 @@ COMPARE_MIN_S = 300
 
 
 def compared(s: dict, earlier: list[dict]) -> dict | None:
-    """v2.38: did a changed setting help? Against the last stream of 5 minutes
+    """v2.39: did a changed setting help? Against the last stream of 5 minutes
     or more on the same PS5 and route, when one or two settings differ:
     {"changed": [[key, was, now]], "lost": [was, now] frames a minute,
     "verdict": "better" | "worse" | "same"}. One stream each: a hint, not proof."""

@@ -102,7 +102,7 @@ class Preferences(context: Context)
 		get() = sharedPreferences.getBoolean(swapCrossMoonKey, false)
 		set(value) { sharedPreferences.edit().putBoolean(swapCrossMoonKey, value).apply() }
 
-	// PSRelay v2.38: percent of a stick's way that counts as resting (Settings, Stick rest zone).
+	// PSRelay v2.39: percent of a stick's way that counts as resting (Settings, Stick rest zone).
 	var stickRest
 		get() = sharedPreferences.getInt("psr_stick_rest", 0)
 		set(value) { sharedPreferences.edit().putInt("psr_stick_rest", value).apply() }

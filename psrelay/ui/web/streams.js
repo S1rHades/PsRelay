@@ -1,4 +1,4 @@
-// What your streams add up to (v2.38): the month, home against PSN, records,
+// What your streams add up to (v2.39): the month, home against PSN, records,
 // last week, two streams on top of each other, one minute of a graph, and
 // where a rough stream likely went wrong. Windows only: a TV keeps no history.
 window.STREAMS = function (U) {

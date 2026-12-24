@@ -107,7 +107,7 @@ static inline void ds_intensity_set_trigger(DsIntensity *i, int level)
 	}
 }
 
-// v2.38: the weaker of the PS5's level and the one chosen in PSRelay (1 strong to 3 weak).
+// v2.39: the weaker of the PS5's level and the one chosen in PSRelay (1 strong to 3 weak).
 static inline int ds_weaker(int ps5, int ours)
 {
 	return ps5 == 0 ? 0 : ps5 > ours ? ps5 : ours;

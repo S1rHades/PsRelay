@@ -52,10 +52,10 @@ STREAM_WINDOWS = ("app", "fullscreen")
 ENGINES = ("chiaki", "psrelay")
 ACCENTS = ("blue", "teal", "violet", "rose", "bronze", "silver")
 APP_ICONS = ("blueprint", "midnight", "paper", "teal", "violet", "rose", "bronze", "silver")  # icon finishes; the first three are shown as Night, Black and Paper since v2.36
-# v2.38: how the menus look, never the stream. The first of each is the default.
+# v2.39: how the menus look, never the stream. The first of each is the default.
 LOOKS = {"text_size": ("normal", "large", "largest"), "glow": ("soft", "off", "bright"), "density": ("normal", "compact", "roomy"),
          "settings_view": ("full", "simple"), "hints": ("outlined", "filled", "names")}
-BACKGROUNDS = ("animated", "glow", "tide", "shapes", "ripples", "signal", "chip", "joystick", "coil", "black")  # animated = Waves, the original
+BACKGROUNDS = ("animated", "glow", "tide", "shapes", "ripples", "signal", "chip", "joystick", "coil", "city", "black")  # animated = Waves, the original
 # Retired colours (v2.13, v2.34) move to the nearest one left; a retired
 # background was a still one, so it moves to Black, which is still too.
 RETIRED_ACCENTS = {"green": "teal", "orange": "bronze", "red": "rose", "purple": "violet", "pink": "rose"}
@@ -76,7 +76,7 @@ def app_dir() -> Path:
 
 OVERLAY_MODES = ("off", "top", "side")
 RECOVERY_MODES = ("off", "smart", "strong")
-LEVELS = ("weak", "medium", "strong")  # v2.38: vibration and triggers
+LEVELS = ("weak", "medium", "strong")  # v2.39: vibration and triggers
 LIGHT_BARS = ("", "ffffff", "00a8b0", "7a5cff", "e0409a", "ff8a1f", "30c060")
 STICK_RESTS = (0, 5, 10, 15, 20)
 SOUNDS = ("normal", "night", "voices")
@@ -122,7 +122,7 @@ class StreamSettings:
     latency_test: bool = False  # v1.71: press marker, button-to-picture timing and a per-frame CSV (docs/latency-test.md)
     dualsense: bool = True  # haptics, adaptive triggers and light bar when a DualSense is connected
     motion: bool = True  # the controller's gyro and accelerometer go to the PS5
-    vibration: str = "strong"  # v2.38: LEVELS, never more than the PS5's own setting
+    vibration: str = "strong"  # v2.39: LEVELS, never more than the PS5's own setting
     triggers: str = "strong"
     light_bar: str = ""  # LIGHT_BARS: the DualSense's light while the game sets none; "" = the PS5's
     stick_rest: int = 0  # percent of a stick's way that counts as resting (STICK_RESTS)
@@ -241,7 +241,7 @@ class Console:
     # "home" (home network only) or "psn" (always through PSN: the home
     # network isn't searched first, which saves time away from home).
     route: str = "auto"
-    model: str = ""  # v2.38: which PS5 it is, for its drawing (CONSOLE_MODELS), "" = the first PS5
+    model: str = ""  # v2.39: which PS5 it is, for its drawing (CONSOLE_MODELS), "" = the first PS5
     # Auto bitrate (v1.69): the rate learned to hold on each route, 0 = not yet.
     auto_home_mbps: int = 0
     auto_away_mbps: int = 0
@@ -316,6 +316,7 @@ class AppConfig:
     controls: ControlsSettings = field(default_factory=ControlsSettings)
     consoles: list[Console] = field(default_factory=list)
     last_console: int = 0
+    seen_version: str = ""  # the version that ran last: a newer one lights up its number once
     cc_hints_shown: int = 0  # streams that showed the "hold Options for the Control Center" hint
     # Looking for consoles on the local network (discovery messages to the
     # devices on it) only with the user's permission: "ask" until they choose,
@@ -329,13 +330,13 @@ class AppConfig:
     logs_answered: bool = False
     # v1.92: Settings > Appearance > Reduce motion (else the system's setting).
     reduce_motion: bool = False
-    text_size: str = "normal"  # v2.38, these five: LOOKS
+    text_size: str = "normal"  # v2.39, these five: LOOKS
     glow: str = "soft"
     density: str = "normal"
     settings_view: str = "full"  # simple: only the ten settings that matter most
     hints: str = "outlined"  # how the button prompts look
     high_contrast: bool = False
-    dim_from: int = 0  # v2.38: Dim at night: the hour the menus get darker and warmer (until 7), 0 = off
+    dim_from: int = 0  # v2.39: Dim at night: the hour the menus get darker and warmer (until 7), 0 = off
     # v1.92: the player's own Quality mix, kept when they try a preset, so
     # Custom can bring it back (keys: resolution, bitrate_mbps, bitrate_auto,
     # upscale, upscale_to; checked by StreamSettings when applied).
@@ -461,6 +462,7 @@ class AppConfig:
                 c.auto_home_mbps = c.auto_away_mbps = 0  # relearned from the setting (v1.84 rules)
         cfg.last_console = clamp(raw.get("last_console", 0), 0, max(0, len(cfg.consoles) - 1), 0)
         cfg.cc_hints_shown = clamp(raw.get("cc_hints_shown", 0), 0, 99, 0)
+        cfg.seen_version = str(raw.get("seen_version") or "")[:20]
         cfg.lan_search = raw.get("lan_search") if raw.get("lan_search") in ("ask", "yes", "no") else "ask"
         cfg.logs_consent = raw.get("logs_consent") is True
         cfg.logs_answered = raw.get("logs_answered") is True or cfg.logs_consent

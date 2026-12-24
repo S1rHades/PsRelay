@@ -193,6 +193,13 @@ class PsrApi(private val home: HomeActivity)
 		return out
 	}
 
+	/** True once after an update (v2.38): Settings lights up the version number. */
+	private fun newVersion(): Boolean = synchronized(lock) {
+		val seen = cfg.optString("seen_version")
+		if(seen != BuildConfig.VERSION_NAME) { cfg.put("seen_version", BuildConfig.VERSION_NAME); save() }
+		seen.isNotEmpty() && seen != BuildConfig.VERSION_NAME
+	}
+
 	private fun save() = synchronized(lock) {
 		// v1.93: what changed and what changed it, as the Windows app logs it
 		// (9 Dec: the picture fit was back to Stretch and nothing said why).
@@ -256,6 +263,7 @@ class PsrApi(private val home: HomeActivity)
 			.put("streaming", streaming)
 			.put("controller", home.controllerInfo())
 			.put("notice", "")
+			.put("updated", newVersion())
 		"get_link" -> linkNow()
 		"get_telemetry" -> JSONObject().put("battery", home.controllerInfo())
 		"validate_host" -> parseHost(args.optString(0)).let { JSONObject().put("value", it.first ?: JSONObject.NULL).put("error", it.second ?: JSONObject.NULL) }
@@ -438,7 +446,7 @@ class PsrApi(private val home: HomeActivity)
 		return ok("nickname" to (rh.serverNickname ?: h))
 	}
 
-	/** v2.38: Wi-Fi strength for the bars beside the clock (Android 10+; older TVs don't tell without a location permission). */
+	/** v2.39: Wi-Fi strength for the bars beside the clock (Android 10+; older TVs don't tell without a location permission). */
 	private fun linkNow(): JSONObject
 	{
 		val cm = ctx.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager

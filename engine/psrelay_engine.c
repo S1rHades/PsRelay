@@ -125,7 +125,7 @@ typedef struct {
 	// starts, the PS5 is told the controller is one, and sends haptics,
 	// adaptive trigger effects, light bar colour and its intensity settings.
 	bool dualsense;
-	int vibration, triggers; // v2.38, chosen in PSRelay: 1 strong, 2 medium, 3 weak (dualsense.h ds_weaker)
+	int vibration, triggers; // v2.39, chosen in PSRelay: 1 strong, 2 medium, 3 weak (dualsense.h ds_weaker)
 	int light_bar;           // 0xRRGGBB while the game sets none, -1 the PS5's
 	int stick_rest;          // percent of a stick's way that counts as resting
 	int sound;               // SOUND_* (soundshape.h)

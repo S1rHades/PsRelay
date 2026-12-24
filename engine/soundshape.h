@@ -1,6 +1,6 @@
-// Sound balance (v2.38, Settings > Controller and sound): the PS5's sound with
+// Sound balance (v2.39, Settings > Controller and sound): the PS5's sound with
 // quiet parts louder (night) or voices clearer (voices). Pure C, compiled on its
-// own by tests/test_v238_controller.py. Normal never runs any of this.
+// own by tests/test_v239_controller.py. Normal never runs any of this.
 #pragma once
 
 #include <math.h>
