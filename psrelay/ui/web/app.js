@@ -85,7 +85,6 @@
     GLYPH.setFamily(info.connected ? fam : "keyboard");
     document.body.classList.toggle("no-pad", !info.connected);
     NAV.renderPrompts(); // mouse buttons without a controller, button hints with one
-    $("#battery").title = info.connected ? `${info.name || FAMILY_LABEL[fam]} connected` : "No controller";
     const key = info.connected ? info.name || fam : null;
     if (key !== lastPad) {
       if (info.connected) notify(`${FAMILY_LABEL[fam]} connected`, info.pct != null ? `Battery ${info.pct}%` : info.name && FAMILY_LABEL[fam] === "Controller" ? info.name : "Ready to play");
@@ -116,7 +115,7 @@
   // Line icons, one stroke (as the Settings categories).
   const line = (d) => `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   const ICON = {
-    ps5: line('<path d="M8 3c-1 6-1 12 0 18M16 3c1 6 1 12 0 18M8 4h8M8 20h8"/>'),
+    ps5: line('<path d="M6 7.2l5.2-4.7L13.4 21.5 6 19.6C5.2 15 6 11 6 7.2zM14.2 5l4-1.7L16.6 21.2l2.6-.4c.1-4 0-7-1.4-10.3"/>'),
     user: line('<circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 4-7 8-7s7 2 8 7"/>'),
     wifi: line('<path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.5a9.5 9.5 0 0 1 13 0M8.8 16a4.8 4.8 0 0 1 6.4 0"/><path d="M12 19.3v.01"/>'),
     code: line('<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10v4M11 10v4M15 10v4M18 10v4"/>'),
@@ -150,7 +149,7 @@
     const was = base.focused && base.focused.id;
     $("#welcome").innerHTML = `<div><h1>Play your PS5 here</h1><p>Add it once. After that it's one press.</p>
       <div class="list">${rows.map(([id, ico, t, h]) => `<div class="row" data-focus id="${id}">${ico}<div><div class="label">${t}</div><div class="help">${h}</div></div><div class="value">${ICON.chev}</div></div>`).join("")}</div></div>
-      <img src="console.png" alt="">`;
+      <img src="console.svg" alt="">`;
     $("#wl-psn").addEventListener("confirm", () => openAdd());
     // Choosing to look is the permission to look; nothing is sent before.
     $("#wl-lan").addEventListener("confirm", async () => { S.cfg = await api.set_lan_search(true); openAdd("find"); });
@@ -327,19 +326,20 @@
   }
 
   // Shared by connecting, reconnecting, a failed start and the summary: the
-  // PS5 top left, battery and time top right.
-  const pageHead = (name) => `<span class="thumb"><img src="console.png" alt=""></span><div class="sh-name"><b>${esc(name)}</b></div><span class="battery">${$("#battery").innerHTML}</span><span class="clock">${$("#clock").textContent}</span>`;
+  // PS5 top left, battery (on Bluetooth) and time top right.
+  const pageHead = (name) => `<span class="thumb">${ICON.ps5}</span><div class="sh-name"><b>${esc(name)}</b></div><span class="battery">${$("#battery").innerHTML}</span><span class="clock">${$("#clock").textContent}</span>`;
 
   const base = {
     root: $(".app"), initial: "#btn-connect",
     // Triangle moves to the Settings gear; Options switches full screen; Up on
     // Connect opens your PS5s, and so does the button top left.
     prompts: (el) => {
+      if (el && el.id === "full-icon") return [["cross", fullLabel()], ["circle", "Back"]];
       if (el && el.id === "gear-icon") return [["cross", "Open settings"], ["circle", "Back"]];
       if (el && el.id === "ps5-pill") return [["cross", "Your PS5s"], ["circle", "Back"], ["triangle", "Settings"]];
       if (el && el.id === "last-stream") return [["cross", "All streams"], ["circle", "Back"], ["triangle", "Settings"]];
       if (!S.cfg || !el || el.id !== "btn-connect") return [["cross", "Select"], ["triangle", "Settings"]];
-      return [["cross", el.textContent], S.cfg.consoles.length > 1 ? ["l1", "Other PS5"] : ["dpad", "Up for your PS5s"], ["triangle", "Settings"]];
+      return [["cross", el.textContent], S.cfg.consoles.length > 1 ? ["l1", "Other PS5"] : ["dpad", "Up for your PS5s"], ["triangle", "Settings"], ...(S.platform === "androidtv" ? [] : [["options", fullLabel()]])];
     },
     onBack: () => { const f = base.focused; if (f && f.id !== "btn-connect" && !f.closest("#welcome")) homeFocus(); },
     onAction: (a, el) => {
@@ -357,6 +357,7 @@
   $("#ps5-pill").innerHTML = `${ICON.ps5}<b>Your PS5s</b>`;
   // Back to the first thing to do: Connect, or adding a PS5.
   function homeFocus() { NAV.setFocus(S.cfg && S.cfg.consoles.length ? $("#btn-connect") : $("#wl-psn")); }
+  $("#full-icon").addEventListener("confirm", () => { if (S.cfg) setFullscreen(!S.cfg.fullscreen); });
   $("#gear-icon").addEventListener("confirm", () => openSettings());
   $("#ps5-pill").addEventListener("confirm", () => openPs5s());
   $("#btn-connect").addEventListener("confirm", () => connect(S.focusIndex));
@@ -700,12 +701,19 @@
   const LISTS = { picture: ["#pic-list", PIC_ROWS], smooth: ["#smooth-list", SMOOTH_ROWS], controls: ["#ctrl-list", CTRL_ROWS], system: ["#sys-list", SYS_ROWS], eng: ["#eng-list", ENG_ROWS] };
   function rerender(key) { const [sel, rows] = LISTS[key]; if ($(sel)) renderList($(sel), rows, key); }
 
+  const fullLabel = () => (S.cfg && S.cfg.fullscreen ? "Leave full screen" : "Full screen");
+  // The button beside the gear shows what a press does. Not on a TV: an app there always fills it.
+  function fullIcon() {
+    const b = $("#full-icon");
+    b.innerHTML = S.cfg && S.cfg.fullscreen ? GLYPH.collapse : GLYPH.expand;
+    b.title = fullLabel(); b.setAttribute("aria-label", b.title);
+  }
   async function setFullscreen(on) {
     if (!api || !api.set_fullscreen) return;
     const r = await api.set_fullscreen(!!on);
     if (!r.ok) return toast(r.error, "warn");
     S.cfg = r.config;
-    NAV.renderPrompts();
+    fullIcon(); NAV.renderPrompts();
   }
   document.addEventListener("keydown", (ev) => {
     if (ev.key === "F11") { ev.preventDefault(); if (S.cfg) setFullscreen(!S.cfg.fullscreen); }
@@ -1885,7 +1893,8 @@
     try {
       const t = await api.get_telemetry();
       const b = t.battery || {};
-      $("#battery").innerHTML = b.connected ? `${GLYPH.battery(b.pct, b.wired)}<span>${b.wired ? "" : b.pct != null ? b.pct + "%" : ""}</span>` : `<span style="color:var(--text-3)">No controller</span>`;
+      // A level only comes with a controller on Bluetooth: on a cable, or without one, nothing shows.
+      $("#battery").innerHTML = b.pct != null ? `${GLYPH.battery(b.pct)}<span>${b.pct}%</span>` : "";
     } catch {}
     setTimeout(pollTelemetry, 2000);
   }
@@ -1925,7 +1934,7 @@
     S.connectTimes = st.connect_times || {};
     S.platform = st.platform || "windows"; document.body.classList.toggle("androidtv", S.platform === "androidtv");
     if (S.platform === "androidtv") tvWording();
-    S.cfg = st.config; THEME.apply(S.cfg); if (!S.markDrawn) { S.markDrawn = true; THEME.drawOn($("#brand-mark")); } S.registered = st.registered; S.chiakiFound = st.chiaki_found; S.chiakiBundled = !!st.chiaki_bundled;
+    S.cfg = st.config; fullIcon(); THEME.apply(S.cfg); if (!S.markDrawn) { S.markDrawn = true; THEME.drawOn($("#brand-mark")); } S.registered = st.registered; S.chiakiFound = st.chiaki_found; S.chiakiBundled = !!st.chiaki_bundled;
     $("#app-version").textContent = `v${st.version}`;
     if (st.notice) setTimeout(() => toast(st.notice, "warn", 9000, false), 1200);
     if (api.get_update_state) { try { S.update = await api.get_update_state(); } catch {} }

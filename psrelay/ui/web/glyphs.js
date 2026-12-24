@@ -25,10 +25,10 @@
   G.signal = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2.5 9a14 14 0 0 1 19 0"/><path d="M5.5 12.5a9.5 9.5 0 0 1 13 0"/><path d="M8.7 16a5 5 0 0 1 6.6 0"/><circle cx="12" cy="19.3" r="1.2" fill="currentColor" stroke="none"/></svg>';
   // Original controller silhouette for notifications (not Sony artwork).
   G.pad = '<svg viewBox="0 0 48 32" fill="none"><path d="M14 4h20c6 0 9.5 4 11 10l2 9c1 4.5-1.5 7.5-5 7.5-2.5 0-4-1.5-5.5-4L34 23H14l-2.5 3.5c-1.5 2.5-3 4-5.5 4-3.5 0-6-3-5-7.5l2-9C4.5 8 8 4 14 4z" fill="url(#padg)" stroke="rgba(255,255,255,.35)"/><defs><linearGradient id="padg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f4f7ff"/><stop offset="1" stop-color="#c3cde3"/></linearGradient></defs><path d="M11 13.5h6M14 10.5v6" stroke="#1b2540" stroke-width="2" stroke-linecap="round"/><circle cx="34" cy="10.8" r="1.6" fill="#1b2540"/><circle cx="37.6" cy="14" r="1.6" fill="#1b2540"/><circle cx="30.4" cy="14" r="1.6" fill="#1b2540"/><circle cx="34" cy="17.2" r="1.6" fill="#1b2540"/><rect x="19" y="6.5" width="10" height="5" rx="1.5" fill="#1b2540" opacity=".25"/></svg>';
-  G.battery = (pct, wired) => {
-    const w = pct == null ? 0 : Math.max(2, Math.round((pct / 100) * 18));
-    const col = pct != null && pct <= 20 ? "#ff6b6b" : "#fff";
-    return `<svg viewBox="0 0 26 14"><rect x="0.75" y="0.75" width="21.5" height="12.5" rx="3" fill="none" stroke="rgba(255,255,255,0.8)" stroke-width="1.5"/><rect x="23" y="4.5" width="2.2" height="5" rx="1" fill="rgba(255,255,255,0.8)"/><rect x="2.5" y="2.5" width="${w}" height="9" rx="1.5" fill="${col}"/>${wired ? '<path d="M12 2.5l-3 5h3l-1 4 3.5-5.5h-3l1-3.5z" fill="#0b1020"/>' : ""}</svg>`;
+  G.battery = (pct) => {
+    const w = Math.max(2, Math.round((pct / 100) * 18));
+    const col = pct <= 20 ? "#ff6b6b" : "#fff";
+    return `<svg viewBox="0 0 26 14"><rect x="0.75" y="0.75" width="21.5" height="12.5" rx="3" fill="none" stroke="rgba(255,255,255,0.8)" stroke-width="1.5"/><rect x="23" y="4.5" width="2.2" height="5" rx="1" fill="rgba(255,255,255,0.8)"/><rect x="2.5" y="2.5" width="${w}" height="9" rx="1.5" fill="${col}"/></svg>`;
   };
   // Button artwork per controller family. Actions are positional (SDL maps
   // the bottom face button to "cross" on every pad), so only the art changes.

@@ -171,7 +171,7 @@ Buttons work by position, so "Cross" means the bottom face button on any pad (A 
 | △ Triangle | Move focus to the Settings gear (then Cross opens it) | Goes to the PS5 |
 | □ Square | Rename or remove the PS5 focused in Your PS5s; every number in a stream summary | Goes to the PS5 |
 | L1 / R1 | Switch PS5 on the home screen; filter Stream history | Goes to the PS5 |
-| Options (Start) | Switch full screen (Windows) | Short press goes to the PS5. **Hold about 0.6 s** for the Control Center (Windows) or the stream menu (Android TV) |
+| Options (Start) | Switch full screen (Windows); so does the button beside the gear | Short press goes to the PS5. **Hold about 0.6 s** for the Control Center (Windows) or the stream menu (Android TV) |
 | PS | – | PS5 home, as usual. A SHIELD takes PS as its own Home button: the stream waits 60 seconds, so open PSRelay again to go straight back |
 
 On a keyboard, the arrow keys move, Enter confirms, and Esc or Backspace goes back. F11 switches full screen. Ending a stream from the Control Center takes a second press, so it can't happen by accident.

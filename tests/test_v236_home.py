@@ -1,6 +1,7 @@
 """v2.36: home is your PS5 and Connect; the game list and all it did are gone."""
 import re
 from pathlib import Path
+from types import SimpleNamespace
 
 from psrelay.core import network
 
@@ -35,3 +36,17 @@ def test_discovery_says_on_or_resting():
     on = network.parse_discovery_reply(b"HTTP/1.1 200 Ok\nhost-type:PS5\nhost-name:PS5-123\n", "192.168.1.20")
     rest = network.parse_discovery_reply(b"HTTP/1.1 620 Server Standby\nhost-name:PS5-123\n", "192.168.1.20")
     assert on.awake and not rest.awake and rest.name == "PS5-123"
+
+
+def test_a_battery_level_only_comes_with_bluetooth():
+    from psrelay.input.gamepad import Gamepad
+
+    def read(guid, level):
+        js = SimpleNamespace(get_power_level=lambda: level, get_name=lambda: "DualSense Wireless Controller", get_guid=lambda: guid)
+        gp = SimpleNamespace(battery={}, on_controller=None)
+        Gamepad._read_battery(gp, {0: SimpleNamespace(as_joystick=lambda: js, get_mapping=dict)})
+        return gp.battery
+
+    assert read("050057564c050000e60c000000006800", "medium")["pct"] == 55
+    assert read("030057564c050000e60c000000006800", "medium") == {"connected": True, "pct": None, "name": "DualSense Wireless Controller", "family": "ps5"}
+    assert read("050057564c050000e60c000000006800", "unknown")["pct"] is None

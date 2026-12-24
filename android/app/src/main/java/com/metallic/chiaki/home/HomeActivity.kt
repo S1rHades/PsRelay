@@ -6,6 +6,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.hardware.BatteryState
 import android.hardware.input.InputManager
 import android.os.Build
 import android.os.Bundle
@@ -322,17 +323,18 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 	fun controllerInfo(): JSONObject
 	{
 		currentPad()?.let { d ->
-			val o = JSONObject().put("connected", true).put("name", d.name).put("family", family(d.vendorId, d.productId, d.name)).put("wired", false)
+			val o = JSONObject().put("connected", true).put("name", d.name).put("family", family(d.vendorId, d.productId, d.name))
 			var pct: Any = JSONObject.NULL
 			if(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
 			{
 				val c = d.batteryState.capacity
-				if(d.batteryState.isPresent && !c.isNaN())
+				// Running on its battery means Bluetooth: Android has no call that names the connection.
+				if(d.batteryState.isPresent && d.batteryState.status == BatteryState.STATUS_DISCHARGING && !c.isNaN())
 					pct = Math.round(c * 100)
 			}
 			return o.put("pct", pct)
 		}
-		return JSONObject().put("connected", false).put("pct", JSONObject.NULL).put("wired", false).put("name", "").put("family", "ps5")
+		return JSONObject().put("connected", false).put("pct", JSONObject.NULL).put("name", "").put("family", "ps5")
 	}
 
 	private fun controllerChanged() = emit(controllerInfo().put("type", "controller"))

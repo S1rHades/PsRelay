@@ -62,7 +62,7 @@
     let upd = { current: "1.0", from_source: false, has_token: false, status: "idle", release: null, error: "" };
     return {
       get_state: async () => ({ version: "dev", config: cfg, recent_sessions: location.search.includes("nohist") ? [] : mockSessions(), connect_times: { "Living Room PS5": 6 }, chiaki_found: location.search.includes("nochiaki") ? "" : "C:\\PSRelay\\chiaki-ng\\chiaki.exe", chiaki_bundled: !location.search.includes("nochiaki"), registered: location.search.includes("nochiaki") ? [] : ["PS5-123", "PS5-456"], streaming: false, platform: /[?&]tv\b/.test(location.search) ? "androidtv" : "windows", controller: { connected: !location.search.includes("nopad"), name: (location.search.match(/pad=([^&]+)/) || [])[1] || "DualSense Wireless Controller", family: (location.search.match(/fam=(\w+)/) || [])[1] || "ps5", pct: 55 } }),
-      get_telemetry: async () => ({ battery: { connected: true, pct: 55, wired: false } }),
+      get_telemetry: async () => ({ battery: { connected: true, pct: 55 } }),
       validate_host: async (s) => (ipOk(s) ? { value: s.trim(), error: null } : { value: null, error: "An IP address has four numbers, like 192.168.1.20." }),
       validate_pin: async (s) => { const d = s.replace(/\D/g, ""); return d.length === 8 ? { value: d, error: null } : { value: null, error: `The PIN has 8 digits; you entered ${d.length}.` }; },
       add_console: async (name, host, nick) => { cfg.consoles.push({ name: name || nick, host, nickname: nick }); return { ok: true, config: cfg }; },
