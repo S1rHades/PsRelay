@@ -863,7 +863,7 @@ body.androidtv .pair-body .way { right: var(--safe-x); width: 380px; }
   .set-body { grid-template-columns: 180px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; padding-bottom: 64px; gap: 8px 20px; }
   .set-nav { grid-row: 1 / -1; }
   .set-side { padding: 0 8px; min-height: 92px; }
-  .set-side h3, .set-side .sp, .set-side .pf { display: none; } .set-side p { margin: 0 0 4px; }
+  #set-side :is(h3, .sp, .pf) { display: none; } .set-side p { margin: 0 0 4px; }
   .launch-main { gap: 32px; margin: 0 40px; }
   .sh-head { left: 40px; right: 40px; top: 20px; } .modal.launch .launch-tip { left: 40px; }
   .s-page { margin: 80px 40px 56px; } .modal.launch.history { padding: 24px 40px 64px; }

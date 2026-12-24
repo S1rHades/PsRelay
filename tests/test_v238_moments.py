@@ -57,3 +57,8 @@ def test_the_version_lights_up_once(tmp_path):
     src = (ROOT / "psrelay" / "ui" / "app.py").read_text(encoding="utf-8")
     body = src[src.index("def _new_version"):][:500]
     assert "cfg.seen_version = __version__" in body and "bool(seen)" in body
+
+
+def test_no_setting_picture_covers_a_small_window():
+    """.sp.picture, .sp.sun and .sp.vol come later in the file: the narrow rule must outweigh them."""
+    assert "#set-side :is(h3, .sp, .pf) { display: none; }" in (WEB / "style.css").read_text(encoding="utf-8")
