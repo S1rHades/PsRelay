@@ -13,6 +13,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Each screen: how to get there. `answer: false` leaves the home-network question open; `q`: more of the mock's switches.
 const SUMMARY = (page) => page.evaluate(() => { const s = window.__mockSessions()[0]; s.ending = { kind: "normal", title: "You ended the stream" }; PSR.onEvent({ type: "debrief", summary: s }); });
+// Settings, PSRelay, down to a row, then one thing on the page it opens.
+async function helpPage(k, page, row, then) {
+  await k("t"); await k("Enter"); await k("ArrowDown"); await k("ArrowRight"); await k("Enter");
+  for (let i = 0; i < 40 && !(await page.evaluate((x) => document.querySelector(".focused").innerText.trim().startsWith(x), row)); i++) await k("ArrowDown");
+  await k("Enter");
+  if (then) { await page.evaluate((id) => NAV.setFocus(document.querySelector(id)), then); await k("Enter"); }
+}
 const SCREENS = {
   "home network question": { answer: false, go: async () => {} },
   welcome: { answer: false, q: "&noconsoles&nohist", go: async () => {} },
@@ -31,6 +38,14 @@ const SCREENS = {
   "controller test": { nofocus: true /* every press lights the drawing instead */, go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown"); await k("Enter"); await sleep(300); await k("ArrowDown"); await k("Enter"); await sleep(900); } },
   "your controllers": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown"); await k("Enter"); await sleep(300); await k("ArrowDown", 2); await k("Enter"); } },
   "settings, controller, last row": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown"); await k("Enter"); await sleep(300); await k("ArrowDown", 16); } },
+  "help": { go: async (k, page) => { await helpPage(k, page, "Help"); } },
+  "help, blurry": { go: async (k, page) => { await helpPage(k, page, "Help", "#gh-blurry"); } },
+  "help, won't connect": { go: async (k, page) => { await helpPage(k, page, "Help", "#gh-link"); } },
+  "help, what your PS5 needs": { go: async (k, page) => { await helpPage(k, page, "Help", "#gh-needs"); } },
+  "help, away from home": { go: async (k, page) => { await helpPage(k, page, "Help", "#gh-away"); } },
+  "help, messages": { go: async (k, page) => { await helpPage(k, page, "Help", "#gh-msgs"); } },
+  "about": { go: async (k, page) => { await helpPage(k, page, "About"); } },
+  "what's new": { go: async (k, page) => { await helpPage(k, page, "About", "#gb-news"); } },
   "what you changed": { go: async (k, page) => { await k("t"); await k("Enter"); await k("ArrowDown"); await k("Enter"); for (let i = 0; i < 9 && !(await page.evaluate(() => document.querySelector(".focused").innerText.trim().startsWith("What you changed"))); i++) await k("ArrowDown"); await k("Enter"); } },
   "button mapping": { go: async (k, page) => { await k("t"); await k("Enter"); await k("ArrowDown"); await k("Enter"); for (let i = 0; i < 14 && !/^Button mapping/.test(await page.evaluate(() => document.querySelector(".focused").innerText.trim())); i++) await k("ArrowDown"); await k("Enter"); await sleep(300); await page.evaluate(() => PSR.onEvent({ type: "remap_found", button: "l2" })); await sleep(300); } },
   "settings, PSRelay, last row": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown"); await k("ArrowRight"); await k("Enter"); await k("ArrowDown", 22); } },

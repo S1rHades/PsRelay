@@ -34,7 +34,7 @@ def test_every_move_is_500_ms_or_less():
 
 def test_loops_only_show_work_in_progress():
     block = CSS[CSS.index("Menu motion (v2.37"):CSS.index("More menu motion (v2.38")]
-    assert set(re.findall(r"animation: (\w+) [^;]*infinite", block)) == {"ping", "breathe", "drop", "swing"}
+    assert set(re.findall(r"animation: (\w+) [^;]*infinite", block)) == {"ping", "breathe", "swing"}
     secs, n = re.search(r"animation: frames ([\d.]+)s linear (\d+);", block).groups()
     assert float(secs) * int(n) <= 5  # WCAG 2.2.2
 

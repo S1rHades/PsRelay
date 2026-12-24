@@ -70,7 +70,10 @@ class Api:
         cfg, seen = self._shell.cfg, self._shell.cfg.seen_version
         if seen != __version__:
             cfg.seen_version = __version__
-            cfg.save()
+            try:
+                cfg.save()
+            except OSError:
+                pass  # a full or read-only disk: home still has to load
         return bool(seen) and seen != __version__
 
     @staticmethod

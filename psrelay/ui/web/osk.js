@@ -27,9 +27,9 @@
     const p = el.querySelector("#osk-preview");
     const shown = state.mask ? state.value.replace(/./g, "•") : state.value;
     // A code of a known length has a box for each digit; an address lights each part that is right.
-    const parts = state.layout === "ip" && /^[\d.]+$/.test(shown) ? shown.split(".").slice(0, 4) : null;
+    const parts = state.layout === "ip" && /^[\d.]+$/.test(shown) ? shown.split(".") : null;
     if (state.boxes) { p.innerHTML = Array.from({ length: state.boxes }, (_, i) => `<b class="cell${i === shown.length ? " now" : ""}">${escapeHtml(shown[i] || "")}</b>`).join(""); const now = p.querySelector(".now"); if (now) MOTION.next(now); }
-    else if (parts) p.innerHTML = `${parts.map((x) => `<b class="part${x !== "" && +x <= 255 ? " good" : ""}">${escapeHtml(x)}</b>`).join(".")}<span class="caret"></span>`;
+    else if (parts) p.innerHTML = `${parts.map((x, i) => `<b class="part${x !== "" && +x <= 255 && i < 4 ? " good" : ""}">${escapeHtml(x)}</b>`).join(".")}<span class="caret"></span>`;
     else p.innerHTML = `${escapeHtml(shown) || `<span style="color:rgba(255,255,255,.4)">${escapeHtml(state.placeholder || "")}</span>`}<span class="caret"></span>`;
     if (state.onInput) state.onInput(state.value);
   }
@@ -60,7 +60,7 @@
         el.classList.add("show"); scrim.classList.add("show");
         // Physical keyboard typing goes straight into the field.
         NAV.keyHook = (ev) => {
-          if (ev.key.length === 1 && !ev.ctrlKey && !ev.metaKey) { if (state.value.length < max) { state.value += ev.key; paint(); } return true; }
+          if (ev.key.length === 1 && !ev.ctrlKey && !ev.metaKey) { if (state.value.length < max && !(boxes && /\D/.test(ev.key))) { state.value += ev.key; paint(); } return true; }
           if (ev.key === "Backspace") { press("BS"); return true; }
           if (ev.key === "Enter" && ev.ctrlKey) { finish(true); return true; }
           return false;

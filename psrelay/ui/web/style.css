@@ -940,10 +940,6 @@ body.reduce-motion .ping i:nth-child(2) { transform: scale(0.62); } body.reduce-
 /* Frames run along the lanes for five seconds (WCAG 2.2.2), then rest. */
 .lanes i { overflow: hidden; } .lanes u { position: absolute; top: 0; bottom: 0; left: -100%; width: 200%; animation: frames 2.5s linear 2; }
 @keyframes frames { to { transform: translateX(50%); } }
-/* Updating: the arrow drops into its tray. */
-.up-pic { display: block; width: 56px; height: 56px; margin: 0 0 12px; fill: none; stroke: var(--text); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-.up-pic .drop { stroke: var(--accent-2); animation: drop 1.2s var(--ease-out) infinite; }
-@keyframes drop { from { transform: translateY(-5px); opacity: 0; } 40%, 75% { transform: none; opacity: 1; } to { transform: translateY(2px); opacity: 0; } }
 /* The home screen at rest: the clock and the background. */
 .app, .prompts { transition: opacity var(--t); }
 body.resting .app, body.resting .prompts { opacity: 0; transition-duration: 0.5s; }
@@ -989,7 +985,7 @@ body.resting .rest-clock { opacity: 0.85; }
 body.reduce-motion #conn-ring .done { transition: none; }
 /* Chip, Joystick and Coil are a picture themselves: on home they take the PS5's
    place, and the connecting page stays plain so the PS5 and its lights read well. */
-.bg-3d .hero-pic { visibility: hidden; }
+.bg-3d :is(.hero-pic, .hero-way, .hero-next img) { visibility: hidden; } .bg-3d .hero-next span { padding: 4px 12px; border-radius: 999px; background: var(--bg); }
 /* While connecting the background shows behind the page; over a stream it stays plain. */
 body.launching:not(.streaming):not(.bg-3d) #modal-connect.show:not(.rc) { background: transparent; }
 body.launching:not(.streaming) :is(.app, .modal-scrim) { opacity: 0; }
@@ -1156,7 +1152,7 @@ body.streaming .ambient-old { display: none; }
 .pulse { position: fixed; left: 0; top: 0; z-index: 285; width: 100px; height: 100px; border-radius: 50%; border: 3px solid var(--accent-2); box-shadow: 0 0 12px var(--glow), inset 0 0 12px var(--glow); pointer-events: none; }
 .w-ring { fill: none; stroke: var(--lit); stroke-width: 3; transform-origin: 168px 215px; }
 .joined .w-line { stroke: var(--good); }
-.pf-wire { fill: none; stroke: var(--accent-2); stroke-width: 6; stroke-linecap: round; }
+.pf-cable { fill: none; stroke: var(--accent-2); stroke-width: 6; stroke-linecap: round; }
 
 /* The two halves of a link while pairing: closer with each stage. */
 .link { display: block; width: 260px; margin: 4px 0 16px -20px; overflow: visible; fill: none; stroke: var(--accent-2); stroke-width: 9; stroke-linecap: round; filter: drop-shadow(0 0 7px var(--glow)); }
@@ -1198,16 +1194,14 @@ body.streaming .ambient-old { display: none; }
 .ps5-card.add.focused .add-pic .ico { opacity: 0; transform: rotate(90deg) scale(0.4); } .ps5-card.add.focused .add-pic img { opacity: 1; transform: none; }
 
 .row.picking { transform: scale(1.015); box-shadow: 0 10px 28px var(--k5); }
-.row { transition: transform 0.16s var(--ease-out); }
 .said { min-width: 74px; text-align: right; }
-.set-panels { transition: box-shadow 0.2s; } .set-panels.more { box-shadow: inset 0 -30px 24px -24px var(--glow); } /* more below */
-.set-ver.fresh { animation: fresh 1.6s 0.9s ease-in-out both; } @keyframes fresh { 30%, 60% { color: var(--accent-2); text-shadow: 0 0 14px var(--glow); } }
+.set-panels::after { content: ""; display: block; position: sticky; bottom: -40px; height: 24px; margin-top: -24px; pointer-events: none; opacity: 0; transition: opacity 0.2s; background: linear-gradient(transparent, var(--glow)); } .set-panels.more::after { opacity: 0.6; } /* more below */
+.settings-page.show .set-ver.fresh { animation: fresh 1.6s 0.9s ease-in-out both; } @keyframes fresh { 30%, 60% { color: var(--accent-2); text-shadow: 0 0 14px var(--glow); } }
 
 .as-ring { position: relative; } .as-ring svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); fill: none; stroke: var(--w3); stroke-width: 4; }
 .as-ring .done { stroke: var(--accent-2); stroke-linecap: round; stroke-dasharray: 100; transition: stroke-dashoffset 1s linear; }
 #conn-ring .done { transition: stroke-dashoffset 1s linear, stroke 0.4s; } #conn-ring.late .done { stroke: var(--warn); }
 
-body.reduce-motion :is(.link, .link *, .sony .run, .seeking .run, .s-fill .lit, .asks, .fresh, .row, .add-pic *, .as-ring .done) { animation: none; transition: none; }
 
 /* ---- v2.39: setting up, help and updates (guides.js) */
 .w-side { display: grid; justify-items: center; gap: 24px; min-width: 0; } .g-three { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px 32px; font-size: var(--fs-3); } .g-three span { display: flex; align-items: center; gap: 8px; }
@@ -1230,7 +1224,8 @@ body.reduce-motion :is(.link, .link *, .sony .run, .seeking .run, .s-fill .lit, 
 .g-news { display: grid; place-items: center; height: 280px; margin-bottom: 20px; } .g-news .way { height: 280px; max-width: 100%; } .g-news .pf { width: min(100%, 420px); } .g-news .g-tiles { width: 420px; grid-template-columns: 1fr 1fr; }
 .g-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 24px; } .g-dots { display: flex; gap: 12px; } .g-dots i { width: 10px; height: 10px; border-radius: 50%; background: var(--w4); } .g-dots .on { background: var(--accent-2); box-shadow: 0 0 8px var(--glow); }
 .modal.guide.about { width: min(560px, 92vw); text-align: center; } .g-logo { width: 96px; height: 96px; } .g-parts { margin: 20px 0; font-size: var(--fs-2); color: var(--text-2); display: grid; grid-template-columns: 1fr 1fr; gap: 4px 32px; } .g-parts b { grid-column: 1 / -1; color: var(--text); } .g-parts div { display: flex; justify-content: space-between; } .about .actions { justify-content: center; } .guide .g-link { color: var(--accent-2); }
-.p-joined { position: relative; width: min(560px, 80%); margin: 8px 0 16px; } .p-joined .way { display: block; width: 100%; } .p-joined .link { position: absolute; left: 49.1%; top: 52.7%; width: 17%; margin: 0; transform: translate(-50%, -50%); padding: 4px; background: var(--ink-0); border-radius: 50%; }
-@media (max-width: 1180px), (max-height: 640px) { .modal.guide.wide { padding: 24px 28px; } .guide.wide { gap: 0 24px; } .ps-menu { width: 132px; padding: 8px; gap: 8px; } .ps-menu b { padding: 4px 8px; } .g-news { height: 180px; margin-bottom: 12px; } .g-news .way { height: 180px; } .g-news .pf { width: 260px; } .g-news .g-tiles { width: 300px; } .g-tiles .g-pic { height: 64px; } .modal.guide:not(.wide) { padding: 24px 28px; } .guide .list { margin: 12px 0 16px; } .p-joined { width: 300px; } .g-logo { width: 64px; height: 64px; } .g-wifi { min-height: 140px; } .g-wifi svg { width: 150px; } .pcode .cell { height: 44px; } }
+.p-joined { position: relative; width: min(460px, 80%); margin: 8px 0 16px; } #pair .p-joined .way { position: static; display: block; width: 100%; height: auto; } .p-joined .link { position: absolute; left: 49.1%; top: 52.7%; width: 22%; margin: 0; transform: translate(-50%, -50%); }
+@media (max-width: 1180px), (max-height: 640px) { .modal.guide.wide { padding: 24px 28px; } .guide.wide { gap: 0 24px; } .ps-menu { width: 132px; padding: 8px; gap: 8px; } .ps-menu b { padding: 4px 8px; } .g-news { height: 180px; margin-bottom: 12px; } .g-news .way { height: 180px; } .g-news .pf { width: 260px; } .g-news .g-tiles { width: 300px; } .g-tiles .g-pic { height: 64px; } .modal.guide:not(.wide) { padding: 24px 28px; } .guide .list { margin: 12px 0 16px; } .p-joined { width: 260px; margin: 0; } .g-logo { width: 64px; height: 64px; } .g-wifi { min-height: 140px; } .g-wifi svg { width: 150px; } .pcode .cell { height: 44px; } }
 .guide .help { white-space: normal; } .guide h2 { margin-bottom: 12px; } .g-msgs .dot { flex: none; } .up-brings .link { margin: 0; }
 @media (max-height: 640px) { .g-tiles + .list { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } }
+@media (max-height: 640px) { .plink { margin-top: 0; } .plink .lead { margin: 0 0 8px; } .plink .chips { margin-bottom: 0; } }

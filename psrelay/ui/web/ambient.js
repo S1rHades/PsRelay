@@ -488,7 +488,7 @@
   function start() {
     if (running || document.hidden || document.body.classList.contains("streaming") || document.body.classList.contains("bg-still")) return;
     const next = THEME.background(), fresh = key !== next, make = fresh && SCENES[next]();
-    if (look[0] && (fresh ? !make.still : !scene.still)) { key = next; leave(); } // one with a still part does it when that is painted
+    if (fresh ? !make.still : !scene.still) { key = next; leave(); } // one with a still part does it when that is painted
     if (fresh) { key = next; scene = make; resize(); }
     paintStill();
     if (isStill()) { t = STILL_T; draw(0); return; }

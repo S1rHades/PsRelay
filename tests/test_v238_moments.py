@@ -57,3 +57,24 @@ def test_the_version_lights_up_once(tmp_path):
     src = (ROOT / "psrelay" / "ui" / "app.py").read_text(encoding="utf-8")
     body = src[src.index("def _new_version"):][:500]
     assert "cfg.seen_version = __version__" in body and "bool(seen)" in body
+
+
+def test_no_setting_picture_covers_a_small_window():
+    """.sp.picture, .sp.sun and .sp.vol come later in the file: the narrow rule must outweigh them."""
+    assert "#set-side :is(h3, .sp, .pf) { display: none; }" in (WEB / "style.css").read_text(encoding="utf-8")
+
+
+def test_a_disk_that_cant_be_written_never_stops_home(monkeypatch):
+    from types import SimpleNamespace
+    from psrelay.ui import app
+
+    def full():
+        raise OSError("read-only")
+    cls = next(c for c in vars(app).values() if isinstance(c, type) and hasattr(c, "_new_version"))
+    me = SimpleNamespace(_shell=SimpleNamespace(cfg=SimpleNamespace(seen_version="2.37", save=full)))
+    assert cls._new_version(me) is True
+
+
+def test_laptop_review_fixes_stay():
+    assert "renderMapping(); MOTION.key(" in APP                 # the ring goes on the new drawing
+    assert CSS.count("\n.pf-wire {") == 1 and ".pf-cable {" in CSS  # two lines, two names

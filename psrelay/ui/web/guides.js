@@ -7,14 +7,16 @@ window.GUIDES = function (U) {
   const M = () => $("#modal-guide");
   const TICK = (on) => `<svg class="tk${on ? " on" : ""}" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/>${on ? '<path d="M7 12.5l3.5 3.5L17 9"/>' : ""}</svg>`;
 
+  const on = (id, f) => { const el = $(id, M()); if (el) el.addEventListener("confirm", f); };
   // One pop-up, one page at a time. `back` is the page Circle returns to.
   function page(cls, label, html, { back, prompts, initial, onAction, onFocus } = {}) {
     const m = M(), open = m.classList.contains("show");
     if (open) NAV.pop();
     m.className = `modal guide ${cls}${open ? " show" : ""}`; m.setAttribute("aria-label", label); m.innerHTML = html;
-    openModal(m, { prompts: prompts || [["cross", "Select"], ["circle", back ? "Back" : "Close"]], initial, onAction, onFocus, onBack: () => (back ? back() : closeModal(m)) });
+    const leave = () => (back ? back() : closeModal(m));
+    if (!m.querySelector("[data-focus]")) { m.insertAdjacentHTML("beforeend", '<div class="actions"><span class="btn" data-focus id="g-ok">OK</span></div>'); on("#g-ok", leave); }
+    openModal(m, { prompts: prompts || [["cross", "Select"], ["circle", back ? "Back" : "Close"]], initial, onAction, onFocus, onBack: leave });
   }
-  const on = (id, f) => { const el = $(id, M()); if (el) el.addEventListener("confirm", f); };
   const row = (id, label, help, icon = "") => `<div class="row" data-focus id="${id}" role="button">${icon}<div class="r-say"><div class="label">${label}</div><div class="help">${help}</div></div><div class="value">›</div></div>`;
 
   // ---- The PS5's own menus, drawn: the line to choose is lit in each.
