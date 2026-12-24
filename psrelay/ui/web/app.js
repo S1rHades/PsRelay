@@ -138,8 +138,23 @@
     const usual = S.connectTimes && S.connectTimes[c.name];
     $("#hero-name").textContent = c.name;
     $("#hero-meta").innerHTML = `${statusDot(st[0])}${esc(st[1])}`;
+    paintWay(c, st);
     $("#hero-hint").textContent = usual ? `Ready in about ${usual} s` : "";
     if ($("#modal-ps5s").classList.contains("show")) renderPs5s();
+  }
+
+  // The way to your PS5 beside its picture: lit once PSRelay can reach it,
+  // dotted until then. The delay is the last stream's on the same route.
+  // With more than one PS5, the next one (R1) waits at the edge.
+  function paintWay(c, st) {
+    const psn = st[0] === "away", home = st[0] === "good" || st[0] === "warn";
+    const last = played().find((x) => x.console === c.name && (x.route === "away") === psn && x.rtt_ms != null);
+    const tv = S.platform === "androidtv";
+    $("#hero-way").innerHTML = `<svg viewBox="0 0 330 112" aria-hidden="true"><path class="w-body" d="${tv ? "M10 18Q10 10 18 10H122Q130 10 130 18V88Q130 96 122 96H18Q10 96 10 88ZM46 96L40 106M94 96L100 106" : "M22 88V20Q22 12 30 12H110Q118 12 118 20V88M6 88H134L136 95Q136 100 130 100H10Q4 100 4 95Z"}"/>
+      <path class="${home || psn ? "w-lit" : "w-dots"}" d="M156 62H322"/></svg><div>${home ? "Home network" : psn ? "Through PSN" : esc(st[1])}${(home || psn) && last ? `<small>${Math.round(last.rtt_ms)} ms last time</small>` : ""}</div>`;
+    const cons = S.cfg.consoles, next = cons.length > 1 ? cons[(S.focusIndex + 1) % cons.length] : null, el = $("#hero-next");
+    el.hidden = !next;
+    if (next) el.innerHTML = `<img src="console.svg" alt=""><span>${GLYPH.r1}${esc(next.name)}</span>`;
   }
 
   // No PS5 yet: adding one is the first thing on screen, three ways.
@@ -229,7 +244,7 @@
   function lastStreamLine() {
     const el = $("#hero-last"), sm = played()[0], had = base.focused && base.focused.id === "last-stream";
     const n = sm ? sm.reconnects || 0 : 0;
-    el.innerHTML = !sm ? S.platform === "androidtv" ? "" /* the TV keeps no history */ : `<div class="last none">No streams yet. How your last one went shows up here.</div>`
+    el.innerHTML = !sm ? S.platform === "androidtv" ? "" /* the TV keeps no history */ : `<div class="last none"><span><b>Your first stream goes here</b> How long you played and how smooth it was</span><svg viewBox="0 0 300 40" aria-hidden="true"><path d="M4 28C40 6 70 6 104 20S180 36 214 18S270 10 296 20"/></svg></div>`
       : `<div class="last" data-focus id="last-stream" role="button"><b class="${gradeCls(sm.grade)}">${esc(sm.grade || "Stream")}</b><span>Last stream, ${fmtMin(sm.played_s)}${n ? ` with ${n === 1 ? "one reconnect" : `${n} reconnects`}` : ""}</span>${sessionChart(sm, 36, true)}<span class="all">All streams ${ICON.chev}</span></div>`;
     if (!sm) return;
     $("#last-stream").addEventListener("confirm", openHistory);
@@ -275,6 +290,14 @@
       + nTile("PS5 aimed for", sm.ps_target_mbps, "Mbps") + nTile("Picture", sm.resolution ? sm.resolution.replace("x", " × ") : st.resolution ? `${st.resolution}p` : null, sm.upscaled_to ? `to ${sm.upscaled_to === 2160 ? "4K" : "2K"}` : "")
       + nTile("Video", st.codec ? codecLabel(st.codec) : null, sm.decode ? (sm.decode === "hw" ? "hardware" : "software") : "");
   }
+  // A dial, `v` (0 to 1) of it lit, with `inside` in the middle.
+  const dial = (v, cls, inside) => `<div class="dial ${cls}"><svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="50" pathLength="100" stroke-dasharray="75 100"/><circle class="v" cx="60" cy="60" r="50" pathLength="100" stroke-dasharray="${(75 * Math.max(0.03, Math.min(1, v))).toFixed(1)} 100"/></svg><div>${inside}</div></div>`;
+  // Three things you feel, longer is better. One that wasn't measured is left out.
+  function feelBars(sm) {
+    const f = (x) => Math.max(0.05, Math.min(1, x)), fps = sm.fps_avg, tgt = sm.fps_target || (sm.settings || {}).fps || 60;
+    const rows = [["Steady picture", fps == null ? null : f((fps / tgt - 0.7) / 0.3)], ["Quick response", sm.rtt_ms == null ? null : f(1 - (sm.rtt_ms - 15) / 135)], ["Kept connection", f(1 - (sm.reconnects || 0) * 0.25)]];
+    return `<div class="feel" aria-hidden="true">${rows.filter(([, x]) => x != null).map(([n, x]) => `<div>${n}<i><b style="width:${Math.round(x * 100)}%"></b></i></div>`).join("")}</div>`;
+  }
   // One stream: the verdict, what happened, the chart and four numbers.
   // `all` swaps the chart for every number.
   function streamPage(sm, h, all) {
@@ -284,9 +307,19 @@
     const say = [bad && sm.played_s ? `${e.title}.` : "", bad ? e.detail : "", bad ? e.tip : "", sm.played_s ? story(sm) : ""].filter(Boolean).join(" ");
     const graph = !sm.played_s ? "" : !chart ? `<p class="say">No minute by minute record for this stream.</p>`
       : `<div class="s-chart">${chart}<div class="axis"><span>Start</span>${top ? `<b class="warn" style="left:${at.toFixed(1)}%">${patchText(top, sm).replace("m", "M")}</b>` : ""}<span>${fmtMin(sm.played_s)}</span></div></div>`;
-    return `<h2>${!sm.played_s ? esc(e.title || "The stream ended") : `${g ? `<span class="${gradeCls(g)}">${g}</span>, ` : ""}${fmtMin(sm.played_s, true)}`}</h2>
-      <p class="say">${esc(say)}</p>${all ? "" : graph}
+    const head = `<h2>${!sm.played_s ? esc(e.title || "The stream ended") : `${g ? `<span class="${gradeCls(g)}">${g}</span>, ` : ""}${fmtMin(sm.played_s, true)}`}</h2>
+      <p class="say">${esc(say)}</p>`;
+    return `${g && sm.played_s ? `<div class="s-top">${dial(GRADE_BARS[g] / 4, gradeCls(g), gradeBars(g))}<div>${head}</div>${feelBars(sm)}</div>` : head}${all ? "" : graph}
       ${sm.played_s || all ? `<div class="n-tiles">${mainTiles(sm)}${all ? moreTiles(sm) : ""}</div>` : ""}`;
+  }
+
+  // The last 14 days, one light a day, as tall as that day was long.
+  function twoWeeks(list) {
+    const now = new Date(), days = Array.from({ length: 14 }, (_, i) => { const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 13 + i); return { d, s: 0 }; });
+    list.forEach((x) => { const t = startedAt(x), day = t && days.find((e) => e.d.toDateString() === t.toDateString()); if (day) day.s += x.played_s; });
+    const top = Math.max(...days.map((e) => e.s)); if (!top) return "";
+    return `<div class="weeks" role="img" aria-label="${fmtMin(days.reduce((a, e) => a + e.s, 0))} in the last two weeks">${days.map((e, i) =>
+      `<span class="${i === 13 ? "today" : ""}"><i${e.s ? ` style="height:${Math.max(12, Math.round((e.s / top) * 100))}%"` : ' class="none"'}></i>${e.d.toLocaleDateString([], { weekday: "narrow" })}</span>`).join("")}</div>`;
   }
 
   // Every stream: the list on the left, the focused one's page on the right.
@@ -306,7 +339,7 @@
       const every = played(), month = every.filter((x) => { const d = startedAt(x); return d && Date.now() - d.getTime() < 30 * 864e5; });
       list = every.filter((x) => !f || (x.route === "away") === (FILTERS[f][0] === "away")); at = 0;
       m.innerHTML = `<div class="h-head"><div><h2>Your streams</h2><p>${month.length} stream${month.length === 1 ? "" : "s"}, ${fmtMin(month.reduce((a, x) => a + x.played_s, 0))} in 30 days</p></div>
-          <div class="h-filter">${GLYPH.l1}<span class="seg">${FILTERS.map(([, t], k) => `<span class="${k === f ? "on" : ""}">${t}</span>`).join("")}</span>${GLYPH.r1}</div></div>
+          ${twoWeeks(every)}<div class="h-filter">${GLYPH.l1}<span class="seg">${FILTERS.map(([, t], k) => `<span class="${k === f ? "on" : ""}">${t}</span>`).join("")}</span>${GLYPH.r1}</div></div>
         <div class="h-body"><div class="h-list" data-scroll-col data-nav-group>${list.map(item).join("") || `<p>No streams ${f === 2 ? "through PSN" : "on the home network"} yet.</p>`}</div><div class="h-one" id="h-one"></div></div>`;
       detail();
       NAV.setFocus(m.querySelector("[data-stream]") || m, { instant: true });
@@ -372,36 +405,44 @@
   const ROUTE_HELP = { auto: "Tries your home network first, then PSN", home: "Only on your home network, never through PSN", psn: "Always through PSN. Connects sooner when you're away" };
   const routesOf = (c) => (c.host ? [["auto", "Automatic"], ["home", "Home"], ["psn", "PSN"]] : [["auto", "Automatic"], ["psn", "PSN"]]);
   const routeOf = (c) => (routesOf(c).some(([k]) => k === c.route) ? c.route : "auto");
+  let routeAt = 0; // whose route the row in "Your PS5s" shows
   function openPs5s() {
+    routeAt = S.focusIndex;
     const m = $("#modal-ps5s"), close = () => { closeModal(m); renderConsoles(); };
     m.innerHTML = `<h2>Your PS5s</h2><div class="list" id="ps5-list" data-scroll-col></div>`;
     m.classList.add("show"); // so the rows can be measured and focused
     renderPs5s();
     openModal(m, { initial: `#ps5-${S.focusIndex}`, onBack: close,
-      prompts: (el) => (el && el.dataset.ps5 !== undefined ? [["cross", "Use this PS5"], ["dpad", "How it connects"], ["square", "Rename or remove"], ["circle", "Back"]]
+      prompts: (el) => (el && el.dataset.ps5 !== undefined ? [["cross", "Use this PS5"], ["square", "Rename or remove"], ["circle", "Back"]]
         : [["cross", el && el.dataset.stepper !== undefined ? "Switch" : "Select"], ["circle", "Back"]]),
+      onFocus: (el) => { const i = el.dataset.ps5; if (i !== undefined && +i !== routeAt) { routeAt = +i; renderPs5s(); } },
       onAction: (a, el) => { if (a === "square" && el && el.dataset.ps5 !== undefined) { openOptions(+el.dataset.ps5); return true; } return false; } });
   }
   function renderPs5s() {
     const box = $("#ps5-list"); if (!box) return;
     const m = $("#modal-ps5s"), layer = NAV.top(), was = layer.root === m && layer.focused ? layer.focused.id : "", acc = S.psn;
+    const cons = S.cfg.consoles;
     const ps5 = (c, i) => {
-      const st = consoleStatus(c), r = routeOf(c);
-      return `<div class="row ps5" data-focus data-stepper data-ps5="${i}" id="ps5-${i}"><div class="p-top">${ICON.ps5}<div class="label">${esc(c.name)}</div><div class="value">${statusDot(st[0])}${esc(st[1])}</div></div>
-        <div class="p-more"><div class="p-route"><span>Connect</span><span class="seg">${routesOf(c).map(([k, n]) => `<span class="${k === r ? "on" : ""}">${n}</span>`).join("")}</span></div><div class="help">${ROUTE_HELP[r]}</div></div></div>`;
+      const st = consoleStatus(c);
+      return `<div class="ps5-card" data-focus data-ps5="${i}" id="ps5-${i}" role="button"><img src="console.svg" alt=""><b>${esc(c.name)}</b><span>${statusDot(st[0])}${esc(st[1])}</span></div>`;
     };
+    // How the PS5 you were last on connects: one row under the pictures.
+    routeAt = Math.min(routeAt, cons.length - 1);
+    const at = cons[routeAt], r = at && routeOf(at);
+    const route = !at ? "" : `<div class="row p-route" data-focus data-stepper id="ps5-route"><div class="r-say"><div class="label">${cons.length > 1 ? `Connect to ${esc(at.name)}` : "Connect"}</div><div class="help">${ROUTE_HELP[r]}</div></div><div class="value"><span class="seg">${routesOf(at).map(([k, n]) => `<span class="${k === r ? "on" : ""}">${n}</span>`).join("")}</span></div></div>`;
     const row = (id, ico, label, value) => `<div class="row" data-focus id="${id}">${ico}<div class="label">${label}</div><div class="value">${value}</div></div>`;
-    box.innerHTML = `${S.cfg.consoles.map(ps5).join("")}${row("ps5-add", ICON.plus, "Add a PS5", "")}<hr>${
+    box.innerHTML = `<div class="ps5-cards">${cons.map(ps5).join("")}<div class="ps5-card add" data-focus id="ps5-add" role="button">${ICON.plus}<b>Add a PS5</b></div></div>${route}<hr>${
       row("ps5-psn", ICON.user, "PlayStation account", acc.busy ? "Signing in…" : !acc.signed_in ? "Sign in" : acc.remote_ready === false ? "Sign in once more" : esc(acc.online_id))}<div class="list" id="eng-list"></div>`;
     rerender("eng");
     S.cfg.consoles.forEach((c, i) => {
       const el = $(`#ps5-${i}`, box);
       el.addEventListener("confirm", () => { closeModal(m); S.focusIndex = i; renderConsoles(); homeFocus(); });
-      el.addEventListener("step", async (e) => {
-        const rs = routesOf(c), k = rs.findIndex(([r]) => r === routeOf(c));
-        S.cfg = await api.set_console_route(i, rs[(k + e.detail + rs.length) % rs.length][0]); paintStatuses();
-      });
     });
+    const nextRoute = async (dir) => {
+      const rs = routesOf(at), k = rs.findIndex(([x]) => x === r);
+      S.cfg = await api.set_console_route(routeAt, rs[(k + dir + rs.length) % rs.length][0]); paintStatuses();
+    };
+    if (at) { $("#ps5-route", box).addEventListener("step", (e) => nextRoute(e.detail)); $("#ps5-route", box).addEventListener("confirm", () => nextRoute(1)); }
     $("#ps5-add", box).addEventListener("confirm", () => { closeModal(m); openAdd(); });
     $("#ps5-psn", box).addEventListener("confirm", openPSN);
     const again = was && document.getElementById(was);
@@ -585,9 +626,11 @@
       const pct = row.values ? row.values.indexOf(v) / (row.values.length - 1) : (v - row.min) / (row.max - row.min);
       value = `<span class="chev">‹</span>${row.key === "bitrate_mbps" ? `<span class="meter" style="--v:${Math.max(0.02, pct)}"><i></i><b></b></span>` : ""}<span style="min-width:74px;text-align:right">${esc(txt)}</span><span class="chev">›</span>`;
     } else if (row.kind === "swatch") {
-      value = `<span class="chev">‹</span><span class="swatches">${row.options.map(([k, name]) => `<span class="swatch ${k === v ? "on" : ""}" title="${name}" style="background:${THEME.ACCENTS[k].accent}"></span>`).join("")}</span><span style="min-width:62px;text-align:right">${esc(THEME.ACCENTS[v].name)}</span><span class="chev">›</span>`;
+      value = `<span class="chev">‹</span><span class="swatches">${row.options.map(([k, name]) => `<span class="swatch ${k === v ? "on" : ""}" title="${name}">${SYM.console(THEME.ACCENTS[k].light)}</span>`).join("")}</span><span style="min-width:62px;text-align:right">${esc(THEME.ACCENTS[v].name)}</span><span class="chev">›</span>`;
     } else if (row.cards) {
       value = `<span class="seg cards">${row.options.map(([ov, ol]) => `<span class="${ov === v ? "on" : ""}">${row.key === "preset" ? bars(ov) : ""}${ol}${row.cards[ov] ? `<small>${row.cards[ov].join("<br>")}</small>` : ""}</span>`).join("")}</span>`;
+    } else if (row.key === "app_icon") {
+      value = `<span class="app-icons">${row.options.map(([ov, ol]) => `<span class="${ov === v ? "on" : ""}"><img src="logo-${ov}.svg" alt="">${ol}</span>`).join("")}</span>`;
     } else if (row.kind === "seg") {
       value = `<span class="chev">‹</span><span class="seg">${row.options.map(([ov, ol]) => `<span class="${ov === v ? "on" : ""}">${ol}</span>`).join("")}</span><span class="chev">›</span>`;
     } else if (row.kind === "text") {
@@ -820,15 +863,35 @@
         : (!row.group || row.group === "stream" || row.group === "watchdog") && ["seg", "range"].includes(row.kind) ? `<p class="when">From your next stream</p>` : ""}`;
   }
 
+  // Settings opens on four tiles, one a page, each saying how it's set.
+  function tilesHtml() {
+    const st = S.cfg.stream, pad = S.pad && S.pad.connected;
+    const say = { picture: `${PRESET_NAMES[presetOf()]}, ${st.resolution}p`, smooth: `${LAG_NAMES[lagOf()]}, ${st.fps} fps`,
+      controls: pad ? `${FAMILY_LABEL[S.pad.family || "generic"]} connected` : "No controller", system: S.update.status === "idle" || !S.update.status ? "Look, updates and logs" : updateLabel() };
+    return [...document.querySelectorAll(".set-cat")].map((c) => `<div class="set-tile" data-focus role="button" id="tile-${c.dataset.cat}" data-tile="${c.dataset.cat}">${SYM(c.dataset.cat)}<div><b>${c.textContent.trim()}</b><span>${esc(say[c.dataset.cat])}</span></div></div>`).join("");
+  }
+  function showTiles() {
+    paintSide(null);
+    $("#set-tiles").innerHTML = tilesHtml();
+    $("#settings").classList.add("tiles");
+    NAV.setFocus($(`#tile-${curCat}`), { instant: true });
+  }
+  // Into a page: back on the row you left there (this session), or its first.
+  function openTile(cat) {
+    $("#settings").classList.remove("tiles");
+    showCat(cat);
+    NAV.setFocus((lastRow && $(`.set-panel[data-panel="${cat}"] #${lastRow}`)) || firstInPanel(), { instant: true });
+  }
   function openSettings(cat) {
     if (!S.cfg || NAV.top().root === $("#settings")) return; // (config not loaded yet: ignore)
     showCat(cat || curCat); paintSide(null);
+    $("#set-tiles").innerHTML = tilesHtml();
+    $("#settings").classList.toggle("tiles", !cat);
     $("#settings").classList.add("show");
     NAV.push({
       root: $("#settings"),
-      // Back where you left off (this session), or on the category.
-      initial: lastRow && $(`.set-panel[data-panel="${curCat}"] #${lastRow}`) ? `#${lastRow}` : `.set-cat[data-cat="${curCat}"]`,
-      prompts: (el) => el && el.classList.contains("set-cat")
+      initial: cat ? `.set-cat[data-cat="${curCat}"]` : `#tile-${curCat}`,
+      prompts: (el) => el && el.dataset.tile ? [["cross", "Open"], ["circle", "Home"]] : el && el.classList.contains("set-cat")
         ? [["cross", "Open"], ["circle", "Back"]]
         // Left / Right change only a row with choices; a row that opens
         // something says so instead of offering a D-pad that does nothing.
@@ -842,12 +905,11 @@
       },
       onBack: () => {
         if (endPick(true)) return; // Circle while choosing: put the old value back
-        const f = NAV.top().focused;
-        if (f && !f.classList.contains("set-cat")) NAV.setFocus(catEl(curCat));
-        else closeSettings();
+        if ($("#settings").classList.contains("tiles")) closeSettings(); else showTiles();
       },
       onAction: (a, el) => {
         if (!el) return false;
+        if (el.dataset.tile) { if (a !== "cross") return false; openTile(el.dataset.tile); return true; }
         const inNav = el.classList.contains("set-cat");
         // L2 / R2 (v1.88, UX laws: Fitts's law): the first / last row of the page.
         if (a === "l2" || a === "r2") {
@@ -1306,8 +1368,8 @@
     if (P.step === "psn" && S.psn.signed_in) { P.step = "find"; setTimeout(scan, 0); } // signed in: carry on
     const steps = pairSteps();
     const idx = steps.findIndex(([k]) => k === P.step);
-    $("#pair-steps").innerHTML = steps.map(([k, t], i) => `<span class="pstep ${i < idx ? "done" : i === idx ? "now" : ""}"><b>${i < idx ? "✓" : i + 1}</b>${t}</span>`).join("") +
-      (steps.length < pairSteps.full() && !P.viaPsn ? `<span class="pstep alt-path">Pairing with a link code adds 2 steps</span>` : "");
+    $("#pair-steps").innerHTML = steps.map(([k, t], i) => `<span class="pstep ${i < idx ? "done" : i === idx ? "now" : ""}${i === steps.length - 1 ? " end" : ""}"${i === idx ? ' aria-current="step"' : ""}><b></b>${t}</span>`).join("") +
+      (steps.length < pairSteps.full() && !P.viaPsn ? `<span class="alt-path">Pairing with a link code adds 2 steps</span>` : "");
     const paired = new Set(S.cfg.consoles.map((c) => c.host));
     let html = "";
     if (P.step === "psn") {
@@ -1591,29 +1653,23 @@
     if (!m.classList.contains("show")) return;  // cancelled while running
     if (!r) { m.innerHTML = `<h2>Recommended settings for this PC</h2><p class="ferror">The check couldn't run.</p><div class="actions"><span class="btn" data-focus id="ck-close">Close</span></div>`; $("#ck-close", m).addEventListener("confirm", () => closeModal(m)); NAV.setFocus($("#ck-close", m)); return; }
     const rep = r.report, L = rep.link, lat = rep.latency;
-    const gpu = rep.gpus.length ? rep.gpus.map((g) => `${esc(g.name)}${g.hevc === true ? ", HEVC ✓" : g.hevc === false ? ", no HEVC" : ""}`).join("<br>") : "Couldn't read";
+    const gpu = rep.gpus.length ? rep.gpus.map((g) => `${esc(g.name)}${g.hevc === true ? ", HEVC" : g.hevc === false ? ", no HEVC" : ""}`).join("<br>") : "Couldn't read";
     const link = L.kind === "wifi" ? `Wi-Fi${L.band ? " " + esc(L.band) : ""}${L.signal_pct != null ? `, ${L.signal_pct}% signal` : ""}${L.rx_mbps ? `, ${L.rx_mbps} Mbps` : ""}`
       : L.kind === "ethernet" ? `Ethernet${L.speed_mbps ? `, ${L.speed_mbps >= 1000 ? L.speed_mbps / 1000 + " Gbps" : L.speed_mbps + " Mbps"}` : ""}`
       : L.kind === "vpn" ? `VPN (${esc(L.name)})` : "Unknown";
-    const latTxt = lat.ping_ms != null ? `${lat.ping_ms} ms, ±${lat.jitter_ms} ms, ${lat.loss_pct}% loss` : lat.loss_pct === 100 ? "No reply from the console" : "Not measured (no console added)";
-    const rows = Object.keys(FIELD_LABEL).map((k) => {
-      const cur = r.current[k], rec = r.recommended[k], same = cur === rec;
-      return `<tr><td>${FIELD_LABEL[k]}</td><td style="color:var(--text-2)">${fmtField(k, cur)}</td><td style="font-weight:600;${same ? "" : "color:#9ccaff"}">${fmtField(k, rec)}${same ? " ✓" : ""}</td></tr>
-        <tr><td></td><td colspan="2" style="font-size:var(--fs-1);color:var(--text-3);padding-bottom:8px">${esc(r.reasons[REASON_KEY[k] || k] || "")}</td></tr>`;
-    }).join("");
-    const changes = Object.keys(FIELD_LABEL).filter((k) => r.current[k] !== r.recommended[k]).length;
-    m.innerHTML = `<h2>Recommended settings</h2>
-      <div style="display:grid;grid-template-columns:110px 1fr;gap:6px 14px;font-size:var(--fs-2);margin:6px 0 14px">
-        <span style="color:var(--text-3)">Graphics</span><span>${gpu}</span>
-        <span style="color:var(--text-3)">Processor</span><span>${rep.cpu_cores || "?"} cores${rep.cpu_ghz ? `, ${rep.cpu_ghz} GHz` : ""}</span>
-        <span style="color:var(--text-3)">Connection</span><span>${link}</span>
-        <span style="color:var(--text-3)">Latency</span><span>${latTxt}</span>
-      </div>
-      ${r.warnings.map((w) => `<p class="ferror" style="color:var(--warn);margin:0 0 8px">${esc(w)}</p>`).join("")}
-      <div style="max-height:250px;overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:var(--fs-2)">
-        <tr style="color:var(--text-3);font-size:var(--fs-2)"><td></td><td>Current</td><td>Recommended</td></tr>${rows}
-      </table></div>
-      <div class="actions">${changes ? `<span class="btn primary" data-focus id="ck-apply">Apply recommended</span><span class="btn" data-focus id="ck-keep">Keep current</span>` : `<span class="btn primary" data-focus id="ck-keep">Done: already optimal</span>`}</div>`;
+    const ms = lat.ping_ms, ok = rep.gpus.some((g) => g.hevc === true), no = rep.gpus.length && rep.gpus.every((g) => g.hevc === false), sig = L.signal_pct;
+    // Three dials: how good each part is, in a word or a number, and lit as far.
+    const dials = [
+      ["Graphics", ok ? [1, "good", "Great"] : no ? [0.5, "warn", "OK"] : [0, "", "?"], gpu],
+      [L.kind === "ethernet" ? "Cable" : L.kind === "vpn" ? "VPN" : "Wi-Fi", L.kind === "ethernet" ? [1, "good", "Great"] : L.kind === "vpn" ? [0.3, "warn", "Slower"] : sig == null ? [0, "", "?"] : sig >= 75 ? [sig / 100, "good", "Great"] : sig >= 50 ? [sig / 100, "warn", "OK"] : [sig / 100, "bad", "Weak"], link],
+      ["Delay", ms == null ? [0, "", lat.loss_pct === 100 ? "None" : "?"] : [1 - ms / 150, ms < 40 ? "good" : ms < 90 ? "warn" : "bad", `${Math.round(ms)} ms`], ms != null ? `±${lat.jitter_ms} ms, ${lat.loss_pct}% lost` : lat.loss_pct === 100 ? "No reply from the console" : "Not measured (no console added)"],
+    ];
+    const diff = Object.keys(FIELD_LABEL).filter((k) => r.current[k] !== r.recommended[k]), changes = diff.length;
+    m.innerHTML = `<h2>${changes ? "Recommended settings" : "Your settings fit this PC"}</h2>
+      <div class="ck-dials">${dials.map(([n, [v, c, w], sub]) => `<div>${dial(v, c, `<b>${w}</b>`)}<b>${n}</b><small>${sub}</small></div>`).join("")}</div>
+      ${r.warnings.map((w) => `<p class="ck-warn">${esc(w)}</p>`).join("")}
+      <div class="ck-diff">${diff.map((k) => `<div><span>${FIELD_LABEL[k]}<small>${esc(r.reasons[REASON_KEY[k] || k] || "")}</small></span><span>${fmtField(k, r.current[k])} to <b>${fmtField(k, r.recommended[k])}</b></span></div>`).join("")}</div>
+      <div class="actions">${changes ? `<span class="btn primary" data-focus id="ck-apply">Apply recommended</span><span class="btn" data-focus id="ck-keep">Keep current</span>` : `<span class="btn primary" data-focus id="ck-keep">Done</span>`}</div>`;
     const apply = $("#ck-apply", m);
     if (apply) apply.addEventListener("confirm", async () => {
       const res = await api.apply_settings(r.recommended);
@@ -1957,7 +2013,7 @@
     S.connectTimes = st.connect_times || {};
     S.platform = st.platform || "windows"; document.body.classList.toggle("androidtv", S.platform === "androidtv");
     if (S.platform === "androidtv") tvWording();
-    S.cfg = st.config; fullIcon(); THEME.apply(S.cfg); if (!S.markDrawn) { S.markDrawn = true; THEME.drawOn($("#brand-mark")); } S.registered = st.registered; S.chiakiFound = st.chiaki_found; S.chiakiBundled = !!st.chiaki_bundled;
+    S.cfg = st.config; fullIcon(); THEME.apply(S.cfg); if (S.cfg.reduce_motion) $("#splash").remove(); S.registered = st.registered; S.chiakiFound = st.chiaki_found; S.chiakiBundled = !!st.chiaki_bundled;
     $("#app-version").textContent = `v${st.version}`;
     if (st.notice) setTimeout(() => toast(st.notice, "warn", 9000, false), 1200);
     if (api.get_update_state) { try { S.update = await api.get_update_state(); } catch {} }

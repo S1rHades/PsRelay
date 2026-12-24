@@ -14,6 +14,9 @@
 <body>
 <canvas id="ambient"></canvas>
 
+<!-- The S lights up while PSRelay starts. It only covers the screen: buttons already work under it. -->
+<div class="splash" id="splash" aria-hidden="true"><img src="logo-draw.svg" alt=""><span>PS<b>Relay</b></span></div>
+
 <div class="app">
   <header class="topbar">
     <!-- Your PS5s: Up on Connect opens it too. -->
@@ -36,7 +39,8 @@
           <div class="meta" id="hero-meta"></div>
           <div class="play-line"><span class="btn" data-focus id="btn-connect">Connect</span><span class="hero-hint" id="hero-hint"></span></div>
         </div>
-        <img src="console.svg" alt="" class="hero-pic">
+        <div class="hero-side"><div class="hero-way" id="hero-way"></div><img src="console.svg" alt="" class="hero-pic"></div>
+        <div class="hero-next" id="hero-next" aria-hidden="true" hidden></div>
       </div>
       <div id="hero-last"></div>
       <!-- No PS5 yet: adding one is the first thing on screen. -->
@@ -54,6 +58,7 @@
   <header class="set-head">
     <img src="logo.svg" alt="" class="set-logo mark"><h1>Settings</h1><span id="app-version" class="set-ver"></span>
   </header>
+  <div class="set-tiles" id="set-tiles" data-nav-group></div>
   <div class="set-body">
     <nav class="set-nav" id="set-nav" data-nav-group>
       <div class="set-cat" data-focus data-cat="picture"><span class="set-ico"></span>Picture</div>
