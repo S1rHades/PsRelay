@@ -1283,7 +1283,6 @@
     // The press may come from another controller than the one shown: show the one pressed.
     const info = await api.controller_info(); if (info && info.connected) MAP.info = info;
     if (!$("#modal-map").classList.contains("show")) return;  // left the page during that wait: don't listen again
-    MOTION.key($(".mp-stage", $("#modal-map")), e.button);
     if (!e.button) {
       // PS (or an input this pad's layout doesn't name) can't be changed: say so and keep listening.
       MAP.note = e.reason === "ps" ? (S.platform === "androidtv" ? `${PADFIG.glyph("ps", "PS")} PS belongs to the TV, so it can't change here. Press another button.` : `${PADFIG.glyph("ps", "PS")} PS stays as it is, so it always reaches the console. Press another button.`) : "PSRelay can't change that input. Press another button.";
@@ -1293,7 +1292,7 @@
       return;
     }
     MAP.found = e.button; MAP.last = e.button; MAP.note = "";
-    renderMapping();
+    renderMapping(); MOTION.key($(".mp-stage", $("#modal-map")), e.button);
   }
   // Choose what the found button sends. Whatever sent that already takes the
   // old job, so no job is ever lost (the swap partner shows on the drawing before it happens).
@@ -1582,7 +1581,7 @@
       P.host = r.value; P.name = P.name || "PS5"; go("link");
     });
     on("#pl-code", async () => {
-      const v = await OSK.open({ layout: "pin", value: P.pin, placeholder: "12345678", max: 9, boxes: 8 });
+      const v = await OSK.open({ layout: "pin", value: P.pin, placeholder: "12345678", max: 8, boxes: 8 });
       if (v === null) return;
       const r = await api.validate_pin(v);
       P.pin = r.value || ""; P.msg = r.error || ""; renderPair(); if (r.error) MOTION.wrong($("#pl-code"));
@@ -1991,6 +1990,7 @@
         fixed = `\u2713 Done: ${sm.fix.label.replace(/^(Set|Use|Switch to) /, "")}, from your next stream`;
         draw(); NAV.setFocus($("#db-done", m), { instant: true });
       });
+      follow(m, sm);
     };
     if (conn.el.classList.contains("show")) closeModal(conn.el);
     S.playedThis = false;
@@ -1998,7 +1998,7 @@
     // Focus on Done, not Play again: a stray Cross never starts a stream.
     openModal(m, { prompts: () => [["cross", "Select"], ["square", all ? "Fewer numbers" : "Every number"], ["circle", "Home"]], onBack: close, initial: "#db-done",
       onAction: (a, el) => { if (a !== "square") return false; all = !all; const id = el && el.id; draw(); if (all) MOTION.unpack(m); NAV.setFocus((id && $(`#${id}`, m)) || $("#db-done", m), { instant: true }); NAV.renderPrompts(); return true; } });
-    follow(m, sm); MOTION.draw(m); MOTION.result(m); if (isBest(sm)) MOTION.sheen($(".s-chart", m));
+    MOTION.draw(m); MOTION.result(m); if (isBest(sm)) MOTION.sheen($(".s-chart", m));
   }
   // The longest stream so far without a rough patch or a drop, once there are a few to compare.
   function isBest(sm) {
@@ -2183,7 +2183,7 @@
     S.platform = st.platform || "windows"; document.body.classList.toggle("androidtv", S.platform === "androidtv");
     if (S.platform === "androidtv") tvWording();
     S.cfg = st.config; fullIcon(); THEME.apply(S.cfg); if (S.cfg.reduce_motion) $("#splash").remove(); S.registered = st.registered; S.chiakiFound = st.chiaki_found; S.chiakiBundled = !!st.chiaki_bundled;
-    $("#app-version").textContent = `v${st.version}`; $("#app-version").classList.toggle("fresh", !!st.updated);
+    $("#app-version").textContent = `v${st.version}`; $("#app-version").classList.toggle("fresh", !!st.updated); $("#app-version").addEventListener("animationend", (e) => e.target.classList.remove("fresh"), { once: true });
     if (st.notice) setTimeout(() => toast(st.notice, "warn", 9000, false), 1200);
     if (api.get_update_state) { try { S.update = await api.get_update_state(); } catch {} }
     S.focusIndex = Math.min(S.cfg.last_console || 0, Math.max(0, S.cfg.consoles.length - 1));

@@ -15,6 +15,7 @@
     const r = box(el); if (!r) return null;
     const k = zoomOf(el), g = el.cloneNode(true);
     for (const x of [g, ...g.querySelectorAll("[id], [data-focus]")]) { x.removeAttribute("id"); x.removeAttribute("data-focus"); x.classList.remove("focused"); }
+    const step = el.closest("[data-step]"); if (step) g.dataset.step = step.dataset.step; // how far its lights had risen
     g.setAttribute("aria-hidden", "true");
     Object.assign(g.style, { position: "fixed", margin: 0, zIndex: 280, pointerEvents: "none", inset: "auto", left: `${r.left / k}px`, top: `${r.top / k}px`, width: `${r.width / k}px`, height: `${r.height / k}px` });
     document.body.append(g);
@@ -231,7 +232,7 @@
   // 153. A controller connects on that page: a cable reaches the drawing, then its lights come on.
   function plug(fig) {
     const svg = on() && fig && fig.querySelector(".pf-svg"); if (!svg) return;
-    const wire = shape(svg, "path", { d: "M300 -60C300 -20 300 0 300 40" }, "pf-wire");
+    const wire = shape(svg, "path", { d: "M300 -60C300 -20 300 0 300 40" }, "pf-cable");
     trace(wire, 260); after(play(wire, [{ opacity: 1 }, { opacity: 0 }], 200, { delay: 420, fill: "both" }), () => wire.remove());
     play(svg, [{ filter: "brightness(0.45)" }, { filter: "brightness(0.45)", offset: 0.5 }, { filter: "brightness(1.6)", offset: 0.75 }, { filter: "none" }], 500);
   }
