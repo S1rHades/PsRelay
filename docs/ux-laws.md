@@ -89,7 +89,12 @@ app on a PC or a TV.
   honest step trackers.
 - **Motion.** Each animation orients, confirms, connects or alerts; 100 to
   500 ms, eased, transform and opacity only, interruptible, and nothing runs
-  while streaming.
+  while streaming. Menu motion lives in `motion.js` (v2.37). Two knowing
+  exceptions: the focus ring and a switch's lit part move their edges, and the
+  Connect and summary lights their size, because scaling would thicken their
+  lines; all are empty boxes outside the page's flow. Loops only show work in
+  progress (searching, waking, downloading) or stop within five seconds (the
+  Feel lanes).
 - **Perceived speed.** A press answers within 100 ms; progress after a
   second; past ten seconds, a way to cancel.
 - **10-foot UI.** One unmistakable focus, Back always goes up one level and

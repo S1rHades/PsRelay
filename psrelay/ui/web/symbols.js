@@ -73,6 +73,6 @@
     gear: ['<path d="M10.3 3h3.4l.6 2.5 1.9 1.1 2.5-.7 1.7 2.9-1.8 1.9v2.3l1.8 1.9-1.7 2.9-2.5-.7-1.9 1.1-.6 2.5h-3.4l-.6-2.5-1.9-1.1-2.5.7-1.7-2.9 1.8-1.9v-2.3L3.6 8.8l1.7-2.9 2.5.7 1.9-1.1z"/>', '<circle cx="12" cy="11.9" r="2.9"/>'],
     collapse: ['<path d="M4 9V5.5A1.5 1.5 0 0 1 5.5 4H9M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15"/>', '<path d="M14 4.5V10h5.5M14 10l6-6M10 19.5V14H4.5M10 14l-6 6"/>'],
   };
-  window.SYM = (k) => (SYMS[k] ? `<svg class="ico sym" viewBox="0 0 24 24" aria-hidden="true">${SYMS[k][0]}<g class="lit-part">${SYMS[k][1]}</g></svg>` : "");
+  window.SYM = (k) => (SYMS[k] ? `<svg class="ico sym" data-sym="${k}" viewBox="0 0 24 24" aria-hidden="true">${SYMS[k][0]}<g class="lit-part">${SYMS[k][1]}</g></svg>` : "");
   window.SYM.has = (k) => k in SYMS;
 })();

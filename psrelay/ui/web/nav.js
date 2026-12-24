@@ -27,7 +27,9 @@
   function setFocus(el, opts = {}) {
     const layer = top();
     if (!layer || !el) return;
-    if (layer.focused && layer.focused !== el) layer.focused.classList.remove("focused");
+    const from = layer.focused;
+    if (!opts.instant && !opts.mouse) MOTION.focus(from, el);
+    if (from && from !== el) from.classList.remove("focused");
     layer.focused = el;
     el.classList.add("focused");
     // v1.92 (field guide: WCAG 4.1.2, screen readers): the focused item also
@@ -36,6 +38,7 @@
     // decides scrolling, as before.
     aria(el);
     if (document.activeElement !== el) { try { el.focus({ preventScroll: true }); } catch {} }
+    if (!opts.instant && from !== el) MOTION.wake(el);
     // Focus that follows the mouse never scrolls: scrolling would slide the
     // next item under the pointer and the focus would chase it.
     if (!opts.mouse && el.closest("[data-scroll-col]")) el.scrollIntoView({ block: "nearest", behavior: opts.instant ? "auto" : "smooth" });
@@ -151,6 +154,7 @@
 
   function push(layer) {
     // layer: { root, prompts: [[glyph, label]...], onBack, onAction(action) → bool, initial }
+    if (NAV.woke) NAV.woke();
     if (top() && top().focused) top().focused.classList.remove("focused");
     layers.push(layer);
     const first = (layer.initial && layer.root.querySelector(layer.initial)) || focusables(layer)[0];
@@ -179,6 +183,13 @@
     const layer = top();
     if (!layer) return;
     document.body.classList.add("hide-cursor");
+    if (NAV.woke && NAV.woke()) return; // the home screen was resting: the press only brings it back
+    MOTION.press();
+    const pressedHint = MOTION.hint(name);
+    act(layer, name);
+    pressedHint();
+  }
+  function act(layer, name) {
     if (layer.onAction && layer.onAction(name, layer.focused) === true) return;
     switch (name) {
       case "up": case "down": case "left": case "right": move(name); break;
@@ -202,7 +213,7 @@
     const a = KEYS[ev.key];
     if (a) { ev.preventDefault(); action(a); }
   });
-  document.addEventListener("mousemove", () => document.body.classList.remove("hide-cursor"));
+  document.addEventListener("mousemove", () => { document.body.classList.remove("hide-cursor"); if (NAV.woke) NAV.woke(); });
   document.addEventListener("mouseover", (ev) => {
     const el = ev.target.closest && ev.target.closest("[data-focus]");
     const layer = top();
@@ -245,6 +256,7 @@
   window.NAV = {
     push, pop, top, action, setFocus, move, focusables, nudge, click, aria,
     soundsOn: null,
+    woke: null,
     onChange(f) { listeners.change.push(f); },
     keyHook: null,
     promptsEl: null,

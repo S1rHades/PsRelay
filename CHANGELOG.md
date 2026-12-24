@@ -1,5 +1,25 @@
 # Changelog
 
+## v2.37
+
+**The menus move**
+
+Each movement shows what changed or where something came from. All of it is short, a press never waits for it, and Settings, PSRelay, Reduce motion turns it off. Nothing here runs while the game is on screen.
+
+- **Moving around:** the focus ring glides to the next item, a setting's symbol wakes up when you land on it, and Settings pages come in from the side you're heading to.
+- **Choosing:** switches slide, the signal bars on Quality fill up, and a new Colour goes out over the page from its dot. Pop-ups grow out of what you pressed and fold back into it.
+- **Button hints** dip and light up in their own colour as you press them.
+- **L1 / R1 on home** slides one PS5 out and the next one in.
+- **Connect** stretches into the connecting steps, and the Wake step's light breathes while a PS5 comes out of rest mode. On home, a PS5 that turns on lights up.
+- **When a connection drops,** the line to the PS5 breaks, and it reaches out again with each new try.
+- **Streams:** the graph draws itself while the numbers count up. Leaving the summary shrinks it into the last stream's line on home.
+- **Adding a PS5:** rings go out while PSRelay looks, the PS5s it finds light up one by one, the code drops in digit by digit, and a tick draws itself at the end. Removing one slides it away.
+- **A controller that connects** while home is open is drawn in light in the middle of the screen. Any press skips it.
+- **Settings pictures:** the drawn controller shakes, tilts or lights its microphone to match the setting, and the frames on Feel run along their lanes for five seconds.
+- **Button mapping** draws the line to the button you pick, and a light runs between two buttons that swap jobs.
+- **Updating** shows an arrow dropping into its tray, then a tick when you have the latest version.
+- **The home screen rests** after three minutes without a press: only the clock and your background stay. Any button brings the menu back, and that press does nothing else.
+
 ## v2.36
 
 **The game list is gone: home is your PS5 again**

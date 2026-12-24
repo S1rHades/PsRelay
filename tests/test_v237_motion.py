@@ -1,0 +1,44 @@
+"""v2.37: menu motion. Short, skipped with Reduce motion and while streaming, and every hook has its function."""
+
+import re
+from pathlib import Path
+
+WEB = Path(__file__).resolve().parent.parent / "psrelay" / "ui" / "web"
+MOTION, APP, NAV, CSS, HTML = ((WEB / f).read_text(encoding="utf-8") for f in ("motion.js", "app.js", "nav.js", "style.css", "index.html"))
+
+
+def test_every_hook_exists():
+    offered = set(re.findall(r"(\w+)(?=[,:}\s])", MOTION[MOTION.index("window.MOTION = {"):].split("};")[0]))
+    used = set(re.findall(r"MOTION\.(\w+)\(", APP + NAV))
+    assert used and used <= offered, used - offered
+    assert HTML.index("motion.js") < HTML.index("nav.js")
+
+
+def test_nothing_moves_with_reduce_motion_or_while_streaming():
+    guard = MOTION[MOTION.index("const on = "):].split("\n")[0]
+    for part in ("quiet.matches", '"reduce-motion"', '"streaming"', "document.hidden"):
+        assert part in guard
+    still = MOTION[MOTION.index("const still = "):].split("\n")[0]  # the reconnecting picture: no game on screen then
+    assert "quiet.matches" in still and '"reduce-motion"' in still
+    for name in ("snap", "reach"):
+        assert "still()" in MOTION[MOTION.index(f"function {name}("):][:200]
+    assert MOTION.count("still()") == 2
+
+
+def test_every_move_is_500_ms_or_less():
+    times = [int(t) for t in re.findall(r"\], (\d+)(?:, \{|\))", MOTION)]
+    assert len(times) > 20 and max(times) <= 500, max(times)
+
+
+def test_loops_only_show_work_in_progress():
+    block = CSS[CSS.index("Menu motion (v2.37"):]
+    assert set(re.findall(r"animation: (\w+) [^;]*infinite", block)) == {"ping", "breathe", "drop"}
+    secs, n = re.search(r"animation: frames ([\d.]+)s linear (\d+);", block).groups()
+    assert float(secs) * int(n) <= 5  # WCAG 2.2.2
+
+
+def test_home_rests_only_when_nothing_else_is_open():
+    rest = APP[APP.index("  function rest() {"):][:400]
+    assert "NAV.top() !== base" in rest and "S.connecting" in rest and '"streaming"' in rest
+    act = NAV[NAV.index("function action(name)"):][:400]
+    assert act.index("NAV.woke()") < act.index("act(layer, name)")  # the press that wakes it does nothing else

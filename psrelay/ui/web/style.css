@@ -911,3 +911,55 @@ body.androidtv .modal.launch h2 { font-size: var(--fs-6); }
 body.androidtv .history .h-head h2 { font-size: var(--fs-5); }
 body.androidtv .history .h-body { grid-template-columns: 330px minmax(0, 1fr); gap: 24px; }
 body.androidtv .n-tile { padding: 12px 16px; }
+
+/* ---- Menu motion (v2.37, motion.js) */
+/* A switch's lit part is its own layer, so it can slide to the next choice. */
+.seg:not(.cards) > span { position: relative; isolation: isolate; }
+.seg:not(.cards) > span.on { background: none; box-shadow: none; }
+.seg:not(.cards) > span.on::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--on-fill); box-shadow: inset 0 0 0 1.5px var(--accent-2); }
+.sym .lit-part { transform-box: view-box; }
+/* The Connect button on its way to the connecting steps; motion.js reads its zoom from this width. */
+.morph { position: fixed; left: 0; top: 0; width: 100px; height: 4px; z-index: 60; border-radius: 999px; background: var(--focus-fill); border: 2px solid var(--accent-2); box-shadow: 0 0 10px var(--glow), 0 0 26px var(--glow-2); pointer-events: none; }
+/* A controller that just connected. */
+.arrive { position: fixed; inset: 0; z-index: 290; display: grid; place-content: center; justify-items: center; gap: 20px; pointer-events: none; background: rgba(4, 5, 8, 0.9); font-size: var(--fs-4); }
+.arrive .pf { width: 380px; margin: 0; filter: drop-shadow(0 0 10px var(--glow-2)); }
+.arrive b { font-weight: 600; }
+/* The summary page on its way to the last stream's line. */
+.morph.card { border-radius: var(--radius); background: var(--ink-2); }
+/* A pressed button's hint, after the hints changed. */
+.hint-copy { position: fixed; height: 24px; z-index: 51; pointer-events: none; }
+/* The PS5 that L1 / R1 left. */
+.hero.hero-gone { position: fixed; margin: 0; pointer-events: none; } .hero-gone .play-line { visibility: hidden; }
+/* Signal bars fill up from the bottom. */
+.bars .up { transform-origin: 0 21px; }
+/* Looking for PS5s: rings go out until the search ends. */
+.ping { position: relative; width: 84px; height: 84px; }
+.ping i { position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--accent-2); animation: ping 2.4s var(--ease-out) infinite backwards; }
+.ping i:nth-child(2) { animation-delay: 0.8s; } .ping i:nth-child(3) { animation-delay: 1.6s; }
+@keyframes ping { from { transform: scale(0.1); opacity: 1; } to { transform: none; opacity: 0; } }
+body.reduce-motion .ping i:nth-child(2) { transform: scale(0.62); } body.reduce-motion .ping i:nth-child(3) { transform: scale(0.26); }
+.paired { display: flex; align-items: center; gap: 16px; }
+.tick { width: 40px; height: 40px; flex: none; fill: none; stroke: var(--good); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+/* The light between two buttons that swap jobs. */
+.pf-wire { fill: none; stroke: var(--focus-ring); stroke-width: 3; stroke-linecap: round; filter: drop-shadow(0 0 5px var(--glow)); }
+/* A new colour going out from its dot. */
+.spread { position: fixed; left: 0; top: 0; width: 200px; height: 200px; border-radius: 50%; z-index: 280; pointer-events: none; background: radial-gradient(closest-side, transparent 76%, var(--glow-2) 97%, transparent); }
+/* A PS5 that is waking up while PSRelay connects: the step's light breathes like the console's own. */
+.conn-steps .now.waking i::before { background: var(--warn); box-shadow: 0 0 10px var(--warn-a2); animation: breathe 1.8s ease-in-out infinite; }
+@keyframes breathe { 50% { opacity: 0.35; } }
+/* The broken way: dots in the gap while a try runs, the cross while it waits. */
+.way .w-x { transform-box: fill-box; transform-origin: center; }
+.way.cut .w-dots, .trying .way.cut .w-x { display: none; } .trying .way.cut .w-dots { display: inline; }
+/* Frames run along the lanes for five seconds (WCAG 2.2.2), then rest. */
+.lanes i { overflow: hidden; } .lanes u { position: absolute; top: 0; bottom: 0; left: -100%; width: 200%; animation: frames 2.5s linear 2; }
+@keyframes frames { to { transform: translateX(50%); } }
+/* Updating: the arrow drops into its tray. */
+.up-pic { display: block; width: 56px; height: 56px; margin: 0 0 12px; fill: none; stroke: var(--text); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.up-pic .drop { stroke: var(--accent-2); animation: drop 1.2s var(--ease-out) infinite; }
+@keyframes drop { from { transform: translateY(-5px); opacity: 0; } 40%, 75% { transform: none; opacity: 1; } to { transform: translateY(2px); opacity: 0; } }
+/* The home screen at rest: the clock and the background. */
+.app, .prompts { transition: opacity var(--t); }
+body.resting .app, body.resting .prompts { opacity: 0; transition-duration: 0.5s; }
+.rest-clock { position: fixed; right: 64px; bottom: 56px; font-size: calc(var(--fs-6) * 2); font-weight: 500; letter-spacing: -2px; line-height: 1; font-variant-numeric: tabular-nums; transform-origin: 100% 100%; opacity: 0; pointer-events: none; transition: opacity var(--t); }
+body.resting .rest-clock { opacity: 0.85; }
+.rest-clock[data-at="1"] { right: 80px; } .rest-clock[data-at="2"] { right: 80px; bottom: 72px; } .rest-clock[data-at="3"] { bottom: 72px; }
