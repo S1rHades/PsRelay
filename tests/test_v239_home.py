@@ -55,7 +55,7 @@ def test_link_now(monkeypatch):
     monkeypatch.setattr(network, "interface_for", lambda host: "Wi-Fi")
     monkeypatch.setattr(wifi.WifiPerformanceMode, "start", lambda self: self)
     monkeypatch.setattr(wifi.WifiPerformanceMode, "sample", lambda self: {"signal": 71})
-    assert wifi.link_now() == {"kind": "wifi", "signal_pct": 71}
+    assert wifi.link_now() == {"kind": "wifi", "signal_pct": 71, "rx_mbps": None, "band": None}
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="needs node")

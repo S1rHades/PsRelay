@@ -272,14 +272,14 @@ class Api:
         self._shell.refresh_chiaki()
         return {"registered": self._shell.registered, "chiaki_found": str(self._shell.chiaki_exe or "")}
 
-    CHIAKI_DOWNLOAD = "https://github.com/streetpea/chiaki-ng/releases/latest"
+    PROJECT = "https://github.com/S1rHades/PsRelay"
 
-    def open_chiaki_download(self):
-        """Open chiaki-ng's official releases page in the default browser (fixed URL only)."""
+    def open_project(self):
+        """About: PSRelay's page in the default browser (fixed URL only)."""
         import webbrowser
 
-        webbrowser.open(self.CHIAKI_DOWNLOAD)
-        return {"ok": True, "url": self.CHIAKI_DOWNLOAD}
+        webbrowser.open(self.PROJECT)
+        return {"ok": True}
 
     def chiaki_folder_hint(self):
         from ..core import chiaki as _c

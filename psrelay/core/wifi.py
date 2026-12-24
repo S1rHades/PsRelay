@@ -190,7 +190,9 @@ def link_now() -> dict:
         return {"kind": "ethernet"}
     w = WifiPerformanceMode(read_only=True).start()
     try:
-        return {"kind": "wifi", "signal_pct": (w.sample() or {}).get("signal")}
+        s = w.sample() or {}
+        return {"kind": "wifi", "signal_pct": s.get("signal"), "rx_mbps": round(s["rx_kbps"] / 1000) if s.get("rx_kbps") else None,
+                "band": band_for_channel(s.get("channel"))}
     except Exception:
         return {"kind": "wifi", "signal_pct": None}
     finally:

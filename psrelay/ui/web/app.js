@@ -105,6 +105,7 @@
   // off: the controller drawing without its light (it disconnected).
   function notify(title, sub, icon, off) {
     if (document.body.classList.contains("streaming")) return;
+    if (!/ connected$/.test(title)) GUIDE.log(title, sub, off ? "warn" : "info"); // a controller coming on is no news
     notifyLast = [title, sub, icon, off];
     if (fullPageUp()) {
       const first = !notifyLater;
@@ -129,6 +130,7 @@
     if (!info) return;
     if (info.connected && !(S.pad && S.pad.connected)) woke();
     S.pad = info;
+    if ($(".g-three")) $(".g-three").outerHTML = GUIDE.three();
     const fam = info.family || "generic";
     // No controller: the prompt bar turns into mouse buttons (Back on the left).
     GLYPH.setFamily(info.connected ? fam : "keyboard");
@@ -239,7 +241,7 @@
     const was = base.focused && base.focused.id;
     $("#welcome").innerHTML = `<div><h1>Play your PS5 here</h1><p>Add it once. After that it's one press.</p>
       <div class="list">${rows.map(([id, ico, t, h]) => `<div class="row" data-focus id="${id}">${ico}<div><div class="label">${t}</div><div class="help">${h}</div></div><div class="value">${ICON.chev}</div></div>`).join("")}</div></div>
-      ${wayPic()}`;
+      <div class="w-side">${wayPic()}${GUIDE.three()}</div>`;
     if (!S.sawWay) { S.sawWay = true; MOTION.first($("#welcome .way")); }
     $("#wl-psn").addEventListener("confirm", () => openAdd());
     // Choosing to look is the permission to look; nothing is sent before.
@@ -413,6 +415,8 @@
     const r = [...PIC_ROWS, ...SMOOTH_ROWS].find((x) => x.key === key), say = (v) => { const o = r && (r.options || []).find((x) => x[0] === v || String(x[0]) === String(v)); return o ? o[1] : v === true ? "On" : v === false ? "Off" : String(v); };
     return `${r ? r.label : key === "bitrate_mbps" ? "Bitrate" : key.replace(/_/g, " ")} ${say(was)} to ${say(now)}`;
   }
+  const GUIDE = GUIDES({ $, esc: (x) => esc(x), S, api: new Proxy({}, { get: (_, k) => (...a) => api[k](...a) }), openModal: (...a) => openModal(...a), closeModal: (m) => closeModal(m), goTo: (...a) => goTo(...a), openPs5s: () => { if (settingsOpen()) closeSettings(); openPs5s(); },
+    word: (key) => { const row = EVERY_ROW().find((r) => r.key === key); return valueText(row, getVal(row)); }, padName: () => FAMILY_LABEL[S.pad.family || "generic"] });
   const TRY = TRYOUT({ $, esc: (x) => esc(x), S, api: new Proxy({}, { get: (_, k) => (...a) => api[k](...a) }), openModal: (...a) => openModal(...a), closeModal: (m) => closeModal(m), toast: (...a) => toast(...a) });
   const ST = STREAMS({ esc: (x) => esc(x), startedAt, whenText, fmtMin, gradeCls, gradeBars, minuteCells, nTile, dial });
   // The graph under the pad: Left / Right move a minute, Cross swaps the worst
@@ -733,12 +737,14 @@
     { group: "root", key: "high_contrast", label: "High contrast", help: "Brighter words, stronger edges and a plain page behind them.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
     { group: "root", key: "reduce_motion", label: "Reduce motion", help: "On swaps slides and zooms for plain fades and keeps the background still. Off follows your system's setting.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
     { group: "root", key: "menu_sounds", label: "Menu sounds", help: "A soft click when you move or choose in menus. Never during a stream.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
-    { kind: "header", label: "Updates and help" },
+    { kind: "header", label: "Help and updates" },
+    { group: "action", key: "help", label: "Help", help: "Blurry, stutters, feels late or won't connect: pick the picture that matches. Also what your PS5 needs, playing away from home, and recent messages.", kind: "try", open: () => GUIDE.openHelp() },
     { group: "update", key: "software_update", label: "Software update", help: "", kind: "update" },
     { pc: true, group: "update", key: "update_access", label: "Update access", help: "", kind: "token", when: () => !!(S.update.has_token || S.update.status === "error") },
     { group: "root", key: "logs_consent", label: "Share stream logs", help: "On: after each stream, its anonymised logs go to PSRelay's developer to find and fix problems. Off: nothing is sent, and logs waiting to be sent are deleted.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
     { pc: true, group: "action", key: "diagnostics", label: "Diagnostics report", help: "Everything needed to look into a problem, in one text file: versions, your PC and network, settings, recent streams and the logs. Keys, tokens and account IDs are removed. Saved to your Desktop and copied, ready to share.", kind: "link" },
     { pc: true, key: "latency_test", label: "Latency test", help: "For measuring lag: a square in the corner of the stream lights while you hold a button, PSRelay times each press until the PS5's answer is on screen, and saves per-frame timings with the logs. Leave off to play.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
+    { group: "action", key: "about", label: "About PSRelay", help: "The version, what's new in it, and the projects PSRelay is built on.", kind: "try", open: () => GUIDE.openAbout() },
     { group: "action", key: "reset", label: "Restore defaults", help: "Stream quality and recovery settings go back to PSRelay's defaults.", kind: "action" },
   ];
   // The last rows of "Your PS5s".
@@ -782,6 +788,13 @@
     else if (row.group === "root") { S.cfg[row.key] = v; if (row.key === "menu_sounds" && v) NAV.click("confirm"); if (row.key === "reduce_motion") THEME.apply(S.cfg); if (row.key === "dim_from") showNight(v); }
     else S.cfg.stream[row.key] = v;
     save(row.group === "root" ? { [row.key]: v } : null);
+  }
+
+  // From a help page straight to one setting.
+  function goTo(cat, key) {
+    if (!settingsOpen()) openSettings(cat); else { $("#settings").classList.remove("tiles"); showCat(cat); }
+    const el = $$(`.set-panel[data-panel="${cat}"] [data-focus]`).find((x) => x._row && x._row.key === key) || $(`.set-panel[data-panel="${cat}"] [data-focus]`);
+    if (el) NAV.setFocus(el, { instant: true });
   }
 
   // ---- what you changed, and undoing the last change (v2.39)
@@ -917,7 +930,7 @@
   // Rows for Android TV only (tv: true) aren't shown on Windows (v1.67).
   const onThisDevice = (row) => !(row.pc && S.platform === "androidtv") && !(row.tv && S.platform !== "androidtv");
   // "Settings shown: Simple" (v2.39): these, and the way back to Full.
-  const SIMPLE = ["preset", "fsr_sharpness", "hdr_mode", "lag_mode", "fps", "mapping", "volume", "mic", "accent", "text_size", "software_update", "settings_view"];
+  const SIMPLE = ["preset", "fsr_sharpness", "hdr_mode", "lag_mode", "fps", "mapping", "volume", "mic", "accent", "text_size", "software_update", "help", "settings_view"];
   const rowShown = (row, prefix) => (!row.when || row.when()) && (!row.adv || S.more[row.adv]) && onThisDevice(row) && (prefix === "eng" || row.kind === "header" || S.cfg.settings_view !== "simple" || SIMPLE.includes(row.key));
   function renderList(container, rows, prefix) {
     rows = rows.filter((r) => rowShown(r, prefix)).filter((r, i, a) => r.kind !== "header" || (a[i + 1] && a[i + 1].kind !== "header"));
@@ -1663,7 +1676,21 @@
     const keys = ["psn", "find", "link", "pair", "done"], dir = Math.sign(keys.indexOf(P.step) - keys.indexOf(before)), at = pairSteps().findIndex(([k]) => k === P.step);
     MOTION.across($("#pair-body"), dir); if (dir > 0) MOTION.along($$("#pair-steps .pstep"), at);
   }
-  function go(step) { const before = P.step; P.step = step; P.msg = ""; renderPair(); turnPage(before); if (step === "done") MOTION.tick($("#pair-body .tick")); }
+  function go(step) { const before = P.step; P.step = step; P.msg = ""; renderPair(); turnPage(before); if (step === "done") { MOTION.tick($("#pair-body .tick")); fitQuality(); } }
+  // The last set-up step on Windows: the PC check runs and picks the quality,
+  // unless you already chose settings of your own.
+  async function fitQuality() {
+    P.fit = "";
+    if (S.platform === "androidtv" || S.cfg.consoles.length !== 1 || changedRows().some((r) => PIC_ROWS.includes(r) || SMOOTH_ROWS.includes(r))) return;
+    const say = (x) => { P.fit = x; const el = $("#pd-fit"); if (el) el.textContent = x; };
+    say("Checking this PC and its connection for the quality that fits…");
+    try {
+      const r = await api.run_hw_check(), res = await api.apply_settings(r.recommended);
+      if (!res.ok) return say("");
+      S.cfg = res.config;
+      say(`Chosen for this PC: up to ${S.cfg.stream.bitrate_mbps} Mbps at ${S.cfg.stream.resolution}p. Change it any time under Settings, Picture.`);
+    } catch { say(""); }
+  }
 
   async function scan() {
     const allowed = await askLanSearch(true);
@@ -1673,7 +1700,7 @@
     if (S.psn.signed_in && api.psn_consoles) {
       try { const r = await api.psn_consoles(); P.account = (r.consoles || []).filter((c) => !P.found.some((f) => f.name === c.name)); } catch {}
     }
-    P.scanning = false;
+    P.scanning = false; S.anyPs5 = P.found.length > 0;
     if (P.step === "find") { renderPair(); MOTION.found([...$("#pair-body").querySelectorAll('[id^="pf-"]:not(.alt), [id^="pa-"]')]); }
   }
 
@@ -1719,13 +1746,9 @@
       const f = P.found.find((x) => x.host === P.host);
       html = `<h2>Link ${esc(P.name || "your PS5")}</h2>
         <div class="plink">
-          <ol class="phow">
-            <li>On your PS5, open <b>Settings</b></li>
-            <li>Go to <b>System → Remote Play</b></li>
-            <li>Choose <b>Link device</b>. Your PS5 shows an 8-digit code</li>
-          </ol>
+          <div><p class="lead">On your PS5, open these one after another. It then shows an 8-digit code.</p>${GUIDE.menus(["Settings", "System", "Remote Play", "Link Device"])}</div>
           <div>
-            <div class="field pcode" data-focus id="pl-code"><div class="flabel">Code shown on your PS5</div><div class="fvalue ${P.pin ? "" : "placeholder"}">${P.pin ? esc(P.pin.replace(/(\d{4})(\d{4})/, "$1 $2")) : "Select to enter"}</div></div>
+            <div class="field pcode" data-focus id="pl-code"><div class="flabel">Code shown on your PS5</div><div class="fvalue cells" aria-label="${P.pin ? esc(P.pin) : "Select to enter"}">${Array.from({ length: 8 }, (_, i) => `<span class="cell${i === (P.pin || "").length ? " now" : ""}">${esc((P.pin || "")[i] || "")}</span>`).join("")}</div></div>
             <div class="ferror">${esc(P.msg)}</div>
             ${f && !f.awake ? `<p class="lead" style="color:var(--warn)">This console is in rest mode. Turn it on first. Linking only works while it's on.</p>` : ""}
             ${S.psn.signed_in ? `<p class="lead" style="font-size:var(--fs-2)">Pairing as <b>${esc(S.psn.online_id)}</b>. PSRelay pairs the console itself, with no extra windows.</p>`
@@ -1746,9 +1769,10 @@
           <p class="lead">PSRelay finishes by itself once the console is paired. Keep this screen open.</p>` : `<p class="lead" style="margin-top:22px">Talking to your PS5…</p>`}
         <div class="actions">${P.handoff ? `<span class="btn" data-focus id="pp-code">Copy code</span>${S.psn.signed_in ? `<span class="btn" data-focus id="pp-acct">Copy account ID</span>` : ""}` : ""}<span class="btn" data-focus id="pp-cancel">Cancel</span></div>`;
     } else if (P.step === "done") {
-      html = `<h2 class="paired">${TICK}Paired with ${esc(P.name)}</h2>${MOTION.LINK("joined")}
+      html = `<h2 class="paired">${TICK}Paired with ${esc(P.name)}</h2><div class="p-joined">${wayPic(false, S.cfg.consoles[S.focusIndex], true)}${MOTION.LINK("joined")}</div>
+        <p class="lead" id="pd-fit" role="status">${esc(P.fit || "")}</p>
         <p class="lead">You're all set. ${esc(P.name)} is on your home screen.${P.viaPsn ? " It connects through PSN, from home or anywhere else. Make sure it's on, or in rest mode with <b>Stay Connected to the Internet</b> and <b>Enable Turning On PS5 from Network</b> turned on (Settings → System → Power Saving → Features Available in Rest Mode)." : ""}</p>
-        <div class="actions"><span class="btn primary" data-focus id="pd-connect">Connect now</span><span class="btn" data-focus id="pd-home">Done</span></div>`;
+        <div class="actions"><span class="btn primary" data-focus id="pd-connect">Connect now</span><span class="btn" data-focus id="pd-home">Done</span><span class="btn" data-focus id="pd-away">Ready for away from home?</span></div>`;
     }
     el.innerHTML = html;
     wirePair();
@@ -1793,7 +1817,7 @@
       if (v === null) return;
       const r = await api.validate_pin(v);
       P.pin = r.value || ""; P.msg = r.error || ""; renderPair(); if (r.error) MOTION.wrong($("#pl-code"));
-      if (P.pin) MOTION.digits($("#pl-code .fvalue"));
+      if (P.pin) $$("#pl-code .cell").forEach((c) => MOTION.digits(c));
       if (P.pin) NAV.setFocus($("#pl-next"));
     });
     on("#pl-back", () => go("find"));
@@ -1806,6 +1830,7 @@
     on("#pp-code", () => copy(P.pin, "Code"));
     on("#pp-acct", () => copy(S.psn.account_id, "Account ID"));
     on("#pd-home", closePair);
+    on("#pd-away", () => GUIDE.openAway());
     on("#pd-connect", () => { const i = S.cfg.consoles.findIndex((c) => (P.viaPsn ? c.nickname === P.name : c.host === P.host)); closePair(); if (i >= 0) connect(i); });
   }
 
@@ -1875,23 +1900,10 @@
     const isOpen = m.classList.contains("show");
     const u = S.update;
     const busy = ["checking", "downloading", "installing", "restarting"].includes(u.status);
-    const notes = u.release && u.release.notes ? u.release.notes.split("\n").filter((l) => l.trim()).slice(0, 8) : [];
-    // v2.13: the release notes' Markdown as headings and bullets, not raw "- ".
-    const inline = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
-    const notesHtml = (ls) => {
-      let h = "", ul = false;
-      for (const l of ls) {
-        const t = l.trim(), li = /^[-*]\s+/.test(t);
-        if (li && !ul) { h += '<ul style="margin:4px 0 8px;padding-left:22px">'; ul = true; }
-        if (!li && ul) { h += "</ul>"; ul = false; }
-        h += li ? `<li>${inline(t.replace(/^[-*]\s+/, ""))}</li>` : `<div style="font-weight:600;color:var(--text);margin-top:4px">${inline(t.replace(/^#+\s*/, ""))}</div>`;
-      }
-      return h + (ul ? "</ul>" : "");
-    };
     let body = "", actions = "";
     if (u.status === "available") {
       body = `<p>PSRelay <b>v${esc(u.release.version)}</b> is ready to install. You have v${esc(u.current)}.</p>
-        <div class="up-notes" style="max-height:190px;overflow:hidden;color:var(--text-2);font-size:var(--fs-2);line-height:1.6;margin-bottom:8px">${notesHtml(notes)}</div>
+        <div class="up-brings">${S_FILL(1)}${GUIDE.bringsHtml(u.release.notes)}</div>
         ${u.from_source ? `<p class="ferror">You're running from source, so update with <b>git pull</b> instead.</p>` : `<p style="font-size:var(--fs-2);color:var(--text-3)">${S.platform === "androidtv" ? "Android asks you to confirm the install. Your consoles and settings are kept." : "PSRelay will close, install the update and reopen. Your consoles and settings are kept."}</p>`}`;
       actions = u.from_source ? `<span class="btn primary" data-focus id="up-close">OK</span>` : `<span class="btn primary" data-focus id="up-install">Install and restart</span><span class="btn" data-focus id="up-close">Later</span>`;
     } else if (u.status === "downloading" || u.status === "installing" || u.status === "restarting") {
@@ -1909,7 +1921,7 @@
     }
     const news = m.dataset.status !== u.status; m.dataset.status = u.status;
     m.innerHTML = `<h2>Software update</h2>${body}<div class="actions">${actions}</div>`;
-    if (news) { MOTION.tick($(".tick", m)); if (u.status === "available") MOTION.lines($$(".up-notes > div, .up-notes li", m)); }
+    if (news) { MOTION.tick($(".tick", m)); if (u.status === "available") MOTION.lines($$(".brings li", m)); }
     const on = (id, f) => { const el = $(id, m); if (el) el.addEventListener("confirm", f); };
     on("#up-close", () => closeModal(m));
     on("#up-check", () => { api.check_update(); });
@@ -2034,14 +2046,14 @@
   }
   // This PC (or TV), the way to the PS5, and the PS5: the way is dotted
   // before there is one, and broken when a connection drops or fails.
-  function wayPic(cut, c) {
-    const tv = S.platform === "androidtv", ps5 = picOf(c, !cut);
+  function wayPic(cut, c, lit) {
+    const tv = S.platform === "androidtv", ps5 = picOf(c, !cut && !lit);
     const screen = tv ? "M18 128Q18 118 28 118H276Q286 118 286 128V278Q286 288 276 288H28Q18 288 18 278Z" : "M66 152H270V278H66Z";
     const body = tv ? "M10 124Q10 110 24 110H280Q294 110 294 124V282Q294 296 280 296H24Q10 296 10 282ZM76 296L66 312M228 296L238 312"
       : "M52 292V152Q52 138 66 138H270Q284 138 284 152V292M24 292H312L318 304Q318 312 308 312H28Q18 312 18 304Z";
     const line = ["M326 232H360", "M426 232H460"];
     return `<svg class="way ${cut ? "cut" : ""}" viewBox="0 0 800 440" aria-hidden="true"><path class="w-body" d="${body}"/>${cut ? `<path class="w-glow" d="${screen}${line.join("")}"/>` : ""}<path class="w-screen" d="${screen}"/>${
-      cut ? `${line.map((d) => `<path class="w-line" d="${d}"/>`).join("")}<path class="w-dots" d="M372 232H416"/><path class="w-x" d="M379 218L407 246M407 218L379 246"/>` : `<path class="w-dots" d="M330 232H466"/>`}<image href="${ps5}" x="486" y="8" width="312" height="417"/></svg>`;
+      cut ? `${line.map((d) => `<path class="w-line" d="${d}"/>`).join("")}<path class="w-dots" d="M372 232H416"/><path class="w-x" d="M379 218L407 246M407 218L379 246"/>` : lit ? `<path class="w-glow" d="${screen}M326 232H460"/><path class="w-line" d="M326 232H460"/>` : `<path class="w-dots" d="M330 232H466"/>`}<image href="${ps5}" x="486" y="8" width="312" height="417"/></svg>`;
   }
   function connActions(list) {
     $("#conn-actions").innerHTML = list.map(([id, label]) => `<span class="btn" data-focus id="${id}">${label}</span>`).join("");
@@ -2098,6 +2110,7 @@
   function stale(e) { return e.attempt != null ? e.attempt !== S.attempt : !S.connecting && e.state !== "stopped"; }
   function cancelConnect() { MOTION.sink($("#conn-pic .rise")); api.disconnect("cancelled while connecting"); S.connecting = false; clearInterval(conn.timer); closeModal(conn.el); }
   function failConnect(text, ending) {
+    GUIDE.log(text, "", "warn");
     S.connecting = false;
     clearInterval(conn.timer);
     const e = ending || {}, close = () => closeModal(conn.el), lan = S.pairOnLan; S.pairOnLan = null;
@@ -2295,11 +2308,12 @@
         break;
       case "stream_mode":
         if (e.on) S.playedThis = true;
+        if (e.on && S.route === "away") GUIDE.saw("psn", S.cfg.consoles[conn.index]);
         // In PSRelay: the stream window sits over this page, which stays a plain black stage behind it.
         document.body.classList.toggle("in-app", !!(e.on && e.in_app));
         setStreaming(e.on); if (!e.on) S.connecting = false; break;
       case "closing": MOTION.close(); break;
-      case "notice": toast(e.text, e.level, e.long ? 7000 : 2200); break;
+      case "notice": GUIDE.log(e.text, "", e.level); toast(e.text, e.level, e.long ? 7000 : 2200); break;
       case "route":
         S.route = e.mode;
         if (S.connecting && !document.body.classList.contains("reconnecting")) paintStep();
@@ -2364,6 +2378,7 @@
       const list = await api.discover();
       const before = JSON.stringify(S.found);
       S.found = {}; list.forEach((d) => (S.found[d.host] = d));
+      S.cfg.consoles.forEach((c) => { const f = S.found[c.host]; if (f && !f.awake) GUIDE.saw("rested", c); });
       if (JSON.stringify(S.found) !== before) paintStatuses();
     } catch {}
   }
@@ -2393,7 +2408,7 @@
     S.platform = st.platform || "windows"; document.body.classList.toggle("androidtv", S.platform === "androidtv");
     if (S.platform === "androidtv") tvWording();
     S.cfg = st.config; fullIcon(); paintNight(); paintLink(); THEME.apply(S.cfg); if (S.cfg.reduce_motion) $("#splash").remove(); S.registered = st.registered; S.chiakiFound = st.chiaki_found; S.chiakiBundled = !!st.chiaki_bundled;
-    $("#app-version").textContent = `v${st.version}`; $("#app-version").classList.toggle("fresh", !!st.updated);
+    S.version = st.version; $("#app-version").textContent = `v${st.version}`; $("#app-version").classList.toggle("fresh", !!st.updated);
     if (st.notice) setTimeout(() => toast(st.notice, "warn", 9000, false), 1200);
     if (api.get_update_state) { try { S.update = await api.get_update_state(); } catch {} paintGear(); }
     S.focusIndex = Math.min(S.cfg.last_console || 0, Math.max(0, S.cfg.consoles.length - 1));
@@ -2408,6 +2423,7 @@
     NAV.renderPrompts();
     pollTelemetry();
     if (S.cfg.on_start === "connect") await autoConnect();
+    if (st.updated && GUIDE.newsFor(st.version)) setTimeout(() => NAV.top() === base && !S.connecting && GUIDE.openNews(), 1600);
     // Consoles added on the home network: ask (once) before looking for them.
     if (S.cfg.lan_search === "ask" && S.cfg.consoles.some((c) => c.host)) setTimeout(() => { if (!S.connecting) askLanSearch(false); }, 600);
     setTimeout(pollDiscovery, 300);

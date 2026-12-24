@@ -79,7 +79,7 @@
       discover: async () => { await new Promise((r) => setTimeout(r, 500)); if (cfg.lan_search !== "yes") return []; return [{ host: "192.168.1.20", name: "PS5-123", awake: true, type: "PS5" }, { host: "192.168.1.31", name: "PS5-456", awake: false, type: "PS5" }]; },
       refresh_registered: async () => ({ registered: mockRegistered, chiaki_found: "C:\\chiaki-ng\\chiaki.exe" }),
       open_chiaki_for_registration: async () => ({ ok: true }),
-      open_chiaki_download: async () => ({ ok: true }),
+      open_project: async () => ({ ok: true }),
       psn_state: async () => psnState,
       psn_sign_in: async () => { setTimeout(() => { psnState = { signed_in: true, online_id: "Player_One", account_id: "KgAAAAAAAAA=", remote_ready: true }; emit({ type: "psn", status: "signed_in", ...psnState }); }, 900); return { ok: true }; },
       psn_sign_out: async () => (psnState = { signed_in: false }),
@@ -117,7 +117,7 @@
       disconnect: async () => { timers.forEach(clearTimeout); emit({ type: "stream_mode", on: false }); emit({ type: "watchdog", state: "stopped", reason: "Stream ended" }); return true; },
       reconnect: async () => true, set_overlay: async (m) => { cfg.stream.overlay = m; return { ok: true, mode: m }; }, quit: async () => {},
       get_update_state: async () => upd,
-      get_link: async () => ({ kind: "wifi", signal_pct: +(location.search.match(/wifi=(\d+)/) || [0, 82])[1] }),
+      get_link: async () => ({ kind: "wifi", signal_pct: +(location.search.match(/wifi=(\d+)/) || [0, 82])[1], rx_mbps: 433, band: "5 GHz" }),
       run_hw_check: async () => { await new Promise((r) => setTimeout(r, 600)); return {
         report: { gpus: [{ name: "NVIDIA GeForce RTX 3060", hevc: true }], cpu_cores: 12, cpu_ghz: 3.7, link: { kind: "wifi", name: "Wi-Fi", band: "5 GHz", signal_pct: 62, rx_mbps: 300 }, latency: { ping_ms: 4.2, jitter_ms: 3.1, loss_pct: 0 }, console: "192.168.1.20" },
         current: { ...cfg.stream }, recommended: { ...cfg.stream, bitrate_mbps: 20 },
