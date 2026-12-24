@@ -183,15 +183,15 @@
     const t = all(root, ".n-tile"); if (!on() || t.length < 5) return;
     t.slice(4).forEach((el, i) => { const a = box(t[i % 4]), b = box(el); if (a && b) play(el, [{ opacity: 0, transform: `translateY(${(a.top - b.top) / zoomOf(el)}px)` }, { opacity: 1, transform: "none" }], 320, { fill: "backwards" }); });
   }
-  // 115. Streams that don't fit slide out and the rest close up. sift(list) before the list is drawn again, and what it gives back after.
+  // 115. Streams that don't fit slide out first, then the rest close up. sift(list) before the list is drawn again, and what it gives back after.
   function sift(list) {
     if (!on() || !list) return () => {};
     const was = new Map(all(list, "[data-key]").map((el) => [el.dataset.key, { r: box(el), g: null, el }]).filter(([, x]) => x.r && x.r.top < innerHeight));
     for (const x of was.values()) { x.g = ghost(x.el); if (x.g) x.g.remove(); }
     return (now) => {
       const here = new Set();
-      all(now, "[data-key]").forEach((el) => { here.add(el.dataset.key); const x = was.get(el.dataset.key), b = box(el); if (!b || b.top > innerHeight) return; const d = x ? (x.r.top - b.top) / zoomOf(el) : 0; if (!x || Math.abs(d) > 1) play(el, x ? [{ transform: `translateY(${d}px)` }, { transform: "none" }] : [{ opacity: 0 }, { opacity: 1 }], 280); });
-      for (const [k, x] of was) if (!here.has(k) && x.g) { document.body.append(x.g); after(play(x.g, [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateX(-70px)" }], 220, { fill: "forwards", easing: "ease-in" }), () => x.g.remove()); }
+      all(now, "[data-key]").forEach((el) => { here.add(el.dataset.key); const x = was.get(el.dataset.key), b = box(el); if (!b || b.top > innerHeight) return; const d = x ? (x.r.top - b.top) / zoomOf(el) : 0; if (!x || Math.abs(d) > 1) play(el, x ? [{ transform: `translateY(${d}px)` }, { transform: "none" }] : [{ opacity: 0 }, { opacity: 1 }], 260, { delay: 120, fill: "backwards" }); });
+      for (const [k, x] of was) if (!here.has(k) && x.g) { document.body.append(x.g); after(play(x.g, [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateX(-70px)" }], 140, { fill: "forwards" }), () => x.g.remove()); }
     };
   }
 
