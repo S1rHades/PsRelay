@@ -11,6 +11,18 @@
 - **The Android TV stream menu is unchanged:** its panel is nearly solid, so the game's text doesn't show through it.
 - Untested on hardware.
 
+## v2.34
+
+**New backgrounds and colours**
+
+- **Eight new animated backgrounds** in Settings > PSRelay > Background: Glow (soft light folding over itself), Tide (a rolling sea of small lights), Big shapes (small neon crosses, circles, triangles and squares that light up together as one giant symbol after another), Ripples (the same symbols, with rings of light spreading through them), Signal (broken rings with a pulse travelling out), and three rendered in 3D in each of the six colours: Chip (a processor sending beads of light out along its circuit board, in the spirit of the PS5 Pro's own background), Joystick (the controller's stick up close, with ripples of light around it) and Coil (a copper power coil with current chasing round it). They stay dim on the left, where the words are.
+- **Waves is the original animated background,** unchanged in Blue, and new installs start with it.
+- **Midnight, Ocean and Carbon are gone.** Midnight and Black looked almost the same, and Ocean and Carbon ignored your colour. If you used one of them, you now have Black, which doesn't move either.
+- **A colour now changes the whole page,** not only a few highlights: the dark behind the menus takes a tint of it, and the backgrounds are lit with it.
+- **New set: Blue, Teal, Violet, Rose, Bronze and Silver.** Green, Orange and Red looked like the app's own Good, Warning and Error marks, and white words on most of the old colours were hard to read. They move to Teal, Bronze and Rose. Blue is as it was.
+- **The background picker shows real previews** in your colour.
+- Nothing runs while you stream, as before, and Reduce motion holds any of them still. Untested on hardware.
+
 ## v2.33
 
 **A crash now says where it happened**
@@ -1730,7 +1742,6 @@ A pass over every menu, dialog and screen, by controller and mouse, at 1920 x 12
 
 ### Controller notifications
 - Connecting a controller shows a PS5-style notification, **"DualSense connected"** (or DualShock 4, Xbox controller…), with its battery level. Disconnecting shows one too. Never shown during a stream
-
 
 ### A cleaner, more polished look
 - **New PSRelay logo and app icon** (the window, taskbar and PSRelay.exe), plus the logo in the top bar and on the Settings page

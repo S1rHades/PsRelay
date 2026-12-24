@@ -74,7 +74,7 @@ app on a PC or a TV.
   it (1.4.1). Everything works by controller and keyboard with a visible focus
   (2.1.1, 2.4.7, 2.4.11). Every focusable item has a role, a name and its
   value for Narrator and TalkBack (4.1.2; nav.js `aria()`). Moving things can
-  be stilled (Appearance > Reduce motion, still backgrounds); nothing flashes.
+  be stilled (Appearance > Reduce motion, or the Black background); nothing flashes.
 - **Typography.** Only the six `--fs-*` sizes in style.css; nothing under
   13 px at 1x. Help lines stay under about 75 characters. Tabular numerals for
   numbers that change.
