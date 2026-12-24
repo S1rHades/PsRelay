@@ -990,7 +990,7 @@ body.resting .rest-clock { opacity: 0.85; }
 body.reduce-motion #conn-ring .done { transition: none; }
 /* Chip, Joystick and Coil are a picture themselves: on home they take the PS5's
    place, and the connecting page stays plain so the PS5 and its lights read well. */
-.bg-3d .hero-pic { visibility: hidden; }
+.bg-3d :is(.hero-pic, .hero-way, .hero-next img) { visibility: hidden; } .bg-3d .hero-next span { padding: 4px 12px; border-radius: 999px; background: var(--bg); }
 /* While connecting the background shows behind the page; over a stream it stays plain. */
 body.launching:not(.streaming):not(.bg-3d) #modal-connect.show:not(.rc) { background: transparent; }
 body.launching:not(.streaming) :is(.app, .modal-scrim) { opacity: 0; }
