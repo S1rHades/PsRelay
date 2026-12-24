@@ -126,6 +126,7 @@ ksp {
 
 configurations {
     robolectricSdk { transitive = false }
+    robolectricNewest { transitive = false }
 }
 
 dependencies {
@@ -155,14 +156,16 @@ dependencies {
 
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.robolectric:robolectric:4.14.1' // v2.40: draws the stream menu and notices in the unit tests
-    // The Android it draws with (SDK 34). Fetched by Gradle, which tries again and
+    // The Android it draws with (SDK 34), and the newest one it knows, whose
+    // resources it always reads. Fetched by Gradle, which tries again and
     // keeps it, not by the tests: Maven sometimes turned their own download away.
     robolectricSdk 'org.robolectric:android-all-instrumented:14-robolectric-10818077-i7'
+    robolectricNewest 'org.robolectric:android-all-instrumented:15-robolectric-12650502-i7'
 }
 
 def robolectricSdkDir = layout.buildDirectory.dir('robolectric-sdk')
 def robolectricSdkCopy = tasks.register('robolectricSdkCopy', Copy) {
-    from configurations.robolectricSdk
+    from configurations.robolectricSdk, configurations.robolectricNewest
     into robolectricSdkDir
 }
 tasks.withType(Test).configureEach {
