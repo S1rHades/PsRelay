@@ -55,6 +55,22 @@ def test_a_battery_level_only_comes_with_bluetooth():
 def test_the_lights_are_on_once_a_ps5_is_set_up():
     js, html = _read(WEB / "app.js"), _read(WEB / "index.html")
     assert "2f7bff" in _read(WEB / "console.svg") and "2f7bff" not in _read(WEB / "console-off.svg")
-    assert html.count('src="console.svg"') == 2 and "console-off" not in html  # home and connecting
+    assert '<img src="console.svg" alt="" class="hero-pic">' in html
     assert '<img src="console-off.svg" alt="">`;' in js.split("function renderWelcome")[1].split("function ")[0]
     assert "art(paired.has(f.host))" in js
+
+
+def test_the_lights_rise_with_each_connecting_step():
+    js, css = _read(WEB / "app.js"), _read(WEB / "style.css")
+    assert '$("#conn-pic").dataset.step = conn.step;' in js.split("function paintStep()")[1].split("\n  }")[0]
+    ups = [int(css.split(f'[data-step="{n}"] .lights {{ --up: ')[1].split("%")[0]) for n in (2, 3, 4, 5)]
+    assert ups == sorted(ups) and ups[-1] == 100
+    # A dropped or failed connection shows the broken way instead.
+    assert ".rc .rise, .fail .rise { display: none; }" in css
+
+
+def test_controller_settings_light_their_part():
+    js, fig = _read(WEB / "app.js"), _read(WEB / "padfig.js")
+    assert '["mic", "mic_start", "dualsense", "motion"].includes(row.key)' in js
+    for part in ("mic", "dualsense", "motion"):
+        assert f"    {part}: \"M" in fig

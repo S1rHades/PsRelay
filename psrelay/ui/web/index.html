@@ -85,13 +85,14 @@
 <div class="modal launch" id="modal-connect" role="dialog" aria-modal="true" aria-label="Connecting">
   <div class="sh-head" id="conn-head"></div>
   <div class="launch-main">
-    <div class="launch-pic" aria-hidden="true"><img src="console.svg" alt=""></div>
     <div class="launch-say">
       <h2 id="conn-title">Connecting</h2>
       <p class="conn-text" id="conn-text" aria-live="polite"></p>
       <ol class="conn-steps" id="conn-steps"></ol>
       <div class="actions" id="conn-actions"></div>
     </div>
+    <!-- The lights rise with each step, then the controller's; .rc and .fail show the broken way instead. -->
+    <div class="launch-pic" id="conn-pic" aria-hidden="true"><div class="rise"><img src="console-off.svg" alt=""><img class="lights" src="console.svg" alt=""><img class="pad" src="console.svg" alt=""></div></div>
   </div>
   <div class="launch-tip" id="conn-tip"></div>
 </div>

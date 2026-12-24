@@ -43,6 +43,8 @@
   --text-help: var(--tx-2);
   --accent: #1670d6;          /* blue: the icon's Blueprint, the main action and the selected choice */
   --accent-2: #6ea8f2;        /* blue-2: chart lines, progress rings */
+  --lit: #8cc2ff;             /* the console's and controller's own lights: always blue */
+  --lit-glow: #2f7bff;
   --accent-glow: rgba(22, 112, 214, 0.45);
   --accent-rgb: 22, 112, 214;
   --blue-a1: rgba(var(--accent-rgb), 0.12);
@@ -629,6 +631,11 @@ body.androidtv .consent .cgrid li { margin: 0; line-height: 1.35; }
 .pf g.mate .b, .pf g.mate .sym { stroke: var(--w7); stroke-width: 2.4; }
 .pf g.mate .b { fill: var(--ink-3); }
 .pf g.off .b, .pf g.off .sym { stroke: var(--w4); }
+.pf .lit { fill: none; stroke: var(--lit); stroke-width: 9; stroke-linecap: round; stroke-linejoin: round; }
+.pf .lit-glow { fill: none; stroke: var(--lit-glow); stroke-opacity: 0.6; stroke-width: 26; stroke-linecap: round; filter: blur(9px); }
+.pf.part { width: 84%; margin: 8px auto 20px; }
+.pf.part .glow { display: none; } .pf.part .ds .bar { stroke: var(--w5); stroke-width: 3.2; }
+.pf.part.motion .pf-svg { transform: rotate(-9deg); }
 .pf .mark { fill: var(--accent-2); }
 .pf-leader { stroke: var(--focus-ring); stroke-width: 1.4; fill: none; }
 .pf-leader.mate { stroke: var(--w6); }
@@ -775,11 +782,34 @@ body.androidtv .modal.page.map { padding: var(--safe-y) var(--safe-x); }
 .sh-head .battery { margin-left: auto; color: var(--text-2); }
 .sh-name b { display: block; font-weight: 600; }
 .thumb { position: relative; width: 52px; height: 52px; flex: none; border-radius: 12px; overflow: hidden; background: var(--ink-3); display: block; }
-.thumb .ico { width: 100%; height: 100%; padding: 16%; display: block; } .launch-pic img { width: 100%; height: 100%; padding: 8%; display: block; }
+.thumb .ico { width: 100%; height: 100%; padding: 16%; display: block; } 
 .modal.launch h2 { font-weight: 600; letter-spacing: -1px; }
-.launch-main { position: relative; display: grid; grid-template-columns: 320px minmax(0, 760px); gap: 60px; align-items: center; margin: 0 64px; }
-.launch-pic { position: relative; width: 320px; aspect-ratio: 1; border-radius: 28px; overflow: hidden; background: var(--ink-2); transition: filter var(--t-slow) var(--ease); }
-.fail .launch-pic { filter: saturate(0.35) brightness(0.75); }
+/* Same columns and picture as home, so the PS5 stays put when you press Connect. */
+.launch-main { position: relative; display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 40px; align-items: center; margin: 0 44px 0 64px; }
+.launch-pic { display: grid; place-items: center; min-width: 0; }
+.rise { position: relative; top: -24px; display: grid; height: calc(56vh / var(--z)); max-width: 100%; }
+.rise img { grid-area: 1 / 1; height: 100%; max-width: 100%; min-height: 0; }
+.rise img:first-child { filter: brightness(1.35); }  /* the outline as bright as home's */
+/* The light climbs behind a soft edge; the controller (right of 49.8%) has its own, last. */
+.rise .lights { --up: 24%; clip-path: inset(0 50.2% 0 0); -webkit-mask: linear-gradient(to top, black 47%, transparent 53%) 0 var(--up) / 100% 200%; mask: linear-gradient(to top, black 47%, transparent 53%) 0 var(--up) / 100% 200%; transition: -webkit-mask-position 900ms var(--ease), mask-position 900ms var(--ease); }
+.rise .pad { clip-path: inset(0 0 0 49.8%); opacity: 0; transition: opacity var(--t-slow) var(--ease); }
+[data-step="2"] .lights { --up: 34%; } [data-step="3"] .lights { --up: 46%; } [data-step="4"] .lights { --up: 72%; } [data-step="5"] .lights { --up: 100%; }
+[data-step="5"] .pad { opacity: 1; }
+.launch-pic .way { display: none; }
+.rc .rise, .fail .rise { display: none; } .rc .launch-pic .way, .fail .launch-pic .way { display: block; }
+.way { width: 100%; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.way .w-body { stroke: var(--text); stroke-width: 2.6; }
+.way .w-screen { stroke: var(--w5); stroke-width: 1.8; }
+.way .w-dots { stroke: var(--w7); stroke-width: 3; stroke-dasharray: 1 13; }
+.way .w-line, .way.cut .w-screen { stroke: var(--lit); stroke-width: 3; }
+.way .w-glow { stroke: var(--lit-glow); stroke-width: 10; stroke-opacity: 0.55; filter: blur(6px); }
+.way .w-x { stroke: var(--warn); stroke-width: 5; }
+#modal-lan .way { position: absolute; right: 64px; top: 50%; width: calc(42vw / var(--z)); transform: translateY(-50%); }
+#modal-lan .launch-body { width: calc(40vw / var(--z)); }
+body.androidtv #modal-lan .way { right: var(--safe-x); width: calc(38vw / var(--z)); }
+.pair-body .way { position: absolute; right: 56px; top: 290px; width: min(560px, 38vw); }
+body.androidtv .pair-body .way { right: var(--safe-x); width: 380px; }
+@media (max-width: 1100px) { #modal-lan .way, .pair-body .way { display: none; } #modal-lan .launch-body { width: 82vw; } }
 .modal.launch p.conn-text { font-size: var(--fs-4); line-height: 1.4; min-height: 2.8em; margin: 0 0 24px; font-variant-numeric: tabular-nums; }
 .conn-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
 .conn-steps i { display: block; height: 10px; border-radius: 5px; background: var(--w4); overflow: hidden; }
@@ -829,8 +859,8 @@ body.androidtv .modal.page.map { padding: var(--safe-y) var(--safe-x); }
   .set-body { grid-template-columns: 180px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; padding-bottom: 64px; gap: 8px 20px; }
   .set-nav { grid-row: 1 / -1; }
   .set-side { padding: 0 8px; min-height: 92px; }
-  .set-side h3, .set-side .sp { display: none; } .set-side p { margin: 0 0 4px; }
-  .launch-main { grid-template-columns: 200px minmax(0, 1fr); gap: 32px; margin: 0 40px; } .launch-pic { width: 200px; }
+  .set-side h3, .set-side .sp, .set-side .pf { display: none; } .set-side p { margin: 0 0 4px; }
+  .launch-main { gap: 32px; margin: 0 40px; }
   .sh-head { left: 40px; right: 40px; top: 20px; } .modal.launch .launch-tip { left: 40px; }
   .s-page { margin: 80px 40px 56px; } .modal.launch.history { padding: 24px 40px 64px; }
   .history .h-body { grid-template-columns: 280px minmax(0, 1fr); gap: 20px; }
@@ -851,7 +881,7 @@ body.androidtv .set-body { grid-template-columns: 190px minmax(0, 1fr) 270px; ga
 body.androidtv .set-side { padding-top: 52px; }
 body.androidtv .modal.launch { padding: 0; justify-content: center; }
 body.androidtv .modal.launch.history { justify-content: flex-start; padding: var(--safe-y) var(--safe-x) 72px; }
-body.androidtv .launch-main { margin: 24px var(--safe-x) 0; grid-template-columns: 260px minmax(0, 1fr); gap: 40px; } body.androidtv .launch-pic { width: 260px; }
+body.androidtv .launch-main { margin: 24px var(--safe-x) 0; } body.androidtv .rise { top: -38px; }
 body.androidtv .sh-head { left: var(--safe-x); right: var(--safe-x); top: var(--safe-y); }
 body.androidtv .modal.launch .launch-tip { left: var(--safe-x); bottom: 34px; }
 body.androidtv .s-page { margin: 100px var(--safe-x) 64px; }

@@ -54,7 +54,7 @@ ${g("right", '<path class="b" d="M40 -10 v20 a3 3 0 0 1 -3 3 h-18 l-13 -13 l13 -
 ${g("l2", '<path class="b" d="M138 14C144 -16 172 -34 206 -36Q228 -36 230 -18L233 -2C198 -2 168 3 138 14Z"/>')}${g("r2", '<path class="b" d="M822 14C816 -16 788 -34 754 -36Q732 -36 730 -18L727 -2C762 -2 792 3 822 14Z"/>')}
 <path class="body" d="M480 14C400 14 310 19 240 28L237 12C200 11 160 18 120 38L122 56C104 66 95 82 86 104C38 218 8 350 8 480C8 560 24 657 92 657C128 657 146 628 158 598C184 534 206 480 240 430Q250 414 270 414Q400 420 480 420Q560 420 690 414Q710 414 720 430C754 480 776 534 802 598C814 628 832 657 868 657C936 657 952 560 952 480C952 350 922 218 874 104C865 82 856 66 838 56L840 38C800 18 760 11 723 12L720 28C650 19 560 14 480 14Z"/><path class="deco" d="M295 212C292 236 285 246 274 258C190 360 132 470 106 622Q103 640 96 654M665 212C668 236 675 246 686 258C770 360 828 470 854 622Q857 640 864 654"/>
 ${g("l1", '<path class="b" d="M122 56L120 38C160 18 200 11 237 12L240 28Q180 36 122 56Z"/>')}${g("r1", '<path class="b" d="M838 56L840 38C800 18 760 11 723 12L720 28Q780 36 838 56Z"/>')}
-<path class="glow" stroke="#2f7bff" d="M284 44L307 150Q319 212 385 212H575Q641 212 653 150L676 44"/>${g("touchpad", '<path class="b" d="M284 44L307 150Q319 212 385 212H575Q641 212 653 150L676 44Q480 22 284 44Z"/>')}<path class="bar" stroke="#8cc2ff" d="M284 44L307 150Q319 212 385 212H575Q641 212 653 150L676 44"/>
+<path class="glow" stroke="var(--lit-glow)" d="M284 44L307 150Q319 212 385 212H575Q641 212 653 150L676 44"/>${g("touchpad", '<path class="b" d="M284 44L307 150Q319 212 385 212H575Q641 212 653 150L676 44Q480 22 284 44Z"/>')}<path class="bar" stroke="var(--lit)" d="M284 44L307 150Q319 212 385 212H575Q641 212 653 150L676 44"/>
 ${g("share", '<rect class="b" x="243" y="70" width="14" height="38" rx="7" transform="rotate(-14 250 89)"/>')}${g("options", '<rect class="b" x="703" y="70" width="14" height="38" rx="7" transform="rotate(14 710 89)"/>')}
 ${g("up", '<path class="b" d="M163 90h36q5 0 5 5v44l-23 24l-23 -24v-44q0 -5 5 -5Z"/>')}${g("down", '<path class="b" d="M163 267h36q5 0 5 -5v-44l-23 -24l-23 24v44q0 5 5 5Z"/>')}${g("left", '<path class="b" d="M93 161v36q0 5 5 5h44l24 -23l-24 -23h-44q-5 0 -5 5Z"/>')}${g("right", '<path class="b" d="M269 161v36q0 5 -5 5h-44l-24 -23l24 -23h44q5 0 5 5Z"/>')}
 ${g("l3", '<circle class="b" cx="358" cy="311" r="57"/><circle class="sym" cx="358" cy="311" r="36"/>')}${g("r3", '<circle class="b" cx="602" cy="311" r="57"/><circle class="sym" cx="602" cy="311" r="36"/>')}
@@ -66,7 +66,7 @@ ${SHAPES(face, PT_DS)}` },
 <path class="body" d="M300 92 L204 92 C166 80 122 80 100 94 C78 106 66 136 60 172 C52 222 36 290 38 336 C40 378 76 396 106 378 C128 364 146 330 174 314 C204 298 250 296 300 296 C350 296 396 298 426 314 C454 330 472 364 494 378 C524 396 560 378 562 336 C564 290 548 222 540 172 C534 136 522 106 500 94 C478 80 434 80 396 92 Z"/>
 ${BUMPERS(g)}
 ${g("touchpad", '<rect class="b" x="216" y="94" width="168" height="66" rx="8"/>')}
-<path class="bar" stroke="#8cc2ff" d="M226 90 L374 90"/>
+<path class="bar" stroke="var(--lit)" d="M226 90 L374 90"/>
 ${g("share", '<rect class="b" x="188" y="91" width="8" height="18" rx="4"/>')}
 ${g("options", '<rect class="b" x="404" y="91" width="8" height="18" rx="4"/>')}
 <rect class="deco" x="282" y="172" width="36" height="5" rx="2.5"/>
@@ -120,6 +120,16 @@ ${marks}${calls.map((x) => x[0]).join("")}
 </svg>${calls.map((x) => x[1]).join("")}</div>`;
   }
 
+  // Settings: the DualSense with the part a setting changes lit up.
+  const PARTS = {
+    mic: "M443 367h74q6 0 6 6v14q0 6 -6 6h-74q-6 0 -6 -6v-14q0 -6 6 -6ZM410 452q-18 -20 0 -46M550 452q18 -20 0 -46M380 470q-34 -36 0 -82M580 470q34 -36 0 -82",
+    // Both triggers, the light round the touchpad, and the grips shaking.
+    dualsense: "M138 14C144 -16 172 -34 206 -36Q228 -36 230 -18L233 -2C198 -2 168 3 138 14ZM822 14C816 -16 788 -34 754 -36Q732 -36 730 -18L727 -2C762 -2 792 3 822 14ZM284 44L307 150Q319 212 385 212H575Q641 212 653 150L676 44M-22 470q-16 60 6 120M-58 450q-24 84 8 160M982 470q16 60 -6 120M1018 450q24 84 -8 160",
+    motion: "M-40 250Q-70 130 10 40M10 40l-46 12M10 40l4 48M1000 250Q1030 130 950 40M1000 250l44 -26M1000 250l-24 -42",
+  };
+  const part = (k) => draw().replace('class="pf"', `class="pf part ${k}"`)
+    .replace("</svg>", `<g transform="translate(41 44) scale(.54)"><path class="lit-glow" d="${PARTS[k]}"/><path class="lit" d="${PARTS[k]}"/></g></svg>`);
+
   /** Which pads have a drawing; the others get the full-width list. */
   const has = (f) => f in PADS;
 
@@ -134,5 +144,5 @@ ${marks}${calls.map((x) => x[0]).join("")}
   }
   const GROUPS = [["Face buttons", ["cross", "circle", "square", "triangle"]], ["D-pad", ["up", "down", "left", "right"]], ["Shoulders", ["l1", "r1", "l2", "r2"]], ["Sticks", ["l3", "r3"]], ["System", ["share", "options", "touchpad", "ps"]]];
 
-  window.PADFIG = { draw, glyph, GROUPS, has };
+  window.PADFIG = { draw, part, glyph, GROUPS, has };
 })();

@@ -796,6 +796,7 @@
       const lanes = { competitive: [2, 19, 41, 55, 80], balanced: [10, 28, 46, 64, 82], smooth: [18, 27, 36, 45, 54, 63, 72, 81, 90] };
       return `<div class="sp lanes" aria-hidden="true">${LAG_KEYS.map((k) => lane(LAG_NAMES[k], lanes[k], k === lagOf() ? "on" : "")).join("")}</div>`;
     }
+    if (["mic", "mic_start", "dualsense", "motion"].includes(row.key)) return PADFIG.part(row.key === "mic_start" ? "mic" : row.key);
     if (!["fsr_sharpness", "color", "fit"].includes(row.key)) return "";
     if (row.key === "fit") return `<div class="sp fits" aria-hidden="true">${row.options.map(([k, name]) => `<div class="${k === getVal(row) ? "on" : ""}"><span class="${k}"><img src="${art.src}" alt=""></span>${name}</div>`).join("")}</div>`;
     let soft = art.src;
@@ -903,7 +904,7 @@
       m.innerHTML = `<div class="launch-body"><div class="launch-kicker">Home network</div><h2>Look for your PS5 on this network?</h2>
         <p class="clead">To find PlayStation consoles at home, PSRelay sends a short discovery message to the devices on your local network, the way Sony's Remote Play app does. Nothing leaves your network, and nothing is read from the other devices.</p>
         <p class="must" style="color:var(--text-2)">You can change this any time under Your PS5s. Without it, PSRelay connects to the consoles you add and through PSN.</p>
-        <div class="actions"><span class="btn primary" data-focus id="lan-yes">Allow</span><span class="btn" data-focus id="lan-no">Not now</span></div></div>`;
+        <div class="actions"><span class="btn primary" data-focus id="lan-yes">Allow</span><span class="btn" data-focus id="lan-no">Not now</span></div></div>${wayPic()}`;
       $("#lan-yes", m).addEventListener("confirm", () => done(true));
       $("#lan-no", m).addEventListener("confirm", () => done(false));
       openModal(m, { prompts: [["cross", "Select"], ["circle", "Not now"]], onBack: () => done(false) });
@@ -1308,7 +1309,7 @@
         <p class="lead">Recommended. With your PSN account, PSRelay pairs your PS5 by itself and you can also play it away from home. You sign in once, on Sony's own page; PSRelay never sees your password.</p>
         <div class="actions"><span class="btn primary" data-focus id="pn-sign">${S.psn.busy ? "Waiting for Sony's page…" : "Sign in"}</span><span class="btn" data-focus id="pn-skip">Use a link code instead</span></div>
         ${S.psn.busy ? `<p class="lead" style="font-size:var(--fs-2);margin-top:20px">Finish signing in on Sony's page. PSRelay carries on by itself.</p>` : ""}
-        <div class="next-tile"><div class="db-label">What happens next</div><ol><li>Sony's sign-in page opens</li><li>PSRelay lists the PS5s on your account</li><li>Pick one, and it's paired</li></ol></div>`;
+        <div class="next-tile"><div class="db-label">What happens next</div><ol><li>Sony's sign-in page opens</li><li>PSRelay lists the PS5s on your account</li><li>Pick one, and it's paired</li></ol></div>${wayPic()}`;
     } else if (P.step === "engine") {
       html = `<h2>The pairing helper is missing</h2>
         <p class="lead">PSRelay pairs consoles with its built-in chiaki-ng, which isn't in this copy. That usually means the zip was only partly extracted.</p>
@@ -1626,10 +1627,24 @@
   // places.
   const conn = { el: $("#modal-connect"), index: 0, via: "", step: 0, detail: "" };
   const PHASES = ["Wake", "Connect", "Play"];
-  function paintLaunch() { $("#conn-head").innerHTML = pageHead((S.cfg.consoles[conn.index] || { name: "your PS5" }).name); }
+  function paintLaunch() {
+    if (!$("#conn-pic .way")) $("#conn-pic").insertAdjacentHTML("beforeend", wayPic(true));
+    $("#conn-head").innerHTML = pageHead((S.cfg.consoles[conn.index] || { name: "your PS5" }).name);
+  }
   // The three steps: done, the current one (with a word about it) and the rest.
   function paintPhases(at, state, note) {
     $("#conn-steps").innerHTML = PHASES.map((t, i) => `<li class="${i < at ? "done" : i === at ? state : ""}"><i></i><span>${t}${i === at && note ? `, <small>${esc(note)}</small>` : ""}</span></li>`).join("");
+  }
+  // This PC (or TV), the way to the PS5, and the PS5: the way is dotted
+  // before there is one, and broken when a connection drops or fails.
+  function wayPic(cut) {
+    const tv = S.platform === "androidtv", ps5 = cut ? "console" : "console-off";
+    const screen = tv ? "M18 128Q18 118 28 118H276Q286 118 286 128V278Q286 288 276 288H28Q18 288 18 278Z" : "M66 152H270V278H66Z";
+    const body = tv ? "M10 124Q10 110 24 110H280Q294 110 294 124V282Q294 296 280 296H24Q10 296 10 282ZM76 296L66 312M228 296L238 312"
+      : "M52 292V152Q52 138 66 138H270Q284 138 284 152V292M24 292H312L318 304Q318 312 308 312H28Q18 312 18 304Z";
+    const line = "M326 232H360M426 232H460";
+    return `<svg class="way ${cut ? "cut" : ""}" viewBox="0 0 800 440" aria-hidden="true"><path class="w-body" d="${body}"/>${cut ? `<path class="w-glow" d="${screen}${line}"/>` : ""}<path class="w-screen" d="${screen}"/>${
+      cut ? `<path class="w-line" d="${line}"/><path class="w-x" d="M379 218L407 246M407 218L379 246"/>` : `<path class="w-dots" d="M330 232H466"/>`}<image href="${ps5}.svg" x="486" y="8" width="312" height="417"/></svg>`;
   }
   function connActions(list) {
     $("#conn-actions").innerHTML = list.map(([id, label]) => `<span class="btn" data-focus id="${id}">${label}</span>`).join("");
@@ -1667,6 +1682,7 @@
   function paintStep() {
     const name = (S.cfg.consoles[conn.index] || {}).name;
     paintPhases(phaseOf(conn.step), "now");
+    $("#conn-pic").dataset.step = conn.step;
     $("#conn-title").textContent = conn.step === 5 ? "Streaming" : S.route === "away" ? "Connecting through PSN"
       : conn.step === 3 ? `Waking ${name}` : `Connecting to ${name}`;
   }
