@@ -336,10 +336,10 @@
   // 45. The background you choose opens from its tile to the whole screen.
   function opens(tile) {
     const r = on() && box(tile); if (!r) return;
-    const el = document.createElement("canvas"); el.className = "opens"; el.width = tile.width; el.height = tile.height; el.setAttribute("aria-hidden", "true");
+    const el = document.createElement("canvas"); el.className = `opens ${tile.className}`; el.width = tile.width; el.height = tile.height; el.setAttribute("aria-hidden", "true");
     el.getContext("2d").drawImage(tile, 0, 0); document.body.append(el);
     const all = el.getBoundingClientRect(), k = zoomOf(el), at = `translate(${(r.left - all.left) / k}px, ${(r.top - all.top) / k}px) scale(${r.width / all.width}, ${r.height / all.height})`;
-    play(el, [{ transform: at, opacity: 1 }, { transform: "none", opacity: 1, offset: 0.6 }, { transform: "none", opacity: 0 }], 500).finished.catch(() => {}).then(() => el.remove());
+    play(el, [{ transform: at, opacity: 1, easing: "ease-in-out" }, { transform: "none", opacity: 1, offset: 0.65 }, { transform: "none", opacity: 0 }], 500, { easing: "linear" }).finished.catch(() => {}).then(() => el.remove());
   }
 
   // 49. A new name writes itself behind a point of light.
@@ -520,7 +520,7 @@
   // when the phone is done.
   function code(qr) {
     if (!on() || !qr) return;
-    const N = 9, el = document.createElement("div"); el.className = "tiles"; el.setAttribute("aria-hidden", "true"); el.innerHTML = "<i></i>".repeat(N * N);
+    const N = 9, el = document.createElement("div"); el.className = "qr-tiles"; el.setAttribute("aria-hidden", "true"); el.innerHTML = "<i></i>".repeat(N * N);
     qr.append(el);
     const all = [...el.children].map((t, i) => play(t, [{ opacity: 1 }, { opacity: 0 }], 120, { delay: ((i % N) + Math.floor(i / N)) * 16 + ((i * 37) % 11) * 12, fill: "both" }).finished);
     Promise.allSettled(all).then(() => el.remove());

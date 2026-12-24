@@ -25,8 +25,13 @@ Each movement shows what changed or where something came from. All of it is shor
 - **Pictures beside more settings:** bars for Volume, a sun for HDR, a line that wipes Sharpness across one picture, and Shape stretches from one choice to the other. More settings unfold and fold away.
 - **Restore defaults** lists what went back, one after another.
 - **Your streams:** one stream's graph bends into the next, and a rough patch lifts its minutes out.
-- **Test this PC and connection** has a dial that swings while it measures and stops at your ping.
+- **Test this PC and connection** has a needle that swings while it measures, then its three dials fill up to your results.
 - **Full screen** sends four corners out to the edges, a new app icon turns over like a coin, and on Android TV the sign-in code builds up square by square and folds into a tick.
+- **Your PS5s:** Home or PSN draws the way there, straight or over the globe. A new name writes itself on its card, and a name too long for the card slides past while you are on it.
+- **Frame rate and Colour have pictures:** the same ball moved 30 or 60 times a second, and Vivid spreads out from the middle.
+- **Backgrounds** open from their tile to the whole screen when you choose one. Holding a direction gives the focus ring a tail of light, and "Saved" writes itself.
+- **While PSRelay reconnects,** the tries left are lights, and one goes out with each that failed.
+- **A controller that disconnects** goes dark from the edges in, a saved report drops into its folder, and closing PSRelay folds the screen into a line of light.
 - **Fixed:** the steps on the test and phone sign-in pages showed each number twice.
 - **The home screen rests** after three minutes without a press: only the clock and your background stay. Any button brings the menu back, and that press does nothing else.
 

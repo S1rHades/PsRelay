@@ -96,6 +96,10 @@ app on a PC or a TV.
   progress (searching, waking, downloading, measuring) or stop within five
   seconds (the Feel lanes). Two sequences run a little over 500 ms because
   they are made of short parts: PSRelay opening and the phone sign-in tick.
+  So are the controller that leaves and a saved report. A name too long for its
+  card slides past once, in under five seconds, because it is there to be read.
+  Closing the window waits 0.4 s for its last move, except with a stream,
+  Reduce motion, an update or Windows shutting down.
   The stream graph's bend moves its points, not a transform. Connect speeds
   the background up for three seconds; it never shows over a stream.
 - **Perceived speed.** A press answers within 100 ms; progress after a

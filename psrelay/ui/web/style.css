@@ -962,7 +962,8 @@ body.resting .rest-clock { opacity: 0.85; }
 .filed svg { width: 240px; fill: var(--ink-2); stroke: var(--text); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .f-page rect { stroke: var(--accent-2); } .f-line { stroke: var(--accent-2); stroke-width: 4; } .f-tick { fill: none; stroke: var(--good); stroke-width: 5; }
 /* The chosen background on its way from its tile to the whole screen. */
-.opens { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 280; transform-origin: 0 0; pointer-events: none; }
+.opens { background: var(--ink-1); }
+.opens.opens { position: fixed; inset: 0; width: 100%; height: 100%; aspect-ratio: auto; border-radius: 0; z-index: 280; transform-origin: 0 0; pointer-events: none; }
 .nib { position: fixed; width: 3px; z-index: 290; border-radius: 2px; background: var(--text); box-shadow: 0 0 14px 4px var(--glow); pointer-events: none; }
 .closing { position: fixed; inset: 0; z-index: 500; pointer-events: none; }
 .closing i { position: absolute; left: 0; right: 0; height: 50%; background: var(--ink-0); transform-origin: 0 0; } .closing i + i { bottom: 0; transform-origin: 0 100%; }
@@ -970,7 +971,7 @@ body.resting .rest-clock { opacity: 0.85; }
 /* The "Saved" tick writes itself from the left. */
 .row.saved .label::after { animation: saved 0.32s ease-out; } @keyframes saved { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
 /* The tries left while PSRelay reconnects. */
-.tries { display: none; gap: 12px; margin: 0 0 20px; } .rc .tries:not(:empty) { display: flex; }
+.tries { display: none; align-items: center; gap: 12px; margin: 0 0 28px; font-size: var(--fs-2); color: var(--text-2); } .rc .tries:not(:empty) { display: flex; } .tries small { font-size: inherit; margin-left: 4px; }
 .tries i { width: 48px; height: 8px; border-radius: 4px; background: var(--w3); } .tries .on { background: var(--accent-2); box-shadow: 0 0 10px var(--glow); }
 /* One ball, moved 30 or 60 times a second, four times slower; it stops within five seconds. */
 .lanes.fps em { position: absolute; left: 0; top: 4px; width: 100%; height: 16px; animation: ball 2.4s steps(18) 2; } .lanes.fps .f60 em { animation-timing-function: steps(36); }
@@ -1024,7 +1025,7 @@ body.launching:not(.streaming) :is(.app, .modal-scrim) { opacity: 0; }
 .corners i:nth-child(1) { left: 0; top: 0; border-width: 3px 0 0 3px; border-radius: 16px 0 0 0; } .corners i:nth-child(2) { right: 0; top: 0; border-width: 3px 3px 0 0; border-radius: 0 16px 0 0; }
 .corners i:nth-child(3) { left: 0; bottom: 0; border-width: 0 0 3px 3px; border-radius: 0 0 0 16px; } .corners i:nth-child(4) { right: 0; bottom: 0; border-width: 0 3px 3px 0; border-radius: 0 0 16px 0; }
 /* The sign-in code building up, and its tick. */
-.ph-qr { position: relative; } .tiles { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(9, 1fr); } .tiles i { background: var(--ink-1); }
+.ph-qr { position: relative; } .qr-tiles { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(9, 1fr); } .qr-tiles i { background: var(--ink-1); }
 .signed { z-index: 290; display: grid; place-items: center; } .signed > * { grid-area: 1 / 1; } .signed img { width: 100%; } .signed .tick { width: 96px; height: 96px; padding: 20px; border-radius: 50%; box-sizing: content-box; background: var(--ink-2); box-shadow: 0 0 34px var(--glow-2); }
 .chart .rough { transform-box: fill-box; transform-origin: bottom; }
 /* Numbered steps: the number is part of the page, a tick once it's done. */

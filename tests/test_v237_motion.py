@@ -20,9 +20,9 @@ def test_nothing_moves_with_reduce_motion_or_while_streaming():
         assert part in guard
     still = MOTION[MOTION.index("const still = "):].split("\n")[0]  # the reconnecting picture: no game on screen then
     assert "quiet.matches" in still and '"reduce-motion"' in still
-    for name in ("snap", "reach"):
+    for name in ("snap", "reach", "spent"):
         assert "still()" in MOTION[MOTION.index(f"function {name}("):][:200]
-    assert MOTION.count("still()") == 2
+    assert MOTION.count("still()") == 3
 
 
 def test_every_move_is_500_ms_or_less():
@@ -35,6 +35,16 @@ def test_loops_only_show_work_in_progress():
     assert set(re.findall(r"animation: (\w+) [^;]*infinite", block)) == {"ping", "breathe", "drop", "swing"}
     secs, n = re.search(r"animation: frames ([\d.]+)s linear (\d+);", block).groups()
     assert float(secs) * int(n) <= 5  # WCAG 2.2.2
+
+
+def test_closing_never_keeps_the_window():
+    app = (WEB.parent / "app.py").read_text(encoding="utf-8")
+    body = app[app.index("    def _on_closing(self):"):].split("\n    def ")[0]
+    for part in ("self._closing", "reduce_motion", "session.active", "_windows_is_closing()"):
+        assert part in body
+    # The timer that closes it doesn't wait for the page.
+    assert "threading.Timer(0.42, self.quit).start()" in body and "threading.Thread(target=self._push" in body
+    assert "self._closing = True" in app[app.index("    def quit(self):\n        self._closing"):][:80]
 
 
 def test_every_offered_move_is_used():

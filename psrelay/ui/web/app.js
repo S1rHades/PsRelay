@@ -910,14 +910,15 @@
     if (row.key === "fsr_sharpness") return `<div class="sp wipe" aria-hidden="true"><img src="${soft}" alt=""><img class="sharp" src="${art.src}" alt=""><i></i><span>Light</span><span>Strong</span></div>`;
     return `<div class="sp split ${row.key} ${getVal(row)}" aria-hidden="true"><img src="${soft}" alt=""><img src="${art.src}" alt=""><span>Accurate</span><span>Vivid</span></div>`;
   }
-  let sideRow = null, sideVal = null;
+  let sideRow = null, sideVal = null, sideHtml = "";
   function paintSide(row) {
     const landed = row !== sideRow, val = row && ["seg", "range"].includes(row.kind) ? getVal(row) : null, changed = landed || val !== sideVal; sideRow = row; sideVal = val;
     if (landed) S.wentBack = null;
     const help = row && helpOf(row);
-    $("#set-side").innerHTML = !help ? "" : `${sidePic(row)}<h3>${esc(row.label)}</h3><p>${esc(help)}</p>${
+    const html = !help ? "" : `${sidePic(row)}<h3>${esc(row.label)}</h3><p>${esc(help)}</p>${
       LIVE.includes(row.key) && S.platform !== "androidtv" ? `<p class="when">Changes at once, also in the Control Center while you play</p>`
         : (!row.group || row.group === "stream" || row.group === "watchdog") && ["seg", "range"].includes(row.kind) ? `<p class="when">From your next stream</p>` : ""}`;
+    if (html !== sideHtml || !$("#set-side").innerHTML) $("#set-side").innerHTML = sideHtml = html; // the same picture stays, so its move isn't cut short
     if (landed && row) MOTION.act($("#set-side .pf"), row.key);
     if (changed && row) MOTION.show($("#set-side"), row.key);
   }
@@ -1886,7 +1887,7 @@
     // The tries left as lights: one goes out with each that failed.
     const n = e.recoveries || 0, before = first ? 0 : +$("#conn-tries").dataset.n;
     $("#conn-tries").dataset.n = n;
-    $("#conn-tries").innerHTML = n && most > 1 && most >= n ? Array.from({ length: most }, (_, i) => `<i class="${i < most - n + 1 ? "on" : ""}"></i>`).join("") : "";
+    $("#conn-tries").innerHTML = n && most > 1 && most >= n ? Array.from({ length: most }, (_, i) => `<i class="${i < most - n + 1 ? "on" : ""}"></i>`).join("") + `<small>${most - n + 1} ${most === n ? "try" : "tries"} left</small>` : "";
     if (before && n === before + 1) MOTION.spent($("#conn-tries").children[most - n + 1]);
     // (Also when the first connection was still on screen: swap its Cancel
     // for the reconnect choices.)
