@@ -73,6 +73,28 @@ async function check(page, tv) {
         }
       }
     }
+    // v2.39: the focus ring follows the item's corners and nothing cuts it; no words or
+    // values stick out of their row or box.
+    if (f) {
+      const b = getComputedStyle(f, "::before"), z2 = f.getBoundingClientRect().width / f.offsetWidth || 1, out2 = -(parseFloat(b.top) || 0);
+      const own = parseFloat(getComputedStyle(f).borderTopLeftRadius);
+      if (b.content !== "none" && out2 > 0 && own < f.offsetHeight / 2 - 1 && Math.abs(parseFloat(b.borderTopLeftRadius) - own - out2) > 1.5) out.push("the focus ring's corners don't follow its item");
+      const r = f.getBoundingClientRect(), o = out2 * z2;
+      for (let e = f.parentElement; e && e !== document.body && b.content !== "none"; e = e.parentElement) {
+        if (getComputedStyle(e).overflowX === "visible" && getComputedStyle(e).overflowY === "visible") continue;
+        const q = e.getBoundingClientRect();
+        if (r.left - o < q.left - 1 || r.right + o > q.right + 1 || r.top - o < q.top - 1 || r.bottom + o > q.bottom + 1) { out.push(`the focus ring is cut by ${e.id || e.className.split(" ")[0]}`); break; }
+      }
+    }
+    const spill = new Set();
+    for (const row of document.querySelectorAll(".row, .set-tile, .ps5-card, .bg-tile, .next-tile")) {
+      const q = row.getBoundingClientRect(); if (!q.width || !row.offsetParent) continue;
+      for (const e of row.querySelectorAll("*")) {
+        const r = e.getBoundingClientRect(); if (!r.width || e.closest("svg svg, .sr") || getComputedStyle(e).visibility === "hidden") continue;
+        if (r.right > q.right + 1.5 || r.left < q.left - 1.5) { spill.add(`${(row.textContent || row.id).trim().slice(0, 24)}`); break; }
+      }
+    }
+    if (spill.size) out.push(`sticks out of its row: ${[...spill].slice(0, 4).join("; ")}`);
     const open = [...document.querySelectorAll(".modal.show")].pop();
     if (open) {
       for (const b of open.querySelectorAll(".btn, button")) {

@@ -308,7 +308,7 @@ class AppConfig:
     logs_consent: bool = False
     logs_answered: bool = False
     # v1.92: Settings > Appearance > Reduce motion (else the system's setting).
-    reduce_motion: bool = False
+    reduce_motion: bool | None = None  # None: never started yet, so the page takes the system's choice
     # v1.92: the player's own Quality mix, kept when they try a preset, so
     # Custom can bring it back (keys: resolution, bitrate_mbps, bitrate_auto,
     # upscale, upscale_to; checked by StreamSettings when applied).
@@ -434,7 +434,7 @@ class AppConfig:
         cfg.lan_search = raw.get("lan_search") if raw.get("lan_search") in ("ask", "yes", "no") else "ask"
         cfg.logs_consent = raw.get("logs_consent") is True
         cfg.logs_answered = raw.get("logs_answered") is True or cfg.logs_consent
-        cfg.reduce_motion = raw.get("reduce_motion") is True
+        cfg.reduce_motion = raw["reduce_motion"] if isinstance(raw.get("reduce_motion"), bool) else None
         cfg.custom_mix = clean_mix(raw.get("custom_mix"))
         cfg.custom_lag = clean_mix(raw.get("custom_lag"), LAG_KEYS)
         return cfg

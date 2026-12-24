@@ -285,18 +285,30 @@
   const quiet = (x, y) => (0.04 + 0.96 * right((x - 0.3) * 1.67 + 0.05)) * (y > 0.88 ? 0.08 : y > 0.82 || y < 0.12 ? 0.3 : 1);
   // A scene from its picture and lights(ctx, t, stamp, W, H), which draws on the
   // picture's own area; stamp(colour, [x, y, size], radius, strength) is one light.
+  // The picture itself waits at half its light, and show([x, y, size],
+  // radius, strength) brings a round part of it up to full: a light that
+  // passes lights the tracks, not only itself (24 Dec: it looked still).
+  const DIM = 0.5, WHITE = [255, 255, 255];
   function rendered(name, lights) {
     // The picture fills the screen and is cropped evenly, like CSS's "cover".
     const fit = (w, h) => { const H = Math.max(h, w * 9 / 16), W = H * 16 / 9; return [(w - W) / 2, (h - H) / 2, W, H]; };
+    const lit = document.createElement("canvas"), on = lit.getContext("2d");
     const draw = (ctx, w, h, t) => {
-      const [ox, oy, W, H] = fit(w, h);
+      const [ox, oy, W, H] = fit(w, h), put = (to) => (c, [x, y, k], r, a) => { r *= k * H; to.globalAlpha = Math.min(1, a); to.drawImage(spot(c), x * W - r, y * H - r, r * 2, r * 2); };
+      if (lit.width !== w || lit.height !== h) { lit.width = w; lit.height = h; }
+      on.globalCompositeOperation = "source-over"; on.globalAlpha = 1; on.clearRect(0, 0, w, h);
       ctx.clearRect(0, 0, w, h);
       ctx.save(); ctx.translate(ox, oy); ctx.globalCompositeOperation = "lighter";
-      lights(ctx, t, (c, [x, y, k], r, a) => { r *= k * H; ctx.globalAlpha = a; ctx.drawImage(spot(c), x * W - r, y * H - r, r * 2, r * 2); }, W, H);
-      ctx.restore();
+      on.save(); on.translate(ox, oy);
+      const show = put(on);
+      lights(ctx, t, put(ctx), W, H, (p, r, a) => show(WHITE, p, r, a));
+      on.restore(); ctx.restore();
+      const p = pic(); if (!p.complete || !p.naturalWidth) return;
+      on.globalCompositeOperation = "source-in"; on.globalAlpha = 1; on.drawImage(p, ox, oy, W, H);
+      ctx.save(); ctx.globalCompositeOperation = "destination-over"; ctx.drawImage(lit, 0, 0); ctx.restore();
     };
     const pic = () => { const k = `${name}-${THEME.key()}`; if (!pics[k]) { pics[k] = new Image(); pics[k].src = `${k}.webp`; } return pics[k]; };
-    draw.still = (ctx, w, h) => ctx.drawImage(pic(), ...fit(w, h));
+    draw.still = (ctx, w, h) => { ctx.globalAlpha = DIM; ctx.drawImage(pic(), ...fit(w, h)); ctx.globalAlpha = 1; };
     // Runs `then` once this colour's picture is here; without it, the lights run on plain black.
     draw.ready = (then) => { const p = pic(); if (p.complete && p.naturalWidth) then(); else p.addEventListener("load", then, { once: true }); };
     return draw;
@@ -328,12 +340,13 @@
       return { tone, way, every: 3500 + rnd() * 5000, wait: rnd() * 9000 };
     });
     const core = Array.from({ length: 11 }, (_, j) => [255, Math.round(180 - 11 * j), 110 + 6 * j]); // amber in front to magenta at the back
-    return rendered("chip", (ctx, t, stamp, W, H) => {
+    return rendered("chip", (ctx, t, stamp, W, H, show) => {
       const all = tones();
       for (const { tone, way, every, wait } of tracks) {
         const head = Math.floor(((t + wait) % every) / 1000 * 0.18 / STEP);
         for (let i = 0; i < 8; i++) {
           const n = head - i * 2, p = way[n];
+          if (p && i % 2 === 0) show(p, 0.075 - i * 0.004, 1 - i / 9);
           if (p) stamp(all[tone], p, i ? 0.0157 : 0.0278, quiet(p[0], p[1]) * (1 - i / 9) * Math.min(1, (way.length - n) / 12 + 0.15));
         }
       }
@@ -341,29 +354,31 @@
         const i = Math.floor(n / 11), j = n % 11, on = 0.5 + 0.5 * Math.sin(t * 0.0021 + i * 0.8 - j * 0.9 + Math.sin(i * 7.3 + j * 3.1));
         stamp(core[j], p, 0.0148, 0.85 * on * on);
       });
-      const [x, y] = CHIP.core[43];
-      breathe(ctx, all[0], x * W, y * H, H * 0.36, 0.05 + 0.17 * (0.5 + 0.5 * Math.sin(t * 0.0012)));
+      const [x, y] = CHIP.core[43], beat = 0.5 + 0.5 * Math.sin(t * 0.0012);
+      show([x, y, 1], 0.62, 0.35 + 0.65 * beat);
+      breathe(ctx, all[0], x * W, y * H, H * 0.36, 0.05 + 0.17 * beat);
     });
   }
 
-  // The controller's stick, close up: two lights chase round its ring, and
+  // The controller's stick, close up: three lights chase round its ring, and
   // ripples spread over the dots around it.
   function joystick() {
     const under = (p) => inside(JOYSTICK.lid, p[0], p[1]); // hidden by the stick's top
     const ring = JOYSTICK.ring.slice(1).map((p) => (under(p) ? null : p)), dots = JOYSTICK.dots.filter((p) => p[3] < 4.4 && !under(p));
-    return rendered("joystick", (ctx, t, stamp, W, H) => {
+    return rendered("joystick", (ctx, t, stamp, W, H, show) => {
       const all = tones();
       for (const [x, y, k, far, tone] of dots) {
         const wave = Math.max(0, Math.sin(far * 2.6 - t * 0.0021)) ** 4 * (1 - far / 4.4);
-        if (wave > 0.03) stamp(all[tone], [x, y, k], 0.019, wave * quiet(x, y));
+        if (wave > 0.03) { stamp(all[tone], [x, y, k], 0.019, wave * quiet(x, y)); if (wave > 0.12) show([x, y, k], 0.05, wave * 1.6); }
       }
       const head = t * 0.022;
-      for (const half of [0, 60]) for (let i = 0; i < 22; i++) {
-        const p = ring[Math.floor(head + half - i * 0.8 + 1200000) % 120];
-        if (p) stamp(all[1], p, 0.032, 0.7 * (1 - i / 22));
+      for (const third of [0, 40, 80]) for (let i = 0; i < 26; i++) {
+        const p = ring[Math.floor(head + third - i * 0.8 + 1200000) % 120];
+        if (p) { stamp(all[1], p, 0.032, 0.7 * (1 - i / 26)); if (i % 3 === 0) show(p, 0.1, 1.3 - i / 24); }
       }
-      const [x, y] = JOYSTICK.ring[90];
-      breathe(ctx, all[0], x * W, y * H, H * 0.4, 0.04 + 0.1 * (0.5 + 0.5 * Math.sin(t * 0.0012)));
+      const [x, y] = JOYSTICK.ring[90], beat = 0.5 + 0.5 * Math.sin(t * 0.0012);
+      show(JOYSTICK.lid.reduce((a, p) => [a[0] + p[0] / JOYSTICK.lid.length, a[1] + p[1] / JOYSTICK.lid.length, 1], [0, 0, 1]), 0.6, 0.25 + 0.6 * beat);
+      breathe(ctx, all[0], x * W, y * H, H * 0.4, 0.04 + 0.1 * beat);
     });
   }
 
@@ -371,14 +386,14 @@
   // and now and then a small spark jumps across.
   function coil() {
     const mid = COIL.mid, turns = COIL.turns;
-    return rendered("coil", (ctx, t, stamp, W, H) => {
+    return rendered("coil", (ctx, t, stamp, W, H, show) => {
       const all = tones();
       for (const [x, y, k, at] of turns) {
         const d = (((at * 3 - t * 0.00033) % 1) + 1) % 1, on = Math.max(0, 1 - d * 2.4) ** 2;
-        if (on > 0.02) { stamp(all[1], [x, y, k], 0.048, on * 0.9); stamp(AMBER, [x, y, k], 0.021, on); }
+        if (on > 0.02) { stamp(all[1], [x, y, k], 0.048, on * 0.9); stamp(AMBER, [x, y, k], 0.021, on); show([x, y, k], 0.13, on); }
       }
       const beat = 0.5 + 0.5 * Math.sin(t * 0.002);
-      stamp(all[1], mid, 0.19, 0.12 + 0.4 * beat);
+      stamp(all[1], mid, 0.19, 0.12 + 0.4 * beat); show(mid, 0.4, 0.3 + 0.7 * beat);
       const turn = Math.floor(t / 2600), age = (t % 2600) / 900; // one soft spark every 2.6 s, gone in 0.9
       if (age >= 1) return;
       let seed = turn * 977 + Math.floor(t / 90) * 31 + 1; // its shape shivers, its end stays put
@@ -456,17 +471,16 @@
     if (!was[0] || was.join() === look.join() || isStill() || !behind.animate) return;
     if (old) old.remove();
     const cv = old = document.createElement("canvas"); cv.className = "ambient-old"; cv.setAttribute("aria-hidden", "true");
-    cv.width = w; cv.height = h;
+    cv.width = w; cv.height = h; cv.style.transform = canvas.style.transform;
     const c = cv.getContext("2d"); if (behind.width > 1) c.drawImage(behind, 0, 0, w, h); c.drawImage(canvas, 0, 0, w, h);
     canvas.after(cv);
     const washes = was[0] === look[0];
     const a = cv.animate(washes ? [{ clipPath: "inset(0 0 0 0)" }, { clipPath: "inset(0 0 0 100%)" }] : [{ opacity: 0.9 }, { opacity: 0 }], { duration: washes ? 480 : 420, easing: "ease-in-out", fill: "forwards" });
     a.finished.catch(() => {}).then(() => { cv.remove(); if (old === cv) old = null; });
   }
-  // "Reduce motion" (Windows: Settings → Accessibility → Visual effects →
-  // Animation effects off): one still frame, no loop.
-  const reduced = window.matchMedia ? matchMedia("(prefers-reduced-motion: reduce)") : { matches: false };
-  const isStill = () => reduced.matches || document.body.classList.contains("reduce-motion");
+  // Settings > PSRelay > Reduce motion: one still frame, no loop. The switch alone
+  // decides (app.js takes the system's choice once, on the very first start).
+  const isStill = () => document.body.classList.contains("reduce-motion");
   function frame(now) {
     raf = requestAnimationFrame(frame);
     if (now - last < (speed < 0.5 ? 66 : 33)) return; // 30 fps is plenty for ambience, 15 when it moves slowly
@@ -482,8 +496,12 @@
   const SURGE = 3200;
   let woke = -SURGE, lift = 0;
   const surge = () => { woke = performance.now(); };
+  // Chip, Joystick and Coil drift like a slow camera, moved along with each frame
+  // drawn: a style sheet animation redraws the whole screen twice as often. Not on TVs.
   function draw(dt) {
     scene(main, w, h, t, dt);
+    const on = document.body.classList, a = on.contains("bg-3d") && !on.contains("androidtv") ? Math.sin(t * 0.00013) : null;
+    canvas.style.transform = behind.style.transform = a === null ? "" : `scale(1.05) translate(${(a * 1.6).toFixed(3)}%, ${(-a * 1.1).toFixed(3)}%)`;
   }
   function start() {
     if (running || document.hidden || document.body.classList.contains("streaming") || document.body.classList.contains("bg-still")) return;
@@ -506,7 +524,7 @@
     sc.ready(() => {
       const full = document.createElement("canvas"); full.width = 960; full.height = 540; // sc clears what it draws on
       sc(full.getContext("2d"), 960, 540, STILL_T, 0);
-      sc.still(ctx, 960, 540); ctx.globalCompositeOperation = "lighter"; ctx.drawImage(full, 0, 0);
+      sc.still(ctx, 960, 540); ctx.drawImage(full, 0, 0);
     });
   }
 
@@ -527,14 +545,14 @@
       ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height);
       ctx.scale(0.62, 0.62); ctx.translate((cv.width / 0.62 - W) * 0.85, (cv.height / 0.62 - H) * 0.6);
       if (sc.still) ctx.drawImage(under, 0, 0);
-      ctx.globalCompositeOperation = "lighter"; ctx.drawImage(own, 0, 0); ctx.globalCompositeOperation = "source-over";
+      ctx.drawImage(own, 0, 0);
     };
     const go = () => { if (sc.still) sc.still(under.getContext("2d"), W, H); from = was = performance.now(); tile = requestAnimationFrame(step); };
     if (sc.ready) sc.ready(go); else go();
   }
 
   addEventListener("resize", () => { resize(); if (isStill()) start(); else if (running) paintStill(); });
-  if (reduced.addEventListener) reduced.addEventListener("change", () => { stop(); start(); });
+  addEventListener("focus", start); // back in front: never left standing still
   document.addEventListener("visibilitychange", () => (document.hidden ? stop() : start()));
   resize();
   window.AMBIENT = { start, stop, preview, play, surge, pace: (v = 1) => { pace = v; } };

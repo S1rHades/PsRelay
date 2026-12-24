@@ -50,7 +50,10 @@ def test_draw_on_respects_reduce_motion_and_plays_before_streams():
     # v2.36: at the start the opening screen plays it; Reduce motion skips that screen.
     assert 'id="splash"' in HTML and 'src="logo-draw.svg"' in HTML
     assert 'S.cfg.reduce_motion) $("#splash").remove()' in APP
-    assert "prefers-reduced-motion" in (WEB / "logo-draw.svg").read_text(encoding="utf-8")
+    # Only the switch counts: with a media query as well, Windows' animations off left that screen up for good.
+    for f in ("logo-draw.svg", "style.css", "motion.js", "ambient.js", "pictures.js"):
+        assert "prefers-reduced-motion" not in (WEB / f).read_text(encoding="utf-8"), f
+    assert APP.count("prefers-reduced-motion") == 1
 
 
 def test_android_saves_the_choice():
