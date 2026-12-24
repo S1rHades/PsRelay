@@ -771,14 +771,11 @@ body.androidtv .modal.page.map { padding: var(--safe-y) var(--safe-x); }
 .sh-head { position: absolute; left: 64px; right: 64px; top: 32px; display: flex; align-items: center; gap: 16px; font-size: var(--fs-3); }
 .sh-head .battery { margin-left: auto; color: var(--text-2); }
 .sh-name b { display: block; font-weight: 600; }
-.sh-name span { color: var(--text-2); font-size: var(--fs-2); }
 .thumb { position: relative; width: 52px; height: 52px; flex: none; border-radius: 12px; overflow: hidden; background: var(--ink-3); display: block; }
-.thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.thumb img, .launch-pic img { object-fit: contain; padding: 12%; }
+.thumb img, .launch-pic img { width: 100%; height: 100%; padding: 12%; display: block; }
 .modal.launch h2 { font-weight: 600; letter-spacing: -1px; }
 .launch-main { position: relative; display: grid; grid-template-columns: 320px minmax(0, 760px); gap: 60px; align-items: center; margin: 0 64px; }
 .launch-pic { position: relative; width: 320px; aspect-ratio: 1; border-radius: 28px; overflow: hidden; background: var(--ink-2); transition: filter var(--t-slow) var(--ease); }
-.launch-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .fail .launch-pic { filter: saturate(0.35) brightness(0.75); }
 .modal.launch p.conn-text { font-size: var(--fs-4); line-height: 1.4; min-height: 2.8em; margin: 0 0 24px; font-variant-numeric: tabular-nums; }
 .conn-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
