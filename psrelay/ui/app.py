@@ -58,10 +58,19 @@ class Api:
             "controller": s.gamepad.battery if s.gamepad else None,
             # Once: the settings file couldn't be read in full (a copy was kept).
             "notice": self._take_load_problem(),
+            "updated": self._new_version(),
             "last_session": self._last_session(),
             "recent_sessions": self._recent_sessions(),
             "connect_times": self._connect_times(),
         }
+
+    def _new_version(self):
+        """True once after an update (v2.38): Settings lights up the version number."""
+        cfg, seen = self._shell.cfg, self._shell.cfg.seen_version
+        if seen != __version__:
+            cfg.seen_version = __version__
+            cfg.save()
+        return bool(seen) and seen != __version__
 
     @staticmethod
     def _connect_times():

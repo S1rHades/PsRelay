@@ -23,6 +23,7 @@
     chip:     { name: "Chip", scene: true },
     joystick: { name: "Joystick", scene: true },
     coil:     { name: "Coil", scene: true },
+    city:     { name: "Night city" },
     black:    { name: "Black", still: true },
   };
   // Retired choices (v2.13, v2.34) fall back to the nearest one left; a still

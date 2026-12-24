@@ -102,6 +102,11 @@ app on a PC or a TV.
   Reduce motion, an update or Windows shutting down.
   The stream graph's bend moves its points, not a transform. Connect speeds
   the background up for three seconds; it never shows over a stream.
+  `moments.js` and `pictures.js` (v2.38) follow the same rules. The picture
+  beside a setting plays once for three seconds and a background's tile for
+  four, only while you are on them. The wake signal, the rings on the network
+  question and the microphone's bars last up to 1.6 s: they show something
+  travelling or sounding, and block nothing.
 - **Perceived speed.** A press answers within 100 ms; progress after a
   second; past ten seconds, a way to cancel.
 - **10-foot UI.** One unmistakable focus, Back always goes up one level and

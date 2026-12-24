@@ -547,5 +547,5 @@
     });
   }
 
-  window.MOTION = { focus, lamps, slide, wake, page, draw, box: (el) => (on() ? box(el) : null), stretch, grow, fold, arrive, press, hint, leave, found, digits, tick, wire, spread, home, awake, snap, reach, act, shut, rest: doze, open, low, roll, show, heights, unfold, back, shape, bend, settle, corners, code, signed, coin, glide, depart, spent, route, opens, write, filed, close };
+  window.MOTION = { kit: { on, still, play, box, zoomOf, trace, travel, digits: roll }, focus, lamps, slide, wake, page, draw, box: (el) => (on() ? box(el) : null), stretch, grow, fold, arrive, press, hint, leave, found, digits, tick, wire, spread, home, awake, snap, reach, act, shut, rest: doze, open, low, roll, show, heights, unfold, back, shape, bend, settle, corners, code, signed, coin, glide, depart, spent, route, opens, write, filed, close };
 })();

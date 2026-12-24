@@ -5,10 +5,12 @@ from pathlib import Path
 
 WEB = Path(__file__).resolve().parent.parent / "psrelay" / "ui" / "web"
 MOTION, APP, NAV, CSS, HTML = ((WEB / f).read_text(encoding="utf-8") for f in ("motion.js", "app.js", "nav.js", "style.css", "index.html"))
+MORE = (WEB / "moments.js").read_text(encoding="utf-8")  # v2.38: tests/test_v238_moments.py checks its own moves
 
 
 def test_every_hook_exists():
     offered = set(re.findall(r"(\w+)(?=[,:}\s])", MOTION[MOTION.index("window.MOTION = {"):].split("};")[0]))
+    offered |= set(re.findall(r"\w+", MORE[MORE.rindex("Object.assign(MOTION, {"):]))
     used = set(re.findall(r"MOTION\.(\w+)\(", APP + NAV))
     assert used and used <= offered, used - offered
     assert HTML.index("motion.js") < HTML.index("nav.js")
@@ -31,7 +33,7 @@ def test_every_move_is_500_ms_or_less():
 
 
 def test_loops_only_show_work_in_progress():
-    block = CSS[CSS.index("Menu motion (v2.37"):]
+    block = CSS[CSS.index("Menu motion (v2.37"):CSS.index("More menu motion (v2.38")]
     assert set(re.findall(r"animation: (\w+) [^;]*infinite", block)) == {"ping", "breathe", "drop", "swing"}
     secs, n = re.search(r"animation: frames ([\d.]+)s linear (\d+);", block).groups()
     assert float(secs) * int(n) <= 5  # WCAG 2.2.2
@@ -48,7 +50,7 @@ def test_closing_never_keeps_the_window():
 
 
 def test_every_offered_move_is_used():
-    offered = set(re.findall(r"(\w+)(?=[,:}\s])", MOTION[MOTION.index("window.MOTION = {"):].split("};")[0])) - {"window", "MOTION", "doze", "on", "el", "null"}
+    offered = set(re.findall(r"(\w+)(?=[,:}\s])", MOTION[MOTION.index("window.MOTION = {"):].split("};")[0])) - {"window", "MOTION", "doze", "on", "el", "null"} - set(re.findall(r"\w+", MOTION[MOTION.index("kit: {"):].split("}")[0]))
     assert not {f for f in offered if f"MOTION.{f}(" not in APP + NAV}
 
 

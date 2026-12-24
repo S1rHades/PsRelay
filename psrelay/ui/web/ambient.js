@@ -1,5 +1,5 @@
 // Animated backgrounds: Waves (the original) and, since v2.34, Glow, Tide,
-// Big shapes, Ripples, Signal, Chip, Joystick and Coil. Deliberately cheap: a
+// Big shapes, Ripples, Signal, Chip, Joystick, Coil and (v2.38) Night city. Deliberately cheap: a
 // few strokes or small shapes, capped at 30 fps, drawn below full resolution
 // (over parts painted once, where a scene has them), and fully stopped while
 // streaming or hidden. Each
@@ -201,6 +201,12 @@
     }, (t) => Math.floor(t / EACH) % 4);
   }
 
+  let taps = []; // where you pressed, as fractions of the screen
+  addEventListener("confirm", (e) => {
+    if (!running || key !== "ripples" || !e.target.getBoundingClientRect) return;
+    const r = e.target.getBoundingClientRect();
+    taps.push({ x: (r.left + r.width / 2) / innerWidth, y: (r.top + r.height / 2) / innerHeight, at: performance.now() });
+  }, true);
   // Ripples: rings of light spread out from one spot after another, like drops on water.
   function ripples() {
     const LAST = 6.4, any = (n) => { const v = Math.sin(n * 127.1 + 3.7) * 43758.5453; return v - Math.floor(v); }; // seconds a ring lasts; the same "random" spot each time for n
@@ -209,6 +215,10 @@
         const u = t / 1000 / LAST + k / 3, n = Math.floor(u) * 3 + k, age = (u % 1) * LAST;
         return { x: W * (0.46 + 0.5 * any(n)), y: H * (0.14 + 0.64 * any(n + 77)), R: age * 125, wide: 20 + age, fade: 1 - ease(2.5, 6.2, age) };
       });
+      // and one from where you press (v2.38)
+      const now = performance.now();
+      taps = taps.filter((p) => now - p.at < 2600);
+      for (const p of taps) { const age = (now - p.at) / 1000; drops.push({ x: p.x * W, y: p.y * H, R: age * 320, wide: 22 + age * 12, fade: 1.3 * (1 - ease(0.6, 2.6, age)) }); }
       return (p) => {
         let light = 0;
         for (const { x, y, R, wide, fade } of drops) {
@@ -380,7 +390,36 @@
     });
   }
 
-  const SCENES = { animated: waves, glow, tide, shapes, ripples, signal, chip, joystick, coil };
+  // Night city: far lights out of focus, drifting past each other and changing.
+  function city() {
+    const any = (n) => { const v = Math.sin(n * 91.7 + 5.1) * 43758.5453; return v - Math.floor(v); };
+    const LIGHTS = Array.from({ length: 64 }, (_, i) => { const near = any(i + 200); return { x: any(i), y: 0.4 + 0.5 * any(i + 50) * (0.4 + 0.6 * near), r: 0.012 + 0.05 * near * near, v: (0.0000016 + 0.000005 * near) * (i % 2 ? 1 : -1), tone: i % 4, beat: 0.0003 + 0.0006 * any(i + 300) }; });
+    const discs = {}; // a flat, soft-edged disc with a brighter rim, like a lens makes
+    const disc = (c) => {
+      const name = c.join(); if (discs[name]) return discs[name];
+      const cv = discs[name] = document.createElement("canvas"); cv.width = cv.height = 96;
+      const k = cv.getContext("2d"), g = k.createRadialGradient(48, 48, 0, 48, 48, 46);
+      g.addColorStop(0, rgba(c, 0.5)); g.addColorStop(0.8, rgba(c, 0.62)); g.addColorStop(0.9, rgba(c, 0.85)); g.addColorStop(1, rgba(c, 0));
+      k.fillStyle = g; k.fillRect(0, 0, 96, 96);
+      return cv;
+    };
+    return (ctx, w, h, t) => {
+      ctx.clearRect(0, 0, w, h);
+      const tone = [THEME.rgb(), AMBER, THEME.light(), THEME.deep()];
+      const sky = ctx.createLinearGradient(0, h * 0.3, 0, h);
+      sky.addColorStop(0, rgba(tone[0], 0)); sky.addColorStop(1, rgba(tone[0], 0.16));
+      ctx.fillStyle = sky; ctx.fillRect(0, 0, w, h);
+      ctx.globalCompositeOperation = "lighter";
+      for (const p of LIGHTS) {
+        const x = (((p.x + t * p.v) % 1.2) + 1.2) % 1.2 - 0.1, r = p.r * h;
+        ctx.globalAlpha = (0.12 + 0.34 * (0.5 + 0.5 * Math.sin(t * p.beat + p.x * 40))) * quiet(x, p.y);
+        ctx.drawImage(disc(tone[p.tone]), x * w - r, p.y * h - r, r * 2, r * 2);
+      }
+      ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over";
+    };
+  }
+
+  const SCENES = { animated: waves, glow, tide, shapes, ripples, signal, chip, joystick, coil, city };
   const STILL_T = 4000; // the moment a still frame shows
 
   function resize() {
@@ -401,6 +440,7 @@
       painted = want;
       const show = () => { // the old picture stays until the new one is here
         if (painted !== want) return;
+        if (want) leave();
         behind.width = want ? W : 1; behind.height = want ? H : 1;
         if (want) scene.still(behind.getContext("2d"), W, H);
       };
@@ -408,19 +448,37 @@
     };
     if (want && painted.startsWith(`${key} `)) soon = setTimeout(paint, 250); else paint(); // a new scene never waits: its lights are already moving
   }
+  // Another background melts in over the old one, and another colour washes
+  // over it from the left (v2.38): a copy of the old picture goes away on top.
+  let look = ["", ""], old = null;
+  function leave() {
+    const was = look; look = [key, THEME.key()];
+    if (!was[0] || was.join() === look.join() || isStill() || !behind.animate) return;
+    if (old) old.remove();
+    const cv = old = document.createElement("canvas"); cv.className = "ambient-old"; cv.setAttribute("aria-hidden", "true");
+    cv.width = w; cv.height = h;
+    const c = cv.getContext("2d"); if (behind.width > 1) c.drawImage(behind, 0, 0, w, h); c.drawImage(canvas, 0, 0, w, h);
+    canvas.after(cv);
+    const washes = was[0] === look[0];
+    const a = cv.animate(washes ? [{ clipPath: "inset(0 0 0 0)" }, { clipPath: "inset(0 0 0 100%)" }] : [{ opacity: 0.9 }, { opacity: 0 }], { duration: washes ? 480 : 420, easing: "ease-in-out", fill: "forwards" });
+    a.finished.catch(() => {}).then(() => { cv.remove(); if (old === cv) old = null; });
+  }
   // "Reduce motion" (Windows: Settings → Accessibility → Visual effects →
   // Animation effects off): one still frame, no loop.
   const reduced = window.matchMedia ? matchMedia("(prefers-reduced-motion: reduce)") : { matches: false };
   const isStill = () => reduced.matches || document.body.classList.contains("reduce-motion");
   function frame(now) {
     raf = requestAnimationFrame(frame);
-    if (now - last < 33) return; // 30 fps is plenty for ambience
-    let dt = Math.min(64, now - last); last = now;
+    if (now - last < (speed < 0.5 ? 66 : 33)) return; // 30 fps is plenty for ambience, 15 when it moves slowly
+    let dt = Math.min(100, now - last); last = now;
     const k = (now - woke) / SURGE; lift = k >= 0 && k < 1 ? Math.sin(Math.PI * Math.sqrt(k)) : 0;
-    dt *= 1 + 5 * lift; t += dt;
+    speed += (pace - speed) * Math.min(1, dt / 350);
+    dt *= speed * (1 + 5 * lift); t += dt;
     draw(dt);
   }
   // Connect wakes it (v2.37): it runs faster and Waves rise for a moment, then it calms down.
+  // Slower behind a pop-up and while home rests, which also draws half as often (v2.38).
+  let pace = 1, speed = 1;
   const SURGE = 3200;
   let woke = -SURGE, lift = 0;
   const surge = () => { woke = performance.now(); };
@@ -429,7 +487,9 @@
   }
   function start() {
     if (running || document.hidden || document.body.classList.contains("streaming") || document.body.classList.contains("bg-still")) return;
-    if (key !== THEME.background()) { key = THEME.background(); scene = SCENES[key](); resize(); }
+    const next = THEME.background(), fresh = key !== next, make = fresh && SCENES[next]();
+    if (look[0] && (fresh ? !make.still : !scene.still)) { key = next; leave(); } // one with a still part does it when that is painted
+    if (fresh) { key = next; scene = make; resize(); }
     paintStill();
     if (isStill()) { t = STILL_T; draw(0); return; }
     running = true; last = performance.now(); raf = requestAnimationFrame(frame);
@@ -450,11 +510,34 @@
     });
   }
 
+  // The background you are on in the picker moves in its tile for four seconds.
+  let tile = 0;
+  function play(cv, k) {
+    cancelAnimationFrame(tile);
+    if (!SCENES[k] || isStill()) return;
+    const sc = SCENES[k](), ctx = cv.getContext("2d"), W = 960, H = 540;
+    const own = document.createElement("canvas"), under = document.createElement("canvas"); own.width = under.width = W; own.height = under.height = H;
+    let from = 0, was = 0, at = STILL_T;
+    const step = (now) => {
+      if (!cv.isConnected || !cv.offsetParent || now - from > 4000 || document.body.classList.contains("streaming")) return;
+      tile = requestAnimationFrame(step);
+      if (now - was < 33) return;
+      const dt = Math.min(64, now - was); was = now; at += dt;
+      sc(own.getContext("2d"), W, H, at, dt);
+      ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height);
+      ctx.scale(0.62, 0.62); ctx.translate((cv.width / 0.62 - W) * 0.85, (cv.height / 0.62 - H) * 0.6);
+      if (sc.still) ctx.drawImage(under, 0, 0);
+      ctx.globalCompositeOperation = "lighter"; ctx.drawImage(own, 0, 0); ctx.globalCompositeOperation = "source-over";
+    };
+    const go = () => { if (sc.still) sc.still(under.getContext("2d"), W, H); from = was = performance.now(); tile = requestAnimationFrame(step); };
+    if (sc.ready) sc.ready(go); else go();
+  }
+
   addEventListener("resize", () => { resize(); if (isStill()) start(); else if (running) paintStill(); });
   if (reduced.addEventListener) reduced.addEventListener("change", () => { stop(); start(); });
   document.addEventListener("visibilitychange", () => (document.hidden ? stop() : start()));
   resize();
-  window.AMBIENT = { start, stop, preview, surge };
+  window.AMBIENT = { start, stop, preview, play, surge, pace: (v = 1) => { pace = v; } };
   // Start after first paint so it never delays the launch screen.
   requestAnimationFrame(() => setTimeout(start, 120));
 })();
