@@ -19,7 +19,7 @@
         fps_avg: grade === "Excellent" ? 59.8 : 57.1, fps_min: 48, rtt_ms: route === "away" ? 62 : 14, mbps_avg: 23.4,
         ps_target_mbps: 30, unrepaired_per_min: grade === "Excellent" ? 0.1 : 0.9, frames_lost: 41, reconnects: drops.length,
         settings: { codec: "h265", bitrate_mbps: 30, resolution: 1080, fps: 60 },
-        timeline: { step_min: 1, mbps: mb, aim: mb.map(() => 30), fps: fp, rtt: mb.map(() => (route === "away" ? 62 : 14)), lost: lo, drops } };
+        timeline: { step_min: 1, mbps: mb, aim: mb.map(() => 30), fps: fp, rtt: mb.map(() => (route === "away" ? 62 : 14)), lost: lo, drops, marks: [660] } };
     };
     out.push(mk(2, 48, "away", "Good", [21, 25], [{ at_s: 1380, len_s: 9 }]));
     // v2.39: one with its likely cause, one after a changed setting (?helped shows that one first).
@@ -36,7 +36,7 @@
     // Mirrors AppConfig defaults (tests/test_v28_mock.py checks every key is here).
     const cfg = {
       chiaki_path: "", ps_long_press_ms: 600, raise_stream_priority: true, fullscreen: false, accent: "blue", background: "animated", app_icon: "blueprint", menu_sounds: false, dim_from: 0, text_size: "normal", glow: "soft", density: "normal", settings_view: "full", hints: "outlined", high_contrast: false, on_start: "home", config_version: 5, cc_hints_shown: 0, lan_search: "ask", logs_consent: false, logs_answered: false, reduce_motion: false, custom_mix: {}, custom_lag: {}, load_problem: "",
-      stream: { bitrate_mbps: 40, bitrate_auto: true, resolution: 1080, fps: 60, codec: "h265", hw_decoder: "auto", mtu: null, window: "app", engine: "psrelay", pacing: "adaptive", upscale: "fsr", fsr_sharpness: 0.2, fsr_denoise: true, upscale_to: "screen", fit: "fit", color: "accurate", hdr: "auto", hdr_sdr: "sdr", hide_broken: true, overlay: "off", recovery: "smart", present: "smooth", boost: true, frame_gen: "off", wifi_mode: true, latency_test: false, dualsense: true, motion: true, mic: true, mic_start: false, mic_device: "", vibration: "strong", triggers: "strong", light_bar: "", stick_rest: 0, sound: "normal", volume: 100, exp_launch_rtt_ms: 0, exp_start_bitrate: false, exp_bitrate_nudge: false },
+      stream: { overlay_show: 0, overlay_place: "usual", overlay_size: "normal", cc_buttons: "", bitrate_mbps: 40, bitrate_auto: true, resolution: 1080, fps: 60, codec: "h265", hw_decoder: "auto", mtu: null, window: "app", engine: "psrelay", pacing: "adaptive", upscale: "fsr", fsr_sharpness: 0.2, fsr_denoise: true, upscale_to: "screen", fit: "fit", color: "accurate", hdr: "auto", hdr_sdr: "sdr", hide_broken: true, overlay: "off", recovery: "smart", present: "smooth", boost: true, frame_gen: "off", wifi_mode: true, latency_test: false, dualsense: true, motion: true, mic: true, mic_start: false, mic_device: "", vibration: "strong", triggers: "strong", light_bar: "", stick_rest: 0, sound: "normal", volume: 100, exp_launch_rtt_ms: 0, exp_start_bitrate: false, exp_bitrate_nudge: false },
       watchdog: { handshake_timeout_s: 25.0, stall_timeout_s: 4.0, stall_min_kbps: 300, hang_timeout_s: 5.0, max_recoveries: 3, recovery_window_s: 120.0 },
       controls: { touchpad_enabled: true, touchpad_combo: "l1_r1_up", touchpad_speed: 30, chiaki_menu_enabled: false, chiaki_menu_combo: "l1_r1_l3_r3", control_center: "ps_hold" },
       consoles: [{ name: "Living Room PS5", host: "192.168.1.20", nickname: "PS5-123" }, { name: "Bedroom PS5", host: "192.168.1.31", nickname: "PS5-456" }],

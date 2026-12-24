@@ -1060,6 +1060,10 @@ class Shell:
         return {"ok": True}
 
     def _on_stream_event(self, evt: dict):
+        if evt.get("type") in ("progress", "watchdog"):  # v2.39: the taskbar icon fills while it connects
+            from ..core import taskbar
+
+            taskbar.follow(evt)
         if evt.get("type") == "menu":
             self._menu_gesture()
             return
@@ -1295,7 +1299,7 @@ class Shell:
     def _cc_event(self, kind: str, args: list):
         """The in-stream Control Center: opened/closed, an action, or a setting changed."""
         from ..core.applog import log
-        from ..core.config import OVERLAY_MODES, RECOVERY_MODES
+        from ..core.config import OVERLAY_MODES, QUALITIES, RECOVERY_MODES
 
         self._last_cc = time.monotonic()
         s, st = self.session, self.cfg.stream
@@ -1307,8 +1311,12 @@ class Shell:
             log.info("Control Center: %s", act)
             if act == "reconnect" and s:
                 self.api.reconnect("Control Center: Reconnect")
-            elif act == "end":
-                threading.Thread(target=self.disconnect, args=("Control Center: End stream",), daemon=True).start()
+            elif act in ("end", "rest", "sleep"):
+                why = {"end": "End stream", "rest": "End and rest", "sleep": "Sleep timer"}[act]
+                threading.Thread(target=self.disconnect, args=(f"Control Center: {why}",), daemon=True).start()
+                said = {"rest": "Your PS5 was asked to go into rest mode.", "sleep": "The sleep timer ended your stream."}.get(act)
+                if said:
+                    self._push(self.main, {"type": "notice", "level": "info", "text": said})
             return
         if kind != "CCSET" or len(args) < 2:
             return
@@ -1323,6 +1331,20 @@ class Shell:
                 st.bitrate_mbps = snap_bitrate(int(vals[0]))
                 if s:
                     s.bitrate_chosen()  # auto bitrate starts again from the rate picked here
+            elif key == "quality" and vals[0] in QUALITIES:
+                st.bitrate_mbps, st.upscale = QUALITIES[vals[0]]
+                st.resolution, st.upscale_to, st.bitrate_auto = 1080, "screen", True
+                if s:
+                    s.bitrate_chosen()
+            elif key == "timer":
+                m = int(vals[0])
+                if s:
+                    s.sleep_timer = (m, time.monotonic() + m * 60) if m > 0 else None
+                return
+            elif key == "sound_output":
+                if s:
+                    s.sound_output = " ".join(vals) if vals != ["default"] else ""
+                return
             elif key == "picture" and len(vals) >= 2:
                 h, st.fps = int(vals[0]), int(vals[1])
                 # 2K/4K in the Control Center: 1080p from the PS5, upscaled on

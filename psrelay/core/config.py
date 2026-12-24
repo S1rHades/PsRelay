@@ -55,6 +55,14 @@ APP_ICONS = ("blueprint", "midnight", "paper", "teal", "violet", "rose", "bronze
 # v2.39: how the menus look, never the stream. The first of each is the default.
 LOOKS = {"text_size": ("normal", "large", "largest"), "glow": ("soft", "off", "bright"), "density": ("normal", "compact", "roomy"),
          "settings_view": ("full", "simple"), "hints": ("outlined", "filled", "names")}
+# v2.39: what the performance overlay can show, where and how big; the round
+# controls the player can choose from (engine/cc_layout.h, cc_choices); and
+# Quality's presets for the Control Center, as in the page's presetValues.
+OVERLAY_NUMBERS = ("fps", "delay", "bitrate", "lost", "battery", "clock")
+OVERLAY_PLACES = ("usual", "tl", "tr", "bl", "br")
+OVERLAY_SIZES = ("normal", "small", "large")
+CC_BUTTONS = ("quality", "overlay", "mark", "timer", "mic", "fullscreen", "wifi", "recovery", "output")
+QUALITIES = {"balanced": (25, "sharp"), "high": (40, "fsr"), "best": (80, "fsr")}
 BACKGROUNDS = ("animated", "glow", "tide", "shapes", "ripples", "signal", "chip", "joystick", "coil", "city", "black")  # animated = Waves, the original
 # Retired colours (v2.13, v2.34) move to the nearest one left; a retired
 # background was a still one, so it moves to Black, which is still too.
@@ -114,6 +122,10 @@ class StreamSettings:
     hdr_sdr: str = "sdr"
     hide_broken: bool = True  # keep the last good picture after a frame FEC couldn't repair
     overlay: str = "off"  # performance strip: "off", "top" (one line) or "side" (stacked, left)
+    overlay_show: int = 0  # v2.39: the numbers ticked for it, bits in OVERLAY_NUMBERS' order (0: the usual ones)
+    overlay_place: str = "usual"  # OVERLAY_PLACES
+    overlay_size: str = "normal"  # OVERLAY_SIZES
+    cc_buttons: str = ""  # v2.39: the Control Center's five free round controls, CC_BUTTONS names ("": the first five)
     recovery: str = "smart"  # smart frame recovery: "off", "smart" or "strong" (see engine)
     present: str = "smooth"  # latency: "smooth" (no tearing) or "immediate" (may tear, a little sooner)
     boost: bool = True  # latency: Windows' game scheduling for the engine's threads
@@ -170,6 +182,10 @@ class StreamSettings:
         s.hdr_sdr = self.hdr_sdr if self.hdr_sdr in ("sdr", "10bit") else "sdr"
         s.hide_broken = bool(self.hide_broken)
         s.overlay = self.overlay if self.overlay in OVERLAY_MODES else "off"
+        s.overlay_show = clamp(self.overlay_show, 0, 2 ** len(OVERLAY_NUMBERS) - 1, 0)
+        s.overlay_place = self.overlay_place if self.overlay_place in OVERLAY_PLACES else "usual"
+        s.overlay_size = self.overlay_size if self.overlay_size in OVERLAY_SIZES else "normal"
+        s.cc_buttons = ",".join(dict.fromkeys(b for b in str(self.cc_buttons or "").split(",") if b in CC_BUTTONS))
         s.recovery = self.recovery if self.recovery in RECOVERY_MODES else "smart"
         s.hide_broken = s.recovery != "off"  # older name for the same thing
         s.present = self.present if self.present in ("smooth", "immediate") else "smooth"

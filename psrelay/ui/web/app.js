@@ -324,6 +324,7 @@
     if (aim.length > 1) o += `<polyline points="${aim.join(" ")}" class="aim" vector-effect="non-scaling-stroke"/>`;
     const step = (tl.step_min || 1) * 60;
     (tl.drops || []).forEach((d) => { const x = X(Math.min(n - 1, d.at_s / step)).toFixed(1); o += `<line x1="${x}" x2="${x}" y1="0" y2="${h}" class="drop" vector-effect="non-scaling-stroke"/>`; });
+    (tl.marks || []).forEach((at) => { const x = X(Math.min(n - 1, at / step)).toFixed(1); o += `<line x1="${x}" x2="${x}" y1="0" y2="${h}" class="mark" vector-effect="non-scaling-stroke"/>`; }); // "Mark this" in the Control Center
     return o + "</svg>";
   }
 
@@ -360,11 +361,16 @@
     const k = sm.timeline.step_min || 1, a = p.from * k + 1, b = (p.to + 1) * k;
     return a === b ? `minute ${a}` : `minute ${a} to ${b}`;
   }
+  // "Mark this" in the Control Center: the minutes the player marked.
+  function marked(sm) {
+    const m = [...new Set(((sm.timeline && sm.timeline.marks) || []).map((at) => Math.floor(at / 60) + 1))];
+    return m.length ? `You marked minute${m.length > 1 ? "s" : ""} ${m.length > 1 ? `${m.slice(0, -1).join(", ")} and ` : ""}${m[m.length - 1]}.` : "";
+  }
   function story(sm) {
     const list = roughPatches(sm), top = longest(list), n = sm.reconnects || 0;
     const drops = (sm.timeline && sm.timeline.drops) || [], via = sm.route === "away" ? "through PSN" : "on your home network";
     return [top ? `${list.length === 1 ? "One rough patch," : `${list.length} rough patches, the longest`} ${top.from === top.to ? "at" : "from"} ${patchText(top, sm)}.` : sm.timeline && !n ? "No rough patches." : "",
-      !n ? "" : n === 1 ? `The connection ${via} dropped and PSRelay was back${drops[0] ? ` in ${fmtDur(drops[0].len_s)}` : ""}.` : `The connection ${via} dropped ${n} times and PSRelay reconnected each time.`].filter(Boolean).join(" ");
+      !n ? "" : n === 1 ? `The connection ${via} dropped and PSRelay was back${drops[0] ? ` in ${fmtDur(drops[0].len_s)}` : ""}.` : `The connection ${via} dropped ${n} times and PSRelay reconnected each time.`, marked(sm)].filter(Boolean).join(" ");
   }
 
   // The one number box used after a stream and in the history, with the names
@@ -415,7 +421,7 @@
     const r = [...PIC_ROWS, ...SMOOTH_ROWS].find((x) => x.key === key), say = (v) => { const o = r && (r.options || []).find((x) => x[0] === v || String(x[0]) === String(v)); return o ? o[1] : v === true ? "On" : v === false ? "Off" : String(v); };
     return `${r ? r.label : key === "bitrate_mbps" ? "Bitrate" : key.replace(/_/g, " ")} ${say(was)} to ${say(now)}`;
   }
-  const GUIDE = GUIDES({ $, esc: (x) => esc(x), S, api: new Proxy({}, { get: (_, k) => (...a) => api[k](...a) }), openModal: (...a) => openModal(...a), closeModal: (m) => closeModal(m), goTo: (...a) => goTo(...a), openPs5s: () => { if (settingsOpen()) closeSettings(); openPs5s(); },
+  const GUIDE = GUIDES({ $, save: () => save(), toast: (...a) => toast(...a), esc: (x) => esc(x), S, api: new Proxy({}, { get: (_, k) => (...a) => api[k](...a) }), openModal: (...a) => openModal(...a), closeModal: (m) => closeModal(m), goTo: (...a) => goTo(...a), openPs5s: () => { if (settingsOpen()) closeSettings(); openPs5s(); },
     word: (key) => { const row = EVERY_ROW().find((r) => r.key === key); return valueText(row, getVal(row)); }, padName: () => FAMILY_LABEL[S.pad.family || "generic"] });
   const TRY = TRYOUT({ $, esc: (x) => esc(x), S, api: new Proxy({}, { get: (_, k) => (...a) => api[k](...a) }), openModal: (...a) => openModal(...a), closeModal: (m) => closeModal(m), toast: (...a) => toast(...a) });
   const ST = STREAMS({ esc: (x) => esc(x), startedAt, whenText, fmtMin, gradeCls, gradeBars, minuteCells, nTile, dial });
@@ -709,6 +715,8 @@
     { key: "bitrate_auto", label: "Lower bitrate by itself", help: "Learns the highest bitrate your connection holds, per console, at home and through PSN: a drop steps it down 5 Mbps for the reconnect, long clean streams step it back up. Never above the Bitrate setting, never below 15.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
     { pc: true, group: "stream", key: "wifi_mode", label: "Pause Wi-Fi scans", help: "While you stream, Windows stops scanning for other networks in the background (each scan briefly takes the adapter off your network: a hitch about once a minute) and puts the adapter in media-streaming mode. Undone automatically when the stream ends. No effect on a cable.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
     { pc: true, group: "watchdog", key: "max_recoveries", label: "Reconnect by itself", help: "Within two minutes, before PSRelay stops trying.", kind: "range", min: 0, max: 5, step: 1, fmt: (v) => (v ? `${v} ${v === 1 ? "try" : "tries"}` : "Off") },
+    { pc: true, group: "action", key: "overlay", label: "Overlay", help: "Live numbers over the game: tick the ones you want, and choose where they sit and how big they are.", kind: "try", open: () => GUIDE.openOverlay() },
+    { pc: true, group: "action", key: "cc_buttons", label: "Control Center buttons", help: "Choose five of its eight round buttons and their order: quality, sleep timer, mark this moment, sound output and more.", kind: "try", open: () => GUIDE.openButtons() },
     { tv: true, key: "recovery", label: "Recovery", help: "Hides glitches: keeps the last good picture for a moment after a loss, instead of showing smears.", kind: "seg", options: [["off", "Off"], ["smart", "On"], ["strong", "Strong"]] },
     { pc: true, kind: "expander", key: "netadv", label: "More connection settings", help: "Glitch hiding, frame pacing, timeouts and MTU, one by one. The defaults suit most networks." },
     { pc: true, key: "present", label: "Lowest lag", help: "On shows each frame the moment it's ready (about 20 ms sooner here) but can tear in fast motion.", kind: "seg", options: [["smooth", "Off"], ["immediate", "On"]], adv: "netadv" },

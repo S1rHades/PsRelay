@@ -166,6 +166,46 @@ window.GUIDES = function (U) {
   }
   const newsFor = (v) => v === NEWS.version;
 
+  // ---- What the overlay during a stream shows, where and how big (Windows).
+  const NUMS = [["Frame rate", "60 fps"], ["Delay", "14 ms"], ["Bitrate", "38 Mbps"], ["Frames lost", "0 lost"], ["Battery", "Half"], ["Clock", "21:47"]];
+  const PLACES = { usual: "Usual place", tl: "Top left", tr: "Top right", bl: "Bottom left", br: "Bottom right" };
+  function openOverlay(at = "go-overlay") {
+    const st = S.cfg.stream, bits = st.overlay_show || (st.overlay === "side" ? 15 : 7), now = { overlay: { off: "Off", top: "One line", side: "A list" }[st.overlay], overlay_place: PLACES[st.overlay_place || "usual"], overlay_size: { small: "Small", normal: "Normal", large: "Large" }[st.overlay_size || "normal"] };
+    const turns = { overlay: ["off", "top", "side"], overlay_place: Object.keys(PLACES), overlay_size: ["small", "normal", "large"] };
+    const names = { overlay: "Overlay", overlay_place: "Where", overlay_size: "Size" };
+    page("wide over", "Overlay", `<h2>Overlay</h2><p>Live numbers over the game. In a stream, Overlay in the Control Center switches it.</p>
+      <div class="list" data-nav-group>${Object.keys(turns).map((k) => `<div class="row" data-focus id="go-${k}" role="button"><div class="r-say"><div class="label">${names[k]}</div></div><div class="value">${now[k]}</div></div>`).join("")}</div>
+      <div class="g-one"><div class="g-scene" data-place="${st.overlay_place || "usual"}" data-kind="${st.overlay || "off"}" data-size="${st.overlay_size || "normal"}"><svg viewBox="0 0 160 90" preserveAspectRatio="none" aria-hidden="true"><path d="M0 90V66L34 34L62 62L88 44L128 70L160 52V90Z"/></svg><div>${NUMS.filter((_, i) => bits >> i & 1).map(([, v]) => `<span>${v}</span>`).join("")}</div></div></div>
+      <div class="g-nums" data-nav-group>${NUMS.map(([t], i) => `<div class="g-tile" data-focus id="go-${i}" role="checkbox" aria-checked="${!!(bits >> i & 1)}">${TICK(bits >> i & 1)}<b>${t}</b></div>`).join("")}</div>`,
+    { initial: `#${at}`, prompts: [["cross", "Change"], ["circle", "Close"]], onAction: (a, el) => { const k = el && el.id.slice(3); if (!turns[k] || !["left", "right"].includes(a)) return false; turn(k, a === "right" ? 1 : -1); return true; } });
+    const set = (v, id) => { Object.assign(st, v); U.save(); openOverlay(id); };
+    const turn = (k, d) => { const o = turns[k]; set({ [k]: o[(o.indexOf(st[k] || (k === "overlay_place" ? "usual" : "normal")) + d + o.length) % o.length] }, `go-${k}`); };
+    Object.keys(turns).forEach((k) => on(`#go-${k}`, () => turn(k, 1)));
+    NUMS.forEach((_, i) => on(`#go-${i}`, () => { if (bits !== 1 << i) set({ overlay_show: bits ^ (1 << i) }, `go-${i}`); else U.toast("Leave at least one number.", "info"); }));
+  }
+
+  // ---- The Control Center's round controls: five of the eight are the player's
+  // (config.py CC_BUTTONS; engine/cc_layout.h draws them in this order).
+  const CTRLS = { quality: ["Quality", "preset"], overlay: ["Overlay", "overlay"], mark: ["Mark this", "mark"], timer: ["Sleep timer", "timer"], mic: ["Microphone", "mic"], fullscreen: ["Full screen", "fullscreen"], wifi: ["Wi-Fi mode", "wifi_mode"], recovery: ["Recovery", "recovery"], output: ["Sound", "sound"] };
+  const DOES = { quality: "Balanced, High or Best, in one press", overlay: "Live numbers over the game", mark: "Marks this moment on the stream's graph", timer: "Ends the stream in 30, 60 or 90 minutes, and asks first", mic: "Mutes and unmutes you", fullscreen: "The whole screen or a window", wifi: "Pauses Wi-Fi scans while you play", recovery: "Hides glitches by keeping the last good picture", output: "Plays on the next speaker, headphones or controller" };
+  const chosen = () => { const a = (S.cfg.stream.cc_buttons || "").split(",").filter((k) => CTRLS[k]); return [...new Set([...a, ...Object.keys(CTRLS)])].slice(0, 5); };
+  function openButtons(at = 0) {
+    const a = chosen(), dot = (label, sym, id, cls = "") => `<div class="g-ctrl ${cls}"${id ? ` data-focus id="${id}" role="button"` : ""}><i>${SYM(sym)}</i><b>${label}</b></div>`;
+    page("ctrls", "Control Center buttons", `<h2>Control Center buttons</h2><p>Five of the eight are yours. Pick a place, then what goes there.</p>
+      <div class="g-ctrls" data-nav-group>${dot("Resume", "resume", "", "still")}${dot("Reconnect", "refresh", "", "still")}${a.map((k, i) => dot(...CTRLS[k], `gc-${i}`)).join("")}${dot("End stream", "power", "", "still")}</div><p class="g-does" id="g-does" aria-live="polite"></p>`,
+    { initial: `#gc-${at}`, prompts: [["cross", "Change"], ["circle", "Close"]], onFocus: (el) => { const k = a[+el.id.slice(3)]; $("#g-does", M()).textContent = `${CTRLS[k][0]}: ${DOES[k].charAt(0).toLowerCase()}${DOES[k].slice(1)}.`; } });
+    a.forEach((_, i) => on(`#gc-${i}`, () => pickButton(i)));
+  }
+  function pickButton(i) {
+    const a = chosen();
+    page("ctrls", "Choose a button", `<h2>Place ${i + 3} of 8</h2><div class="g-pick" data-nav-group>${Object.entries(CTRLS).map(([k, [t, sym]]) => `<div class="g-tile${a[i] === k ? " on" : ""}" data-focus id="gk-${k}" role="button"><i>${SYM(sym)}</i><b>${t}</b><small>${a[i] === k ? "Here now" : a.includes(k) ? `Swaps with place ${a.indexOf(k) + 3}` : DOES[k]}</small></div>`).join("")}</div>`,
+    { back: () => openButtons(i), initial: `#gk-${a[i]}` });
+    Object.keys(CTRLS).forEach((k) => on(`#gk-${k}`, () => {
+      const was = a.indexOf(k); if (was >= 0) a[was] = a[i];
+      a[i] = k; S.cfg.stream.cc_buttons = a.join(","); U.save(); openButtons(i);
+    }));
+  }
+
   // ---- About.
   const PARTS = [["chiaki-ng and Chiaki", "AGPL-3.0"], ["FFmpeg", "LGPL and GPL"], ["libplacebo", "LGPL-2.1"], ["SDL", "zlib"], ["AMD FSR 1.0", "MIT"], ["pywebview", "BSD-3-Clause"], ["ZXing", "Apache-2.0"], ["Inter", "OFL-1.1"]];
   function openAbout() {
@@ -183,5 +223,5 @@ window.GUIDES = function (U) {
     const pad = S.pad && S.pad.connected, ps5 = !!S.anyPs5;
     return `<div class="g-three">${[[tv() ? "This TV" : "This PC", true], [ps5 ? "PS5 found" : "Your PS5", ps5], [pad ? U.padName() : "A controller", pad]].map(([t, y]) => `<span>${TICK(y)}${t}</span>`).join("")}</div>`;
   };
-  return { menus, openHelp, openNeeds, openAway, openWifi, openMessages, openAbout, openNews, newsFor, log, saw, bringsHtml, three };
+  return { menus, openOverlay, openButtons, openHelp, openNeeds, openAway, openWifi, openMessages, openAbout, openNews, newsFor, log, saw, bringsHtml, three };
 };

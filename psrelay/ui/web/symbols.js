@@ -85,6 +85,12 @@
     user: ['<path d="M4 21c1-5 4-7 8-7s7 2 8 7"/>', '<circle cx="12" cy="8" r="4"/>'],
     address: ['<rect x="3" y="6" width="18" height="12" rx="2"/>', '<path d="M7 10v4M11 10v4M15 10v4M18 10v4"/>'],
     plus: ['<circle cx="12" cy="12" r="9"/>', '<path d="M12 8v8M8 12h8"/>'],
+    // Control Center buttons
+    overlay: [frame, '<path d="M6 9h5M6 12h8"/>'],
+    cc_buttons: [frame, '<circle cx="7.5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="16.5" cy="12" r="1.7"/>'],
+    mark: ['<path d="M6 21V4"/>', '<path d="M6 4.5h11l-2.6 4 2.6 4H6"/>'],
+    timer: ['<path d="M19.5 14.5A8.2 8.2 0 0 1 9.5 4.5a8.2 8.2 0 1 0 10 10z"/>', '<path d="M14.5 5h4l-4 4.5h4"/>'],
+    resume: ["", '<path d="M8 5l11 7-11 7z"/>'], refresh: ['<path d="M20 12a8 8 0 1 1-2.6-5.9"/>', '<path d="M20.5 3.5v4.6h-4.6"/>'], power: [power, '<path d="M12 3v8"/>'],
     help: ['<circle cx="12" cy="12" r="9"/>', '<path d="M9.4 9.6a2.6 2.6 0 1 1 3.8 2.3c-.8.5-1.2.9-1.2 1.8M12 16.6h.1"/>'],
     about: ['<circle cx="12" cy="12" r="9"/>', '<path d="M12 11v5.5M12 7.6h.1"/>'],
     // Top bar

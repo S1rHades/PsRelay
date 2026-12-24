@@ -536,7 +536,7 @@ b.g-excellent, b.g-good, .good { color: var(--good); }
 .chart .line { fill: none; stroke: var(--accent-2); stroke-width: 2.5; stroke-linejoin: round; filter: drop-shadow(0 0 5px var(--glow)); }
 .chart .aim { fill: none; stroke: var(--w7); stroke-width: 1.5; stroke-dasharray: 6 6; }
 .chart .rough { fill: var(--warn-a); }
-.chart .drop { stroke: var(--bad); stroke-width: 2; }
+.chart .drop { stroke: var(--bad); stroke-width: 2; } .chart .mark { stroke: var(--lit); stroke-width: 3; stroke-dasharray: 2 5; stroke-linecap: round; }
 .axis { display: flex; justify-content: space-between; font-size: var(--fs-1); color: var(--text-3); margin-top: 8px; font-variant-numeric: tabular-nums; }
 .drops { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 12px; font-size: var(--fs-2); color: var(--text-2); }
 .drops .mark { display: inline-block; width: 3px; height: 12px; background: var(--bad); margin-right: 8px; vertical-align: -1px; }
@@ -1229,3 +1229,15 @@ body.streaming .ambient-old { display: none; }
 .guide .help { white-space: normal; } .guide h2 { margin-bottom: 12px; } .g-msgs .dot { flex: none; } .up-brings .link { margin: 0; }
 @media (max-height: 640px) { .g-tiles + .list { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } }
 @media (max-height: 640px) { .plink { margin-top: 0; } .plink .lead { margin: 0 0 8px; } .plink .chips { margin-bottom: 0; } }
+/* ---- v2.39: the overlay's numbers, and the Control Center's own buttons (guides.js) */
+.g-scene { position: relative; aspect-ratio: 16 / 9; border-radius: 12px; border: 1px solid var(--w4); background: linear-gradient(160deg, var(--k3), var(--ink-0)); overflow: hidden; }
+.g-scene > div { position: absolute; left: 50%; top: 6%; transform: translateX(-50%); display: flex; gap: 4px 12px; padding: 4px 12px; border-radius: 999px; background: var(--ink-1); border: 1px solid var(--w4); font-size: var(--fs-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.g-scene[data-kind="off"] > div { display: none; } .g-scene[data-kind="side"] > div { flex-direction: column; border-radius: 12px; left: 4%; transform: none; }
+.g-scene[data-place="tl"] > div, .g-scene[data-place="bl"] > div { left: 4%; right: auto; transform: none; } .g-scene[data-place="tr"] > div, .g-scene[data-place="br"] > div { left: auto; right: 4%; transform: none; }
+.g-scene[data-place="bl"] > div, .g-scene[data-place="br"] > div { top: auto; bottom: 6%; } .g-scene[data-size="small"] > div { font-size: var(--fs-1); } .g-scene[data-size="large"] > div { font-size: var(--fs-3); }
+.guide .g-nums { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; } .g-nums .g-tile { display: grid; justify-items: center; gap: 8px; }
+.modal.guide.ctrls { width: min(1040px, 94vw); } .g-ctrls { display: grid; grid-template-columns: repeat(8, 1fr); gap: 8px; margin: 32px 0 16px; }
+.g-ctrl { display: grid; justify-items: center; align-content: start; gap: 8px; padding: 12px 4px; border-radius: var(--radius); text-align: center; } .g-ctrl i, .g-pick i { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 50%; background: var(--k3); border: 1px solid var(--w5); } .g-ctrl svg, .g-pick svg { width: 28px; height: 28px; } .g-ctrl b { font-size: var(--fs-2); font-weight: 500; } .g-ctrl.still { opacity: .55; }
+.g-does { min-height: 1.6em; text-align: center; } .g-pick { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 16px; } .g-pick .g-tile { display: grid; grid-template-columns: auto 1fr; gap: 0 16px; align-items: center; text-align: left; } .g-pick i { grid-row: span 2; width: 52px; height: 52px; } .g-pick b, .g-pick small { font-size: var(--fs-2); } .g-pick b { align-self: end; } .g-pick small { align-self: start; color: var(--text-2); } .g-pick .on i { border-color: var(--accent-2); background: var(--accent-soft, var(--k3)); }
+@media (max-width: 1180px), (max-height: 640px) { .g-ctrls { margin: 16px 0 8px; } .g-ctrl i { width: 48px; height: 48px; } .g-pick { gap: 8px; } .g-pick .g-tile { padding: 8px 12px; } .g-pick i { width: 36px; height: 36px; } .g-pick svg { width: 20px; height: 20px; } .over .list { margin: 8px 0 12px; } .g-nums .g-tile { padding: 8px 4px; } }
+.g-scene svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: var(--w3); }

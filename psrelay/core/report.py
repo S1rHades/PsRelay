@@ -436,6 +436,7 @@ class StreamReport:
     vpn_worked: bool = False  # v2.27: a picture came while this PC was on a VPN
     uplink_stalls: int = 0  # v1.93: times nothing sent from here was acknowledged for 2+ s
     stat_times: list[float] = field(default_factory=list)  # v2.2: when each STATS sample came (for the timeline)
+    marks: list[float] = field(default_factory=list)  # v2.39: moments the player marked
     drops: list[list] = field(default_factory=list)  # v2.2: [start, end or None] of each reconnect
 
     # ---- feeding -----------------------------------------------------------
@@ -461,6 +462,9 @@ class StreamReport:
             return
         if line.startswith("CRASH code="):
             self.crashes.append(line[6:])
+            return
+        if line == "MARK":  # v2.39: "Mark this" in the Control Center
+            self.marks.append(time.time())
             return
         if line.startswith("BLOCKED "):
             self.blocked = line[8:].strip() == "1"
@@ -591,6 +595,7 @@ class StreamReport:
                 out["lost"].append(max(0, int(a["lost"] - min(prev, a["lost0"]))))
                 prev = a["lost"]
         out["drops"] = [{"at_s": round(d[0] - t0), "len_s": round((d[1] or end) - d[0])} for d in self.drops if d[0] >= t0]
+        out["marks"] = [round(t - t0) for t in self.marks if t >= t0]
         return out
 
     @property

@@ -20,6 +20,12 @@ async function helpPage(k, page, row, then) {
   await k("Enter");
   if (then) { await page.evaluate((id) => NAV.setFocus(document.querySelector(id)), then); await k("Enter"); }
 }
+// Settings, Smoothness, down to a row and into it.
+async function smoothPage(k, page, row) {
+  await k("t"); await k("Enter"); await k("ArrowRight"); await k("Enter");
+  for (let i = 0; i < 40 && !(await page.evaluate((x) => document.querySelector(".focused").innerText.trim().startsWith(x), row)); i++) await k("ArrowDown");
+  await k("Enter");
+}
 const SCREENS = {
   "home network question": { answer: false, go: async () => {} },
   welcome: { answer: false, q: "&noconsoles&nohist", go: async () => {} },
@@ -44,6 +50,9 @@ const SCREENS = {
   "help, what your PS5 needs": { go: async (k, page) => { await helpPage(k, page, "Help", "#gh-needs"); } },
   "help, away from home": { go: async (k, page) => { await helpPage(k, page, "Help", "#gh-away"); } },
   "help, messages": { go: async (k, page) => { await helpPage(k, page, "Help", "#gh-msgs"); } },
+  "overlay": { pc: true, go: async (k, page) => { await smoothPage(k, page, "Overlay"); await k("Enter"); } },
+  "control center buttons": { pc: true, go: async (k, page) => { await smoothPage(k, page, "Control Center"); } },
+  "control center buttons, choose": { pc: true, go: async (k, page) => { await smoothPage(k, page, "Control Center"); await k("Enter"); } },
   "about": { go: async (k, page) => { await helpPage(k, page, "About"); } },
   "what's new": { go: async (k, page) => { await helpPage(k, page, "About", "#gb-news"); } },
   "what you changed": { go: async (k, page) => { await k("t"); await k("Enter"); await k("ArrowDown"); await k("Enter"); for (let i = 0; i < 9 && !(await page.evaluate(() => document.querySelector(".focused").innerText.trim().startsWith("What you changed"))); i++) await k("ArrowDown"); await k("Enter"); } },
@@ -130,6 +139,7 @@ async function check(page, tv) {
   // v2.23: a small laptop window that isn't maximised (960 x 600 less the title bar) too.
   for (const [tv, small] of [[false, false], [false, true], [true, false]]) {
     for (const [name, s] of Object.entries(SCREENS)) {
+      if (tv && s.pc) continue; // Windows only
       const page = await browser.newPage({ viewport: tv ? { width: 1920, height: 1080 } : small ? { width: 960, height: 570 } : { width: 1536, height: 960 } });
       const errors = [];
       page.on("pageerror", (e) => errors.push(e.message));

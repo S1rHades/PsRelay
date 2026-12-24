@@ -7,7 +7,8 @@ from PIL import Image, ImageDraw, ImageFont
 ICONS = {"play": "▶", "refresh": "↻", "stats": "☰", "wifi": "≈", "shield": "◐", "fullscreen": "⛶",
          "power": "⏻", "volume": "♪", "mute": "×", "sharp": "◆", "plus": "+", "minus": "−",
          "prev": "‹", "next": "›", "menu": "≡", "lr": "↔", "cross": "✕", "circle": "○", "mic": "◉",
-         "frames": "❐", "clock": "◷", "rate": "⌁", "lost": "⚠"}
+         "frames": "❐", "clock": "◷", "rate": "⌁", "lost": "⚠", "timer": "☾",
+         "flag": "⚑", "sound": "♫", "quality": "▥", "battery": "▮"}
 FONT = "/usr/share/fonts/opentype/inter/Inter-Regular.otf"
 BOLD = "/usr/share/fonts/opentype/inter/Inter-SemiBold.otf"
 SYM = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
