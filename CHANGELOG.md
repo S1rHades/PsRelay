@@ -22,6 +22,15 @@
 - **Totals:** home against PSN, and your records.
 - **Compare two streams:** Triangle marks one, then move to another.
 - **Your week:** on Mondays, last week takes the last stream's place on home until you open it.
+
+**Settings you can trust, and a look that's yours**
+
+- **What you changed** (Settings, PSRelay): every setting that isn't how PSRelay came, with a small light beside it in the pages. Cross puts one back.
+- **Undo:** for a few seconds after a change, Square puts it back.
+- **Simple or Full settings:** Simple keeps the ten that matter most.
+- **How much Quality can download in an hour,** and where your Feel settings sit between quickest and smoothest.
+- **Text size, High contrast, Glow and row spacing,** and five more app icons that match the colours.
+- **Good, fair and poor differ in shape** as well as colour: a dot, a triangle and a square.
 - Checked in the built-in demo, not on a PS5 or a TV.
 
 ## v2.36

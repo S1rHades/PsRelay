@@ -14,7 +14,7 @@ HTML = (WEB / "index.html").read_text(encoding="utf-8")
 
 
 def test_every_finish_has_its_files():
-    assert APP_ICONS == ("blueprint", "midnight", "paper")
+    assert APP_ICONS[:3] == ("blueprint", "midnight", "paper") and len(APP_ICONS) == 8
     for f in APP_ICONS:
         for name in (f"logo-{f}.svg", f"psrelay-{f}.ico"):
             assert (WEB / name).is_file(), name

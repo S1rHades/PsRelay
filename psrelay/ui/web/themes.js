@@ -52,6 +52,8 @@
     // v1.92 (field guide: WCAG 2.3.3, motion): Settings > PSRelay > Reduce
     // motion, for TVs and PCs whose system setting isn't reachable or isn't set.
     b.classList.toggle("reduce-motion", !!(cfg && cfg.reduce_motion));
+    b.classList.toggle("high-contrast", !!(cfg && cfg.high_contrast));
+    for (const [k, vals] of Object.entries(LOOKS)) vals.forEach((v) => b.classList.toggle(`${k.replace("_", "-")}-${v}`, !!cfg && cfg[k] === v));
     if (window.AMBIENT) { AMBIENT.stop(); AMBIENT.start(); }
     icon = APP_ICONS.includes(cfg && cfg.app_icon) ? cfg.app_icon : "blueprint";
     document.querySelectorAll("img.mark").forEach((img) => { img.src = `logo-${icon}.svg`; });
@@ -59,7 +61,8 @@
 
   // v2.36: the S mark, from one point to another. Settings > Appearance >
   // App icon picks the finish. The opening screen draws it (logo-draw.svg).
-  const APP_ICONS = ["blueprint", "midnight", "paper"];
+  const APP_ICONS = ["blueprint", "midnight", "paper", "teal", "violet", "rose", "bronze", "silver"];
+  const LOOKS = { text_size: ["large", "largest"], glow: ["off", "bright"], density: ["compact", "roomy"] }; // body classes, style.css "v2.38: look and reading"
   let icon = "blueprint";
   window.THEME = { ACCENTS, BACKGROUNDS, APP_ICONS, apply, icon: () => icon, accentOf, backgroundOf,
     key: () => Object.keys(ACCENTS).find((k) => ACCENTS[k] === cur), background: () => bg, rgb: () => cur.rgb, deep: () => cur.deep, light: () => hex(cur.light), glow: () => cur.glow, ink: () => ink(1), dust: () => cur.dust || cur.light };

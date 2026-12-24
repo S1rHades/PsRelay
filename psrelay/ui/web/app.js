@@ -661,12 +661,21 @@
   const SYS_ROWS = [
     { group: "root", key: "on_start", label: "When PSRelay starts", help: "Connect: wakes the console you played last from rest mode and starts the stream, like pressing Connect yourself. You get 5 seconds to cancel with Circle.", kind: "seg", options: [["home", "Stay on home"], ["connect", "Connect"]] },
     { pc: true, group: "root", key: "fullscreen", label: "Full screen", help: "Fill the whole screen with PSRelay, like a console. F11 switches it on a keyboard. Streams are always full screen.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
+    { group: "root", key: "settings_view", label: "Settings shown", help: "Simple keeps the ten that matter most. Full shows every setting. Hidden ones keep the values they have.", kind: "seg", options: [["simple", "Simple"], ["full", "Full"]] },
+    { group: "action", key: "changed", label: "What you changed", help: "Every setting that isn't how PSRelay came, marked with a small light in the pages. Open the list to put any of them back.", kind: "changed" },
+    { kind: "header", label: "Look" },
     { group: "root", key: "accent", label: "Colour", help: "Buttons, charts, the animated backgrounds' light and a tint over the dark page.", kind: "swatch", options: Object.keys(THEME.ACCENTS).map((k) => [k, THEME.ACCENTS[k].name]) },
     { group: "root", key: "background", label: "Background", help: "", kind: "link" },
-    { group: "root", key: "app_icon", label: "App icon", help: "The S mark in PSRelay's top bar, Settings and launch screen, and on Windows the window and taskbar icon. The PSRelay.exe file icon and the TV launcher icon stay Night.", kind: "seg", options: [["blueprint", "Night"], ["midnight", "Black"], ["paper", "Paper"]] },
+    { group: "root", key: "app_icon", label: "App icon", help: "The S mark in PSRelay's top bar, Settings and launch screen, and on Windows the window and taskbar icon. The PSRelay.exe file icon and the TV launcher icon stay Night.", kind: "seg", options: [["blueprint", "Night"], ["midnight", "Black"], ["paper", "Paper"], ...Object.keys(THEME.ACCENTS).filter((k) => k !== "blue").map((k) => [k, THEME.ACCENTS[k].name])] },
+    { group: "root", key: "glow", label: "Glow", help: "The light round what you're on.", kind: "seg", options: [["off", "Off"], ["soft", "Soft"], ["bright", "Bright"]] },
+    { group: "root", key: "density", label: "Rows", help: "Compact fits more settings on the screen. Roomy leaves more space between them.", kind: "seg", options: [["compact", "Compact"], ["normal", "Normal"], ["roomy", "Roomy"]] },
     { group: "root", key: "dim_from", label: "Dim at night", help: "From this hour until 7 in the morning, the menus get darker and warmer. The stream's picture never changes.", kind: "seg", options: [[0, "Off"], [20, "20:00"], [21, "21:00"], [22, "22:00"], [23, "23:00"]] },
+    { kind: "header", label: "Reading" },
+    { group: "root", key: "text_size", label: "Text size", help: "Bigger words in every menu. The Control Center during a stream keeps its size.", kind: "seg", options: [["normal", "Normal"], ["large", "Large"], ["largest", "Very large"]] },
+    { group: "root", key: "high_contrast", label: "High contrast", help: "Brighter words, stronger edges and a plain page behind them.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
     { group: "root", key: "reduce_motion", label: "Reduce motion", help: "On swaps slides and zooms for plain fades and keeps the background still. Off follows your system's setting.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
     { group: "root", key: "menu_sounds", label: "Menu sounds", help: "A soft click when you move or choose in menus. Never during a stream.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
+    { kind: "header", label: "Updates and help" },
     { group: "update", key: "software_update", label: "Software update", help: "", kind: "update" },
     { pc: true, group: "update", key: "update_access", label: "Update access", help: "", kind: "token", when: () => !!(S.update.has_token || S.update.status === "error") },
     { group: "root", key: "logs_consent", label: "Share stream logs", help: "On: after each stream, its anonymised logs go to PSRelay's developer to find and fix problems. Off: nothing is sent, and logs waiting to be sent are deleted.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
@@ -707,13 +716,58 @@
       if (presetOf() === "custom") { S.cfg.custom_mix = Object.fromEntries(MIX_KEYS.map((k) => [k, S.cfg.stream[k]])); extra = { custom_mix: S.cfg.custom_mix }; }
       Object.assign(S.cfg.stream, presetValues(v)); save(extra); return;
     }
-    if (row.key === "accent" || row.key === "background" || row.key === "app_icon") { S.cfg[row.key] = v; THEME.apply(S.cfg); return save({ [row.key]: v }); }
+    if (["accent", "background", "app_icon", "text_size", "glow", "density", "high_contrast"].includes(row.key)) { S.cfg[row.key] = v; THEME.apply(S.cfg); return save({ [row.key]: v }); }
     if (row.group === "controls") { S.cfg.controls = { ...(S.cfg.controls || {}), [row.key]: v }; return save({ controls: S.cfg.controls }); }
     if (row.group === "watchdog") S.cfg.watchdog[row.key] = v;
     else if (row.key === "logs_consent") { S.cfg.logs_consent = v; api.set_logs_consent(v).then((c) => { if (c) S.cfg = c; toast(v ? "Stream logs will be shared after each stream." : "Stream logs won't be shared, and any still waiting were deleted."); }); return; }
     else if (row.group === "root") { S.cfg[row.key] = v; if (row.key === "menu_sounds" && v) NAV.click("confirm"); if (row.key === "reduce_motion") THEME.apply(S.cfg); if (row.key === "dim_from") showNight(v); }
     else S.cfg.stream[row.key] = v;
     save(row.group === "root" ? { [row.key]: v } : null);
+  }
+
+  // ---- what you changed, and undoing the last change (v2.38)
+  const EVERY_ROW = () => [...PIC_ROWS, ...SMOOTH_ROWS, ...CTRL_ROWS, ...SYS_ROWS];
+  // A row's value in a new install: read the same way, from the defaults.
+  function defaultOf(row) {
+    const now = S.cfg; S.cfg = S.defaults;
+    try { return getVal(row); } finally { S.cfg = now; }
+  }
+  // Quality and Feel stand for several settings: those count only when theirs is Custom.
+  const isChanged = (row) => !!S.defaults && ["seg", "range", "swatch", "link"].includes(row.kind) && !["action", "update"].includes(row.group) && !["logs_consent", "fullscreen", "settings_view"].includes(row.key)
+    && !(MIX_KEYS.includes(row.key) && presetOf() !== "custom") && !(LAG_MIX.includes(row.key) && lagOf() !== "custom" && S.platform !== "androidtv")
+    && !(["preset", "lag_mode"].includes(row.key) && getVal(row) === "custom") && getVal(row) !== defaultOf(row);
+  const changedRows = () => EVERY_ROW().filter((r) => r.kind !== "header" && onThisDevice(r) && (!r.when || r.when()) && isChanged(r));
+  const valueText = (row, v) => { if (row.key === "background") return THEME.BACKGROUNDS[v].name; if (row.fmt) return row.fmt(v); const o = (row.options || []).find(([k]) => k === v); return o ? o[1] : String(v); };
+  function openChanged() {
+    const m = $("#modal-changed"), close = () => { closeModal(m); rerender(curCat); };
+    const draw = (at) => {
+      const list = changedRows();
+      m.innerHTML = `<h2>What you changed</h2><p>${list.length ? "Cross puts a setting back to how PSRelay came." : "Nothing. Every setting is how PSRelay came."}</p>
+        <div class="list" data-scroll-col>${list.map((r, i) => `<div class="row" data-focus role="button" data-ch="${i}">${SYM(r.key)}<div class="r-say"><div class="label">${esc(r.label)}</div></div><div class="value"><span>${esc(valueText(r, getVal(r)))}</span><small>was ${esc(valueText(r, defaultOf(r)))}</small></div></div>`).join("")}</div>
+        <div class="actions"><span class="btn" data-focus id="ch-ok">Done</span></div>`;
+      m.querySelectorAll("[data-ch]").forEach((el) => el.addEventListener("confirm", () => { const r = list[+el.dataset.ch]; setVal(r, defaultOf(r)); toast(`${r.label} is back to ${valueText(r, getVal(r))}`); draw(+el.dataset.ch); }));
+      $("#ch-ok", m).addEventListener("confirm", close);
+      if (at !== undefined) NAV.setFocus(m.querySelector(`[data-ch="${Math.min(at, list.length - 1)}"]`) || $("#ch-ok", m), { instant: true });
+    };
+    draw();
+    openModal(m, { prompts: (el) => [["cross", el && el.dataset.ch ? "Put back" : "Select"], ["circle", "Back"]], onBack: close });
+  }
+  // Square puts the last change back, for 8 seconds.
+  const UNDO_MS = 8000;
+  let undo = null;
+  function remember(row, was, prefix) {
+    if (row.key === "logs_consent" || prefix === "eng") return;
+    const again = undo && undo.row === row; // several steps on one row: back to where they started
+    clearTimeout(undo && undo.timer);
+    undo = { row, was: again ? undo.was : was, prefix, timer: setTimeout(() => { undo = null; if (settingsOpen()) NAV.renderPrompts(); }, UNDO_MS) };
+    if (getVal(row) === undo.was) { clearTimeout(undo.timer); undo = null; }
+    NAV.renderPrompts();
+  }
+  function putBack() {
+    if (!undo) return false;
+    const u = undo; clearTimeout(u.timer); undo = null;
+    setVal(u.row, u.was); rerender(u.prefix); NAV.renderPrompts();
+    return true;
   }
 
   function helpOf(row) {
@@ -739,7 +793,7 @@
     } else if (row.cards) {
       value = `<span class="seg cards">${row.options.map(([ov, ol]) => `<span class="${ov === v ? "on" : ""}">${row.key === "preset" ? bars(ov) : ""}${ol}${row.cards[ov] ? `<small>${row.cards[ov].join("<br>")}</small>` : ""}</span>`).join("")}</span>`;
     } else if (row.key === "app_icon") {
-      value = `<span class="app-icons">${row.options.map(([ov, ol]) => `<span class="${ov === v ? "on" : ""}"><img src="logo-${ov}.svg" alt="">${ol}</span>`).join("")}</span>`;
+      value = `<span class="app-icons">${row.options.map(([ov, ol]) => `<span class="${ov === v ? "on" : ""}"><img src="logo-${ov}.svg" alt="${esc(ol)}"></span>`).join("")}</span><span>${(row.options.find(([k]) => k === v) || row.options[0])[1]}</span>`;
     } else if (row.kind === "seg") {
       value = `<span class="chev">‹</span><span class="seg">${row.options.map(([ov, ol]) => `<span class="${ov === v ? "on" : ""}">${ol}</span>`).join("")}</span><span class="chev">›</span>`;
     } else if (row.kind === "text") {
@@ -750,6 +804,9 @@
       value = `<span>${esc(updateLabel())}</span><span class="chev" style="opacity:.8">›</span>`;
     } else if (row.kind === "token") {
       value = `<span>${S.update.has_token ? "Token saved" : "Not set"}</span><span class="chev" style="opacity:.8">›</span>`;
+    } else if (row.kind === "changed") {
+      const n = changedRows().length;
+      value = `<span>${n || "Nothing"}</span><span class="chev" style="opacity:.8">›</span>`;
     } else if (row.kind === "link" || row.kind === "check") {
       value = `<span class="chev" style="opacity:.8">›</span>`;
     } else if (row.kind === "expander") {
@@ -761,7 +818,7 @@
         const helpHtml = !help ? "" : short === help ? `<div class="help">${esc(help)}</div>`
       : `<div class="help"><span class="hs">${esc(short)}</span><span class="hf">${esc(help)}</span></div>`;
     return `<div class="row${row.cards ? " wide" : ""}${S.picking && S.picking.id === `${prefix}-${i}` ? " picking" : ""}" data-focus ${row.kind === "range" || row.kind === "seg" || row.kind === "swatch" ? "data-stepper" : ""} id="${prefix}-${i}">
-      ${SYM(row.key)}<div class="r-say"><div class="label">${row.label}</div>${helpHtml}</div>
+      ${SYM(row.key)}<div class="r-say"><div class="label${prefix !== "eng" && isChanged(row) ? " changed" : ""}">${row.label}</div>${helpHtml}</div>
       <div class="value">${value}</div></div>`;
   }
 
@@ -771,6 +828,7 @@
   function endPick(cancel) {
     const p = S.picking; if (!p) return false;
     S.picking = null;
+    if (!cancel && getVal(p.row) !== p.orig) remember(p.row, p.orig, p.prefix);
     if (cancel && getVal(p.row) !== p.orig) setVal(p.row, p.orig);
     rerender(p.prefix);
     return true;
@@ -787,7 +845,7 @@
       const i = row.options.findIndex(([ov]) => ov === v);
       nv = row.options[(i + dir + row.options.length) % row.options.length][0];
     }
-    if (nv !== v) { setVal(row, nv); return true; }
+    if (nv !== v) { setVal(row, nv); if (!S.picking) remember(row, v, curCat); return true; }
     return false;
   }
 
@@ -795,9 +853,12 @@
   // (adv: its key).
   // Rows for a PC only (pc: true) aren't shown on Android TV (v1.65).
   // Rows for Android TV only (tv: true) aren't shown on Windows (v1.67).
-  const rowShown = (row) => (!row.when || row.when()) && (!row.adv || S.more[row.adv]) && !(row.pc && S.platform === "androidtv") && !(row.tv && S.platform !== "androidtv");
+  const onThisDevice = (row) => !(row.pc && S.platform === "androidtv") && !(row.tv && S.platform !== "androidtv");
+  // "Settings shown: Simple" (v2.38): these, and the way back to Full.
+  const SIMPLE = ["preset", "fsr_sharpness", "hdr_mode", "lag_mode", "fps", "mapping", "volume", "mic", "accent", "text_size", "software_update", "settings_view"];
+  const rowShown = (row, prefix) => (!row.when || row.when()) && (!row.adv || S.more[row.adv]) && onThisDevice(row) && (prefix === "eng" || row.kind === "header" || S.cfg.settings_view !== "simple" || SIMPLE.includes(row.key));
   function renderList(container, rows, prefix) {
-    rows = rows.filter(rowShown).filter((r, i, a) => r.kind !== "header" || (a[i + 1] && a[i + 1].kind !== "header"));
+    rows = rows.filter((r) => rowShown(r, prefix)).filter((r, i, a) => r.kind !== "header" || (a[i + 1] && a[i + 1].kind !== "header"));
     const focusedId = NAV.top() && NAV.top().focused && NAV.top().focused.id;
     container.innerHTML =
       rows.map((r, i) => rowHtml(r, i, prefix)).join("");
@@ -812,6 +873,8 @@
           if (v !== null) { setVal(row, v.trim()); rerender(prefix); }
         } else if (row.key === "background") {
           openBackgrounds();
+        } else if (row.kind === "changed") {
+          openChanged();
         } else if (row.kind === "check") {
           openCheck();
         } else if (row.key === "diagnostics") {
@@ -835,7 +898,7 @@
         } else if (picks(row)) {
           // v2.11: Cross enters a row of choices (as on PS5) instead of
           // stepping it, so a stray press can't change a setting.
-          if (S.picking && S.picking.id === el.id) S.picking = null;
+          if (S.picking && S.picking.id === el.id) return endPick(false);
           else S.picking = { id: el.id, row, orig: getVal(row), prefix };
           rerender(prefix);
         } else if (step(row, 1)) rerender(prefix);
@@ -949,11 +1012,19 @@
   // the Feel modes, when each frame reaches the screen.
   const art = new Image(); art.src = FIG.scene;
   function sidePic(row) {
+    // How much a stream can download at most, beside how sharp that looks.
+    if (["preset", "bitrate_mbps"].includes(row.key)) {
+      const mb = S.cfg.stream.bitrate_mbps, cv = document.createElement("canvas"); cv.width = 480; cv.height = 270;
+      const k = Math.min(1, 0.2 + mb / 80), c = cv.getContext("2d");
+      c.drawImage(art, 0, 0, 480 * k, 270 * k); c.drawImage(cv, 0, 0, 480 * k, 270 * k, 0, 0, 480, 270);
+      return `<div class="sp data" aria-hidden="true"><img src="${cv.toDataURL()}" alt=""><b>Up to ${Math.round(mb * 0.45)} GB an hour</b></div>`; // Mbps x 3600 / 8 / 1000
+    }
     if (row.key === "lag_mode") {
       const lane = (name, xs, cls) => `<div class="${cls}"><span>${name}</span><i>${xs.map((x) => `<b style="left:${x}%"></b>`).join("")}</i></div>`;
       const lanes = { competitive: [2, 19, 41, 55, 80], balanced: [10, 28, 46, 64, 82], smooth: [18, 27, 36, 45, 54, 63, 72, 81, 90] };
-      return `<div class="sp lanes" aria-hidden="true">${LAG_KEYS.map((k) => lane(LAG_NAMES[k], lanes[k], k === lagOf() ? "on" : "")).join("")}</div>`;
+      return `<div class="sp lanes" aria-hidden="true">${LAG_KEYS.map((k) => lane(LAG_NAMES[k], lanes[k], k === lagOf() ? "on" : "")).join("")}${feelLine()}</div>`;
     }
+    if (["present", "pacing", "frame_gen"].includes(row.key)) return `<div class="sp lanes" aria-hidden="true">${feelLine()}</div>`;
     if (["mic", "mic_start", "dualsense", "motion"].includes(row.key)) return PADFIG.part(row.key === "mic_start" ? "mic" : row.key);
     if (!["fsr_sharpness", "color", "fit"].includes(row.key)) return "";
     if (row.key === "fit") return `<div class="sp fits" aria-hidden="true">${row.options.map(([k, name]) => `<div class="${k === getVal(row) ? "on" : ""}"><span class="${k}"><img src="${art.src}" alt=""></span>${name}</div>`).join("")}</div>`;
@@ -964,6 +1035,11 @@
     }
     const [a, b] = row.key === "color" ? ["Accurate", "Vivid"] : ["Light", "Strong"];
     return `<div class="sp split ${row.key}" aria-hidden="true"><img src="${soft}" alt=""><img src="${art.src}" alt=""><span>${a}</span><span>${b}</span></div>`;
+  }
+  // One line from quickest to smoothest, with your settings on it.
+  function feelLine() {
+    const st = S.cfg.stream, x = st.present === "immediate" ? 6 : 30 + (st.pacing === "adaptive" ? 28 : 0) + (st.frame_gen !== "off" ? 34 : 0);
+    return `<div class="feel-line"><i><b style="left:${x}%"></b></i><span>Quickest</span><span>Smoothest</span></div>`;
   }
   function paintSide(row) {
     const help = row && helpOf(row);
@@ -1005,7 +1081,7 @@
         // Left / Right change only a row with choices; a row that opens
         // something says so instead of offering a D-pad that does nothing.
         : el && S.picking && S.picking.id === el.id ? [["dpad", "Choose"], ["cross", "Done"], ["circle", "Cancel"]]
-        : el && el.dataset.stepper !== undefined ? [["dpad", "Change"], ["cross", el.querySelectorAll(".seg > span").length === 2 ? "Switch" : "Choose"], ["l2r2", "Top / Bottom"], ["circle", "Back"]]
+        : el && el.dataset.stepper !== undefined ? [["dpad", "Change"], ["cross", el.querySelectorAll(".seg > span").length === 2 ? "Switch" : "Choose"], undo ? ["square", "Undo"] : ["l2r2", "Top / Bottom"], ["circle", "Back"]]
         : [["cross", "Open"], ["l2r2", "Top / Bottom"], ["circle", "Back"]],
       onFocus: (el) => {
         if (el.classList.contains("set-cat")) { if (el.dataset.cat !== curCat) showCat(el.dataset.cat); paintSide(null); }
@@ -1020,6 +1096,7 @@
         if (!el) return false;
         if (el.dataset.tile) { if (a !== "cross") return false; openTile(el.dataset.tile); return true; }
         const inNav = el.classList.contains("set-cat");
+        if (a === "square" && !S.picking) return putBack();
         // L2 / R2 (v1.88, UX laws: Fitts's law): the first / last row of the page.
         if (a === "l2" || a === "r2") {
           const rows = [...document.querySelectorAll(`.set-panel[data-panel="${curCat}"] [data-focus]`)];
@@ -2143,7 +2220,7 @@
     api = a;
     const st = await api.get_state();
     S.lastSession = st.last_session || null;
-    S.recent = st.recent_sessions || [];
+    S.recent = st.recent_sessions || []; S.defaults = st.defaults;
     S.connectTimes = st.connect_times || {};
     S.platform = st.platform || "windows"; document.body.classList.toggle("androidtv", S.platform === "androidtv");
     if (S.platform === "androidtv") tvWording();

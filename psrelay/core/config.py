@@ -51,7 +51,10 @@ CODECS = ("h264", "h265", "h265_hdr")
 STREAM_WINDOWS = ("app", "fullscreen")
 ENGINES = ("chiaki", "psrelay")
 ACCENTS = ("blue", "teal", "violet", "rose", "bronze", "silver")
-APP_ICONS = ("blueprint", "midnight", "paper")  # icon finishes, shown as Night, Black and Paper since v2.36
+APP_ICONS = ("blueprint", "midnight", "paper", "teal", "violet", "rose", "bronze", "silver")  # icon finishes; the first three are shown as Night, Black and Paper since v2.36
+# v2.38: how the menus look, never the stream. The first of each is the default.
+LOOKS = {"text_size": ("normal", "large", "largest"), "glow": ("soft", "off", "bright"), "density": ("normal", "compact", "roomy"),
+         "settings_view": ("full", "simple")}
 BACKGROUNDS = ("animated", "glow", "tide", "shapes", "ripples", "signal", "chip", "joystick", "coil", "black")  # animated = Waves, the original
 # Retired colours (v2.13, v2.34) move to the nearest one left; a retired
 # background was a still one, so it moves to Black, which is still too.
@@ -312,6 +315,11 @@ class AppConfig:
     logs_answered: bool = False
     # v1.92: Settings > Appearance > Reduce motion (else the system's setting).
     reduce_motion: bool = False
+    text_size: str = "normal"  # v2.38, these five: LOOKS
+    glow: str = "soft"
+    density: str = "normal"
+    settings_view: str = "full"  # simple: only the ten settings that matter most
+    high_contrast: bool = False
     dim_from: int = 0  # v2.38: Dim at night: the hour the menus get darker and warmer (until 7), 0 = off
     # v1.92: the player's own Quality mix, kept when they try a preset, so
     # Custom can bring it back (keys: resolution, bitrate_mbps, bitrate_auto,
@@ -388,6 +396,9 @@ class AppConfig:
         cfg.app_icon = raw.get("app_icon") if raw.get("app_icon") in APP_ICONS else "blueprint"
         cfg.menu_sounds = raw.get("menu_sounds") is True
         cfg.dim_from = raw.get("dim_from") if raw.get("dim_from") in DIM_HOURS else 0
+        for k, vals in LOOKS.items():
+            setattr(cfg, k, raw.get(k) if raw.get(k) in vals else vals[0])
+        cfg.high_contrast = raw.get("high_contrast") is True
         cfg.on_start = "connect" if raw.get("on_start") == "connect" else "home"
         st = raw.get("stream") if isinstance(raw.get("stream"), dict) else {}
         if "recovery" not in st and st.get("hide_broken") is False:

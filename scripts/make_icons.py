@@ -1,8 +1,8 @@
 """Draws PSRelay's icon (v2.36) as SVG files.
 
 The mark is an S that runs from one point to another: from your PS5 to the
-screen you play on. The line between them is lit, like the menus. Three
-finishes, by their saved names: blueprint (shown as "Night", the default),
+screen you play on. The line between them is lit, like the menus. The
+first three finishes, by their saved names: blueprint (shown as "Night", the default),
 midnight ("Black") and paper ("Paper"). The names are older than the drawing;
 they stay so a saved choice keeps working.
 
@@ -26,6 +26,11 @@ WEB = ROOT / "psrelay" / "ui" / "web"
 FINISHES = {
     "blueprint": dict(bg=("#1a2236", "#07090f"), line="#8cc2ff", glow="#2f7bff", end="#f3f6fc", halo=0.22, edge="#9cc4ff", edgeo=0.35),
     "midnight": dict(bg=("#11131a", "#000000"), line="#f3f6fc", glow="#8a93a8", end="#f3f6fc", halo=0.0, edge="#ffffff", edgeo=0.25),
+    # v2.38: one for each Colour (psrelay/ui/web/themes.js ACCENTS)
+    **{k: dict(bg=(top, bottom), line=line, glow=glow, end="#f3f6fc", halo=0.22, edge=line, edgeo=0.35) for k, top, bottom, line, glow in (
+        ("teal", "#12302f", "#050d0e", "#6fd0d2", "#0b9aa2"), ("violet", "#231d42", "#0a0814", "#b0a4f6", "#7a5cff"),
+        ("rose", "#381a2c", "#12070d", "#f09bcb", "#d63c95"), ("bronze", "#33261a", "#0f0a06", "#e3c08a", "#c4883e"),
+        ("silver", "#2a303a", "#0c0e12", "#d6dce6", "#8c98ac"))},
     "paper": dict(bg=("#ffffff", "#e9eef6"), line="#1670d6", glow="#8cc2ff", end="#0b2e63", halo=0.0, edge="#0b4aa2", edgeo=0.22),
 }
 MINI_STROKE = {16: 50, 24: 44, 32: 40, 48: 36}

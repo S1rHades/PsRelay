@@ -13,7 +13,7 @@ async function shot(page, html, w, h, file) {
 const sized = (s, z) => s.replace('width="512" height="512"', `width="${z}" height="${z}"`);
 (async () => {
   const b = await chromium.launch(); const p = await b.newPage();
-  for (const fin of ['blueprint', 'midnight', 'paper']) {
+  for (const fin of ['blueprint', 'midnight', 'paper', 'teal', 'violet', 'rose', 'bronze', 'silver']) {
     await shot(p, sized(svg(`${fin}.svg`), 512), 512, 512, path.join(out, `${fin}.png`));
     for (const z of [16, 24, 32, 48]) await shot(p, sized(svg(`${fin}-${z}.svg`), z), z, z, path.join(out, `${fin}-${z}.png`));
   }

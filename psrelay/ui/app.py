@@ -51,6 +51,7 @@ class Api:
         return {
             "version": __version__,
             "config": _config_for_ui(s.cfg),
+            "defaults": _config_for_ui(AppConfig()),  # v2.38: which settings you changed
             "chiaki_found": str(s.chiaki_exe) if s.chiaki_exe else "",
             "chiaki_bundled": chiaki.is_bundled(s.chiaki_exe),
             "registered": s.registered,
@@ -347,7 +348,7 @@ class Api:
             cfg.controls = ControlsSettings(**{**asdict(cfg.controls), **{k: v for k, v in data["controls"].items() if k in asdict(cfg.controls)}}).normalised()
             if self._shell.gamepad:
                 self._shell.gamepad.control_center = cfg.controls.control_center
-        from ..core.config import ACCENTS, APP_ICONS, BACKGROUNDS, DIM_HOURS
+        from ..core.config import ACCENTS, APP_ICONS, BACKGROUNDS, DIM_HOURS, LOOKS
 
         if data.get("app_icon") in APP_ICONS and data["app_icon"] != cfg.app_icon:
             cfg.app_icon = data["app_icon"]
@@ -362,6 +363,11 @@ class Api:
             cfg.reduce_motion = data["reduce_motion"]
         if data.get("dim_from") in DIM_HOURS:
             cfg.dim_from = int(data["dim_from"])
+        for k, vals in LOOKS.items():
+            if data.get(k) in vals:
+                setattr(cfg, k, data[k])
+        if isinstance(data.get("high_contrast"), bool):
+            cfg.high_contrast = data["high_contrast"]
         if "custom_mix" in data:
             from ..core.config import clean_mix
 

@@ -980,3 +980,27 @@ body.night:not(.streaming) .app, body.night:not(.streaming) .settings-page, body
 @media (max-width: 1180px) { .rec-row, .vs-row { gap: 12px; } .rec { padding: 12px; gap: 12px; } .rec .dial { width: 72px; height: 72px; } .rec .dial b { font-size: var(--fs-1); } .day { height: 32px; } .month { gap: 4px; } .vs { padding: 12px 16px; } .vs .big { font-size: var(--fs-5); } .cause svg { height: 48px; } }
 @media (max-height: 640px) { .cause { margin-bottom: 12px; } .s-page .cause svg { display: none; } .vs-row { margin-bottom: 16px; } .h-sum h3, .h-month h3 { margin-bottom: 8px; } }
 body.androidtv .cause { display: none; } /* the TV keeps no streams, so it never has one to show */
+
+/* ---- v2.38: look and reading (Settings, PSRelay) */
+body.text-size-large { --fs-1: 15px; --fs-2: 17px; --fs-3: 19px; --fs-4: 25px; --fs-5: 34px; --fs-6: 48px; } body.text-size-largest { --fs-1: 17px; --fs-2: 19px; --fs-3: 22px; --fs-4: 28px; --fs-5: 37px; --fs-6: 52px; }
+body.text-size-large .btn { font-size: 20px; /* 18 px a size up: an icon, not text */ } body.text-size-largest .btn { font-size: 22px; /* 18 px two sizes up: an icon, not text */ }
+body.glow-off { --glow: transparent; --glow-2: transparent; --blue-a2: transparent; } body.glow-bright { --glow: var(--accent-2); --glow-2: var(--accent); }
+body.glow-bright [data-focus]::before { box-shadow: 0 0 0 1px var(--k2), 0 0 16px var(--glow), 0 0 44px var(--glow-2), inset 0 0 20px var(--blue-a2); }
+body.density-compact .settings-page .row { min-height: 52px; padding: 4px 20px; } body.density-compact .settings-page .list { gap: 4px; } body.density-roomy .settings-page .row { min-height: 88px; padding: 20px 28px; } body.density-roomy .settings-page .list { gap: 20px; }
+body.high-contrast { --text-2: var(--tx-1); --text-3: var(--tx-1); --text-help: var(--tx-1); --w3: var(--w6); --w4: var(--w6); --w5: var(--w7); --glass-border: var(--w7); --k3: var(--k5); --glass: var(--ink-0); --focus-ring: var(--white); }
+body.high-contrast .row { border-color: var(--w6); } body.high-contrast #ambient, body.high-contrast #ambient-still { opacity: .25; } body.high-contrast .chev { opacity: 1; }
+.label.changed::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; vertical-align: 2px; background: var(--accent-2); box-shadow: 0 0 6px var(--glow); }
+.sp.data img { display: block; width: 100%; height: 180px; object-fit: cover; } .sp.data b { position: absolute; left: 12px; bottom: 12px; padding: 8px 12px; border-radius: 12px; background: var(--k5); font-size: var(--fs-2); }
+.feel-line { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; color: var(--text-2); } .feel-line span + span { text-align: right; } .sp.lanes .feel-line i { grid-column: 1 / -1; height: 4px; margin: 12px 8px 4px; background: var(--w5); border-radius: 2px; }
+.sp.lanes .feel-line b { top: -6px; bottom: auto; width: 16px; height: 16px; margin-left: -8px; border-radius: 50%; background: var(--lit); box-shadow: 0 0 10px var(--glow); }
+#modal-changed { width: min(720px, 92vw); max-width: none; } #modal-changed .list { max-height: 46vh; overflow-y: auto; scrollbar-width: none; padding: 8px; margin: 0 -8px 20px; } #modal-changed small { color: var(--text-3); font-size: var(--fs-2); }
+/* Good, fair and poor differ in shape too: a disc, a triangle, a square. */
+b.g-excellent::before, b.g-good::before, b.g-fair::before, b.g-poor::before, .day.ok::after, .day.rough::after { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 8px; border-radius: 50%; background: currentColor; }
+b.g-fair::before, .day.rough::after { border-radius: 0; clip-path: polygon(50% 4%, 100% 96%, 0 96%); } b.g-poor::before { border-radius: 2px; }
+.day.ok, .day.rough { grid-auto-flow: column; align-items: center; gap: 8px; } .day.ok::after { background: var(--good); width: 8px; height: 8px; margin: 0; } .day.rough::after { background: var(--warn); margin: 0; }
+.app-icons { gap: 8px; } .app-icons img { width: 40px; height: 40px; border-radius: 12px; }
+body[class*="text-size-"] .settings-page .row:not(.wide) { flex-wrap: wrap; row-gap: 8px; } body[class*="text-size-"] .settings-page .r-say { flex: 1 1 auto; }
+b.g-excellent, b.g-good, b.g-fair, b.g-poor { white-space: nowrap; } .h-list b::before { display: none !important; } /* its bars already say it without colour */
+body.androidtv[class*="text-size-"] { --fs-1: 18px; --fs-2: 18px; --fs-4: 23px; --fs-5: 31px; --fs-6: 44px; } body.androidtv.text-size-largest { --fs-1: 19px; --fs-2: 20px; } /* headings on a TV are big enough */
+body.androidtv[class*="text-size-"] .s-page .s-chart svg { height: 96px !important; } body.androidtv[class*="text-size-"] .n-tile { padding-top: 8px; padding-bottom: 8px; }
+@media (max-height: 640px) { body.text-size-large, body.text-size-largest { --fs-1: 14px; --fs-2: 16px; --fs-3: 18px; --fs-4: 23px; --fs-5: 31px; --fs-6: 42px; } } /* a small window has no room for more */

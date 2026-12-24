@@ -54,6 +54,8 @@ class PsrApi(private val home: HomeActivity)
 		val AWAY_STEPS = listOf("Starting the streaming engine", "Loading your settings", "Checking your network", "Signing in to PSN", "Connecting through PSN", "Streaming")
 		const val SESSION_KEY_SIZE = 0x10 // CHIAKI_SESSION_AUTH_SIZE and the morning key
 		private val ROUTES = setOf("auto", "home", "psn")
+		private val LOOKS = mapOf("text_size" to setOf("normal", "large", "largest"), "glow" to setOf("soft", "off", "bright"),
+			"density" to setOf("normal", "compact", "roomy"), "settings_view" to setOf("full", "simple")) // config.py LOOKS
 		private val MODELS = setOf("", "digital", "slim", "slim-digital", "pro") // config.py CONSOLE_MODELS
 
 
@@ -247,6 +249,7 @@ class PsrApi(private val home: HomeActivity)
 			.put("version", BuildConfig.VERSION_NAME)
 			.put("platform", "androidtv")
 			.put("config", configForUi())
+			.put("defaults", defaults)
 			.put("chiaki_found", "built-in") // pairing is built into this app
 			.put("chiaki_bundled", true)
 			.put("registered", JSONArray(registered().mapNotNull { it.serverNickname }))
@@ -456,8 +459,10 @@ class PsrApi(private val home: HomeActivity)
 			if(data.has(k)) cfg.put(k, data.optString(k))
 		if(data.optString("lan_search") in setOf("yes", "no"))
 			cfg.put("lan_search", data.optString("lan_search"))
-		if(data.opt("reduce_motion") is Boolean)
-			cfg.put("reduce_motion", data.optBoolean("reduce_motion"))
+		for(k in listOf("reduce_motion", "high_contrast"))
+			if(data.opt(k) is Boolean) cfg.put(k, data.optBoolean(k))
+		for((k, vals) in LOOKS)
+			if(data.optString(k) in vals) cfg.put(k, data.optString(k))
 		data.optJSONObject("custom_mix")?.let { m ->
 			val clean = JSONObject()
 			for(k in listOf("resolution", "bitrate_mbps", "bitrate_auto", "upscale", "upscale_to"))
