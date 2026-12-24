@@ -50,11 +50,12 @@ CODECS = ("h264", "h265", "h265_hdr")
 # the zero-copy Vulkan path into its Vulkan renderer when the GPU supports it.
 STREAM_WINDOWS = ("app", "fullscreen")
 ENGINES = ("chiaki", "psrelay")
-ACCENTS = ("blue", "teal", "green", "orange", "red", "silver")
+ACCENTS = ("blue", "teal", "violet", "rose", "bronze", "silver")
 APP_ICONS = ("blueprint", "midnight", "paper")  # v2.5 relay-switch icon finishes
-BACKGROUNDS = ("animated", "midnight", "ocean", "carbon", "black")
-# v2.13: retired with the "Night relay" look; saved choices move to these.
-RETIRED_THEMES = {"purple": "blue", "pink": "blue", "aurora": "midnight", "nebula": "midnight", "dusk": "midnight"}
+BACKGROUNDS = ("animated", "glow", "tide", "shapes", "signal", "black")  # animated = Waves, the original
+# Retired colours (v2.13, v2.34) move to the nearest one left; a retired
+# background was a still one, so it moves to Black, which is still too.
+RETIRED_ACCENTS = {"green": "teal", "orange": "bronze", "red": "rose", "purple": "violet", "pink": "rose"}
 DECODERS = ("auto", "vulkan", "d3d11va", "cuda", "none")
 CONFIG_VERSION = 5  # 5: v1.84 bitrate 30 -> 40, learned rates relearned, Stretch -> Fit (1:1 on 16:10)
 # 4: Upscaling "Sharp" became "FSR 1.0" (v1.69 default, sharper at 1:1)
@@ -284,7 +285,7 @@ class AppConfig:
     raise_stream_priority: bool = True
     fullscreen: bool = False  # PSRelay's own window (the stream is always full screen)
     accent: str = "blue"  # Appearance colour (ui/web/themes.js)
-    background: str = "midnight"  # Appearance background (v2.13: still Midnight by default; Animated is a choice)
+    background: str = "animated"  # Appearance background (v2.34: Waves by default again)
     app_icon: str = "blueprint"  # Appearance > App icon (v2.5): blueprint, midnight or paper
     menu_sounds: bool = False  # soft clicks on menu moves (never while streaming)
     on_start: str = "home"  # "home", or "connect": wake and connect to the last console on start (5 s to cancel)
@@ -375,10 +376,10 @@ class AppConfig:
         cfg.ps_long_press_ms = clamp(raw.get("ps_long_press_ms", 600), 300, 2000, 600)
         cfg.raise_stream_priority = bool(raw.get("raise_stream_priority", True))
         cfg.fullscreen = bool(raw.get("fullscreen", False))
-        acc = RETIRED_THEMES.get(raw.get("accent"), raw.get("accent"))
+        acc = RETIRED_ACCENTS.get(raw.get("accent"), raw.get("accent"))
         cfg.accent = acc if acc in ACCENTS else "blue"
-        bg = RETIRED_THEMES.get(raw.get("background"), raw.get("background"))
-        cfg.background = bg if bg in BACKGROUNDS else "midnight"
+        bg = raw.get("background") or "animated"
+        cfg.background = bg if bg in BACKGROUNDS else "black"
         cfg.app_icon = raw.get("app_icon") if raw.get("app_icon") in APP_ICONS else "blueprint"
         cfg.menu_sounds = raw.get("menu_sounds") is True
         cfg.on_start = "connect" if raw.get("on_start") == "connect" else "home"

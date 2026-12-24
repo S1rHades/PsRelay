@@ -678,7 +678,7 @@
   const SYS_ROWS = [
     { group: "root", key: "on_start", label: "When PSRelay starts", help: "Connect: wakes the console you played last from rest mode and starts the stream, like pressing Connect yourself. You get 5 seconds to cancel with Circle.", kind: "seg", options: [["home", "Stay on home"], ["connect", "Connect"]] },
     { pc: true, group: "root", key: "fullscreen", label: "Full screen", help: "Fill the whole screen with PSRelay, like a console. F11 switches it on a keyboard. Streams are always full screen.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
-    { group: "root", key: "accent", label: "Colour", help: "Highlights, buttons and the animated background's light.", kind: "swatch", options: Object.keys(THEME.ACCENTS).map((k) => [k, THEME.ACCENTS[k].name]) },
+    { group: "root", key: "accent", label: "Colour", help: "Buttons, charts, the animated backgrounds' light and a tint over the dark page.", kind: "swatch", options: Object.keys(THEME.ACCENTS).map((k) => [k, THEME.ACCENTS[k].name]) },
     { group: "root", key: "background", label: "Background", help: "", kind: "link" },
     { group: "root", key: "app_icon", label: "App icon", help: "The relay-switch mark in PSRelay's top bar, Settings and launch screen, and on Windows the window and taskbar icon. The PSRelay.exe file icon and the TV launcher icon stay Blueprint.", kind: "seg", options: [["blueprint", "Blueprint"], ["midnight", "Midnight"], ["paper", "Paper"]] },
     { group: "root", key: "reduce_motion", label: "Reduce motion", help: "On swaps slides and zooms for plain fades and keeps the background still. Off follows your system's setting.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
@@ -703,8 +703,8 @@
     if (row.key === "lag_mode") return lagOf();
     if (row.key === "hdr_mode") return hdrMode();
     if (row.key === "codec") return S.cfg.stream.codec === "h264" ? "h264" : "h265";
-    if (row.key === "accent") return S.cfg.accent || "blue";
-    if (row.key === "background") return S.cfg.background || "animated";
+    if (row.key === "accent") return THEME.accentOf(S.cfg);
+    if (row.key === "background") return THEME.backgroundOf(S.cfg);
     if (row.group === "root") return S.cfg[row.key] ?? (row.kind === "seg" ? row.options[0][0] : undefined);
     return S.cfg.stream[row.key];
   }
@@ -734,7 +734,7 @@
 
   function helpOf(row) {
     if (row.key === "chiaki_path") return S.chiakiBundled ? "Used only to pair consoles on your network. Built in, nothing to install." : S.chiakiFound ? "Used only to pair consoles on your network (a separately installed chiaki-ng)." : "Pairing a console on your network needs PSRelay's built-in chiaki-ng, which is missing. Re-extract the PSRelay zip, or choose a chiaki.exe folder here.";
-    if (row.key === "background") return `${THEME.BACKGROUNDS[getVal(row)].name}. Choose from animated or still backgrounds.`;
+    if (row.key === "background") return `${THEME.BACKGROUNDS[getVal(row)].name}. Five animated backgrounds, or plain black.`;
     if (row.key === "software_update") return `You have v${S.update.current || "?"}. PSRelay checks for new versions each time it starts.`;
     if (row.key === "update_access") return "Only needed while PSRelay's GitHub repository is private: a read-only token lets the updater see new releases.";
     return row.help;
@@ -1949,10 +1949,11 @@
 
   function openBackgrounds() {
     const m = $("#modal-options");
-    const cur = S.cfg.background || "animated";
-    m.innerHTML = `<h2>Background</h2><p>Animated is the original. Still backgrounds use no animation at all.</p>
-      <div class="bg-grid">${Object.entries(THEME.BACKGROUNDS).map(([k, b]) => `<div class="bg-tile ${k === cur ? "on" : ""}" data-focus data-bg="${k}"><div class="bg-prev bgart-${k}"></div><div class="bg-name">${b.name}</div></div>`).join("")}</div>`;
+    const cur = THEME.backgroundOf(S.cfg);
+    m.innerHTML = `<h2>Background</h2><p>Drawn in your colour, and stopped while you stream. Black never moves.</p>
+      <div class="bg-grid">${Object.entries(THEME.BACKGROUNDS).map(([k, b]) => `<div class="bg-tile ${k === cur ? "on" : ""}" data-focus data-bg="${k}"><canvas class="bg-prev bgart-${k}" width="400" height="225" aria-hidden="true"></canvas><div class="bg-name">${b.name}</div></div>`).join("")}</div>`;
     m.querySelectorAll(".bg-tile").forEach((t) => {
+      AMBIENT.preview($("canvas", t), t.dataset.bg);
       t.addEventListener("confirm", () => { S.cfg.background = t.dataset.bg; THEME.apply(S.cfg); save({ background: t.dataset.bg }); closeModal(m); rerender("system"); });
     });
     openModal(m, { prompts: [["cross", "Choose"], ["circle", "Back"]], onBack: () => closeModal(m), initial: `[data-bg="${cur}"]`,

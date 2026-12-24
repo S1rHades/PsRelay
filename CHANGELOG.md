@@ -1,5 +1,17 @@
 # Changelog
 
+## v2.34
+
+**New backgrounds and colours**
+
+- **Four new animated backgrounds** in Settings > PSRelay > Background: Glow (soft light folding over itself), Tide (a rolling sea of small lights), Shapes (the four controller shapes drifting up) and Signal (broken rings with a pulse travelling out). They stay dim on the left, where the words are.
+- **Waves is the original animated background,** unchanged in Blue, and new installs start with it.
+- **Midnight, Ocean and Carbon are gone.** Midnight and Black looked almost the same, and Ocean and Carbon ignored your colour. If you used one of them, you now have Black, which doesn't move either.
+- **A colour now changes the whole page,** not only a few highlights: the dark behind the menus takes a tint of it, and the backgrounds are lit with it.
+- **New set: Blue, Teal, Violet, Rose, Bronze and Silver.** Green, Orange and Red looked like the app's own Good, Warning and Error marks, and white words on most of the old colours were hard to read. They move to Teal, Bronze and Rose. Blue is as it was.
+- **The background picker shows real previews** in your colour.
+- Nothing runs while you stream, as before, and Reduce motion holds any of them still. Untested on hardware.
+
 ## v2.33
 
 **A crash now says where it happened**
