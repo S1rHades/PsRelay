@@ -675,6 +675,7 @@ body.androidtv .modal.page.map { padding: var(--safe-y) var(--safe-x); }
    controller toast moves under the top bar instead of over its status, and
    Settings gives its list more room so labels don't wrap word by word. */
 @media (max-width: 1180px) {
+  body:not(.androidtv) .notify { left: 42%; } /* clear of the battery and the clock */
   .set-body { grid-template-columns: 250px 1fr; gap: 24px; padding-left: 32px; padding-right: 32px; }
   .set-head { padding-left: 32px; padding-right: 32px; }
   .set-cat { padding: 0 16px; gap: 12px; }
