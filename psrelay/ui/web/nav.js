@@ -10,8 +10,6 @@
 // more heavily so rows and columns feel "sticky" the way PS5 menus do.
 // An element can override that with data-up / data-down / data-left / data-right="#id".
 // Elements with data-stepper consume Left/Right to change their value.
-// A container with data-mem="name" (a row of cards, games, streams) remembers
-// the item focus left it from; Up or Down back into it lands there (v2.9).
 (function () {
   const layers = [];
   const listeners = { change: [] };
@@ -29,7 +27,7 @@
   function setFocus(el, opts = {}) {
     const layer = top();
     if (!layer || !el) return;
-    if (layer.focused && layer.focused !== el) { layer.focused.classList.remove("focused"); remember(layer, layer.focused, el); }
+    if (layer.focused && layer.focused !== el) layer.focused.classList.remove("focused");
     layer.focused = el;
     el.classList.add("focused");
     // v1.92 (field guide: WCAG 4.1.2, screen readers): the focused item also
@@ -40,16 +38,7 @@
     if (document.activeElement !== el) { try { el.focus({ preventScroll: true }); } catch {} }
     // Focus that follows the mouse never scrolls: scrolling would slide the
     // next item under the pointer and the focus would chase it.
-    const row = opts.mouse ? null : el.closest("[data-scroll-row]");
-    if (opts.mouse) {
-      // nothing to scroll
-    } else if (row) {
-      // Keep the focused card in view without a layout-thrashing scrollIntoView.
-      const left = el.offsetLeft - row.clientWidth / 2 + el.clientWidth / 2;
-      row.scrollTo({ left: Math.max(0, left), behavior: opts.instant ? "auto" : "smooth" });
-    } else if (el.closest("[data-scroll-col]")) {
-      el.scrollIntoView({ block: "nearest", behavior: opts.instant ? "auto" : "smooth" });
-    }
+    if (!opts.mouse && el.closest("[data-scroll-col]")) el.scrollIntoView({ block: "nearest", behavior: opts.instant ? "auto" : "smooth" });
     if (!opts.silent) { listeners.change.forEach((f) => f(el, layer)); if (!opts.instant) click("move"); }
     if (layer.onFocus) layer.onFocus(el);
     if (typeof layer.prompts === "function") NAV.renderPrompts();
@@ -104,21 +93,6 @@
     } catch {}
   }
 
-  // Row memory: by key (id, else data-stream), because rows are rebuilt.
-  function memKey(el) { return el.id ? `#${CSS.escape(el.id)}` : el.dataset.stream !== undefined ? `[data-stream="${el.dataset.stream}"]` : ""; }
-  function remember(layer, from, to) {
-    const row = from.closest && from.closest("[data-mem]");
-    if (!row || row.contains(to)) return;
-    const k = memKey(from);
-    if (k) (layer.mem = layer.mem || {})[row.dataset.mem] = k;
-  }
-  function recall(layer, cur, target, all) {
-    const row = target && target.closest("[data-mem]");
-    if (!row || row.contains(cur) || !layer.mem || !layer.mem[row.dataset.mem]) return target;
-    const back = row.querySelector(layer.mem[row.dataset.mem]);
-    return back && all.includes(back) ? back : target;
-  }
-
   function centre(r) { return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }
 
   function move(dir) {
@@ -132,11 +106,10 @@
       cur.dispatchEvent(new CustomEvent("step", { detail: dir === "left" ? -1 : 1 }));
       return;
     }
-    const vert = dir === "up" || dir === "down";
     const override = cur.dataset[dir];
     if (override) {
       const target = layer.root.querySelector(override);
-      if (target) { setFocus(vert ? recall(layer, cur, target, all) : target); return; }
+      if (target) { setFocus(target); return; }
     }
     const ra = cur.getBoundingClientRect();
     const a = centre(ra);
@@ -144,11 +117,8 @@
     // Up/Down stay inside a [data-nav-group] (e.g. a Settings list): going
     // past its end stops there instead of jumping to another column.
     const group = (dir === "up" || dir === "down") && cur.closest("[data-nav-group]");
-    // Up/Down leave a [data-scroll-row] (the game row): never sideways to a
-    // tile of the same row because the focused one is drawn bigger (v2.4).
-    const row = (dir === "up" || dir === "down") && cur.closest("[data-scroll-row]");
     for (const el of group ? all.filter((e) => group.contains(e)) : all) {
-      if (el === cur || (row && row.contains(el))) continue;
+      if (el === cur) continue;
       const rb = el.getBoundingClientRect();
       // Left/Right stay on the same row: the target must overlap vertically.
       if ((dir === "left" || dir === "right") && (rb.bottom <= ra.top + 4 || rb.top >= ra.bottom - 4)) continue;
@@ -163,7 +133,7 @@
       const score = primary + ortho * 2.4;
       if (score < bestScore) { bestScore = score; best = el; }
     }
-    if (best) setFocus(vert ? recall(layer, cur, best, all) : best);
+    if (best) setFocus(best);
     else if (layer.onEdge) layer.onEdge(dir);
     else nudge(cur, dir);
   }
@@ -273,8 +243,6 @@
   });
 
   window.NAV = {
-    // A row was rebuilt for something else (another console's games): drop its memory.
-    forget(name) { for (const l of layers) if (l.mem) delete l.mem[name]; },
     push, pop, top, action, setFocus, move, focusables, nudge, click, aria,
     soundsOn: null,
     onChange(f) { listeners.change.push(f); },

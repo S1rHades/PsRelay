@@ -673,7 +673,6 @@ def test_leaving_the_stream_keeps_it_for_a_minute():
     end = act[act.index("private fun endAwayStream()"):]
     assert "reconnect(false" in end[:end.index("\n\t}\n")]
     assert "if(leftAt != 0L) maxOf(leftAt, playStart)" in act  # time away isn't time played
-    assert "launchAssist?.cancel()" in pause
     session = read(KT / "session" / "StreamSession.kt")
     leave = session[session.index("fun leave()"):session.index("fun resume()")]
     assert "input.releaseAll()" in leave and "setAudioOn(false)" in leave

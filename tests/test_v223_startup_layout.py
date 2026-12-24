@@ -1,8 +1,7 @@
-"""v2.23: the controller works from the start; small windows and the game row."""
+"""v2.23: the controller works from the start; lists keep the focus ring in view."""
 
 import inspect
 import queue
-import re
 import sys
 import threading
 import types
@@ -68,7 +67,5 @@ def test_page_load_pushes_a_pad_found_earlier():
     assert sh._nav_q.get_nowait()["type"] == "controller"
 
 
-def test_game_row_is_as_wide_as_the_screen_and_rows_measure_from_their_edge():
-    assert re.search(r"\.games \{[^}]*min-width: 0", CSS)
-    assert "[data-scroll-row] { position: relative; }" in CSS
+def test_lists_keep_the_focus_ring_in_view():
     assert "[data-scroll-col] { scroll-padding" in CSS

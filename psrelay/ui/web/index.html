@@ -15,11 +15,8 @@
 <canvas id="ambient"></canvas>
 
 <div class="app">
-  <!-- The focused game's art: a soft wash over the page, and the picture itself top right. -->
-  <canvas class="wash" id="game-wash" aria-hidden="true"></canvas>
-  <canvas id="game-bg" aria-hidden="true"></canvas>
   <header class="topbar">
-    <!-- v2.26: the PS5 in use, where the brand was. Up on the game row opens "Your PS5s" too. -->
+    <!-- Your PS5s: Up on Connect opens it too. -->
     <span class="ps5-pill" id="ps5-pill" data-focus role="button"></span>
     <div class="brand"><img src="logo.svg" alt="" class="mark" id="brand-mark"><span>PS<b>Relay</b></span></div>
     <div class="status">
@@ -30,14 +27,16 @@
   </header>
 
   <main class="screens">
-    <!-- Home (v2.26): the last game is already picked, its art fills the screen. -->
+    <!-- Home (v2.34): your PS5 and Connect, then the last stream. -->
     <section class="screen active" id="screen-consoles">
       <div class="hero" id="hero">
-        <h1 id="hero-name">&nbsp;</h1>
-        <div class="meta" id="hero-meta"></div>
-        <div class="play-line"><span class="btn play" id="hero-play" role="button"></span><span class="hero-hint" id="hero-hint"></span></div>
+        <div class="hero-say">
+          <h1 id="hero-name">&nbsp;</h1>
+          <div class="meta" id="hero-meta"></div>
+          <div class="play-line"><span class="btn" data-focus id="btn-connect">Connect</span><span class="hero-hint" id="hero-hint"></span></div>
+        </div>
+        <img src="console.png" alt="" class="hero-pic">
       </div>
-      <div class="games" id="games" data-scroll-row data-mem="games"></div>
       <div id="hero-last"></div>
       <!-- No PS5 yet: adding one is the first thing on screen. -->
       <div class="welcome" id="welcome" hidden></div>
@@ -83,10 +82,9 @@
 <div class="scrim modal-scrim" id="modal-scrim"></div>
 <!-- Launching a stream: full screen, like a PS5 game launch -->
 <div class="modal launch" id="modal-connect" role="dialog" aria-modal="true" aria-label="Connecting">
-  <canvas class="wash" aria-hidden="true"></canvas>
   <div class="sh-head" id="conn-head"></div>
   <div class="launch-main">
-    <div class="launch-pic" id="conn-pic" aria-hidden="true"></div>
+    <div class="launch-pic" aria-hidden="true"><img src="console.png" alt=""></div>
     <div class="launch-say">
       <h2 id="conn-title">Connecting</h2>
       <p class="conn-text" id="conn-text" aria-live="polite"></p>
@@ -108,8 +106,6 @@
 <div class="modal" id="modal-map" role="dialog" aria-label="Button mapping"></div>
 <div class="modal launch debrief" id="modal-debrief" role="dialog" aria-label="Stream summary"></div>
 <div class="modal launch history" id="modal-history" role="dialog" aria-label="Your streams"></div>
-<div class="modal" id="modal-game" role="dialog" aria-label="Game options"></div>
-<div class="modal page history" id="modal-games" role="dialog" aria-label="All games"></div>
 <div class="modal confirm" id="modal-confirm" role="alertdialog" aria-label="Are you sure?"></div>
 
 <!-- On-screen keyboard -->

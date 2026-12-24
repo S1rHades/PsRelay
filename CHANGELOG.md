@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.35
+
+**The game list is gone: home is your PS5 again**
+
+- **Home shows one thing: your PS5,** its name, whether it's on or in rest mode, how long it usually takes, and Connect, already picked. Your last stream stays in one line underneath. This is the same on Windows and Android TV.
+- **Removed with the list:** the row of games, All games, the game options, opening a game for you, and the game's cover art behind the home, connecting and summary screens. PSRelay no longer presses any button on the PS5 by itself, and no longer reads your PSN trophy list.
+- **What the list saved is deleted** the first time this version starts: game names, trophies and cover art.
+- **Your PS5s** is the button top left. Up on Connect opens it too, and L1 / R1 still switch PS5.
+- **The pictures beside Sharpness, Colour and Shape in Settings** used your last game's art. They now use a drawn scene, so they show for everyone.
+- Checked in the built-in demo at laptop, small-window and TV size, not on a PS5 or a TV.
+
 ## v2.33
 
 **A crash now says where it happened**

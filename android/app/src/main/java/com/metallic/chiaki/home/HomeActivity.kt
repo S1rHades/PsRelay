@@ -194,6 +194,8 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 			Log.i(TAG, "libchiaki ready: ${com.metallic.chiaki.lib.ErrorCode(0)}")
 			// The HTTPS PSN connections use, through libcurl (CI's start-up test checks this line).
 			Log.i(TAG, "PSRelay TLS check: ${com.metallic.chiaki.lib.psrelayTlsCheck()}")
+			// The game list of v2.3 to v2.33 (names, trophies, cover art) is gone: so is what it saved.
+			java.io.File(filesDir, "library").deleteRecursively()
 		}
 		// Check for an update quietly a few seconds after start, as on Windows.
 		main.postDelayed({ worker.execute { api.checkUpdate() } }, 4000)
@@ -239,10 +241,9 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 
 	fun openPsnSignIn() = psnLauncher.launch(Intent(this, PsnSignInActivity::class.java))
 
-	fun startStream(info: ConnectInfo, picture: com.metallic.chiaki.stream.PictureSettings, refreshNotBefore: Long = 0L, launchGame: String? = null) = com.metallic.chiaki.common.LogUpload.markStream(this).let { streamLauncher.launch(Intent(this, StreamActivity::class.java)
+	fun startStream(info: ConnectInfo, picture: com.metallic.chiaki.stream.PictureSettings, refreshNotBefore: Long = 0L) = com.metallic.chiaki.common.LogUpload.markStream(this).let { streamLauncher.launch(Intent(this, StreamActivity::class.java)
 		.putExtra(StreamActivity.EXTRA_CONNECT_INFO, info).putExtra(StreamActivity.EXTRA_FIT, picture.fit)
-		.putExtra(StreamActivity.EXTRA_PICTURE, picture).putExtra(StreamActivity.EXTRA_REFRESH_NOT_BEFORE, refreshNotBefore)
-		.putExtra(StreamActivity.EXTRA_LAUNCH_GAME, launchGame)) }
+		.putExtra(StreamActivity.EXTRA_PICTURE, picture).putExtra(StreamActivity.EXTRA_REFRESH_NOT_BEFORE, refreshNotBefore)) }
 
 	// ---- the controller ----------------------------------------------------
 	private fun nav(action: String) = emit(JSONObject().put("type", "nav").put("action", action))

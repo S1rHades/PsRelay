@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import queue
+import shutil
 import threading
 import time
 from dataclasses import asdict
@@ -197,9 +198,8 @@ class Api:
         if not 0 <= index < len(cfg.consoles):
             return {"ok": False, "error": "That PS5 isn't in the list any more."}
         c = cfg.consoles[index]
-        if any(o is not c and o.name == name for o in cfg.consoles):  # streams and games are kept by name
+        if any(o is not c and o.name == name for o in cfg.consoles):  # streams are kept by name
             return {"ok": False, "error": "Another PS5 already has that name."}
-        self._shell.library().rename(c.name, name)
         c.name = name
         cfg.save()
         return {"ok": True, "config": _config_for_ui(cfg)}
@@ -225,16 +225,6 @@ class Api:
             return []
         hosts = [c.host for c in cfg.consoles if c.host]
         found = discover(hosts, sweep=bool(full))
-        # v2.3: remember the game each console was running (the game row's
-        # fallback without PSN, and "is it already running?" before a launch).
-        for d in found:
-            if d.app_id and d.app_name:
-                for c in cfg.consoles:
-                    if c.host == d.host:
-                        try:
-                            self._shell.library().note_running(c.name, d.app_id, d.app_name)
-                        except Exception:
-                            pass
         return [d.as_dict() for d in found]
 
     def set_lan_search(self, allowed):
@@ -436,37 +426,9 @@ class Api:
     def get_update_state(self):
         return self._shell.update_state()
 
-    # ---- v2.3: the game row ---------------------------------------------------
-    def games(self, index):
-        """The focused console's row, from the cache at once; a refresh runs
-        behind it and the page gets a "games" event when it's done."""
-        return self._shell.games(index)
-
-    def games_refresh(self):
-        self._shell.refresh_games(force=True)
-        return True
-
-    def game_detail(self, game_id):
-        """The latest trophy's name for the focused game (one or two calls to
-        PSN the first time, cached after that)."""
-        return self._shell.game_detail(str(game_id))
-
-    def game_pin(self, game_id):
-        self._shell.library().pin(str(game_id))
-        return True
-
-    def game_hide(self, game_id):
-        self._shell.library().hide(str(game_id))
-        return True
-
-    def games_unhide(self):
-        self._shell.library().unhide_all()
-        return True
-
     # ---- streaming ---------------------------------------------------------
-    def connect(self, index, game=None, attempt=0, via=""):
-        """game: {id, name, home_pos} to open a game after the picture is up
-        (v2.3), or None for the console's home screen (what Connect always did).
+    def connect(self, index, attempt=0, via=""):
+        """Stream from this PS5.
         attempt: the page's number for this try (v2.9), stamped on every event
         of this stream so the page can drop late events from an earlier try.
         via: "psn" to go through PSN this once, whatever the PS5 is set to."""
@@ -474,7 +436,7 @@ class Api:
             attempt = int(attempt)
         except (TypeError, ValueError):
             attempt = 0
-        return self._shell.connect(index, game if isinstance(game, dict) else None, attempt, via)
+        return self._shell.connect(index, attempt, via)
 
     def disconnect(self, why: str = ""):
         # v1.93: the page says which button ("stream menu", "cancel connecting" ...).
@@ -725,7 +687,6 @@ class Shell:
         self.cc_open = False  # the in-stream Control Center (drawn by the engine)
         self._psn_account = None  # loaded on first use; False = signed out
         self._psn_busy = False
-        self._library = None  # v2.3: the game row's cache (core/library.py), loaded on first use
         self.update: dict = {"status": "idle", "release": None, "error": ""}
         self._update_lock = threading.Lock()
         self.log_uploader = None  # v1.87: stream logs to GitHub, between streams
@@ -796,6 +757,10 @@ class Shell:
 
         self.log_uploader = logupload.Uploader(busy=lambda: bool(self.session and self.session.active))
         self.log_uploader.start()
+        # The game list of v2.3 to v2.33 (names, trophies, cover art) is gone: so is what it saved.
+        from ..core.config import app_dir
+
+        shutil.rmtree(app_dir() / "library", ignore_errors=True)
         # Check quietly a few seconds after launch; never during a stream.
         threading.Timer(4.0, lambda: self.check_update(silent=True)).start()
 
@@ -961,7 +926,7 @@ class Shell:
             pass
 
     # ---- streaming ---------------------------------------------------------
-    def connect(self, index: int, game: dict | None = None, attempt: int = 0, via: str = ""):
+    def connect(self, index: int, attempt: int = 0, via: str = ""):
         if self.session and self.session.active:
             return {"ok": False, "error": "A stream is already running."}
         if not 0 <= index < len(self.cfg.consoles):
@@ -975,87 +940,13 @@ class Shell:
                 evt = {**evt, "attempt": _attempt}
             self._on_stream_event(evt)
 
-        plan = self._launch_plan(console, game)
-        self.session = StreamSession(self.cfg, console, on_event, psn_account=self._psn_account or None, launch=plan, via_psn=via == "psn")
-        self.session._game = {"id": plan["id"], "name": plan["name"]} if plan else None
+        self.session = StreamSession(self.cfg, console, on_event, psn_account=self._psn_account or None, via_psn=via == "psn")
         from ..core import logupload
 
         self.session._log_mark = logupload.mark()  # v1.87: this stream's logs go to GitHub afterwards
         self.session.start()
         self._embed_stream()
         return {"ok": True}
-
-    # ---- v2.3: the game row ---------------------------------------------------
-    def library(self):
-        if self._library is None:
-            from ..core.library import Library
-
-            self._library = Library()
-        return self._library
-
-    def games(self, index) -> dict:
-        try:
-            c = self.cfg.consoles[int(index)]
-        except (ValueError, IndexError, TypeError):
-            return {"source": "none", "games": []}
-        acc = self.psn_state()
-        row = self.library().row(c.name, bool(acc.get("signed_in")), with_art=False)
-        self.refresh_games()
-        return row
-
-    def refresh_games(self, force: bool = False) -> None:
-        """PSN's list and the row's art, in the background; never during a stream."""
-        if self.session and self.session.active:
-            return
-        lib = self.library()
-        acc = self._psn_account if self._psn_account is not None else None
-        if acc is None:
-            self.psn_state()
-            acc = self._psn_account
-        need_art = any(g.get("icon_url") and not lib._art_path(g["icon_url"]).is_file() for g in (lib.data.get("games") or [])[:12])
-        if not acc or not (force or lib.stale() or need_art):
-            return
-        if getattr(self, "_games_busy", False):
-            return
-        self._games_busy = True
-
-        def work():
-            from ..core import psn
-            from ..core.applog import log
-
-            try:
-                if force or lib.stale():
-                    token = psn.ensure_fresh(acc).auth_token
-                    lib.refresh(token)
-                    log.info("Games: %d from PSN%s", len(lib.data.get("games") or []), f" ({lib.data['error']})" if lib.data.get("error") else "")
-                if not (self.session and self.session.active):
-                    lib.row("", True, with_art=True)  # downloads the row's art once
-            except Exception as e:
-                log.warning("Games: refresh failed: %s", e)
-            finally:
-                self._games_busy = False
-                self._push(self.main, {"type": "games"})
-
-        threading.Thread(target=work, name="games", daemon=True).start()
-
-    def game_detail(self, game_id: str) -> dict:
-        from ..core import psn
-
-        acc = self._psn_account
-        if not acc or (self.session and self.session.active):
-            return {"latest": ""}
-        try:
-            return self.library().trophy_detail(game_id, psn.ensure_fresh(acc).auth_token)
-        except Exception:
-            return {"latest": ""}
-
-    def _launch_plan(self, console, game: dict | None) -> dict | None:
-        """What the stream does after the picture is up (runner.LaunchAssist)."""
-        if not game or not game.get("name"):
-            return None
-        pos = game.get("home_pos")
-        return {"id": str(game.get("id") or ""), "name": str(game["name"])[:80],
-                "home_pos": int(pos) if isinstance(pos, int) and 0 <= pos < 8 else None}
 
     def _on_stream_event(self, evt: dict):
         if evt.get("type") == "menu":
@@ -1118,10 +1009,7 @@ class Shell:
 
         try:
             summary = s.report.summary()
-            # The game is kept here for the summary and the history only: _upload_logs gets the summary without it.
-            game = getattr(s, "_game", None)
-            shown = {**summary, "game": game} if game else summary
-            report.save(shown)
+            report.save(summary)
             e = summary["ending"]
             log.info("Stream summary: %s, played %ss, %s fps avg, %s Mbps, %s reconnects, grade %s",
                      e["title"], summary["played_s"], summary["fps_avg"], summary["mbps_avg"], summary["reconnects"], summary["grade"])
@@ -1129,7 +1017,7 @@ class Shell:
             log.exception("Couldn't build the stream summary")
             return
         if summary["played"]:
-            self._push(self.main, {"type": "debrief", "summary": shown})
+            self._push(self.main, {"type": "debrief", "summary": summary})
         self._upload_logs(s, summary)  # after the push: packing a long stream's logs takes seconds
 
     def _upload_logs(self, s, summary: dict):
@@ -1235,7 +1123,6 @@ class Shell:
                         acc = psn.account_from_code(code, duid)
                         psn.save(acc)
                         self._psn_account = acc
-                        self.library().forget_account()  # it may be another account
                         self._sync_psn_to_chiaki()
                         result = {"type": "psn", "status": "signed_in", **acc.public()}
                         break
@@ -1258,7 +1145,6 @@ class Shell:
 
         psn.sign_out()
         self._psn_account = False
-        self.library().forget_account()
         try:
             if self.chiaki_exe:
                 chiaki.clear_psn(chiaki.detect_store(self.chiaki_exe))

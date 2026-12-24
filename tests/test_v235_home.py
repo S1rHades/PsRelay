@@ -1,0 +1,37 @@
+"""v2.35: home is your PS5 and Connect; the game list and all it did are gone."""
+import re
+from pathlib import Path
+
+from psrelay.core import network
+
+ROOT = Path(__file__).resolve().parents[1]
+WEB = ROOT / "psrelay" / "ui" / "web"
+KT = ROOT / "android" / "app" / "src" / "main" / "java" / "com" / "metallic" / "chiaki"
+
+
+def _read(p):
+    return p.read_text(encoding="utf-8")
+
+
+def test_the_page_and_both_apps_agree_on_connects_arguments():
+    # Android reads them by position, so a dropped one would shift the rest.
+    assert "api.connect(index, attempt, conn.via)" in _read(WEB / "app.js")
+    assert "def connect(self, index, attempt=0, via=\"\"):" in _read(ROOT / "psrelay" / "ui" / "app.py")
+    assert 'connect(args.optInt(0, -1), args.optString(2) == "psn")' in _read(KT / "home" / "PsrApi.kt")
+
+
+def test_psrelay_no_longer_reads_trophies_or_presses_buttons():
+    src = [*(ROOT / "psrelay").rglob("*.py"), *KT.rglob("*.kt"), *WEB.glob("*.js"), *(ROOT / "engine").glob("*.[ch]")]
+    for p in src:
+        assert not re.search(r"trophyTitles|api\.games|LaunchAssist|assistPress|inject_now", _read(p)), p
+
+
+def test_what_the_list_saved_is_deleted():
+    assert 'shutil.rmtree(app_dir() / "library", ignore_errors=True)' in _read(ROOT / "psrelay" / "ui" / "app.py")
+    assert 'File(filesDir, "library").deleteRecursively()' in _read(KT / "home" / "HomeActivity.kt")
+
+
+def test_discovery_says_on_or_resting():
+    on = network.parse_discovery_reply(b"HTTP/1.1 200 Ok\nhost-type:PS5\nhost-name:PS5-123\n", "192.168.1.20")
+    rest = network.parse_discovery_reply(b"HTTP/1.1 620 Server Standby\nhost-name:PS5-123\n", "192.168.1.20")
+    assert on.awake and not rest.awake and rest.name == "PS5-123"

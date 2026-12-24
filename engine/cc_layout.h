@@ -100,7 +100,7 @@ typedef struct
 	int hist_n;         // samples so far (up to 60)
 	int lost_prev;
 	// Header.
-	wchar_t game[64], console[64], route[96], pad[40], band[16], clock[8];
+	wchar_t console[64], route[96], pad[40], band[16], clock[8];
 	int pad_family; // 0 PlayStation, 1 Xbox, 2 other, 3 Nintendo Switch (button hints)
 	// Two-step End stream: the first Cross arms it ("Press again"), the
 	// second ends the stream. Anything else disarms it; the engine also
@@ -506,11 +506,11 @@ static void cc_build(const CcState *s, int W, int H, CcList *l)
 	cc_shade(l, W, H, 0.24f, 0.5f, 0, 0xE0);
 	cc_shade(l, W, H, 0.5f, 1, 0xE0, 0xF5);
 
-	// Header, as on the page's own stream screens: the game and its PS5 on the
-	// left; controller, Wi-Fi band and the time on the right.
+	// Header, as on the page's own stream screens: the PS5 and how it's reached
+	// on the left; controller, Wi-Fi band and the time on the right.
 	const wchar_t *ps5 = s->console[0] ? s->console : L"PS5";
-	cc_text(l, 96, 48, 30, true, CC_LEFT, CC_WHITE, s->game[0] ? s->game : ps5);
-	cc_text(l, 96, 88, CC_STATE, false, CC_LEFT, CC_TEXT3, s->game[0] ? ps5 : s->route);
+	cc_text(l, 96, 48, 30, true, CC_LEFT, CC_WHITE, ps5);
+	cc_text(l, 96, 88, CC_STATE, false, CC_LEFT, CC_TEXT3, s->route);
 	cc_text(l, 1824, 62, 30, true, CC_RIGHT, CC_WHITE, s->clock);
 	swprintf(b, CC_TEXT_MAX, L"%ls%ls%ls", s->pad, s->pad[0] && s->band[0] ? L"      " : L"", s->band);
 	cc_text(l, 1716, 68, CC_STATE, false, CC_RIGHT, CC_TEXT3, b);

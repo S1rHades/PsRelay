@@ -15,13 +15,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const SUMMARY = (page) => page.evaluate(() => { const s = window.__mockSessions()[0]; s.ending = { kind: "normal", title: "You ended the stream" }; PSR.onEvent({ type: "debrief", summary: s }); });
 const SCREENS = {
   "home network question": { answer: false, go: async () => {} },
-  welcome: { answer: false, q: "&noconsoles&nogames&nohist", go: async () => {} },
+  welcome: { answer: false, q: "&noconsoles&nohist", go: async () => {} },
   home: { go: async () => {} },
-  "home, last tile": { go: async (k) => { await k("ArrowRight", 12); } },
   "home, last stream": { go: async (k) => { await k("ArrowDown"); } },
-  "home, no games": { q: "&nogames", go: async () => {} },
-  "all games": { go: async (k) => { await k("ArrowRight", 12); await k("Enter"); } },
-  "game options": { go: async (k) => { await k("s"); } },
+  "home, no streams": { q: "&nohist", go: async () => {} },
   "your PS5s": { go: async (k) => { await k("ArrowUp"); } },
   "your PS5s, last row": { go: async (k) => { await k("ArrowUp"); await k("ArrowDown", 6); } },
   "PS5 options": { go: async (k) => { await k("ArrowUp"); await k("s"); } },
@@ -126,9 +123,11 @@ async function check(page, tv) {
   }
   // Walks: D-pad paths that must land where the player expects (v2.9, H1/H3).
   const WALKS = [
-    ["Up opens Your PS5s on the one in use", ["ArrowRight", "ArrowRight", "ArrowUp"], "ps5-0"],
-    ["Circle there returns to the game you left", ["ArrowRight", "ArrowRight", "ArrowUp", "Escape"], (id, first) => id === first],
-    ["Up from the last stream returns to the game you left", ["ArrowRight", "ArrowRight", "ArrowDown", "ArrowUp"], (id, first) => id === first],
+    ["Home opens on Connect", [], "btn-connect"],
+    ["Up opens Your PS5s on the one in use", ["ArrowUp"], "ps5-0"],
+    ["Circle there returns to Connect", ["ArrowUp", "Escape"], "btn-connect"],
+    ["Picking another PS5 lands on Connect", ["ArrowUp", "ArrowDown", "Enter"], "btn-connect"],
+    ["Down and Up go to the last stream and back", ["ArrowDown", "ArrowUp"], "btn-connect"],
   ];
   for (const tv of [false, true]) {
     for (const [name, keys, want] of WALKS) {
@@ -137,13 +136,9 @@ async function check(page, tv) {
       await sleep(1300);
       await page.keyboard.press("Enter");
       await sleep(500);
-      let first = null;
-      for (const [i, key] of keys.entries()) {
-        await page.keyboard.press(key); await sleep(230);
-        if (i === 1) first = await page.evaluate(() => document.querySelector(".focused").id);
-      }
+      for (const key of keys) { await page.keyboard.press(key); await sleep(230); }
       const id = await page.evaluate(() => { const f = document.querySelector(".focused"); return f ? f.id || f.dataset.stream : ""; });
-      const ok = typeof want === "function" ? want(id, first) : id === want;
+      const ok = id === want;
       const tag = (tv ? "tv:" : "pc:") + "walk: " + name;
       console.log(`${ok ? "ok   " : "FAIL "} ${tag}${ok ? "" : ` - focus ended on ${id}`}`);
       if (!ok) fails.push(`${tag}: focus ended on ${id}`);
