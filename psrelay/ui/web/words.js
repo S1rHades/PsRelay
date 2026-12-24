@@ -91,7 +91,7 @@ Shooters|Tirs|Shooter|ألعاب التصويب
 and fighters|et combats|und Kampfspiele|والقتال
 Most games|La plupart des jeux|Die meisten Spiele|معظم الألعاب
 Slower games|Jeux plus lents|Ruhigere Spiele|الألعاب الأبطأ
-Each frame the moment it's ready: about 20 ms sooner than Balanced, but fast motion can tear. For shooters and fighting games.|Chaque image dès qu'elle est prête : environ 20 ms plus tôt qu'Équilibré, mais les mouvements rapides peuvent se déchirer. Pour les jeux de tir et de combat.|Jedes Bild, sobald es fertig ist: etwa 20 ms früher als Ausgewogen, aber schnelle Bewegung kann reißen. Für Shooter und Kampfspiele.|كل إطار لحظة جهوزه: أسرع بنحو 20 مللي ثانية من «متوازن»، لكن الحركة السريعة قد تتمزق. لألعاب التصويب والقتال.
+Each frame the moment it's ready: about 20 ms sooner than Most games, but fast motion can tear. For shooters and fighting games.|Chaque image dès qu'elle est prête : environ 20 ms plus tôt que La plupart des jeux, mais les mouvements rapides peuvent se déchirer. Pour les jeux de tir et de combat.|Jedes Bild, sobald es fertig ist: etwa 20 ms früher als „Die meisten Spiele“, aber schnelle Bewegung kann reißen. Für Shooter und Kampfspiele.|كل إطار لحظة جهوزه: أسرع بنحو 20 مللي ثانية من «معظم الألعاب»، لكن الحركة السريعة قد تتمزق. لألعاب التصويب والقتال.
 No tearing, a steady rhythm on an uneven network, glitches hidden. Right for most games.|Pas de déchirure, un rythme stable sur un réseau irrégulier, défauts masqués. Convient à la plupart des jeux.|Kein Reißen, ein ruhiger Takt bei ungleichmäßigem Netz, Fehler verdeckt. Passt für die meisten Spiele.|دون تمزق، بإيقاع ثابت على شبكة غير مستقرة، مع إخفاء العيوب. مناسب لمعظم الألعاب.
 Adds frame generation (30 fps moves like 60) and stronger glitch hiding, for slower games. About 17 ms more lag at 30 fps.|Ajoute la génération d'images (30 fps bouge comme 60) et masque mieux les défauts, pour les jeux plus lents. Environ 17 ms de latence en plus à 30 fps.|Mit Bilderzeugung (30 fps bewegen sich wie 60) und stärkerem Verdecken von Fehlern, für ruhigere Spiele. Etwa 17 ms mehr Verzögerung bei 30 fps.|يضيف توليد الإطارات (30 إطارًا تتحرك مثل 60) وإخفاء أقوى للعيوب، للألعاب الأبطأ. تأخير إضافي نحو 17 مللي ثانية عند 30 إطارًا.
 Frame rate|Fréquence d'images|Bildrate|معدل الإطارات
@@ -566,12 +566,12 @@ A higher one sends more detail. It needs a steady connection.|Plus haute, elle e
 How strong it is there, and which quality it can carry.|Sa force à cet endroit et la qualité qu'il permet.|Wie stark es dort ist und welche Qualität es trägt.|مدى قوته هناك والجودة التي يتحملها.
 Hides glitches by keeping the last good picture.|Masque les défauts en gardant la dernière bonne image.|Verdeckt Fehler, indem das letzte gute Bild bleibt.|يخفي العيوب بإبقاء آخر صورة سليمة.
 Hides glitches by keeping the last good picture|Masque les défauts en gardant la dernière bonne image|Verdeckt Fehler, indem das letzte gute Bild bleibt|يخفي العيوب بإبقاء آخر صورة سليمة
-Balanced and Smoothest even out an uneven network. Lowest lag doesn't.|Équilibré et Le plus fluide lissent un réseau irrégulier. Latence minimale ne le fait pas.|Ausgewogen und Am flüssigsten gleichen ein ungleichmäßiges Netz aus. Geringste Verzögerung nicht.|«متوازن» و«الأكثر سلاسة» يسوّيان الشبكة غير المستقرة، بعكس «أقل تأخير».
+Most games and Slower games even out an uneven network. Shooters doesn't.|La plupart des jeux et Jeux plus lents lissent un réseau irrégulier. Tirs ne le fait pas.|„Die meisten Spiele“ und „Ruhigere Spiele“ gleichen ein ungleichmäßiges Netz aus. „Shooter“ nicht.|«معظم الألعاب» و«الألعاب الأبطأ» يسوّيان الشبكة غير المستقرة، بعكس «ألعاب التصويب».
 On finds the most your connection holds.|Oui trouve le maximum que tient votre connexion.|Ein findet das Höchste, was deine Verbindung hält.|التشغيل يجد أقصى ما يتحمله اتصالك.
 A lower one is easier on a weak connection.|Plus basse, elle ménage une connexion faible.|Eine niedrigere schont eine schwache Verbindung.|الجودة الأقل أخف على الاتصال الضعيف.
 The TV's game mode|Le mode jeu de la TV|Der Spielmodus des Fernsehers|وضع الألعاب في التلفزيون
 Turn it on in your TV's own picture settings. It is often the biggest gain.|Activez-le dans les paramètres d'image de la TV. C'est souvent le plus gros gain.|Schalte ihn in den Bildeinstellungen des Fernsehers ein. Das bringt oft am meisten.|شغّله من إعدادات صورة التلفزيون. غالبًا هو أكبر تحسين.
-Lowest lag shows each frame the moment it's ready.|Latence minimale montre chaque image dès qu'elle est prête.|Geringste Verzögerung zeigt jedes Bild, sobald es fertig ist.|«أقل تأخير» يعرض كل إطار لحظة جهوزه.
+Shooters shows each frame the moment it's ready.|Tirs montre chaque image dès qu'elle est prête.|„Shooter“ zeigt jedes Bild, sobald es fertig ist.|«ألعاب التصويب» يعرض كل إطار لحظة جهوزه.
 60 answers sooner than 30.|60 répond plus vite que 30.|60 reagiert schneller als 30.|60 أسرع استجابة من 30.
 A cable instead of Wi-Fi|Un câble au lieu du Wi-Fi|Ein Kabel statt WLAN|كابل بدل Wi-Fi
 From the PS5 to the router first. Through PSN, distance adds delay that no setting removes.|D'abord entre la PS5 et le routeur. Via PSN, la distance ajoute un délai qu'aucun paramètre n'enlève.|Zuerst von der PS5 zum Router. Über PSN bringt die Entfernung Verzögerung, die keine Einstellung nimmt.|من PS5 إلى جهاز التوجيه أولًا. عبر PSN تضيف المسافة تأخيرًا لا يزيله أي إعداد.
@@ -917,7 +917,10 @@ Not looking|Pas de recherche|Keine Suche|لا بحث
 Live from the start|Actif dès le début|Von Anfang an offen|مفتوح من البداية
 Muted until you turn it on|Coupé jusqu'à ce que vous l'activiez|Stumm, bis du es anschaltest|مكتوم حتى تفعّله
 Slowed down four times|Ralenti quatre fois|Vierfach verlangsamt|مبطأ أربع مرات
-Balanced, 60 fps|Équilibré, 60 fps|Ausgewogen, 60 fps|متوازن، 60 إطارًا
+Most games, 60 fps|La plupart des jeux, 60 fps|Die meisten Spiele, 60 fps|معظم الألعاب، 60 إطارًا
+Shooters, 60 fps|Tirs, 60 fps|Shooter, 60 fps|ألعاب التصويب، 60 إطارًا
+Slower games, 60 fps|Jeux plus lents, 60 fps|Ruhigere Spiele, 60 fps|الألعاب الأبطأ، 60 إطارًا
+Custom, 60 fps|Personnalisé, 60 fps|Eigene, 60 fps|مخصص، 60 إطارًا
 Custom, 1080p|Personnalisé, 1080p|Eigene, 1080p|مخصص، 1080p
 High, 1080p|Élevée, 1080p|Hoch, 1080p|عالية، 1080p
 Balanced, 1080p|Équilibré, 1080p|Ausgewogen, 1080p|متوازن، 1080p

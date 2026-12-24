@@ -670,9 +670,9 @@
   // connection settings. A mix that matches no mode is Custom and is kept while the
   // player tries a mode (config custom_lag), as the Quality presets do.
   const LAG_KEYS = ["competitive", "balanced", "smooth"];
-  const LAG_NAMES = { competitive: "Lowest lag", balanced: "Balanced", smooth: "Smoothest", custom: "Custom" };
+  const LAG_NAMES = { competitive: "Shooters", balanced: "Most games", smooth: "Slower games", custom: "Custom" };
   const LAG_HELP = {
-    competitive: "Each frame the moment it's ready: about 20 ms sooner than Balanced, but fast motion can tear. For shooters and fighting games.",
+    competitive: "Each frame the moment it's ready: about 20 ms sooner than Most games, but fast motion can tear. For shooters and fighting games.",
     balanced: "No tearing, a steady rhythm on an uneven network, glitches hidden. Right for most games.",
     smooth: "Adds frame generation (30 fps moves like 60) and stronger glitch hiding, for slower games. About 17 ms more lag at 30 fps.",
     custom: "Your own mix, set under More connection settings. Try a mode: Custom brings your mix back.",
