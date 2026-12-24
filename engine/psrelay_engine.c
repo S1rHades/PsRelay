@@ -2401,17 +2401,12 @@ static bool cc_is_open(void)
 	return cc_visible && !cc_closing;
 }
 
-// Is the game blurred behind the menu (v2.35, cc_blur.h)? Not while Sharpness
-// is being changed, or for 2 s after (the mouse has no "done"): its effect has
-// to be seen.
 static bool cc_blurs(void)
 {
-	if(!cc_is_open() || now_ms() - cc_sharp_ms < 2000.0)
-		return false;
 	AcquireSRWLockShared(&cc_lock);
-	bool sharpness = cc.adjusting && cc.focus == CC_FSR;
+	bool fsr_on = cc.fsr_on, changing = cc.adjusting && cc.focus == CC_FSR;
 	ReleaseSRWLockShared(&cc_lock);
-	return !sharpness;
+	return cc_blur_wanted(cc_is_open(), fsr_on, changing, now_ms() - cc_sharp_ms);
 }
 
 static bool draw_picture(const struct pl_frame *img, struct pl_frame *target)
@@ -2422,7 +2417,7 @@ static bool draw_picture(const struct pl_frame *img, struct pl_frame *target)
 	double now = now_ms(), step = cc_animate ? fmin(now - last, 50) / 180 : 1;
 	bool on = cc_blurs();
 	last = now;
-	amount = (float)(on ? fmin(amount + step, 1) : fmax(amount - step, 0));
+	amount = !cc_visible ? 0 : (float)(on ? fmin(amount + step, 1) : fmax(amount - step, 0));
 	if(amount != (on ? 1 : 0))
 	{
 		cc_dirty = true; // on a frozen picture too: draw the rest of the fade
@@ -6526,6 +6521,7 @@ int main(int argc, char **argv)
 		else if(!strcmp(a, "--test-dump") && v) { cfg.test_dump = v; i++; }
 		else if(!strcmp(a, "--test-dump-size") && v) { sscanf(v, "%dx%d", &cfg.test_dump_w, &cfg.test_dump_h); i++; }
 		else if(!strcmp(a, "--test-cc") && v) { cfg.test_cc = v; i++; }
+		else if(!strcmp(a, "--color") && v) { cfg.vivid = !strcmp(v, "vivid"); i++; }
 		else if(!strcmp(a, "--hdr") && v) { cfg.hdr_output = strcmp(v, "off") != 0; i++; }
 		else if(!strcmp(a, "--test-display-hdr") && v) { test_display_hdr_nits = atoi(v); i++; }
 		else if(!strcmp(a, "--test-dump-hdr") && v) { cfg.test_dump_hdr = atoi(v); i++; }

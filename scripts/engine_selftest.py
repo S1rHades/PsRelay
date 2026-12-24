@@ -153,8 +153,8 @@ def main():
     print(f"beside the edge: {edge}")
     if "--test-cc" in extra:
         assert all(min(c[0], c[2]) > 20 for c in edge), "the game should be blurred behind the Control Center"
-        assert 90 < left[0] < 235 and left[2] < 40, f"left half should be a dimmed red: {left}"
-        assert 90 < right[2] < 235 and right[0] < 40, f"right half should be a dimmed blue: {right}"
+        assert 90 < left[0] < 225 and left[2] < 40, f"left half should be a dimmed red: {left}"
+        assert 90 < right[2] < 225 and right[0] < 40, f"right half should be a dimmed blue: {right}"
         print("ENGINE SELF-TEST PASSED")
         return
     assert all(min(c[0], c[2]) < 20 for c in edge), "the game should be sharp without the Control Center"

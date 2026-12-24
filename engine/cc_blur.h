@@ -46,9 +46,15 @@ static bool cc_blur_draw(pl_log log, pl_gpu gpu, pl_renderer main, const struct 
 	struct pl_filter_config gauss = pl_filter_gaussian;
 	gauss.blur = CC_BLUR_WIDTH;
 	struct pl_color_adjustment richer = pl_color_adjustment_neutral;
-	richer.saturation = CC_BLUR_SATURATION * (base->color_adjustment ? base->color_adjustment->saturation : 1.0f);
-	richer.contrast = pl_color_transfer_is_hdr(img->color.transfer) ? CC_BLUR_WHITE_HDR : CC_BLUR_WHITE;
-	richer.gamma = CC_BLUR_GAMMA;
+	richer.saturation = CC_BLUR_SATURATION;
+	// Held down in the screen's own colours: an HDR picture on a normal screen
+	// is tone mapped first, or that would brighten it again.
+	bool hdr_out = pl_color_transfer_is_hdr(target->color.transfer);
+	struct pl_color_adjustment darker = pl_color_adjustment_neutral;
+	darker.contrast = hdr_out ? CC_BLUR_WHITE_HDR : CC_BLUR_WHITE;
+	darker.gamma = CC_BLUR_GAMMA;
+	if(base->color_adjustment) // Vivid's own contrast, added by the last draw
+		darker.contrast /= base->color_adjustment->contrast;
 	struct pl_render_params p = pl_render_fast_params;
 	p.info_callback = base->info_callback;
 	p.disable_linear_scaling = true; // blurred in linear light, white text glows
@@ -65,10 +71,11 @@ static bool cc_blur_draw(pl_log log, pl_gpu gpu, pl_renderer main, const struct 
 			.num_planes = 1,
 			.planes = {{ .texture = cc_blur_tex[i], .components = 4, .component_mapping = {0, 1, 2, 3} }},
 			.repr = pl_color_repr_rgb,
-			.color = img->color, // converted (and tone mapped) once, in the last draw
+			.color = hdr_out ? img->color : target->color,
 			.crop = { 0, 0, (float)w, (float)cc_blur_rows[i] },
 		};
-		p.color_adjustment = i ? NULL : &richer; // once
+		p.color_adjustment = i == 0 ? &richer : i == 1 ? &darker : NULL;
+		p.peak_detect_params = i ? NULL : base->peak_detect_params;
 		p.downscaler = i ? &gauss : NULL;
 		p.upscaler = i ? &pl_filter_gaussian : NULL;
 		if(!pl_render_image(cc_blur_small[i], i ? &small[i - 1] : img, &small[i], &p))
