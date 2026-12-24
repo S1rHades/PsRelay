@@ -1,9 +1,11 @@
 // Animated backgrounds: Waves (the original) and, since v2.34, Glow, Tide,
-// Shapes, Signal and Chip. Deliberately cheap: a few strokes or small shapes,
-// capped at 30 fps, drawn at half resolution, and fully stopped while
-// streaming or hidden. Each scene makes its own state and returns
-// draw(ctx, w, h, t, dt), so Settings' previews run the same code. The new
-// ones stay dim on the left, where the words are.
+// Big shapes, Ripples, Signal, Chip, Joystick and Coil. Deliberately cheap: a
+// few strokes or small shapes, capped at 30 fps, drawn below full resolution
+// (over parts painted once, where a scene has them), and fully stopped while
+// streaming or hidden. Each
+// scene makes its own state and returns draw(ctx, w, h, t, dt), so Settings'
+// previews run the same code. The new ones stay dim on the left, where the
+// words are.
 (function () {
   const canvas = document.getElementById("ambient");
   if (!canvas) return;
@@ -107,33 +109,113 @@
     };
   }
 
-  // The controller's four shapes, drifting up at different depths.
-  function shapes() {
+  // A field of small neon crosses, circles, triangles and squares, for Big
+  // shapes and Ripples. Sizes are for a screen 900 high. The unlit symbols are
+  // painted once, behind; begin(t, W, H) gives the light at a place, 0 to 1, and
+  // tint(t) the button colour all lit symbols share (without it, each has its own).
+  function symbols(begin, tint) {
+    const TURNS = 30, S = 64, GAP = 36, FW = 1720, FH = 1020; // sprite angles and size; the field
+    const BUTTON = [[92, 150, 255], [255, 92, 96], [52, 214, 176], [240, 120, 214]]; // cross, circle, triangle, square
+    let seed = 13;
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    // An even scatter: try places at random, keep those with room around them.
     const items = [];
-    for (let i = 0; i < 20; i++) {
-      const z = (i + 0.5) / 20; // 0 far and small, 1 near and large
-      items.push({ kind: (i * 3 + (i >> 2)) % 4, z, x: 0.1 + 0.88 * ((i * 0.7549 + 0.4) % 1), y: (i * 0.5698 + 0.2) % 1, a: i * 1.9, spin: (i % 2 ? 1 : -1) * (0.00004 + 0.00005 * (1 - z)), v: 0.000008 + 0.000014 * z });
+    for (let n = 0; n < 9000; n++) {
+      const p = { x: rnd() * FW - 60, y: rnd() * FH - 60, kind: Math.floor(rnd() * 4), a: Math.floor(rnd() * TURNS), own: rnd() };
+      if (!items.some((q) => Math.abs(p.x - q.x) < GAP && Math.hypot(p.x - q.x, p.y - q.y) < GAP)) items.push(p);
     }
-    return (ctx, w, h, t) => {
-      ctx.clearRect(0, 0, w, h);
-      ctx.lineJoin = ctx.lineCap = "round";
-      for (const s of items) {
-        const r = h * (0.014 + 0.085 * s.z * s.z), span = 1.3;
-        const y = (((s.y * span - s.v * t) % span) + span) % span - 0.15, x = s.x + 0.012 * Math.sin(t * 0.0002 + s.a);
-        ctx.save();
-        ctx.translate(x * w, y * h); ctx.rotate(s.a + s.spin * t);
-        ctx.strokeStyle = s.z < 0.55 ? THEME.dust() : rgba(THEME.rgb(), 1);
-        ctx.globalAlpha = (s.z < 0.55 ? 0.3 - 0.2 * s.z : 0.5 - 0.22 * s.z) * (0.06 + 0.94 * right(x)) * (y > 0.86 ? 0.35 : 1 - 0.65 * Math.max(0, (y - 0.7) / 0.16));
-        ctx.lineWidth = h / 540 * (1.3 + 3.2 * s.z);
-        ctx.beginPath();
-        if (s.kind === 0) { ctx.moveTo(0, -r); ctx.lineTo(r * 0.87, r * 0.5); ctx.lineTo(-r * 0.87, r * 0.5); ctx.closePath(); }
-        else if (s.kind === 1) ctx.arc(0, 0, r * 0.85, 0, TAU);
-        else if (s.kind === 2) { const q = r * 0.66; ctx.moveTo(-q, -q); ctx.lineTo(q, q); ctx.moveTo(q, -q); ctx.lineTo(-q, q); }
-        else { const q = r * 0.74; ctx.rect(-q, -q, q * 2, q * 2); }
-        ctx.stroke();
-        ctx.restore();
+    // Every symbol at every angle, dim or glowing.
+    const sheet = (colour, lit) => {
+      const cv = document.createElement("canvas"); cv.width = S * TURNS; cv.height = S * 4;
+      const c = cv.getContext("2d"), r = 17;
+      c.lineCap = c.lineJoin = "round";
+      for (let kind = 0; kind < 4; kind++) for (let q = 0; q < TURNS; q++) {
+        c.setTransform(1, 0, 0, 1, (q + 0.5) * S, (kind + 0.5) * S); c.rotate(q / TURNS * TAU / [4, 1, 3, 4][kind]); // a square looks the same each quarter turn
+        c.beginPath();
+        if (kind === 0) { const k = r * 0.78; c.moveTo(-k, -k); c.lineTo(k, k); c.moveTo(k, -k); c.lineTo(-k, k); }
+        else if (kind === 1) c.arc(0, 0, r * 0.86, 0, TAU);
+        else if (kind === 2) { c.moveTo(0, -r); c.lineTo(r * 0.98, r * 0.72); c.lineTo(-r * 0.98, r * 0.72); c.closePath(); }
+        else c.rect(-r * 0.76, -r * 0.76, r * 1.52, r * 1.52);
+        const own = colour(kind);
+        // the glow is wider, fainter strokes: canvas blur is missing or slow in some TV web views
+        if (lit) for (const [wide, a] of [[17, 0.05], [13, 0.09], [9.5, 0.15], [6.5, 0.28], [4.4, 0.6]]) { c.strokeStyle = rgba(own, a); c.lineWidth = wide; c.stroke(); }
+        c.strokeStyle = rgba(lit ? own.map((v) => Math.round(v * 0.35 + 166)) : own, 1); c.lineWidth = lit ? 2.4 : 2; c.stroke();
       }
+      return cv;
     };
+    const glow = {};
+    // Fills any screen shape, then paint(W, H, stamp) in sizes for a screen 900 high.
+    const field = (ctx, w, h, paint) => {
+      const u = Math.max(h / 900, w / 1600), W = w / u, H = h / u;
+      // dimmer where the words are
+      const seen = (x, y) => (0.06 + 0.94 * right(x / W - 0.07)) * (0.14 + 0.86 * Math.max(0, Math.min(1, (y / H - 0.08) / 0.06, (0.89 - y / H) / 0.06)));
+      const stamp = (img, p, a, r) => { ctx.globalAlpha = a * seen(p.x, p.y); ctx.drawImage(img, p.a * S, p.kind * S, S, S, p.x - r, p.y - r, r * 2, r * 2); };
+      ctx.save(); ctx.scale(u, u); paint(W, H, stamp); ctx.restore();
+    };
+    const draw = (ctx, w, h, t) => {
+      const c = tint ? tint(t) : -1, lit = glow[c] = glow[c] || sheet((kind) => BUTTON[c < 0 ? kind : c], true);
+      ctx.clearRect(0, 0, w, h);
+      field(ctx, w, h, (W, H, stamp) => {
+        const light = begin(t, W, H);
+        for (const p of items) { const a = Math.min(1, light(p)); if (a > 0.08) stamp(lit, p, a, 23 * (1 + 0.2 * a)); }
+      });
+    };
+    draw.still = (ctx, w, h) => field(ctx, w, h, (W, H, stamp) => {
+      const rgb = THEME.rgb(), own = rgb.map((v) => Math.round(v * 0.7 + 40)), dim = sheet(() => own, false);
+      const pool = ctx.createLinearGradient(W * 0.2, 0, W, 0);
+      pool.addColorStop(0, rgba(rgb, 0)); pool.addColorStop(1, rgba(rgb, 0.07));
+      ctx.fillStyle = pool; ctx.fillRect(0, 0, W, H);
+      for (const p of items) stamp(dim, p, 0.3, 23);
+    });
+    draw.ready = (then) => then();
+    draw.scale = 0.75; // small and fine, so drawn sharper than the others
+    return draw;
+  }
+  // 0 to 1 between a and b, eased at both ends.
+  const ease = (a, b, x) => { const k = Math.max(0, Math.min(1, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
+
+  // Big shapes: the small symbols light up together as one giant cross, then a circle, a triangle and a square.
+  function shapes() {
+    const EACH = 5000; // ms a shape
+    const line = (x, y, [a, b], [c, d]) => { const u = c - a, v = d - b, k = Math.max(0, Math.min(1, ((x - a) * u + (y - b) * v) / (u * u + v * v))); return Math.hypot(x - a - u * k, y - b - v * k); };
+    const loop = (x, y, pts) => Math.min(...pts.map((p, i) => line(x, y, p, pts[(i + 1) % pts.length])));
+    // How far a place is from each shape's outline, on a shape about 1 in radius.
+    const away = [
+      (x, y) => Math.min(line(x, y, [-0.8, -0.8], [0.8, 0.8]), line(x, y, [0.8, -0.8], [-0.8, 0.8])),
+      (x, y) => Math.abs(Math.hypot(x, y) - 0.95),
+      (x, y) => loop(x, y, [[0, -1], [1.05, 0.8], [-1.05, 0.8]]),
+      (x, y) => loop(x, y, [[-0.85, -0.85], [0.85, -0.85], [0.85, 0.85], [-0.85, 0.85]]),
+    ];
+    return symbols((t, W, H) => {
+      const kind = Math.floor(t / EACH) % 4, now = (t / EACH) % 1, R = 290;
+      return (p) => {
+        const x = (p.x - W * 0.67) / R, y = (p.y - H * 0.47) / R, d = away[kind](x, y);
+        if (d > 0.9) return 0;
+        const here = ease(0, 0.12, now - 0.1 * p.own - 0.05 * Math.hypot(x, y)) * (1 - ease(0, 0.12, now - 0.76 - 0.1 * p.own));
+        const run = 0.78 + 0.22 * Math.sin(t * 0.0022 - Math.atan2(y, x) * 2); // a glint going round
+        return here * (1.1 * run * Math.exp(-((d * 9.7) ** 2)) + 0.16 * Math.exp(-d * 4));
+      };
+    }, (t) => Math.floor(t / EACH) % 4);
+  }
+
+  // Ripples: rings of light spread out from one spot after another, like drops on water.
+  function ripples() {
+    const LAST = 6.4, any = (n) => { const v = Math.sin(n * 127.1 + 3.7) * 43758.5453; return v - Math.floor(v); }; // seconds a ring lasts; the same "random" spot each time for n
+    return symbols((t, W, H) => {
+      const drops = [0, 1, 2].map((k) => {
+        const u = t / 1000 / LAST + k / 3, n = Math.floor(u) * 3 + k, age = (u % 1) * LAST;
+        return { x: W * (0.46 + 0.5 * any(n)), y: H * (0.14 + 0.64 * any(n + 77)), R: age * 125, wide: 20 + age, fade: 1 - ease(2.5, 6.2, age) };
+      });
+      return (p) => {
+        let light = 0;
+        for (const { x, y, R, wide, fade } of drops) {
+          const d = Math.hypot(p.x - x, p.y - y) - R;
+          light += fade * Math.exp(-((d / wide) ** 2)); // the ring, and a fainter one behind it
+          if (R > 85) light += fade * 0.4 * Math.exp(-(((d + 85) / wide) ** 2));
+        }
+        return light;
+      };
+    });
   }
 
   // Broken rings turning slowly; a pulse travels out and lights each in turn.
@@ -164,218 +246,162 @@
     };
   }
 
-  // A processor on its board, seen from low in front: its core flickers, and
-  // beads of light run out along the tracks. Everything that stands still is
-  // painted once, at full resolution, on its own canvas behind (`still`), so
-  // its depth, bloom and detail cost nothing per frame; the moving canvas
-  // holds only the beads and the core's light.
-  function chip() {
-    const TILT = 3, FAR = 6.2, ZOOM = 1.5, YAW = -0.17, cos = Math.cos(YAW), sin = Math.sin(YAW), CX = 0.715, CY = 0.45;
-    const MAGENTA = [232, 70, 170], AMBER = [255, 160, 84], WHITE = [238, 244, 255]; // a few warm sparks among your colour
-    let seed = 11;
-    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-    const tones = () => [THEME.rgb(), THEME.light(), THEME.rgb(), MAGENTA, THEME.light(), AMBER, THEME.deep(), THEME.rgb()];
-    // A point on the board (right, towards you, up) to the screen, in units of h.
-    const near = (u, v) => ZOOM / (FAR - (v * cos + u * sin));
-    const put = (u, v, up = 0) => { const k = near(u, v); return [(u * cos - v * sin) * k, (TILT - up) * k - TILT * ZOOM / FAR]; };
-    const turn = (side, a, b) => [[a, b], [-b, a], [-a, -b], [b, -a]][side]; // 0 right, 1 front, 2 left, 3 back
-    const tracks = [];
-    for (let side = 0; side < 4; side++) {
-      const pins = [22, 24, 22, 24][side], fan = [3.4, 2.5, 3.4, 3.6][side];
-      let lane = 0, step = 0;
-      for (let i = 0; i < pins; i++) {
-        if (!lane--) { lane = 2 + Math.floor(rnd() * 3); step = rnd(); } // tracks travel in small groups
-        const o = (i / (pins - 1)) * 2 - 1, lat = o * 0.86, end = o * fan, bend = (side === 3 ? 1.5 : 1.14) + (1 - Math.abs(o)) * 0.8;
-        const far = bend + Math.abs(end - lat), next = far + 0.4 + step * 1.6, jog = (o < 0 ? -1 : 1) * 0.35 * Math.round(step * 2), out = next + Math.abs(jog) + 0.3 + rnd() * [3, 0.9, 3.5, 5][side];
-        const start = [1.1, 1.04, 1.06, 1.46][side]; // the package hides the first bit, most at the back
-        const flat = [[start, lat], [bend, lat], [far, end], [next, end], [next + Math.abs(jog), end + jog], [out, end + jog]].map(([p, q]) => turn(side, p, q)).filter((p) => p[1] < 4.7);
-        const pts = flat.map(([u, v]) => put(u, v)), wide = flat.map(([u, v]) => near(u, v));
-        const ends = [0];
-        for (let k = 1; k < pts.length; k++) ends.push(ends[k - 1] + Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]));
-        tracks.push({ pts, ends, len: ends[ends.length - 1], wide, tone: Math.floor(rnd() * 8), dots: rnd() < 0.55, bright: rnd(), live: rnd() < 0.5, every: 3800 + rnd() * 5200, wait: rnd() * 9000 });
-      }
-    }
-    const trace = (ctx, pts) => { ctx.beginPath(); pts.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); };
-    const slab = (ctx, half, r, up) => { // a rounded square lying at a height
-      const pts = [];
-      for (let c = 0; c < 4; c++) for (let q = 0; q <= 10; q++) {
-        const a = (c + q / 10) * Math.PI / 2, sx = c === 0 || c === 3 ? 1 : -1, sy = c < 2 ? 1 : -1;
-        pts.push(put(sx * (half - r) + r * Math.cos(a), sy * (half - r) + r * Math.sin(a), up));
-      }
-      trace(ctx, pts); ctx.closePath();
-    };
-    const box = (ctx, u, v, hu, hv, up, top, side) => { // a small part soldered to the board
-      const q = (z) => [[u - hu, v - hv], [u + hu, v - hv], [u + hu, v + hv], [u - hu, v + hv]].map(([x, y]) => put(x, y, z));
-      const lo = q(0), hi = q(up);
-      ctx.fillStyle = side; trace(ctx, [hi[3], hi[2], lo[2], lo[3]]); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = top; trace(ctx, hi); ctx.closePath(); ctx.fill();
-    };
-    const sheet = (w, h) => { const cv = document.createElement("canvas"); cv.width = w; cv.height = h; return cv; };
-    const pen = (ctx, w, h) => { ctx.setTransform(h, 0, 0, h, w * CX, h * CY); ctx.lineJoin = ctx.lineCap = "round"; return ctx; };
-    const flat = (ctx) => { ctx.setTransform(1, 0, 0, 1, 0, 0); return ctx; };
-
-    function still(ctx, w, h) {
-      seed = 5;
-      const rgb = THEME.rgb(), light = THEME.light(), ink = THEME.ink(), all = tones();
-      const solid = (c, k) => `rgb(${c.map((v) => Math.round(v * k)).join(",")})`;
-      const pale = light.map((v, i) => Math.round((v + WHITE[i] * 2) / 3));
-      const lit = sheet(w, h), p = pen(lit.getContext("2d"), w, h); // the board's lights, on clear
-      for (const tr of tracks) {
-        const c = all[tr.tone], glow = 0.24 + 0.4 * tr.bright;
-        for (let k = 1; k < tr.pts.length; k++) { // each stretch as wide as its distance makes it
-          const m = (tr.wide[k] + tr.wide[k - 1]) / 2;
-          trace(p, [tr.pts[k - 1], tr.pts[k]]);
-          p.strokeStyle = rgba(c, glow * 0.8); p.lineWidth = 0.009 * m; p.stroke();
-          if (tr.dots && k > 1) { p.setLineDash([0, 0.042 * m]); p.strokeStyle = rgba(c, glow + 0.25); p.lineWidth = 0.019 * m; p.stroke(); p.setLineDash([]); }
-        }
-        tr.pts.forEach(([x, y], i) => {
-          if (!i || (i < tr.pts.length - 1 && rnd() < 0.5)) return;
-          const r = 0.016 * tr.wide[i];
-          p.fillStyle = rgba(i === tr.pts.length - 1 ? pale : light, 0.35 + 0.5 * tr.bright); p.beginPath(); p.arc(x, y, r, 0, TAU); p.fill();
-          p.strokeStyle = rgba(c, 0.6); p.lineWidth = r * 0.35; p.beginPath(); p.arc(x, y, r * 1.9, 0, TAU); p.stroke();
-        });
-      }
-      const banks = [[-1.7, -2.7, MAGENTA], [0.2, -3, AMBER], [2.6, -1.7, AMBER], [2.5, 0.9, light]];
-      for (const [u, v, c] of banks) for (let i = 0; i < 6; i++) for (let j = 0; j < 3; j++) { // rows of small lit parts
-        box(p, u + i * 0.17, v + j * 0.24, 0.045, 0.075, 0.1, rgba(c, 0.45 + 0.4 * rnd()), rgba(c, 0.2));
-      }
-      for (let i = 0; i < 30; i++) { // far lights, out of focus below
-        const [x, y] = put(-6 + rnd() * 12, -3 - rnd() * 5), c = all[Math.floor(rnd() * 8)];
-        p.fillStyle = rgba(c, 0.75); p.beginPath(); p.arc(x, y, 0.004 + rnd() * 0.009, 0, TAU); p.fill();
-      }
-
-      // The board itself: lit around the package, falling off into the dark.
-      flat(ctx); ctx.fillStyle = ink; ctx.fillRect(0, 0, w, h);
-      pen(ctx, w, h);
-      const pool = ctx.createRadialGradient(0, 0.02, 0.05, 0, 0.02, 0.85);
-      pool.addColorStop(0, rgba(rgb, 0.34)); pool.addColorStop(0.45, rgba(all[6], 0.13)); pool.addColorStop(1, rgba(rgb, 0));
-      ctx.fillStyle = pool; ctx.fillRect(-2, -1, 4, 2);
-      // Lights in focus around the package, soft far behind it and close to you.
-      flat(ctx);
-      const layer = sheet(w, h), q = layer.getContext("2d");
-      const mask = (stops) => { const g = q.createLinearGradient(0, 0, 0, h); stops.forEach(([at, a]) => g.addColorStop(at, `rgba(0,0,0,${a})`)); q.globalCompositeOperation = "destination-in"; q.fillStyle = g; q.fillRect(0, 0, w, h); q.globalCompositeOperation = "source-over"; };
-      for (const [blur, stops, a] of [[0, [[0.14, 0], [0.32, 1], [0.72, 1], [0.95, 0]], 1], [0.008, [[0.1, 1], [0.32, 0], [0.72, 0], [0.95, 1]], 1.0], [0.004, [[0.05, 0], [0.18, 1], [0.34, 0], [0.7, 0], [0.84, 1], [1, 0]], 0.8]]) {
-        q.clearRect(0, 0, w, h); q.filter = blur ? `blur(${blur * h}px)` : "none"; q.drawImage(lit, 0, 0); q.filter = "none"; mask(stops);
-        ctx.globalAlpha = a; ctx.drawImage(layer, 0, 0);
-      }
-      ctx.globalCompositeOperation = "lighter"; // bloom
-      ctx.filter = `blur(${0.012 * h}px)`; ctx.globalAlpha = 0.75; ctx.drawImage(lit, 0, 0);
-      ctx.filter = "none"; ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over";
-      // Dim towards the words on the left, and the ones along the top and bottom.
-      const shade = ink.startsWith("#") ? "11,13,19" : null;
-      const dark = (x, y, stops) => {
-        const cover = sheet(w, h), k = cover.getContext("2d"), g = k.createLinearGradient(0, 0, x, y);
-        stops.forEach(([at, a]) => g.addColorStop(at, `rgba(${shade || "0,0,0"},${a})`));
-        k.fillStyle = g; k.fillRect(0, 0, w, h);
-        if (!shade) { k.globalCompositeOperation = "source-in"; k.fillStyle = ink; k.fillRect(0, 0, w, h); }
-        ctx.drawImage(cover, 0, 0);
-      };
-      dark(w, 0, [[0, 0.93], [0.22, 0.88], [0.52, 0]]);
-      dark(0, h, [[0, 0.84], [0.08, 0.76], [0.22, 0], [0.7, 0], [0.92, 0.62], [1, 0.7]]);
-
-      // The package: its light on the board, a pale edge, a dark brushed top.
-      pen(ctx, w, h);
-      ctx.shadowColor = rgba(rgb, 1); ctx.shadowBlur = h * 0.1; slab(ctx, 0.99, 0.2, 0); ctx.fillStyle = solid(rgb, 0.6); ctx.fill();
-      ctx.shadowBlur = h * 0.03; ctx.fill(); ctx.shadowBlur = 0;
-      const [xl] = put(-1, 1), [xr] = put(1, 1), EDGE = 0.15;
-      const rim = (k) => { const g = ctx.createLinearGradient(xl, 0, xr, 0); g.addColorStop(0, solid(light, 0.4 * k)); g.addColorStop(0.3, solid(pale, 0.95 * k)); g.addColorStop(0.62, solid(light, 0.8 * k)); g.addColorStop(1, solid(pale, k)); return g; };
-      for (let i = 0, n = 60; i <= n; i++) { slab(ctx, 1 - 0.012 * Math.abs(i / n - 0.5) * 2, 0.2, EDGE * i / n); ctx.fillStyle = rim(0.5 + 0.42 * i / n); ctx.fill(); }
-      slab(ctx, 0.985, 0.195, EDGE + 0.005); ctx.fillStyle = ink; ctx.fill();
-      const [, y0] = put(0, -1, EDGE), [, y1] = put(0, 1, EDGE), top = ctx.createLinearGradient(xl, y0, xr * 0.7, y1);
-      top.addColorStop(0, rgba(rgb, 0.24)); top.addColorStop(0.35, rgba(rgb, 0.42)); top.addColorStop(0.6, rgba(rgb, 0.16)); top.addColorStop(1, rgba(rgb, 0.3));
-      ctx.fillStyle = top; ctx.fill();
-      ctx.strokeStyle = rgba(pale, 0.75); ctx.lineWidth = 0.0016; ctx.stroke();
-      ctx.save(); slab(ctx, 0.985, 0.195, EDGE + 0.005); ctx.clip();
-      for (let i = 0; i < 90; i++) { const v = -1 + i / 45; trace(ctx, [put(-1, v, EDGE), put(1, v, EDGE)]); ctx.strokeStyle = rgba(pale, 0.012 + 0.02 * rnd()); ctx.lineWidth = 0.0012; ctx.stroke(); }
-      ctx.restore();
-      // Our own name, etched in the corner.
-      const [tx, ty] = put(0.4, 0.82, EDGE), [ux, uy] = put(1.4, 0.82, EDGE), [vx, vy] = put(0.4, 1.82, EDGE);
-      ctx.save(); ctx.transform(ux - tx, uy - ty, (vx - tx) * 0.72, (vy - ty) * 0.72, tx, ty);
-      ctx.font = "600 0.13px Inter, sans-serif"; ctx.fillStyle = rgba(pale, 0.8); ctx.fillText("PSRelay", 0, 0); ctx.restore();
-      // The step under the core, the lit frame and the well inside it.
-      for (let i = 0; i <= 8; i++) { slab(ctx, 0.6, 0.13, EDGE + 0.03 * i / 8); ctx.fillStyle = solid(rgb, 0.35 + 0.04 * i); ctx.fill(); }
-      ctx.strokeStyle = rgba(pale, 0.6); ctx.lineWidth = 0.0014; ctx.stroke();
-      ctx.shadowColor = rgba(rgb, 1); ctx.shadowBlur = h * 0.07; slab(ctx, 0.45, 0.12, EDGE + 0.04); ctx.fillStyle = solid(light, 1); ctx.fill(); ctx.fill(); ctx.shadowBlur = 0;
-      const CORE = EDGE + 0.13;
-      for (let i = 0; i <= 40; i++) { slab(ctx, 0.45, 0.12, EDGE + 0.04 + 0.09 * i / 40); ctx.fillStyle = solid(light, 0.55 + 0.45 * i / 40); ctx.fill(); }
-      const [, f0] = put(0, -0.45, CORE), [, f1] = put(0, 0.45, CORE), frame = ctx.createLinearGradient(0, f0, 0, f1);
-      frame.addColorStop(0, solid(light, 0.85)); frame.addColorStop(1, solid(WHITE, 1));
-      slab(ctx, 0.45, 0.12, CORE); ctx.fillStyle = frame; ctx.fill();
-      for (let i = 0; i <= 12; i++) { slab(ctx, 0.345, 0.06, CORE - 0.05 * i / 12); ctx.fillStyle = i < 12 ? solid(light, 0.7 - 0.045 * i) : ink; if (i === 0 || i === 12) { ctx.fill(); } }
-      ctx.fillStyle = rgba(rgb, 0.28); ctx.fill();
-      for (const [u, v] of leds) { const [x, y] = put(u, v, CORE - 0.05), r = 0.021 * near(u, v); ctx.fillStyle = "#07080c"; ctx.beginPath(); ctx.arc(x, y, r * 1.35, 0, TAU); ctx.fill(); ctx.fillStyle = rgba(ledTone(v), 0.4); ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill(); }
-      flat(ctx);
-    }
-    const leds = [];
-    for (let j = 0; j < 8; j++) for (let i = 0; i < 10; i++) leds.push([(i - 4.5) * 0.064, (j - 3.5) * 0.077, i, j]);
-    const ledTone = (v) => { const k = (v + 0.27) / 0.54; return MAGENTA.map((c, n) => Math.round(c + (AMBER[n] - c) * k)); };
-
-    // Where a track is, `d` along it.
-    const along = (tr, d) => {
-      let k = 1; while (k < tr.ends.length - 1 && tr.ends[k] < d) k++;
-      const f = Math.max(0, Math.min(1, (d - tr.ends[k - 1]) / (tr.ends[k] - tr.ends[k - 1])));
-      return [0, 1].map((n) => tr.pts[k - 1][n] + (tr.pts[k][n] - tr.pts[k - 1][n]) * f).concat(tr.wide[k - 1] + (tr.wide[k] - tr.wide[k - 1]) * f);
-    };
-    const spots = {}; // one soft round light per colour, stamped for every bead
-    const spot = (c) => {
-      const name = c.join();
-      if (spots[name]) return spots[name];
-      const cv = spots[name] = sheet(48, 48), k = cv.getContext("2d"), g = k.createRadialGradient(24, 24, 0, 24, 24, 24), hot = c.map((v) => Math.round(v + (255 - v) * 0.75));
-      g.addColorStop(0, rgba(hot, 1)); g.addColorStop(0.16, rgba(hot, 0.95)); g.addColorStop(0.3, rgba(c, 0.55)); g.addColorStop(0.6, rgba(c, 0.14)); g.addColorStop(1, rgba(c, 0));
-      k.fillStyle = g; k.fillRect(0, 0, 48, 48);
-      return cv;
-    };
+  // The rendered backgrounds (v2.34): Chip, Joystick and Coil are 3D scenes,
+  // one picture per colour (<scene>-<colour>.webp, made by scripts/backgrounds).
+  // The picture is painted once behind; the moving canvas adds only the light.
+  // <scene>.js says where the lights are, as fractions of the picture.
+  const MAGENTA = [240, 70, 165], ORANGE = [255, 130, 60], AMBER = [255, 195, 125]; // a few warm sparks among your colour
+  const tones = () => [THEME.rgb(), THEME.light(), THEME.deep(), MAGENTA, ORANGE, AMBER];
+  const pics = {}; // kept, so going back to a colour paints at once
+  const spots = {}; // one soft round light per colour, stamped for every bead
+  const spot = (c) => {
+    const name = c.join();
+    if (spots[name]) return spots[name];
+    const cv = spots[name] = document.createElement("canvas"); cv.width = cv.height = 48;
+    const k = cv.getContext("2d"), g = k.createRadialGradient(24, 24, 0, 24, 24, 24), hot = c.map((v) => Math.round(v + (255 - v) * 0.8));
+    g.addColorStop(0, rgba(hot, 1)); g.addColorStop(0.15, rgba(hot, 0.95)); g.addColorStop(0.3, rgba(c, 0.5)); g.addColorStop(0.6, rgba(c, 0.13)); g.addColorStop(1, rgba(c, 0));
+    k.fillStyle = g; k.fillRect(0, 0, 48, 48);
+    return cv;
+  };
+  const inside = (shape, x, y) => {
+    let hit = false;
+    shape.forEach((a, i) => { const b = shape[(i || shape.length) - 1]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) hit = !hit; });
+    return hit;
+  };
+  // Dimmer where the words are: on the left, along the top and the bottom.
+  const quiet = (x, y) => (0.04 + 0.96 * right((x - 0.3) * 1.67 + 0.05)) * (y > 0.88 ? 0.08 : y > 0.82 || y < 0.12 ? 0.3 : 1);
+  // A scene from its picture and lights(ctx, t, stamp, W, H), which draws on the
+  // picture's own area; stamp(colour, [x, y, size], radius, strength) is one light.
+  function rendered(name, lights) {
+    // The picture fills the screen and is cropped evenly, like CSS's "cover".
+    const fit = (w, h) => { const H = Math.max(h, w * 9 / 16), W = H * 16 / 9; return [(w - W) / 2, (h - H) / 2, W, H]; };
     const draw = (ctx, w, h, t) => {
-      const all = tones();
+      const [ox, oy, W, H] = fit(w, h);
       ctx.clearRect(0, 0, w, h);
-      ctx.save(); ctx.translate(w * CX, h * CY); ctx.scale(h, h);
-      ctx.globalCompositeOperation = "lighter";
-      const stamp = (c, x, y, r, a) => { ctx.globalAlpha = a; ctx.drawImage(spot(c), x - r, y - r, r * 2, r * 2); };
-      for (const tr of tracks) {
-        if (!tr.live) continue; // half of them carry light
-        const head = ((t + tr.wait) % tr.every) / 1000 * 0.2;
-        for (let i = 0; i < 6; i++) {
-          const d = head - i * 0.0115;
-          if (d < 0 || d > tr.len) continue;
-          const [x, y, k] = along(tr, d);
-          const dim = (0.04 + 0.96 * right((x * h / w + CX) * 1.5 - 0.4)) * (y > 0.33 || y < -0.33 ? 0.4 : 1) * (1 - i / 7) * Math.min(1, (tr.len - d) / 0.05 + 0.2);
-          stamp(all[tr.tone], x, y, 0.045 * k * (i ? 1 : 1.5), dim);
-        }
-      }
-      const beat = 0.5 + 0.5 * Math.sin(t * 0.0012), [hx, hy] = put(0, 0, 0.28);
-      const halo = ctx.createRadialGradient(hx, hy, 0.02, hx, hy, 0.34);
-      halo.addColorStop(0, rgba(all[0], 0.1 + 0.26 * beat)); halo.addColorStop(1, rgba(all[0], 0));
-      ctx.globalAlpha = 1; ctx.fillStyle = halo; ctx.fillRect(hx - 0.34, hy - 0.34, 0.68, 0.68);
-      const rows = Array.from({ length: 8 }, (_, j) => ledTone((j - 3.5) * 0.077));
-      for (const [u, v, i, j] of leds) { // the core: a wave of light, magenta to amber
-        const [x, y] = put(u, v, 0.23), on = 0.5 + 0.5 * Math.sin(t * 0.0021 + i * 0.8 - j * 1.1 + Math.sin(i * 7.3 + j * 3.1));
-        stamp(rows[j], x, y, 0.05 * near(u, v), 0.25 + 0.75 * on * on);
-      }
+      ctx.save(); ctx.translate(ox, oy); ctx.globalCompositeOperation = "lighter";
+      lights(ctx, t, (c, [x, y, k], r, a) => { r *= k * H; ctx.globalAlpha = a; ctx.drawImage(spot(c), x * W - r, y * H - r, r * 2, r * 2); }, W, H);
       ctx.restore();
     };
-    draw.still = still;
+    const pic = () => { const k = `${name}-${THEME.key()}`; if (!pics[k]) { pics[k] = new Image(); pics[k].src = `${k}.webp`; } return pics[k]; };
+    draw.still = (ctx, w, h) => ctx.drawImage(pic(), ...fit(w, h));
+    // Runs `then` once this colour's picture is here; without it, the lights run on plain black.
+    draw.ready = (then) => { const p = pic(); if (p.complete && p.naturalWidth) then(); else p.addEventListener("load", then, { once: true }); };
     return draw;
   }
+  // A soft glow that swells and fades.
+  const breathe = (ctx, c, x, y, r, a) => {
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, rgba(c, a)); g.addColorStop(1, rgba(c, 0));
+    ctx.globalAlpha = 1; ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  };
 
-  const SCENES = { animated: waves, glow, tide, shapes, signal, chip };
+  // A processor on its board: beads of light run out along the tracks and its core shimmers.
+  function chip() {
+    let seed = 9;
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    // The way along each track in steps of 1/150 of the height, worked out once.
+    const STEP = 1 / 150;
+    const tracks = CHIP.tracks.filter(() => rnd() < 0.6).map(([tone, pts]) => {
+      const way = [];
+      let left = 0;
+      for (let k = 1; k < pts.length; k++) {
+        const [a, b] = [pts[k - 1], pts[k]], len = Math.hypot((b[0] - a[0]) * 16 / 9, b[1] - a[1]);
+        for (; left < len; left += STEP) {
+          const p = a.map((v, n) => v + (b[n] - v) * left / len);
+          way.push(inside(CHIP.lid, p[0], p[1]) || inside(CHIP.lid, p[0], p[1] - 0.03) ? null : p); // the lid and its front edge hide the tracks
+        }
+        left -= len;
+      }
+      return { tone, way, every: 3500 + rnd() * 5000, wait: rnd() * 9000 };
+    });
+    const core = Array.from({ length: 11 }, (_, j) => [255, Math.round(180 - 11 * j), 110 + 6 * j]); // amber in front to magenta at the back
+    return rendered("chip", (ctx, t, stamp, W, H) => {
+      const all = tones();
+      for (const { tone, way, every, wait } of tracks) {
+        const head = Math.floor(((t + wait) % every) / 1000 * 0.18 / STEP);
+        for (let i = 0; i < 8; i++) {
+          const n = head - i * 2, p = way[n];
+          if (p) stamp(all[tone], p, i ? 0.0157 : 0.0278, quiet(p[0], p[1]) * (1 - i / 9) * Math.min(1, (way.length - n) / 12 + 0.15));
+        }
+      }
+      CHIP.core.forEach((p, n) => {
+        const i = Math.floor(n / 11), j = n % 11, on = 0.5 + 0.5 * Math.sin(t * 0.0021 + i * 0.8 - j * 0.9 + Math.sin(i * 7.3 + j * 3.1));
+        stamp(core[j], p, 0.0148, 0.85 * on * on);
+      });
+      const [x, y] = CHIP.core[43];
+      breathe(ctx, all[0], x * W, y * H, H * 0.36, 0.05 + 0.17 * (0.5 + 0.5 * Math.sin(t * 0.0012)));
+    });
+  }
+
+  // The controller's stick, close up: two lights chase round its ring, and
+  // ripples spread over the dots around it.
+  function joystick() {
+    const under = (p) => inside(JOYSTICK.lid, p[0], p[1]); // hidden by the stick's top
+    const ring = JOYSTICK.ring.slice(1).map((p) => (under(p) ? null : p)), dots = JOYSTICK.dots.filter((p) => p[3] < 4.4 && !under(p));
+    return rendered("joystick", (ctx, t, stamp, W, H) => {
+      const all = tones();
+      for (const [x, y, k, far, tone] of dots) {
+        const wave = Math.max(0, Math.sin(far * 2.6 - t * 0.0021)) ** 4 * (1 - far / 4.4);
+        if (wave > 0.03) stamp(all[tone], [x, y, k], 0.019, wave * quiet(x, y));
+      }
+      const head = t * 0.022;
+      for (const half of [0, 60]) for (let i = 0; i < 22; i++) {
+        const p = ring[Math.floor(head + half - i * 0.8 + 1200000) % 120];
+        if (p) stamp(all[1], p, 0.032, 0.7 * (1 - i / 22));
+      }
+      const [x, y] = JOYSTICK.ring[90];
+      breathe(ctx, all[0], x * W, y * H, H * 0.4, 0.04 + 0.1 * (0.5 + 0.5 * Math.sin(t * 0.0012)));
+    });
+  }
+
+  // A power supply's coil: current chases round the copper, the core pulses
+  // and now and then a small spark jumps across.
+  function coil() {
+    const mid = COIL.mid, turns = COIL.turns;
+    return rendered("coil", (ctx, t, stamp, W, H) => {
+      const all = tones();
+      for (const [x, y, k, at] of turns) {
+        const d = (((at * 3 - t * 0.00033) % 1) + 1) % 1, on = Math.max(0, 1 - d * 2.4) ** 2;
+        if (on > 0.02) { stamp(all[1], [x, y, k], 0.048, on * 0.9); stamp(AMBER, [x, y, k], 0.021, on); }
+      }
+      const beat = 0.5 + 0.5 * Math.sin(t * 0.002);
+      stamp(all[1], mid, 0.19, 0.12 + 0.4 * beat);
+      const turn = Math.floor(t / 2600), age = (t % 2600) / 900; // one soft spark every 2.6 s, gone in 0.9
+      if (age >= 1) return;
+      let seed = turn * 977 + Math.floor(t / 90) * 31 + 1; // its shape shivers, its end stays put
+      const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5, to = turns[(turn * 17) % turns.length];
+      ctx.globalAlpha = Math.sin(age * Math.PI) * 0.85; ctx.beginPath(); ctx.moveTo(mid[0] * W, mid[1] * H);
+      for (let i = 1; i <= 9; i++) { const f = i / 9, off = i < 9 ? H * 0.032 : 0; ctx.lineTo((mid[0] + (to[0] - mid[0]) * f) * W + rnd() * off, (mid[1] + (to[1] - mid[1]) * f) * H + rnd() * off); }
+      ctx.strokeStyle = rgba(all[1], 0.35); ctx.lineWidth = H / 105; ctx.stroke();
+      ctx.strokeStyle = "#e8f2ff"; ctx.lineWidth = H / 400; ctx.stroke();
+    });
+  }
+
+  const SCENES = { animated: waves, glow, tide, shapes, ripples, signal, chip, joystick, coil };
   const STILL_T = 4000; // the moment a still frame shows
 
   function resize() {
-    w = canvas.width = Math.round(innerWidth * SCALE);
-    h = canvas.height = Math.round(innerHeight * SCALE);
+    const k = scene && scene.scale ? Math.min(scene.scale, 1600 / innerWidth) : SCALE;
+    w = canvas.width = Math.round(innerWidth * k);
+    h = canvas.height = Math.round(innerHeight * k);
   }
   // Paints the canvas behind again when its size, colour or scene changed.
   // Painting takes a moment, so while someone steps through colours it waits.
   let painted = "", soon = 0;
   function paintStill() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2560 / innerWidth), W = Math.round(innerWidth * dpr), H = Math.round(innerHeight * dpr);
-    const want = scene.still ? `${key} ${W} ${H} ${THEME.ink()} ${THEME.light()}` : "";
+    const want = scene.still ? `${key} ${W} ${H} ${THEME.key()}` : "";
     if (want === painted) return clearTimeout(soon);
     clearTimeout(soon);
     const paint = () => {
       if (document.body.classList.contains("streaming")) return; // start() asks again afterwards
-      painted = want; behind.width = want ? W : 1; behind.height = want ? H : 1;
-      if (want) scene.still(behind.getContext("2d"), W, H);
+      painted = want;
+      const show = () => { // the old picture stays until the new one is here
+        if (painted !== want) return;
+        behind.width = want ? W : 1; behind.height = want ? H : 1;
+        if (want) scene.still(behind.getContext("2d"), W, H);
+      };
+      if (want) scene.ready(show); else show();
     };
     if (want && painted) soon = setTimeout(paint, 250); else paint();
   }
@@ -394,7 +420,7 @@
   }
   function start() {
     if (running || document.hidden || document.body.classList.contains("streaming") || document.body.classList.contains("bg-still")) return;
-    if (key !== THEME.background()) { key = THEME.background(); scene = SCENES[key](); }
+    if (key !== THEME.background()) { key = THEME.background(); scene = SCENES[key](); resize(); }
     paintStill();
     if (isStill()) { t = STILL_T; draw(0); return; }
     running = true; last = performance.now(); raf = requestAnimationFrame(frame);
@@ -408,10 +434,11 @@
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.scale(0.62, 0.62); ctx.translate((cv.width / 0.62 - 960) * 0.85, (cv.height / 0.62 - 540) * 0.6);
     if (!sc.still) return sc(ctx, 960, 540, STILL_T, 0);
-    for (const part of [sc.still, (c, w, h) => sc(c, w, h, STILL_T, 0)]) {
-      const full = document.createElement("canvas"); full.width = 960; full.height = 540;
-      part(full.getContext("2d"), 960, 540); ctx.drawImage(full, 0, 0);
-    }
+    sc.ready(() => {
+      const full = document.createElement("canvas"); full.width = 960; full.height = 540; // sc clears what it draws on
+      sc(full.getContext("2d"), 960, 540, STILL_T, 0);
+      sc.still(ctx, 960, 540); ctx.globalCompositeOperation = "lighter"; ctx.drawImage(full, 0, 0);
+    });
   }
 
   addEventListener("resize", () => { resize(); if (isStill()) start(); else if (running) paintStill(); });

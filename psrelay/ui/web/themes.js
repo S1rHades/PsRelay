@@ -17,9 +17,12 @@
     animated: { name: "Waves" },
     glow:     { name: "Glow" },
     tide:     { name: "Tide" },
-    shapes:   { name: "Shapes" },
+    shapes:   { name: "Big shapes" },
+    ripples:  { name: "Ripples" },
     signal:   { name: "Signal" },
     chip:     { name: "Chip" },
+    joystick: { name: "Joystick" },
+    coil:     { name: "Coil" },
     black:    { name: "Black", still: true },
   };
   // Retired choices (v2.13, v2.34) fall back to the nearest one left; a still
@@ -71,5 +74,5 @@
     img._drawT = setTimeout(() => { delete img.dataset.drawing; img.src = `logo-${icon}.svg`; }, 1600);
   }
   window.THEME = { ACCENTS, BACKGROUNDS, APP_ICONS, apply, drawOn, icon: () => icon, accentOf, backgroundOf,
-    background: () => bg, rgb: () => cur.rgb, deep: () => cur.deep, light: () => hex(cur.light), glow: () => cur.glow, ink: () => ink(1), dust: () => cur.dust || cur.light };
+    key: () => Object.keys(ACCENTS).find((k) => ACCENTS[k] === cur), background: () => bg, rgb: () => cur.rgb, deep: () => cur.deep, light: () => hex(cur.light), glow: () => cur.glow, ink: () => ink(1), dust: () => cur.dust || cur.light };
 })();

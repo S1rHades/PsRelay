@@ -55,3 +55,14 @@ def test_the_page_moves_retired_choices_the_same_way():
     out = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout)
     assert out["a"] == {**RETIRED_ACCENTS, **{k: k for k in ACCENTS}}
     assert out["b"] == ["black", "black", "black", "animated", "glow"]
+
+
+@pytest.mark.parametrize("scene, lights", [("chip", ("tracks", "core", "lid")), ("joystick", ("ring", "dots", "lid")), ("coil", ("mid", "turns"))])
+def test_a_rendered_background_has_a_picture_and_its_lights_for_every_colour(scene, lights):
+    for accent in ACCENTS:
+        pic = (WEB / f"{scene}-{accent}.webp").read_bytes()
+        assert pic[8:12] == b"WEBP" and len(pic) < 250_000, accent
+    data = json.loads((WEB / f"{scene}.js").read_text(encoding="utf-8").split(f"window.{scene.upper()} = ")[1].rstrip().rstrip(";"))
+    assert all(data[k] for k in lights)
+    page = (WEB / "index.html").read_text(encoding="utf-8")
+    assert page.index(f"{scene}.js") < page.index("ambient.js")

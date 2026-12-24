@@ -734,7 +734,7 @@
 
   function helpOf(row) {
     if (row.key === "chiaki_path") return S.chiakiBundled ? "Used only to pair consoles on your network. Built in, nothing to install." : S.chiakiFound ? "Used only to pair consoles on your network (a separately installed chiaki-ng)." : "Pairing a console on your network needs PSRelay's built-in chiaki-ng, which is missing. Re-extract the PSRelay zip, or choose a chiaki.exe folder here.";
-    if (row.key === "background") return `${THEME.BACKGROUNDS[getVal(row)].name}. Six animated backgrounds, or plain black.`;
+    if (row.key === "background") return `${THEME.BACKGROUNDS[getVal(row)].name}. Nine animated backgrounds, or plain black.`;
     if (row.key === "software_update") return `You have v${S.update.current || "?"}. PSRelay checks for new versions each time it starts.`;
     if (row.key === "update_access") return "Only needed while PSRelay's GitHub repository is private: a read-only token lets the updater see new releases.";
     return row.help;
