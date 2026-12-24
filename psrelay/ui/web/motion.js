@@ -46,7 +46,7 @@
     carry(was, el, 200);
     // 46. Holding a direction: the ring leaves a tail of light behind it.
     const r = box(el), dx = r.left - was.left, dy = r.top - was.top, side = Math.abs(dx) > Math.abs(dy), d = -Math.sign(side ? dx : dy), now = performance.now();
-    if (now - moved < 170) play(el, [{ offset: 0, boxShadow: [12, 28, 48].map((far, i) => `${side ? d * far : 0}px ${side ? 0 : d * far}px ${10 + i * 8}px ${-2 - i * 5}px var(--glow)`).join(", ") }], 260, { pseudoElement: "::before" });
+    if (now - moved < 170) play(el, [{ offset: 0, boxShadow: [14, 32, 54].map((far, i) => `${side ? d * far : 0}px ${side ? 0 : d * far}px ${12 + i * 6}px ${-i * 5}px var(--${i ? "glow" : "accent-2"})`).join(", ") }], 260, { pseudoElement: "::before" });
     moved = now;
   }
   let moved = 0;
