@@ -1,4 +1,4 @@
-"""v2.35: home is your PS5 and Connect; the game list and all it did are gone."""
+"""v2.36: home is your PS5 and Connect; the game list and all it did are gone."""
 import re
 from pathlib import Path
 

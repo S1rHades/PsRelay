@@ -1,6 +1,6 @@
 # Changelog
 
-## v2.35
+## v2.36
 
 **The game list is gone: home is your PS5 again**
 

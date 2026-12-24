@@ -97,7 +97,7 @@
   }
 
   // ------------------------------------------------------------ home
-  // Home is your PS5 (v2.34): its name, whether it's on, and Connect, with the
+  // Home is your PS5 (v2.36): its name, whether it's on, and Connect, with the
   // last stream in one line under it. Up opens "Your PS5s", L1 / R1 switch.
   function renderConsoles() {
     if (!S.cfg) return;
