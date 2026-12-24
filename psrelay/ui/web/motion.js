@@ -389,17 +389,16 @@
     else svg.querySelectorAll(".lit, .lit-glow").forEach((p) => play(p, [{ opacity: 0.15 }, { opacity: 1, offset: 0.3 }, { opacity: 0.3, offset: 0.55 }, { opacity: 1 }], 500));
   }
 
-  // 22. A removed PS5 slides away and the rows under it close the gap.
+  // 22. A removed PS5 slides away.
   // shut(el) before the list is drawn again, and what it gives back after.
   function shut(el) {
-    const r = on() && el && box(el), next = r && el.nextElementSibling && box(el.nextElementSibling); if (!next) return () => {};
-    const at = [...el.parentElement.children].indexOf(el), list = el.parentElement, k = zoomOf(el), old = el.cloneNode(true);
+    const r = on() && el && box(el); if (!r) return () => {};
+    const k = zoomOf(el), old = el.cloneNode(true);
     old.removeAttribute("id"); old.removeAttribute("data-focus"); old.classList.remove("focused"); old.setAttribute("aria-hidden", "true");
     Object.assign(old.style, { position: "fixed", margin: 0, zIndex: 280, pointerEvents: "none", left: `${r.left / k}px`, top: `${r.top / k}px`, width: `${r.width / k}px`, height: `${r.height / k}px` });
     return () => {
       document.body.append(old);
       play(old, [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateX(70px)" }], 220, { fill: "forwards", easing: "ease-in" }).finished.catch(() => {}).then(() => old.remove());
-      for (const row of [...list.children].slice(at)) play(row, [{ opacity: 0, transform: `translateY(${(next.top - r.top) / k}px)` }, { opacity: 1, transform: "none" }], 260, { delay: 160, fill: "backwards" });
     };
   }
 

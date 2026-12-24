@@ -220,6 +220,10 @@
     const layer = top();
     if (el && layer && layer.root.contains(el) && el !== layer.focused) setFocus(el, { silent: false, mouse: true });
   });
+  // A click or a tap that brings the resting home screen back does nothing else either.
+  let waking = false;
+  document.addEventListener("pointerdown", () => { waking = !!(NAV.woke && NAV.woke()); }, true);
+  document.addEventListener("click", (ev) => { if (waking) ev.stopImmediatePropagation(); waking = false; }, true);
   document.addEventListener("click", (ev) => {
     const el = ev.target.closest && ev.target.closest("[data-focus]");
     const layer = top();

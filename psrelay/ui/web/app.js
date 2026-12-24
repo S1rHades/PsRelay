@@ -117,6 +117,7 @@
         if (lastPad === null && NAV.top() === base) MOTION.arrive(PADFIG.draw({ family: fam }), words, say); else say();
       }
       else if (lastPad) {
+        MOTION.press(); // one still being drawn says "connected" first, not after this
         notify("Controller disconnected", "Use the mouse or keyboard, or connect a controller.", null, true);
         if (NAV.top() === base) MOTION.depart(PADFIG.draw({ family: lastFam }));
       }

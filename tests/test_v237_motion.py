@@ -68,3 +68,9 @@ def test_home_rests_only_when_nothing_else_is_open():
 def test_the_drawing_ps5_is_the_same_ps5():
     lines = lambda f: re.findall(r' d="([^"]+)"', (WEB / f).read_text(encoding="utf-8"))
     assert lines("console-draw.svg") == lines("console.svg")
+
+
+def test_a_click_or_tap_that_wakes_home_does_nothing_else():
+    click = NAV[NAV.index('addEventListener("pointerdown"'):][:400]
+    assert click.index("NAV.woke()") < click.index("if (waking) ev.stopImmediatePropagation()")
+    assert 'MOTION.press(); // one still being drawn' in APP

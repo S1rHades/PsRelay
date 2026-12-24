@@ -1013,7 +1013,6 @@ body.launching:not(.streaming) :is(.app, .modal-scrim) { opacity: 0; }
 .gauge circle { fill: var(--text); } .needle { transform-origin: 60px 60px; transform: rotate(var(--at)); stroke: var(--text); stroke-width: 3; }
 .gauge.busy .needle { animation: swing 1.6s ease-in-out infinite alternate; }
 @keyframes swing { from { transform: rotate(-80deg); } 30% { transform: rotate(10deg); } 55% { transform: rotate(-30deg); } to { transform: rotate(60deg); } }
-.g-line { display: flex; align-items: center; gap: 20px; }
 /* Full screen: four corners. */
 .corners { position: fixed; inset: 0; z-index: 280; pointer-events: none; }
 .corners i { position: absolute; width: 64px; height: 64px; border: 3px solid var(--accent-2); filter: drop-shadow(0 0 8px var(--glow)); }
