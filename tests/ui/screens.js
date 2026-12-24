@@ -33,6 +33,7 @@ async function smoothPage(k, page, row) {
   await toRow(k, page, row);
   await k("Enter");
 }
+const HIT = async (page, sel) => { await page.evaluate((x) => NAV.setFocus(document.querySelector(x), { instant: true }), sel); await page.keyboard.press("Enter"); await sleep(700); };
 const SCREENS = {
   "home network question": { answer: false, go: async () => {} },
   welcome: { answer: false, q: "&noconsoles&nohist", go: async () => {} },
@@ -75,6 +76,13 @@ const SCREENS = {
   "connect failed": { go: async (k, page) => { await k("Enter"); await sleep(2500); await page.evaluate(() => PSR.onEvent({ type: "watchdog", state: "failed", reason: "The PS5 did not answer", ending: { kind: "error", title: "Couldn't reach Living Room PS5" } })); } },
   reconnecting: { go: async (k, page) => { await k("Enter"); await sleep(700); await page.evaluate(() => { PSR.onEvent({ type: "stream_mode", on: true }); PSR.onEvent({ type: "watchdog", state: "recovering", reason: "The network went quiet for 4 s", retry_in: 7, recoveries: 1, played_s: 1380, recent_mbps: Array.from({ length: 60 }, (_, i) => 24 + 4 * Math.sin(i / 5)) }); }); } },
   summary: { go: async (k, page) => { await SUMMARY(page); } },
+  // v2.39: the pop-ups and questions one step further in.
+  "log question": { go: async (k, page) => { await SUMMARY(page); await sleep(700); await k("Escape"); await sleep(400); } },
+  "remove a PS5": { go: async (k, page) => { await k("ArrowUp"); await k("s"); await HIT(page, "#opt-remove"); } },
+  "rename a PS5": { go: async (k, page) => { await k("ArrowUp"); await k("s"); await HIT(page, "#opt-rename"); } },
+  "sign in": { go: async (k, page) => { await k("ArrowUp"); await HIT(page, "#ps5-psn"); } },
+  "choose your PS5": { q: "&psn", go: async (k, page) => { await k("ArrowUp"); await HIT(page, "#ps5-add"); await sleep(2200); } },
+  "rest mode help": { go: async (k, page) => { await k("Enter"); await sleep(2500); await page.evaluate(() => PSR.onEvent({ type: "watchdog", state: "failed", reason: "The PS5 did not answer", ending: { kind: "error", title: "Couldn't reach Living Room PS5" } })); await sleep(700); await HIT(page, "#conn-rest"); } },
   "summary, all numbers": { go: async (k, page) => { await SUMMARY(page); await sleep(400); await k("s"); } },
 };
 
@@ -154,6 +162,19 @@ async function check(page, tv) {
       if (over) out.push(`“${words}” has something sticking out (${over.tagName.toLowerCase()}.${over.getAttribute("class") || ""})`);
       if (card.closest(".guide") && [...card.querySelectorAll("*")].some((e) => getComputedStyle(e).overflow === "hidden" && (e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1))) out.push(`“${words}” is cut short`);
     }
+    // v2.39: no words of the open page hide under its buttons or past its end.
+    if (open) {
+      const walk = document.createTreeWalker(open, NodeFilter.SHOW_TEXT);
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+        const e = n.parentElement; if (!n.textContent.trim() || !e.offsetParent || e.closest(".btn, svg, [aria-hidden=true], .set-panels, #ps5-list, .h-list, .mp-rows, .mp-pick")) continue;
+        const range = document.createRange(); range.selectNodeContents(n);
+        const r = range.getBoundingClientRect(); if (!r.width) continue;
+        const at = document.elementFromPoint(r.left + Math.min(20, r.width / 2), r.bottom - 4), q = open.getBoundingClientRect();
+        if ((at && at.closest(".btn, .actions") && !e.closest(".btn, .actions")) || r.bottom > Math.min(vh, q.bottom) + 1) { out.push(`“${n.textContent.trim().slice(0, 30)}” is hidden under the buttons or the page's end`); break; }
+      }
+    }
+    const cards = [...document.querySelectorAll(".pcard")].filter((c) => c.offsetParent && c.lastElementChild.getBoundingClientRect().bottom > c.getBoundingClientRect().bottom - 4);
+    if (cards.length) out.push(`“${cards[0].textContent.trim().slice(0, 30)}” doesn't fit its card`);
     // v2.13: on TV no visible text is under 24 screen px (12 sp at 1080p).
     if (tv) {
       const small = new Set();
