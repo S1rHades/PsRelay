@@ -803,7 +803,9 @@ class StreamSession:
             logs = app_dir() / "logs"
             logs.mkdir(parents=True, exist_ok=True)
             extra["latency_csv"] = str(logs / f"latency-{datetime.now():%Y%m%d-%H%M%S}.csv")
+        ff = self.report.first_frame
         return {**extra, "pad_map": maps,
+                "cc_played_s": round(time.time() - ff) if ff else 0,  # "End the stream?" counts reconnects too
                 "menu_hold_ms": int(self.cfg.ps_long_press_ms or 600),
                 "overlay": OVERLAY_MODES.index(s.overlay),
                 # The in-stream Control Center's header and switches.

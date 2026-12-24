@@ -75,12 +75,12 @@ def test_motion():
     assert ".row .help { font-size: var(--fs-2)" in CSS  # v1.92: 15 px, as a type token
 
 
-def test_end_stream_disarms_after_three_seconds():
-    assert "cc_end_armed_ms > 3000" in ENGINE
+def test_end_stream_question_waits_for_an_answer():
+    assert "cc_end_armed_ms" not in ENGINE  # v2.36: a dialog with Keep playing in focus; it doesn't time out
 
 
 def test_end_stream_arming_is_logged():
-    for line in ("End stream armed: press again to end", "End stream cancelled\\n", "End stream cancelled (3 s)"):
+    for line in ("End stream: asking first", "End stream cancelled\\n"):
         assert line in ENGINE, line
 
 

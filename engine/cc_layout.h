@@ -102,10 +102,11 @@ typedef struct
 	// Header.
 	wchar_t console[64], route[96], pad[40], band[16], clock[8];
 	int pad_family; // 0 PlayStation, 1 Xbox, 2 other, 3 Nintendo Switch (button hints)
-	// Two-step End stream: the first Cross arms it ("Press again"), the
-	// second ends the stream. Anything else disarms it; the engine also
-	// disarms it after a few seconds.
-	bool end_armed;
+	int pad_level;  // its battery on Bluetooth: 0 almost empty, 1 low, 2 half, 3 full; -1 not known (or on a cable)
+	int minutes;    // played so far, reconnects included
+	// End stream asks first: its dialog is open, and the button in focus there
+	// (false Keep playing, true End stream).
+	bool end_armed, end_pick;
 	// Bitrate (1) / Picture (2) changed here: they apply on Reconnect.
 	int apply_pending;
 	// Opened while the stream breaks up: the lower bitrate Cross would apply (0: none).
@@ -123,6 +124,7 @@ enum
 	CC_RING, // outline just outside a rounded rectangle, `stroke` wide
 	CC_TEXT, // text, top-left/top-right/top-centre at (x, y)
 	CC_ICON, // a symbol (Segoe MDL2 Assets on Windows), centred in the rectangle
+	CC_LINE, // a line from (x, y) to (x + w, y + h), `stroke` wide, with round ends
 	CC_SHADE, // a plain rectangle fading down from rgba's alpha to alpha `stroke` (0..255)
 };
 enum
@@ -146,11 +148,15 @@ typedef struct
 typedef struct
 {
 	int item; // CC_* or -1 for a part of a card
-	int part; // 0 the whole item, -1/+1 the minus/plus (or prev/next) buttons, 2 a slider bar
+	int part; // 0 the whole item, -1/+1 the minus/plus (or prev/next) buttons, 2 a slider bar,
+	          // CC_KEEP / CC_LEAVE the buttons of the End stream dialog
 	float x, y, w, h;
 } CcHit;
 
-#define CC_MAX_DRAW 520
+#define CC_KEEP 3
+#define CC_LEAVE 4
+
+#define CC_MAX_DRAW 640
 #define CC_MAX_HITS 40
 typedef struct
 {
@@ -289,6 +295,13 @@ static void cc_icon(CcList *l, float cx, float cy, float size, uint32_t rgba, co
 	cc_add(l, d);
 }
 
+static void cc_seg(CcList *l, float x0, float y0, float x1, float y1, float stroke, uint32_t rgba)
+{
+	CcDraw d = cc_at(l, CC_LINE, x0, y0, x1 - x0, y1 - y0, rgba);
+	d.stroke = stroke * l->scale;
+	cc_add(l, d);
+}
+
 static void cc_hit(CcList *l, int item, int part, float x, float y, float w, float h)
 {
 	if(l->nhit >= CC_MAX_HITS)
@@ -306,7 +319,6 @@ static void cc_hit(CcList *l, int item, int part, float x, float y, float w, flo
 #define CC_TEXT2 0xA3A9B8FFu // captions
 #define CC_TEXT3 0xEEF0F5FFu // labels
 #define CC_CTRL 0x1A1E28C7u  // ink-3 at 78%
-#define CC_RED 0xE5484DD9u
 #define CC_END_BG 0xE5484D48u   // End stream: a red tint over CC_CTRL
 #define CC_END_EDGE 0xFF8A8DFFu // = --bad
 #define CC_WARN 0xF0954BFFu // orange: something worth noticing (= --warn)
@@ -338,6 +350,38 @@ static void cc_focus_ring(CcList *l, float x, float y, float w, float h, float r
 {
 	cc_glow(l, x - 4, y - 4, w + 8, h + 8, r + 4, blue ? 22 : 16);
 	cc_ring(l, x, y, w, h, r, 4, CC_LIT);
+}
+
+// The controller of the menus (psrelay/ui/web/pad.svg), w wide with its top
+// left at (x, y); `light` is the light round its touchpad. The outline is the
+// left half, from the middle of the top edge round to the middle of the
+// bottom one, and is drawn mirrored too.
+static void cc_pad_art(CcList *l, float x, float y, float w, uint32_t light)
+{
+	static const short edge[][2] = {
+		{480, 14}, {431, 15}, {381, 16}, {332, 19}, {284, 23}, {240, 28}, {237, 12}, {199, 14}, {160, 22}, {120, 38}, {122, 56},
+		{107, 68}, {95, 84}, {86, 104}, {59, 174}, {38, 248}, {22, 324}, {12, 402}, {8, 480}, {12, 541}, {24, 598}, {50, 641}, {92, 657},
+		{134, 639}, {158, 598}, {177, 552}, {196, 509}, {216, 468}, {240, 430}, {248, 421}, {258, 416}, {270, 414}, {480, 420}};
+	static const short bar[][2] = {{284, 44}, {307, 150}, {332, 196}, {385, 212}, {480, 212}};
+	static const short dot[][3] = {{780, 114, 27}, {716, 179, 27}, {844, 179, 27}, {780, 243, 27}, {358, 311, 50}, {602, 311, 50}};
+	float k = w / 960;
+	const float line = 34, grey = 20;
+	cc_seg(l, x + 181 * k, y + 95 * k, x + 181 * k, y + 262 * k, 48 * k, CC_TEXT2); // the D-pad
+	cc_seg(l, x + 98 * k, y + 179 * k, x + 264 * k, y + 179 * k, 48 * k, CC_TEXT2);
+	for(size_t i = 0; i < sizeof(dot) / sizeof(dot[0]); i++)
+	{
+		float r = (dot[i][2] - grey / 2) * k;
+		cc_ring(l, x + dot[i][0] * k - r, y + dot[i][1] * k - r, 2 * r, 2 * r, r, grey * k, CC_TEXT2);
+	}
+	for(int m = 0; m < 2; m++)
+	{
+		#define PAD_X(v) (x + (m ? 960 - (v) : (v)) * k)
+		for(size_t i = 1; i < sizeof(bar) / sizeof(bar[0]); i++)
+			cc_seg(l, PAD_X(bar[i - 1][0]), y + bar[i - 1][1] * k, PAD_X(bar[i][0]), y + bar[i][1] * k, line * k, light);
+		for(size_t i = 1; i < sizeof(edge) / sizeof(edge[0]); i++)
+			cc_seg(l, PAD_X(edge[i - 1][0]), y + edge[i - 1][1] * k, PAD_X(edge[i][0]), y + edge[i][1] * k, line * k, CC_WHITE);
+		#undef PAD_X
+	}
 }
 
 // A rough width for text, to put something after it (Segoe UI).
@@ -402,6 +446,8 @@ static float cc_max(const float *v, int n, float least)
 	return least;
 }
 
+static const wchar_t *const cc_live_icons[4] = {L"frames", L"clock", L"rate", L"lost"};
+
 static void cc_live_tiles(CcList *l, const CcState *s)
 {
 	wchar_t b[CC_TEXT_MAX];
@@ -435,6 +481,7 @@ static void cc_live_tiles(CcList *l, const CcState *s)
 		cc_fill(l, x, y, CC_COL_W, CC_LIVE_H, 24, CC_TILE);
 		cc_ring(l, x, y, CC_COL_W, CC_LIVE_H, 24, 1, CC_EDGE);
 		cc_text(l, x + 30, y + 20, CC_CAPTION, false, CC_LEFT, CC_TEXT2, t[i].cap);
+		cc_icon(l, x + CC_COL_W - 46, y + 38, 26, t[i].warn ? CC_WARN : CC_LIT, cc_live_icons[i]);
 		swprintf(b, CC_TEXT_MAX, t[i].fmt, t[i].v);
 		cc_text(l, x + 30, y + 48, 44, true, CC_LEFT, t[i].warn ? CC_WARN : CC_WHITE, b);
 		cc_text(l, x + 30 + cc_text_w(b, 44, true) + 8, y + 69, CC_STATE, false, CC_LEFT, CC_TEXT2, t[i].unit);
@@ -503,6 +550,63 @@ static void cc_adjust_tiles(CcList *l, const CcState *s)
 	}
 }
 
+// The controller in the header, ending at x: its drawing, its name and, on
+// Bluetooth, its battery as five lights with the level in words.
+static void cc_pad_header(CcList *l, const CcState *s, float x)
+{
+	static const wchar_t *const words[4] = {L"Almost empty", L"Low", L"Half", L"Full"};
+	static const int lights[4] = {1, 1, 3, 5};
+	bool known = s->pad_level >= 0 && s->pad_level < 4, low = known && s->pad_level < 2;
+	if(known)
+	{
+		cc_text(l, x, 88, CC_STATE, false, CC_RIGHT, low ? CC_WARN : CC_TEXT3, words[s->pad_level]);
+		float bx = x - cc_text_w(words[s->pad_level], CC_STATE, false) - 16 - 5 * 26;
+		for(int k = 0; k < 5; k++)
+			cc_fill(l, bx + k * 26, 100, 20, 8, 4, k >= lights[s->pad_level] ? CC_DIM : low ? CC_WARN : CC_LIT);
+	}
+	cc_text(l, x, known ? 52 : 68, CC_STATE, false, CC_RIGHT, CC_TEXT3, s->pad);
+	float name = cc_text_w(s->pad, CC_STATE, false), bat = known ? cc_text_w(words[s->pad_level], CC_STATE, false) + 146 : 0;
+	cc_pad_art(l, x - (name > bat ? name : bat) - 28 - 92, 50, 92, low ? CC_WARN : CC_LIT);
+}
+
+// "End the stream?": how long it has been, its last minute, and two buttons.
+// Keep playing has the focus, so pressing Cross twice never ends a stream.
+static void cc_end_dialog(CcList *l, const CcState *s)
+{
+	const float x = 520, y = 300, w = 880, h = 420, in = x + 56;
+	wchar_t b[CC_TEXT_MAX];
+	cc_fill(l, x, y, w, h, 32, 0x12151EF5u);
+	cc_glow(l, x, y, w, h, 32, 28);
+	cc_ring(l, x, y, w, h, 32, 2, CC_LIT);
+	cc_text(l, in, y + 40, 44, true, CC_LEFT, CC_WHITE, L"End the stream?");
+	int m = s->minutes, hours = m / 60;
+	if(hours)
+		swprintf(b, CC_TEXT_MAX, L"%d h %d min so far. Your PS5 stays on.", hours, m % 60);
+	else if(m > 0)
+		swprintf(b, CC_TEXT_MAX, L"%d minute%ls so far. Your PS5 stays on.", m, m == 1 ? L"" : L"s");
+	else
+		swprintf(b, CC_TEXT_MAX, L"Your PS5 stays on.");
+	cc_text(l, in, y + 106, 26, false, CC_LEFT, CC_TEXT3, b);
+	cc_line(l, s->h_mbps, s->hist_n, in, y + 172, w - 112, 64, 0, cc_max(s->h_mbps, s->hist_n, 5) * 1.25f, CC_ACCENT);
+	cc_text(l, in, y + 244, CC_STATE, false, CC_LEFT, CC_TEXT2, L"Bitrate, the last minute");
+	for(int k = 0; k < 2; k++)
+	{
+		float bx = in + k * 296, bw = k ? 240 : 272, by = y + 302, bh = 76;
+		bool sel = s->end_pick == (k == 1);
+		cc_fill(l, bx, by, bw, bh, bh / 2, CC_TILE_ON);
+		if(sel)
+		{
+			cc_fill(l, bx, by, bw, bh, bh / 2, k ? CC_END_BG : CC_ON);
+			cc_focus_ring(l, bx, by, bw, bh, bh / 2, false);
+		}
+		cc_text(l, bx + bw / 2, by + 20, 28, true, CC_CENTER, CC_WHITE, k ? L"End stream" : L"Keep playing");
+		cc_hit(l, CC_END, k ? CC_LEAVE : CC_KEEP, bx, by, bw, bh);
+	}
+	bool ps = s->pad_family == 0, sw = s->pad_family == 3;
+	float hx = cc_hint(l, 1824, ps ? L"circle" : sw ? L"A" : L"B", L"Keep playing", ps);
+	cc_hint(l, hx, ps ? L"cross" : sw ? L"B" : L"A", L"Select", ps);
+}
+
 // Lays the menu out for a W x H window (pixels). Everything stays on screen:
 // the 1920 x 1080 design is scaled down to fit (or up, on bigger screens) and
 // centred; only the shade behind it covers the whole window.
@@ -513,10 +617,14 @@ static void cc_build(const CcState *s, int W, int H, CcList *l)
 	l->scale = sx < sy ? sx : sy;
 	l->ox = (W - CC_DESIGN_W * l->scale) / 2;
 	l->oy = (H - CC_DESIGN_H * l->scale) / 2;
-	wchar_t b[CC_TEXT_MAX];
-	cc_shade(l, W, H, 0, 0.16f, 0x99, 0);
-	cc_shade(l, W, H, 0.24f, 0.5f, 0, 0xE0);
-	cc_shade(l, W, H, 0.5f, 1, 0xE0, 0xF5);
+	if(s->end_armed) // the question has the screen to itself
+		cc_shade(l, W, H, 0, 1, 0xC0, 0xE0);
+	else
+	{
+		cc_shade(l, W, H, 0, 0.16f, 0x99, 0);
+		cc_shade(l, W, H, 0.24f, 0.5f, 0, 0xE0);
+		cc_shade(l, W, H, 0.5f, 1, 0xE0, 0xF5);
+	}
 
 	// Header, as on the page's own stream screens: the PS5 and how it's reached
 	// on the left; controller, Wi-Fi band and the time on the right.
@@ -524,8 +632,17 @@ static void cc_build(const CcState *s, int W, int H, CcList *l)
 	cc_text(l, 96, 48, 30, true, CC_LEFT, CC_WHITE, ps5);
 	cc_text(l, 96, 88, CC_STATE, false, CC_LEFT, CC_TEXT3, s->route);
 	cc_text(l, 1824, 62, 30, true, CC_RIGHT, CC_WHITE, s->clock);
-	swprintf(b, CC_TEXT_MAX, L"%ls%ls%ls", s->pad, s->pad[0] && s->band[0] ? L"      " : L"", s->band);
-	cc_text(l, 1716, 68, CC_STATE, false, CC_RIGHT, CC_TEXT3, b);
+	float hx = 1716;
+	cc_text(l, hx, 68, CC_STATE, false, CC_RIGHT, CC_TEXT3, s->band);
+	if(s->band[0])
+		hx -= cc_text_w(s->band, CC_STATE, false) + 44;
+	if(s->pad[0])
+		cc_pad_header(l, s, hx);
+	if(s->end_armed)
+	{
+		cc_end_dialog(l, s);
+		return;
+	}
 
 	cc_live_tiles(l, s);
 	cc_adjust_tiles(l, s);
@@ -556,7 +673,7 @@ static void cc_build(const CcState *s, int W, int H, CcList *l)
 			case CC_RECOVERY: icon = L"shield"; label = L"Recovery"; state = rec_states[s->recovery % 3]; on = s->recovery != 0; break;
 			case CC_FULLSCREEN: icon = L"fullscreen"; label = L"Full screen"; state = s->fullscreen ? L"On" : L"Off"; on = s->fullscreen; break;
 			case CC_MIC: icon = L"mic"; label = L"Microphone"; state = mic_states[s->mic & 3]; on = s->mic == 1; break;
-			case CC_END: icon = L"power"; label = s->end_armed ? L"Press again" : L"End stream"; tint = CC_END_BG; edge = CC_END_EDGE; break;
+			case CC_END: icon = L"power"; label = L"End stream"; tint = CC_END_BG; edge = CC_END_EDGE; break;
 		}
 		if(on)
 		{
@@ -571,8 +688,6 @@ static void cc_build(const CcState *s, int W, int H, CcList *l)
 		if(sel)
 			cc_focus_ring(l, cx - d / 2, cy - d / 2, d, d, d / 2, false);
 		cc_icon(l, cx, cy, sel ? 34 : 30, CC_WHITE, icon);
-		if(sel && item == CC_END && s->end_armed)
-			cc_ring(l, cx - d / 2 - 8, cy - d / 2 - 8, d + 16, d + 16, d / 2 + 8, 3, CC_RED | 0xFFu);
 		cc_text(l, cx, CC_CTRL_Y + CC_CTRL_D + 10, CC_CAPTION, sel, CC_CENTER, sel ? CC_WHITE : CC_TEXT3, label);
 		if(state)
 			cc_text(l, cx, CC_CTRL_Y + CC_CTRL_D + 41, CC_STATE, false, CC_CENTER, CC_TEXT2, state);
@@ -589,11 +704,6 @@ static void cc_build(const CcState *s, int W, int H, CcList *l)
 	{
 		x = cc_hint(l, x, ok, L"Done", ps);
 		cc_hint(l, x, L"lr", L"Change", true);
-	}
-	else if(s->end_armed && s->focus == CC_END)
-	{
-		x = cc_hint(l, x, back, L"Cancel", ps);
-		cc_hint(l, x, ok, L"End stream", ps);
 	}
 	else
 	{
@@ -673,10 +783,8 @@ static CcAction cc_activate(CcState *s, int item)
 		case CC_RESUME: a.what = CC_DO_CLOSE; break;
 		case CC_RECONNECT: a.what = CC_DO_RECONNECT; break;
 		case CC_END:
-			// Ask first, like the PS5's own Power menu: Cross again to end.
-			if(s->end_armed)
-				a.what = CC_DO_END;
-			s->end_armed = !s->end_armed;
+			s->end_armed = true; // ask first
+			s->end_pick = false;
 			break;
 		case CC_STATS: s->stats = (s->stats + 1) % 3; a.what = CC_DO_SET; break;
 		case CC_WIFI: s->wifi = !s->wifi; a.what = CC_DO_SET; break;
@@ -713,7 +821,20 @@ static CcAction cc_key(CcState *s, const char *key)
 {
 	CcAction a = {CC_DO_NOTHING, s->focus};
 	bool card = s->focus < CC_FIRST_CONTROL;
-	bool armed = s->end_armed;
+	if(s->end_armed)
+	{
+		// The dialog: Left and Right pick a button, Cross presses it, Circle
+		// keeps playing, Options closes the whole menu.
+		if(!strcmp(key, "left") || !strcmp(key, "right"))
+			s->end_pick = !strcmp(key, "right");
+		else if(strcmp(key, "up") && strcmp(key, "down"))
+		{
+			bool end = !strcmp(key, "cross") && s->end_pick;
+			s->end_armed = false;
+			return (CcAction){end ? CC_DO_END : !strcmp(key, "options") ? CC_DO_CLOSE : CC_DO_REDRAW, CC_END};
+		}
+		return (CcAction){CC_DO_REDRAW, CC_END};
+	}
 	if(!strcmp(key, "cross") && s->focus == CC_BITRATE && s->fix)
 	{
 		s->bitrate = s->fix;
@@ -721,15 +842,10 @@ static CcAction cc_key(CcState *s, const char *key)
 		return (CcAction){CC_DO_RECONNECT, CC_BITRATE}; // the engine sets it, then reconnects
 	}
 	s->fix = 0; // any other key leaves the offer
-	if(strcmp(key, "cross"))
-		s->end_armed = false; // any other key cancels End stream
 	if(!strcmp(key, "options"))
 		return (CcAction){CC_DO_CLOSE, s->focus};
 	if(!strcmp(key, "circle"))
 	{
-		if(armed)
-			return (CcAction){CC_DO_REDRAW, s->focus}; // only cancels
-
 		if(s->adjusting)
 		{
 			s->adjusting = false;
@@ -770,6 +886,132 @@ static CcAction cc_key(CcState *s, const char *key)
 	return a;
 }
 
+// ---------------------------------------------------------------------------
+// Small things shown over the game, menu closed (v2.36). Each is a list of its
+// own, laid out from (0, 0) at `scale`; w and h are its size in pixels.
+// ---------------------------------------------------------------------------
+typedef struct
+{
+	double fps, mbps, target, rtt, pc, dec, draw; // target: Mbps the PS5 aims for (0: not known); dec: 0 not measured
+	int net, local; // frames lost on the way, and dropped on this PC
+	bool hw, weak;
+} CcHud;
+
+// Frames lost on the way in two or more of the last 10 seconds: `bits` has one
+// bit a second, newest first.
+__attribute__((unused)) static bool cc_weak(unsigned bits)
+{
+	int n = 0;
+	for(int i = 0; i < 10; i++)
+		n += bits >> i & 1;
+	return n >= 2;
+}
+
+static void cc_small(CcList *l, float scale, float dw, float dh, int *w, int *h)
+{
+	memset(l, 0, sizeof(*l));
+	l->scale = scale;
+	*w = (int)(dw * scale + 0.999f);
+	*h = (int)(dh * scale + 0.999f);
+}
+
+// A number and its unit; returns where they end.
+static float cc_number(CcList *l, float x, float y, float size, const wchar_t *v, const wchar_t *unit)
+{
+	cc_text(l, x, y, size, true, CC_LEFT, CC_WHITE, v);
+	x += cc_text_w(v, size, true) + 8;
+	cc_text(l, x, y + size * 0.2f, size * 0.82f, false, CC_LEFT, CC_TEXT3, unit);
+	return x + cc_text_w(unit, size * 0.82f, false);
+}
+
+// The performance overlay at the top: three numbers and a light.
+// v1.88: Mbps is what arrived, which falls to 1-2 in a still scene, so the
+// PS5's own target stays next to it: "1.8 of 39 Mbps".
+__attribute__((unused)) static void cc_hud_top(CcList *l, const CcHud *s, float scale, int *w, int *h)
+{
+	const float W = s->weak ? 672 : 596, H = 52;
+	wchar_t v[CC_TEXT_MAX], u[CC_TEXT_MAX];
+	cc_small(l, scale, W, H, w, h);
+	cc_fill(l, 1, 1, W - 2, H - 2, H / 2 - 1, 0x0B0D13D8u);
+	cc_ring(l, 2, 2, W - 4, H - 4, H / 2 - 2, 1, CC_EDGE);
+	const float at[3] = {40, 178, 308};
+	for(int i = 0; i < 3; i++)
+	{
+		cc_icon(l, at[i], H / 2, 20, CC_LIT, cc_live_icons[i]);
+		swprintf(v, CC_TEXT_MAX, i == 2 ? L"%.1f" : L"%.0f", i == 0 ? s->fps : i == 1 ? s->rtt : s->mbps);
+		if(i == 2 && s->target > 0)
+			swprintf(u, CC_TEXT_MAX, L"of %.0f Mbps", s->target);
+		else
+			swprintf(u, CC_TEXT_MAX, L"%ls", i == 0 ? L"fps" : i == 1 ? L"ms" : L"Mbps");
+		cc_number(l, at[i] + 22, 10, 22, v, u);
+	}
+	cc_fill(l, 540, H / 2 - 4, 26, 8, 4, s->weak ? CC_WARN : CC_GOOD);
+	if(s->weak)
+		cc_text(l, 580, 12, 20, false, CC_LEFT, CC_WARN, L"Weak");
+}
+
+// The overlay at the side: every number, one to a row.
+__attribute__((unused)) static void cc_hud_side(CcList *l, const CcHud *s, float scale, int *w, int *h)
+{
+	const float W = 324, row = 34, H = 8 * row + 32;
+	cc_small(l, scale, W, H, w, h);
+	cc_fill(l, 1, 1, W - 2, H - 2, 20, 0x0B0D13D8u);
+	cc_ring(l, 2, 2, W - 4, H - 4, 19, 1, CC_EDGE);
+	static const wchar_t *const cap[8] = {L"Connection", L"Frame rate", L"Bitrate", L"Delay", L"This PC", L"Lost, dropped", L"Drawing", L"Decoder"};
+	for(int i = 0; i < 8; i++)
+	{
+		wchar_t v[CC_TEXT_MAX];
+		float y = 16 + i * row;
+		switch(i)
+		{
+			case 0: swprintf(v, CC_TEXT_MAX, L"%ls", s->weak ? L"Weak" : L"Good"); break;
+			case 1: swprintf(v, CC_TEXT_MAX, L"%.0f fps", s->fps); break;
+			case 2:
+				if(s->target > 0)
+					swprintf(v, CC_TEXT_MAX, L"%.1f of %.0f Mbps", s->mbps, s->target);
+				else
+					swprintf(v, CC_TEXT_MAX, L"%.1f Mbps", s->mbps);
+				break;
+			case 3: swprintf(v, CC_TEXT_MAX, L"%.0f ms", s->rtt); break;
+			// Hardware decoding is only queued when FFmpeg returns, so its time isn't known.
+			case 4:
+				if(s->dec > 0)
+					swprintf(v, CC_TEXT_MAX, L"%.0f ms (decode %.0f)", s->pc, s->dec);
+				else
+					swprintf(v, CC_TEXT_MAX, L"%.0f ms", s->pc);
+				break;
+			case 5: swprintf(v, CC_TEXT_MAX, L"%d, %d", s->net, s->local); break;
+			case 6: swprintf(v, CC_TEXT_MAX, L"%.1f ms", s->draw); break;
+			case 7: swprintf(v, CC_TEXT_MAX, L"%ls", s->hw ? L"Hardware" : L"Software"); break;
+		}
+		cc_text(l, 20, y + 4, 19, false, CC_LEFT, CC_TEXT2, cap[i]);
+		cc_text(l, W - 20, y + 4, 19, true, CC_RIGHT, i ? CC_WHITE : s->weak ? CC_WARN : CC_GOOD, v);
+	}
+}
+
+// The controller's battery is low: its drawing, lit orange, and what to do.
+__attribute__((unused)) static void cc_battery_card(CcList *l, int level, float scale, int *w, int *h)
+{
+	const float W = 560, H = 150, in = 20;
+	cc_small(l, scale, W, H, w, h);
+	cc_fill(l, in, in, W - 2 * in, H - 2 * in, 26, 0x0B0D13EBu);
+	for(int k = 4; k > 0; k--)
+		cc_ring(l, in, in, W - 2 * in, H - 2 * in, 26, 4 * k, (CC_WARN & ~0xFFu) | 0x24);
+	cc_ring(l, in, in, W - 2 * in, H - 2 * in, 26, 2, CC_WARN);
+	cc_pad_art(l, in + 26, in + 15, 116, CC_WARN);
+	cc_text(l, in + 168, in + 18, 26, true, CC_LEFT, CC_WHITE, level > 0 ? L"Battery low" : L"Battery almost empty");
+	cc_text(l, in + 168, in + 56, 21, false, CC_LEFT, CC_TEXT3, level > 0 ? L"Plug in your controller soon" : L"Plug in your controller now");
+}
+
+// The words of a weak connection, over the orange edge.
+__attribute__((unused)) static void cc_weak_pill(CcList *l, float scale, int *w, int *h)
+{
+	const float W = 356, H = 52;
+	cc_small(l, scale, W, H, w, h);
+	cc_fill(l, 1, 1, W - 2, H - 2, H / 2 - 1, 0x0B0D13EBu);
+	cc_text(l, W / 2, 11, 22, false, CC_CENTER, CC_WHITE, L"The connection is weak");
+}
+
 static const CcHit *cc_hit_test(const CcList *l, float x, float y)
 {
 	// Parts first (buttons, sliders), then whole items.
@@ -803,8 +1045,12 @@ static CcAction cc_click(CcState *s, const CcList *l, float x, float y)
 {
 	const CcHit *t = cc_hit_test(l, x, y);
 	s->fix = 0;
-	if(!t || t->item != CC_END)
+	if(s->end_armed)
+	{
+		// A click outside the dialog's buttons keeps playing.
 		s->end_armed = false;
+		return (CcAction){t && t->part == CC_LEAVE ? CC_DO_END : CC_DO_REDRAW, CC_END};
+	}
 	if(!t)
 	{
 		// The header is part of the menu too; the game between them isn't.
@@ -873,11 +1119,17 @@ static CcAction cc_click(CcState *s, const CcList *l, float x, float y)
 __attribute__((unused)) static bool cc_hover(CcState *s, const CcList *l, float x, float y)
 {
 	const CcHit *t = cc_hit_test(l, x, y);
+	if(s->end_armed)
+	{
+		if(!t || s->end_pick == (t->part == CC_LEAVE))
+			return false;
+		s->end_pick = !s->end_pick;
+		return true;
+	}
 	if(!t || t->item == s->focus)
 		return false;
 	s->focus = t->item;
 	s->adjusting = false;
-	s->end_armed = false;
 	s->fix = 0;
 	return true;
 }
@@ -888,7 +1140,6 @@ __attribute__((unused)) static CcAction cc_wheel(CcState *s, const CcList *l, fl
 	if(!t || t->item >= CC_FIRST_CONTROL)
 		return (CcAction){CC_DO_NOTHING, s->focus};
 	s->focus = t->item;
-	s->end_armed = false;
 	s->fix = 0;
 	CcAction a = cc_adjust(s, t->item, dir);
 	if(a.what == CC_DO_NOTHING)

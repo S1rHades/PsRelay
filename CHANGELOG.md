@@ -24,6 +24,17 @@
 - **The Bitrate setting** is a lit slider with a round knob, and a light marks the Settings page you're on.
 - **Your streams** show bars beside each result, and symbols on the four main numbers.
 - **When a controller disconnects**, its picture in the notice goes dark.
+- **Home shows the way to your PS5:** this PC (or TV), the PS5 and the line between them, with how it's reached and the last delay. With two PS5s, the other one waits at the edge.
+- **Your PS5s** are cards with their picture. "Connect to" is now one row, for the PS5 you're on.
+- **Settings opens on four big tiles.** Circle in a page goes back to them, and Circle there goes home.
+- **A dial says how a stream went**, on its summary and in Your streams, which now starts with your last two weeks. The PC check shows dials for graphics, Wi-Fi and delay.
+- **Colour and App icon** show each choice as a picture. Before your first stream, home has a sketch of where it will appear.
+- **PSRelay starts on its S lighting up.** With Reduce motion on, this screen is skipped.
+- **Performance overlay (Windows):** Top is a slim bar in the middle with frame rate, delay, bitrate and a light for the connection. The rest of the numbers are in Side, one to a row.
+- **A weak connection shows as a thin orange edge** along the bottom of the picture, with a few words at first (Windows). It means frames were lost on the way in at least 2 of the last 10 seconds.
+- **A low controller battery** shows a notice during the stream, once at low and once at almost empty (Windows, on Bluetooth).
+- **Control Center:** symbols on the four live numbers, and your controller with its battery as five lights. Controllers only report four levels, so it says Full, Half, Low or Almost empty instead of a percentage.
+- **End stream opens a question** with how long you've played and your last minute. Keep playing is picked, so pressing Cross twice no longer ends the stream, and the question no longer closes by itself after 3 seconds. Android TV keeps its own two-step End stream.
 - **Fixed:** some choices in Settings were cut off in a window about 1280 wide.
 - **A full screen button** sits beside the Settings gear on Windows, and the button hints now say that Options does the same.
 - **The controller battery shows only on Bluetooth.** On a cable, or with no controller, that space stays empty. Controllers that Windows runs as Xbox pads don't say how they're connected, so theirs stays hidden; on a TV it needs Android 12.
