@@ -53,3 +53,13 @@ def test_engine_redraws_only_from_the_no_new_picture_branch():
     # reconnects on time with the menu open.
     assert "cc_redraw_needed(" in branch and "last_shown_ms" not in branch
     assert "present_ex(NULL, 0, redraw_src" in branch
+
+
+def test_the_game_is_blurred_behind_the_menu_but_not_while_changing_sharpness():
+    """v2.35. The blur itself is checked on lavapipe in the engine CI
+    (engine_selftest.py --test-cc)."""
+    src = (ROOT / "engine" / "psrelay_engine.c").read_text(encoding="utf-8")
+    rule = src[src.index("static bool cc_blurs(void)"):src.index("// Carry out what an input asked for.")]
+    assert "!cc_is_open()" in rule and "cc.adjusting && cc.focus == CC_FSR" in rule and "cc_sharp_ms" in rule
+    assert "return render_picture(img, target);" in rule  # the blur failing never costs the picture
+    assert "bool drawn = draw_picture(&img, &target);" in src

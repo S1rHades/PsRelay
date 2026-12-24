@@ -147,6 +147,12 @@ def main():
     left = avg(px, w, 0, w // 2 - 8, 0, h)
     right = avg(px, w, w // 2 + 8, w, 0, h)
     print(f"{codec}: {w}x{h} left={left} right={right}")
+    # v2.35: behind the Control Center the picture is blurred: the red and blue
+    # halves run into each other. Without the menu their edge stays sharp.
+    edge = [avg(px, w, x, x + 1, 0, h) for x in (w // 2 - w // 64, w // 2 + w // 64)]
+    mixed = all(min(c[0], c[2]) > 20 for c in edge)
+    print(f"beside the edge: {edge}")
+    assert mixed == ("--test-cc" in extra), "the game should be blurred behind the Control Center, and only there"
     assert left[0] > 180 and left[2] < 80, f"left half should be red: {left}"
     assert right[2] > 180 and right[0] < 80, f"right half should be blue: {right}"
     print("ENGINE SELF-TEST PASSED")

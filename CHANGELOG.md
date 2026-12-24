@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.35
+
+**The Control Center is easier to read**
+
+- **The game is blurred while the Control Center is open,** so menus, subtitles and other text from the PS5 no longer mix with its words. The game is sharp again the moment you close it.
+- **While you change Sharpness the game stays clear,** so you can see what it does, and for 2 seconds after.
+- **The line at the top is readable over a bright game:** the shade behind it is stronger.
+- **It takes less drawing than the normal picture with FSR,** because the blur replaces upscaling and sharpening while the menu is open: 32 ms a frame against 77 ms on a software renderer at 1080p. Not measured on a real graphics chip.
+- **The Android TV stream menu is unchanged:** its panel is nearly solid, so the game's text doesn't show through it.
+- Untested on hardware.
+
 ## v2.33
 
 **A crash now says where it happened**

@@ -162,7 +162,7 @@ typedef struct
 } CcList;
 
 // Design-space positions (1920 x 1080). v2.26 (the improved menus): the game
-// stays clear above; everything sits in the lower half, on the same four
+// shows above (blurred since v2.35, cc_blur.h); everything sits in the lower half, on the same four
 // columns. One line says how the stream is going, then four read-only numbers
 // (focus never visits them: still 12 stops), four settings and eight round
 // controls.
@@ -502,7 +502,8 @@ static void cc_build(const CcState *s, int W, int H, CcList *l)
 	l->ox = (W - CC_DESIGN_W * l->scale) / 2;
 	l->oy = (H - CC_DESIGN_H * l->scale) / 2;
 	wchar_t b[CC_TEXT_MAX];
-	cc_shade(l, W, H, 0, 0.16f, 0x99, 0);
+	cc_shade(l, W, H, 0, 0.12f, 0xB0, 0xB0); // the header's words, readable over a white game too (v2.35)
+	cc_shade(l, W, H, 0.12f, 0.2f, 0xB0, 0);
 	cc_shade(l, W, H, 0.24f, 0.5f, 0, 0xE0);
 	cc_shade(l, W, H, 0.5f, 1, 0xE0, 0xF5);
 

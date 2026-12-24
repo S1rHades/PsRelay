@@ -74,6 +74,7 @@
 #include "mic.h"
 #include "framegen.h"
 #include "cc_redraw.h"
+#include "cc_blur.h"
 #include "crash.h"
 
 // Set in PSRelay's libchiaki patches (scripts/patch_libchiaki.py).
@@ -1728,6 +1729,7 @@ static void hdr_target(struct pl_frame *target, bool stream_hdr)
 // Presenting
 // ---------------------------------------------------------------------------
 static bool render_picture(const struct pl_frame *img, struct pl_frame *target);
+static bool draw_picture(const struct pl_frame *img, struct pl_frame *target);
 
 // Frame generation (v1.94, framegen.h): while .on, render_picture() draws a
 // blend of .prev and the picture it's given, through libplacebo's frame
@@ -1832,7 +1834,7 @@ static bool dump_frame_mix(AVFrame *prev, AVFrame *f, const char *path)
 		target.crop = (pl_rect2df){ 0, 0, (float)w, (float)h };
 		if(cfg.test_dump_w > 0 && !cfg.stretch)
 			pl_rect2df_aspect_copy(&target.crop, &img.crop, 0.0f); // as a stream window: Fit letterboxes
-		if(render_picture(&img, &target)) // as a stream draws it
+		if(draw_picture(&img, &target)) // as a stream draws it
 		{
 			size_t px = hdr_dump ? 8 : 4;
 			uint8_t *buf = malloc((size_t)w * h * px);
@@ -2295,6 +2297,7 @@ static atomic_bool cc_dirty;
 static atomic_bool fsr_rebuild;  // FSR sharpness changed: rebuild the shader (render thread)
 static atomic_int audio_gain_pct = 100;
 static double cc_anim_t0;
+static double cc_sharp_ms;     // when Sharpness was last changed (cc_blurs)
 static double cc_end_armed_ms; // when End stream was armed (disarms after 3 s)
 static bool cc_end_was_armed;  // for the engine log: armed / cancelled, once each
 static bool cc_animate = true; // Windows "Show animations" (read when the menu opens)
@@ -2393,6 +2396,32 @@ static bool cc_is_open(void)
 	return cc_visible && !cc_closing;
 }
 
+// Is the game blurred behind the menu (v2.35, cc_blur.h)? Not while Sharpness
+// is being changed, or for 2 s after (the mouse has no "done"): its effect has
+// to be seen.
+static bool cc_blurs(void)
+{
+	if(!cc_is_open() || now_ms() - cc_sharp_ms < 2000.0)
+		return false;
+	AcquireSRWLockShared(&cc_lock);
+	bool sharpness = cc.adjusting && cc.focus == CC_FSR;
+	ReleaseSRWLockShared(&cc_lock);
+	return !sharpness;
+}
+
+static bool draw_picture(const struct pl_frame *img, struct pl_frame *target)
+{
+	static bool failed;
+	if(!failed && cc_blurs())
+	{
+		if(cc_blur_draw(plog, vk->gpu, renderer, img, target, &render_params))
+			return true;
+		failed = true;
+		fprintf(stderr, "[psrelay] the game couldn't be blurred behind the Control Center: shown as it is\n");
+	}
+	return render_picture(img, target);
+}
+
 // Carry out what an input asked for. Call without cc_lock.
 static void cc_do(CcAction a)
 {
@@ -2446,6 +2475,7 @@ static void cc_do(CcAction a)
 		case CC_FSR:
 			cfg.fsr_sharpness = cc_fsr_stops[s.fsr];
 			fsr_rebuild = true;
+			cc_sharp_ms = now_ms();
 			say("CCSET fsr_sharpness %g", cfg.fsr_sharpness);
 			break;
 		case CC_BITRATE:
@@ -3298,7 +3328,7 @@ static bool present_ex(AVFrame *prev, uint64_t prev_sig, AVFrame *f, uint64_t si
 		fg_mix.cur_sig = sig;
 		fg_mix.t = t;
 	}
-	bool drawn = render_picture(&img, &target);
+	bool drawn = draw_picture(&img, &target);
 	fg_mix.on = false;
 	// Timers report the previous run of each pass; 0 means no timer support.
 	last_gpu_ms = gpu_draw_ns ? gpu_draw_ns / 1e6 : -1;
@@ -6644,6 +6674,7 @@ int main(int argc, char **argv)
 	}
 	pl_tex_destroy(vk->gpu, &strip_tex);
 	pl_tex_destroy(vk->gpu, &cc_tex);
+	cc_blur_free(vk->gpu);
 	pl_tex_destroy(vk->gpu, &hint_tex);
 	pl_tex_destroy(vk->gpu, &lat_text_tex);
 	pl_tex_destroy(vk->gpu, &lat_on_tex);
