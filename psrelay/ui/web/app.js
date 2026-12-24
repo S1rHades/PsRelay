@@ -17,7 +17,7 @@
 
   function tickClock() {
     const d = new Date();
-    const now = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    const now = d.toLocaleTimeString(LANG.loc(), { hour: "2-digit", minute: "2-digit" });
     MOTION.roll($("#clock"), now); MOTION.roll($("#rest-clock"), now);
     $("#rest-clock").dataset.at = d.getMinutes() % 4; // it moves a little each minute, so an OLED never holds one spot
     paintNight();
@@ -296,8 +296,8 @@
     const d = startedAt(sm);
     if (!d) return "";
     const today = d.toDateString() === new Date().toDateString();
-    const day = today ? "Today" : d.toLocaleDateString([], { day: "numeric", month: "short" });
-    return withTime ? `${day}, ${d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : day;
+    const day = today ? "Today" : d.toLocaleDateString(LANG.loc(), { day: "numeric", month: "short" });
+    return withTime ? `${day}, ${d.toLocaleTimeString(LANG.loc(), { hour: "2-digit", minute: "2-digit" })}` : day;
   }
   // Each minute's cell: red when it reconnected, amber when more than a few frames were lost
   // or the frame rate fell under 90% of the target, green otherwise.
@@ -413,7 +413,7 @@
     const at = top && n > 1 ? Math.min(80, Math.max(18, ((top.from + top.to) / 2 / (n - 1)) * 100)) : 0;
     const say = [bad && sm.played_s ? `${e.title}.` : "", bad ? e.detail : "", bad ? e.tip : "", sm.played_s ? story(sm) : ""].filter(Boolean).join(" ");
     const graph = !sm.played_s ? "" : !chart ? `<p class="say">No minute by minute record for this stream.</p>`
-      : `<div class="s-chart" data-focus id="s-graph" role="slider" aria-label="Bitrate, minute by minute">${chart}<div class="axis"><span>Start</span>${isBest(sm) ? `<b class="best">Your longest smooth stream yet</b>` : ""}${top ? `<b class="warn" style="left:${at.toFixed(1)}%">${patchText(top, sm).replace("m", "M")}</b>` : ""}<span>${fmtMin(sm.played_s)}</span></div></div>`;
+      : `<div class="s-chart" dir="ltr" data-focus id="s-graph" role="slider" aria-label="Bitrate, minute by minute">${chart}<div class="axis"><span>Start</span>${isBest(sm) ? `<b class="best">Your longest smooth stream yet</b>` : ""}${top ? `<b class="warn" style="left:${at.toFixed(1)}%">${patchText(top, sm).replace("m", "M")}</b>` : ""}<span>${fmtMin(sm.played_s)}</span></div></div>`;
     const head = `<h2>${!sm.played_s ? esc(e.title || "The stream ended") : `${g ? `<span class="${gradeCls(g)}">${g}</span>, ` : ""}${fmtMin(sm.played_s, true)}`}</h2>
       <p class="say">${esc(say)}</p>`;
     return `${g && sm.played_s ? `<div class="s-top">${dial(GRADE_BARS[g] / 4, gradeCls(g), gradeBars(g))}<div>${head}</div>${feelBars(sm)}</div>` : head}${all ? "" : graph}${all ? "" : ST.helped(sm, changedText) || ST.why(sm)}
@@ -468,7 +468,7 @@
     list.forEach((x) => { const t = startedAt(x), day = t && days.find((e) => e.d.toDateString() === t.toDateString()); if (day) day.s += x.played_s; });
     const top = Math.max(...days.map((e) => e.s)); if (!top) return "";
     return `<div class="weeks" role="img" aria-label="${fmtMin(days.reduce((a, e) => a + e.s, 0))} in the last two weeks">${days.map((e, i) =>
-      `<span class="${i === 13 ? "today" : ""}"><i${e.s ? ` style="height:${Math.max(12, Math.round((e.s / top) * 100))}%"` : ' class="none"'}></i>${e.d.toLocaleDateString([], { weekday: "narrow" })}</span>`).join("")}</div>`;
+      `<span class="${i === 13 ? "today" : ""}"><i${e.s ? ` style="height:${Math.max(12, Math.round((e.s / top) * 100))}%"` : ' class="none"'}></i>${e.d.toLocaleDateString(LANG.loc(), { weekday: "narrow" })}</span>`).join("")}</div>`;
   }
 
   // Every stream: the list on the left, the focused one's page on the right.
@@ -745,6 +745,7 @@
     { group: "root", key: "density", label: "Rows", help: "Compact fits more settings on the screen. Roomy leaves more space between them.", kind: "seg", options: [["compact", "Compact"], ["normal", "Normal"], ["roomy", "Roomy"]] },
     { group: "root", key: "dim_from", label: "Dim at night", help: "From this hour until 7 in the morning, the menus get darker and warmer. The stream's picture never changes.", kind: "seg", options: [[0, "Off"], [20, "20:00"], [21, "21:00"], [22, "22:00"], [23, "23:00"]] },
     { kind: "header", label: "Reading" },
+    { group: "root", key: "language", label: "Language", help: "The words in PSRelay's menus. The Control Center during a stream stays in English for now.", kind: "seg", options: LANG.NAMES },
     { group: "root", key: "text_size", label: "Text size", help: "Bigger words in every menu. The Control Center during a stream keeps its size.", kind: "seg", options: [["normal", "Normal"], ["large", "Large"], ["largest", "Very large"]] },
     { group: "root", key: "high_contrast", label: "High contrast", help: "Brighter words, stronger edges and a plain page behind them.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
     { group: "root", key: "reduce_motion", label: "Reduce motion", help: "On swaps slides and zooms for plain fades and keeps the background still. Off: everything moves.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
@@ -793,7 +794,7 @@
       if (presetOf() === "custom") { S.cfg.custom_mix = Object.fromEntries(MIX_KEYS.map((k) => [k, S.cfg.stream[k]])); extra = { custom_mix: S.cfg.custom_mix }; }
       Object.assign(S.cfg.stream, presetValues(v)); save(extra); return;
     }
-    if (["accent", "background", "app_icon", "text_size", "glow", "density", "high_contrast", "hints"].includes(row.key)) { const mark = $(".set-logo"), icon = mark.src; S.cfg[row.key] = v; THEME.apply(S.cfg); if (row.key === "app_icon") MOTION.coin(mark, icon); return save({ [row.key]: v }); }
+    if (["accent", "background", "app_icon", "text_size", "glow", "density", "high_contrast", "hints", "language"].includes(row.key)) { const mark = $(".set-logo"), icon = mark.src; S.cfg[row.key] = v; THEME.apply(S.cfg); if (row.key === "app_icon") MOTION.coin(mark, icon); return save({ [row.key]: v }); }
     if (row.group === "controls") { S.cfg.controls = { ...(S.cfg.controls || {}), [row.key]: v }; return save({ controls: S.cfg.controls }); }
     if (row.group === "watchdog") S.cfg.watchdog[row.key] = v;
     else if (row.key === "logs_consent") { S.cfg.logs_consent = v; api.set_logs_consent(v).then((c) => { if (c) S.cfg = c; toast(v ? "Stream logs will be shared after each stream." : "Stream logs won't be shared, and any still waiting were deleted."); }); return; }

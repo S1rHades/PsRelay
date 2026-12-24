@@ -889,7 +889,7 @@ body.androidtv .modal.launch h2 { font-size: var(--fs-6); }
 body.androidtv .history .h-head h2 { font-size: var(--fs-5); }
 body.androidtv .history .h-body { grid-template-columns: 330px minmax(0, 1fr); gap: 24px; }
 body.androidtv .n-tile { padding: 12px 16px; }
-body.androidtv .set-panel .seg > span:first-child:nth-last-child(n + 5), body.androidtv .set-panel .seg > span:first-child:nth-last-child(n + 5) ~ span { padding-left: 8px; padding-right: 8px; } /* five choices in one row */
+body.androidtv .set-panel .seg > span:first-child:nth-last-child(n + 4), body.androidtv .set-panel .seg > span:first-child:nth-last-child(n + 4) ~ span { padding-left: 8px; padding-right: 8px; } /* four or more choices in one row */
 
 /* ---- Menu motion (v2.37, motion.js) */
 /* A switch's lit part is its own layer, so it can slide to the next choice. */
@@ -1232,3 +1232,7 @@ body.streaming .ambient-old { display: none; }
 .g-does { min-height: 1.6em; text-align: center; } .g-pick { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 16px; } .g-pick .g-tile { display: grid; grid-template-columns: auto 1fr; gap: 0 16px; align-items: center; text-align: left; } .g-pick i { grid-row: span 2; width: 52px; height: 52px; } .g-pick b, .g-pick small { font-size: var(--fs-2); } .g-pick b { align-self: end; } .g-pick small { align-self: start; color: var(--text-2); } .g-pick .on i { border-color: var(--accent-2); background: var(--accent-soft, var(--k3)); }
 @media (max-width: 1180px), (max-height: 640px) { .g-ctrls { margin: 16px 0 8px; } .g-ctrl i { width: 48px; height: 48px; } .g-pick { gap: 8px; } .g-pick .g-tile { padding: 8px 12px; } .g-pick i { width: 36px; height: 36px; } .g-pick svg { width: 20px; height: 20px; } .over .list { margin: 8px 0 12px; } .g-nums .g-tile { padding: 8px 4px; } }
 .g-scene svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: var(--w3); }
+
+/* ---- v2.40: other languages (lang.js) */
+html:not([lang="en"]) .settings-page .row:not(.wide) { flex-wrap: wrap; row-gap: 8px; } html:not([lang="en"]) .settings-page .r-say { flex: 1 1 auto; } /* longer words: the choices go under the name */
+html:not([lang="en"]) .n-tile .k { flex-wrap: wrap; gap: 0 8px; white-space: normal; }

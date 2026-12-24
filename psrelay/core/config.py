@@ -54,7 +54,8 @@ ACCENTS = ("blue", "teal", "violet", "rose", "bronze", "silver")
 APP_ICONS = ("blueprint", "midnight", "paper", "teal", "violet", "rose", "bronze", "silver")  # icon finishes; the first three are shown as Night, Black and Paper since v2.36
 # v2.40: how the menus look, never the stream. The first of each is the default.
 LOOKS = {"text_size": ("normal", "large", "largest"), "glow": ("soft", "off", "bright"), "density": ("normal", "compact", "roomy"),
-         "settings_view": ("full", "simple"), "hints": ("outlined", "filled", "names")}
+         "settings_view": ("full", "simple"), "hints": ("outlined", "filled", "names"),
+         "language": ("en", "fr", "de", "ar")}
 # v2.40: what the performance overlay can show, where and how big; the round
 # controls the player can choose from (engine/cc_layout.h, cc_choices); and
 # Quality's presets for the Control Center, as in the page's presetValues.
@@ -346,7 +347,8 @@ class AppConfig:
     logs_answered: bool = False
     # v1.92: Settings > Appearance > Reduce motion (else the system's setting).
     reduce_motion: bool | None = None  # None: never started yet, so the page takes the system's choice
-    text_size: str = "normal"  # v2.40, these five: LOOKS
+    text_size: str = "normal"  # v2.40, these six: LOOKS
+    language: str = "en"  # the menus' words, words.js
     glow: str = "soft"
     density: str = "normal"
     settings_view: str = "full"  # simple: only the ten settings that matter most

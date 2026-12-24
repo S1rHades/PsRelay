@@ -34,7 +34,7 @@ window.GUIDES = function (U) {
     const show = (i) => { $("#g-one", M()).innerHTML = `${menus(NEEDS[i][1])}<p>${NEEDS[i][2]}</p>`; };
     page("wide", "What your PS5 needs", `<h2>What your PS5 needs</h2><p>Set these once on the PS5 itself.</p>
       <div class="list" data-nav-group>${NEEDS.map(([t, path], i) => `<div class="row" data-focus id="gn-${i}"><div class="r-say"><div class="label">${t}</div><div class="help">${path.map((x) => [].concat(x)[0]).join(", ")}</div></div></div>`).join("")}</div><div class="g-one" id="g-one"></div>`,
-    { back, prompts: [["dpad", "Look"], ["circle", back ? "Back" : "Close"]], onFocus: (el) => show(+el.id.slice(3)) });
+    { back, prompts: [["dpad", "Browse"], ["circle", back ? "Back" : "Close"]], onFocus: (el) => show(+el.id.slice(3)) });
     show(0);
   }
 
@@ -130,8 +130,8 @@ window.GUIDES = function (U) {
     localStorage.setItem("psr-msgs", JSON.stringify([[Date.now(), text, sub || "", level || "info"], ...a].slice(0, KEEP)));
   }
   function when(t) {
-    const d = new Date(t), hm = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-    return d.toDateString() === new Date().toDateString() ? hm : `${d.toLocaleDateString([], { weekday: "short" })} ${hm}`;
+    const d = new Date(t), hm = d.toLocaleTimeString(LANG.loc(), { hour: "2-digit", minute: "2-digit" });
+    return d.toDateString() === new Date().toDateString() ? hm : `${d.toLocaleDateString(LANG.loc(), { weekday: "short" })} ${hm}`;
   }
   function openMessages(back) {
     const a = messages();

@@ -55,7 +55,8 @@ class PsrApi(private val home: HomeActivity)
 		const val SESSION_KEY_SIZE = 0x10 // CHIAKI_SESSION_AUTH_SIZE and the morning key
 		private val ROUTES = setOf("auto", "home", "psn")
 		private val LOOKS = mapOf("text_size" to setOf("normal", "large", "largest"), "glow" to setOf("soft", "off", "bright"),
-			"density" to setOf("normal", "compact", "roomy"), "settings_view" to setOf("full", "simple"), "hints" to setOf("outlined", "filled", "names")) // config.py LOOKS
+			"density" to setOf("normal", "compact", "roomy"), "settings_view" to setOf("full", "simple"), "hints" to setOf("outlined", "filled", "names"),
+			"language" to setOf("en", "fr", "de", "ar")) // config.py LOOKS
 		private val MODELS = setOf("", "digital", "slim", "slim-digital", "pro") // config.py CONSOLE_MODELS
 
 

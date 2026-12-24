@@ -110,10 +110,10 @@
     if (!cur) { if (all[0]) setFocus(all[0]); return; }
 
     if ((dir === "left" || dir === "right") && cur.dataset.stepper !== undefined) {
-      cur.dispatchEvent(new CustomEvent("step", { detail: dir === "left" ? -1 : 1 }));
+      cur.dispatchEvent(new CustomEvent("step", { detail: reading(dir, cur) === "left" ? -1 : 1 }));
       return;
     }
-    const override = cur.dataset[dir];
+    const override = cur.dataset[reading(dir, cur)];
     if (override) {
       const target = layer.root.querySelector(override);
       if (target) { setFocus(target); return; }
@@ -141,7 +141,7 @@
       if (score < bestScore) { bestScore = score; best = el; }
     }
     if (best) setFocus(best);
-    else if (layer.onEdge) layer.onEdge(dir);
+    else if (layer.onEdge) layer.onEdge(reading(dir, cur));
     else nudge(cur, dir);
   }
 
@@ -193,8 +193,12 @@
     act(layer, name);
     pressedHint();
   }
+  // Arabic runs from right to left, so Left there is what Right is here: the next
+  // choice, or back to the list on that side. A graph keeps its direction.
+  const SWAP = { left: "right", right: "left" };
+  const reading = (dir, el) => (SWAP[dir] && LANG.rtl() && !(el && el.closest('[dir="ltr"]')) ? SWAP[dir] : dir);
   function act(layer, name) {
-    if (layer.onAction && layer.onAction(name, layer.focused) === true) return;
+    if (layer.onAction && layer.onAction(reading(name, layer.focused), layer.focused) === true) return;
     switch (name) {
       case "up": case "down": case "left": case "right": move(name); break;
       case "cross":

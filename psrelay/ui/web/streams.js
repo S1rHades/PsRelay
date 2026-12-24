@@ -17,16 +17,16 @@ window.STREAMS = function (U) {
     for (let i = 1; i <= days; i++) {
       const d = new Date(first.getFullYear(), first.getMonth(), i), s = by[dayKey(d)] || [], ahead = d > now;
       const cls = !s.length ? "" : s.filter(good).length * 2 >= s.length ? "ok" : "rough"; // most of the day's streams
-      cells.push(`<div class="day ${cls}${dayKey(d) === dayKey(now) ? " today" : ""}${ahead ? " ahead" : ""}" ${ahead ? "" : "data-focus role=\"button\""} data-day="${dayKey(d)}" ${i === 1 ? `style="grid-column:${lead + 1}"` : ""} aria-label="${esc(d.toLocaleDateString([], { day: "numeric", month: "long" }))}, ${s.length} stream${s.length === 1 ? "" : "s"}">${i}</div>`);
+      cells.push(`<div class="day ${cls}${dayKey(d) === dayKey(now) ? " today" : ""}${ahead ? " ahead" : ""}" ${ahead ? "" : "data-focus role=\"button\""} data-day="${dayKey(d)}" ${i === 1 ? `style="grid-column:${lead + 1}"` : ""} aria-label="${esc(d.toLocaleDateString(LANG.loc(), { day: "numeric", month: "long" }))}, ${s.length} stream${s.length === 1 ? "" : "s"}">${i}</div>`);
     }
-    const names = Array.from({ length: 7 }, (_, i) => new Date(2024, 0, 1 + i).toLocaleDateString([], { weekday: "short" }));
-    return { title: first.toLocaleDateString([], { month: "long", year: "numeric" }), by,
+    const names = Array.from({ length: 7 }, (_, i) => new Date(2024, 0, 1 + i).toLocaleDateString(LANG.loc(), { weekday: "short" }));
+    return { title: first.toLocaleDateString(LANG.loc(), { month: "long", year: "numeric" }), by,
       html: `<div class="month">${names.map((n) => `<b>${n}</b>`).join("")}${cells.join("")}</div>` };
   }
   function dayPage(key, by) {
     const s = by[key] || [], [y, m, d] = key.split("-").map(Number);
-    return `<h2>${new Date(y, m, d).toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" })}</h2>${!s.length ? '<p class="say">No streams this day.</p>'
-      : `<p class="say">${fmtMin(sum(s, (x) => x.played_s))} in ${s.length} stream${s.length === 1 ? "" : "s"}</p><div class="day-list">${s.slice(0, 5).map((x) => `<div><span>${esc(startedAt(x).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }))}</span><span>${fmtMin(x.played_s)}</span><b class="${gradeCls(x.grade)}">${esc(x.grade || "")}</b>${gradeBars(x.grade)}</div>`).join("")}</div>`}`;
+    return `<h2>${new Date(y, m, d).toLocaleDateString(LANG.loc(), { weekday: "long", day: "numeric", month: "long" })}</h2>${!s.length ? '<p class="say">No streams this day.</p>'
+      : `<p class="say">${fmtMin(sum(s, (x) => x.played_s))} in ${s.length} stream${s.length === 1 ? "" : "s"}</p><div class="day-list">${s.slice(0, 5).map((x) => `<div><span>${esc(startedAt(x).toLocaleTimeString(LANG.loc(), { hour: "2-digit", minute: "2-digit" }))}</span><span>${fmtMin(x.played_s)}</span><b class="${gradeCls(x.grade)}">${esc(x.grade || "")}</b>${gradeBars(x.grade)}</div>`).join("")}</div>`}`;
   }
 
   // ---- home against PSN, and the records
@@ -61,7 +61,7 @@ window.STREAMS = function (U) {
     const top = Object.values(n).sort((a, b) => b.length - a.length)[0];
     return { id: dayKey(mon), monday: now.getDay() === 1, count: s.length, total: sum(s, (x) => x.played_s), days, best, tip: top ? top[0] : null };
   }
-  const weekBars = (w) => { const top = Math.max(...w.days); return `<div class="weeks" aria-hidden="true">${w.days.map((d, i) => `<span><i${d ? ` style="height:${Math.max(12, Math.round((d / top) * 100))}%"` : ' class="none"'}></i>${new Date(2024, 0, 1 + i).toLocaleDateString([], { weekday: "narrow" })}</span>`).join("")}</div>`; };
+  const weekBars = (w) => { const top = Math.max(...w.days); return `<div class="weeks" aria-hidden="true">${w.days.map((d, i) => `<span><i${d ? ` style="height:${Math.max(12, Math.round((d / top) * 100))}%"` : ' class="none"'}></i>${new Date(2024, 0, 1 + i).toLocaleDateString(LANG.loc(), { weekday: "narrow" })}</span>`).join("")}</div>`; };
 
   // ---- the likely cause, as the way to the PS5 with one part lit orange
   const PART = { device: "This PC", wifi: "Your Wi-Fi", internet: "The internet", home: "PS5's Wi-Fi" };
@@ -89,7 +89,7 @@ window.STREAMS = function (U) {
     if (v.some((x) => x.length < 2)) return '<p class="say">One of these has no minute by minute record.</p>';
     const end = Math.max(...v.map((x, i) => (x.length - 1) * st[i])), top = Math.max(5, ...v[0], ...v[1]) * 1.2;
     const pts = (i) => v[i].map((y, k) => `${((k * st[i] / end) * 1000).toFixed(1)},${(h - (y / top) * h).toFixed(1)}`).join(" ");
-    return `<div class="s-chart"><svg class="chart" viewBox="0 0 1000 ${h}" preserveAspectRatio="none" style="height:${h}px" aria-hidden="true"><polyline points="${pts(1)}" class="aim other" vector-effect="non-scaling-stroke"/><polyline points="${pts(0)}" class="line" vector-effect="non-scaling-stroke"/></svg><div class="axis"><span>Start</span><span>${fmtMin(end * 60)}</span></div></div>`;
+    return `<div class="s-chart" dir="ltr"><svg class="chart" viewBox="0 0 1000 ${h}" preserveAspectRatio="none" style="height:${h}px" aria-hidden="true"><polyline points="${pts(1)}" class="aim other" vector-effect="non-scaling-stroke"/><polyline points="${pts(0)}" class="line" vector-effect="non-scaling-stroke"/></svg><div class="axis"><span>Start</span><span>${fmtMin(end * 60)}</span></div></div>`;
   }
   function pair(a, b) {
     const val = (f, d = 0) => [a, b].map((x) => { const y = f(x); return y == null ? null : +(+y).toFixed(d); });
