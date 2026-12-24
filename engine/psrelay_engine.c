@@ -1834,6 +1834,11 @@ static bool dump_frame_mix(AVFrame *prev, AVFrame *f, const char *path)
 		target.crop = (pl_rect2df){ 0, 0, (float)w, (float)h };
 		if(cfg.test_dump_w > 0 && !cfg.stretch)
 			pl_rect2df_aspect_copy(&target.crop, &img.crop, 0.0f); // as a stream window: Fit letterboxes
+		for(int i = 0; cfg.test_cc && i < 5; i++)
+		{
+			Sleep(50); // the blur behind the menu fades in: draw it to the end
+			draw_picture(&img, &target);
+		}
 		if(draw_picture(&img, &target)) // as a stream draws it
 		{
 			size_t px = hdr_dump ? 8 : 4;
@@ -2412,9 +2417,28 @@ static bool cc_blurs(void)
 static bool draw_picture(const struct pl_frame *img, struct pl_frame *target)
 {
 	static bool failed;
-	if(!failed && cc_blurs())
+	static float amount; // how blurred: fades in and out as the menu slides (180 ms)
+	static double last;
+	double now = now_ms(), step = cc_animate ? fmin(now - last, 50) / 180 : 1;
+	bool on = cc_blurs();
+	last = now;
+	amount = (float)(on ? fmin(amount + step, 1) : fmax(amount - step, 0));
+	if(amount != (on ? 1 : 0))
 	{
-		if(cc_blur_draw(plog, vk->gpu, renderer, img, target, &render_params))
+		cc_dirty = true; // on a frozen picture too: draw the rest of the fade
+		if(frame_event)
+			SetEvent(frame_event);
+	}
+	if(cc_is_open() && cc.game_clear != (failed || !on))
+	{
+		AcquireSRWLockExclusive(&cc_lock);
+		cc.game_clear = failed || !on; // a stronger shade behind the words
+		cc_relayout();
+		ReleaseSRWLockExclusive(&cc_lock);
+	}
+	if(!failed && amount > 0)
+	{
+		if(cc_blur_draw(plog, vk->gpu, renderer, img, target, &render_params, amount))
 			return true;
 		failed = true;
 		fprintf(stderr, "[psrelay] the game couldn't be blurred behind the Control Center: shown as it is\n");
