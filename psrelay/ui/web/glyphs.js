@@ -35,6 +35,8 @@
     xbox: { cross: letter("A", "#6fd36f"), circle: letter("B", "#ff6b6b"), square: letter("X", "#6aa8ff"), triangle: letter("Y", "#ffd34d"), l1: pill("LB"), r1: pill("RB"), l2r2: pill("LT") + pill("RT"), options: pill("≡"), ps: pill("XBOX") },
     switch: { cross: letter("B", "#fff"), circle: letter("A", "#fff"), square: letter("Y", "#fff"), triangle: letter("X", "#fff"), l1: pill("L"), r1: pill("R"), l2r2: pill("ZL") + pill("ZR"), options: pill("+"), ps: pill("HOME") },
     keyboard: { cross: key("Enter"), circle: key("Esc"), square: key("S"), triangle: key("T"), l1: key("Q"), r1: key("E"), l2r2: key("PgUp") + key("PgDn"), options: key("Tab"), ps: key("Home") },
+    // A TV's remote: OK, Back and the arrows. No prompt for what it hasn't got.
+    remote: { cross: key("OK"), circle: key("Back"), square: key("Hold OK"), triangle: "", l1: "", r1: "", l2r2: "", options: "", ps: "" },
     generic: { cross: letter("1", "#fff"), circle: letter("2", "#fff"), square: letter("3", "#fff"), triangle: letter("4", "#fff"), l1: pill("L1"), r1: pill("R1"), l2r2: pill("L2") + pill("R2"), options: pill("START"), ps: pill("HOME") },
   };
   const NAMES = {
@@ -43,12 +45,13 @@
     xbox: { cross: "A", circle: "B", square: "X", triangle: "Y", options: "Menu", ps: "Xbox" },
     switch: { cross: "B", circle: "A", square: "Y", triangle: "X", options: "+", ps: "Home" },
     keyboard: { cross: "Enter", triangle: "T", options: "Tab", ps: "Home" },
+    remote: { cross: "OK", circle: "Back", square: "Hold OK", triangle: "Up", options: "Back", ps: "Home" },
     generic: { cross: "bottom button", circle: "right button", square: "left button", triangle: "top button", options: "Start", ps: "Home" },
   };
   G.family = "ps5"; G.style = "outlined";
   // v2.39, Settings > Button hints: the symbol cut out of a filled disc, or the button's name.
   const FACE = ["cross", "circle", "square", "triangle"];
-  const restyle = (set) => (G.family === "keyboard" || (G.family === "generic" && G.style === "names") ? set : { ...set, ...Object.fromEntries(FACE.map((k) => [k, G.style === "names" ? pill(NAMES[G.family][k]) : G.style === "filled" ? CUT.get(set[k]) : set[k]])) });
+  const restyle = (set) => (G.family === "keyboard" || G.family === "remote" || (G.family === "generic" && G.style === "names") ? set : { ...set, ...Object.fromEntries(FACE.map((k) => [k, G.style === "names" ? pill(NAMES[G.family][k]) : G.style === "filled" ? CUT.get(set[k]) : set[k]])) });
   G.setFamily = (f) => { G.family = FAMILIES[f] ? f : "generic"; Object.assign(G, restyle(FAMILIES[G.family])); };
   G.setStyle = (s) => { G.style = s; G.setFamily(G.family); };
   G.buttonName = (action) => (NAMES[G.family] || NAMES.generic)[action] || action;

@@ -107,6 +107,14 @@ class Preferences(context: Context)
 		get() = sharedPreferences.getInt("psr_stick_rest", 0)
 		set(value) { sharedPreferences.edit().putInt("psr_stick_rest", value).apply() }
 
+	// PSRelay v2.39: the overlay over a stream, from the stream menu, and whether the first stream's hint was shown.
+	var streamOverlay
+		get() = sharedPreferences.getBoolean("psr_stream_overlay", false)
+		set(value) { sharedPreferences.edit().putBoolean("psr_stream_overlay", value).apply() }
+	var holdSeen
+		get() = sharedPreferences.getBoolean("psr_hold_seen", false)
+		set(value) { sharedPreferences.edit().putBoolean("psr_hold_seen", value).apply() }
+
 	// PSRelay v2.24: button mapping, per controller (session/ButtonMap.kt).
 	fun buttonMap(device: String): Map<String, String> =
 		ButtonMap.parse(runCatching { org.json.JSONObject(sharedPreferences.getString("psr_button_maps", "{}") ?: "{}") }.getOrNull()?.optJSONObject(device))

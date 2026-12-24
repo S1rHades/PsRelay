@@ -215,7 +215,11 @@ class PsrApi(private val home: HomeActivity)
 		val tmp = File(cfgFile.path + ".tmp")
 		tmp.writeText(cfg.toString(1))
 		tmp.renameTo(cfgFile)
+		homeCards()
 	}
+
+	/** v2.39: the PS5 cards on the TV's own home screen follow the list. */
+	fun homeCards() = synchronized(lock) { HomeCards.update(ctx, consoles) }
 
 	private fun configForUi(): JSONObject = synchronized(lock) { JSONObject(cfg.toString()) }
 
@@ -264,6 +268,7 @@ class PsrApi(private val home: HomeActivity)
 			.put("controller", home.controllerInfo())
 			.put("notice", "")
 			.put("updated", newVersion())
+		"wanted_ps5" -> if(connecting || streaming) -1 else synchronized(lock) { HomeCards.take(consoles) }
 		"get_link" -> linkNow()
 		"get_telemetry" -> JSONObject().put("battery", home.controllerInfo())
 		"validate_host" -> parseHost(args.optString(0)).let { JSONObject().put("value", it.first ?: JSONObject.NULL).put("error", it.second ?: JSONObject.NULL) }
@@ -846,6 +851,7 @@ class PsrApi(private val home: HomeActivity)
 			save()
 			JSONObject(consoles.getJSONObject(index).toString()).also { if(viaPsn) it.put("route", "psn") } // this stream only
 		}
+		com.metallic.chiaki.stream.StreamActivity.setSleep(0) // v2.39: a new stream starts without a sleep timer
 		connecting = true
 		cancelled = false
 		sessIndex = index

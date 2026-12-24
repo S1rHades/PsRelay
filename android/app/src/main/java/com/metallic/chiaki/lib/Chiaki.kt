@@ -97,6 +97,7 @@ internal class ChiakiNative
 		@JvmStatic external fun sessionFree(ptr: Long)
 		@JvmStatic external fun sessionStart(ptr: Long): Int
 		@JvmStatic external fun sessionStop(ptr: Long): Int
+		@JvmStatic external fun sessionGotoBed(ptr: Long): Int
 		@JvmStatic external fun sessionJoin(ptr: Long): Int
 		@JvmStatic external fun sessionSetSurface(ptr: Long, surface: Surface?)
 		@JvmStatic external fun sessionSetAudioOn(ptr: Long, on: Boolean)
@@ -356,6 +357,9 @@ class Session(connectInfo: ConnectInfo, logFile: String?, logVerbose: Boolean)
 
 	fun start() = ErrorCode(ChiakiNative.sessionStart(nativePtr))
 	fun stop() = ErrorCode(ChiakiNative.sessionStop(nativePtr))
+
+	/** PSRelay v2.39: asks the PS5 to go into rest mode. */
+	fun gotoBed() = ErrorCode(ChiakiNative.sessionGotoBed(nativePtr))
 
 	fun dispose()
 	{

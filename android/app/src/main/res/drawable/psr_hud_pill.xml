@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- PSRelay v2.39: the overlay's numbers and the words of a weak connection. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <corners android:radius="24dp"/><solid android:color="#EB0B0D13"/>
+</shape>

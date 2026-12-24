@@ -51,6 +51,8 @@ else
 fi
 
 (cd "$SRC/android" && chmod +x gradlew && ./gradlew --no-daemon -PpsrelayVersion="$VERSION" testDebugUnitTest "$TASK")
+# What StreamLookTest drew: the stream menu and notices at a TV's size.
+rm -rf android-look && cp -r "$SRC/android/app/build/look" android-look
 
 mkdir -p dist
 APK=$(ls "$SRC"/android/app/build/outputs/apk/$KIND/*.apk | head -1)

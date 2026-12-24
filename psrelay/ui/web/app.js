@@ -133,8 +133,10 @@
     if ($(".g-three")) $(".g-three").outerHTML = GUIDE.three();
     const fam = info.family || "generic";
     // No controller: the prompt bar turns into mouse buttons (Back on the left).
-    GLYPH.setFamily(info.connected ? fam : "keyboard");
-    document.body.classList.toggle("no-pad", !info.connected);
+    // On a TV there is no mouse: its remote's OK and Back.
+    const tv = S.platform === "androidtv";
+    GLYPH.setFamily(info.connected ? fam : tv ? "remote" : "keyboard");
+    document.body.classList.toggle("no-pad", !info.connected && !tv);
     NAV.renderPrompts(); // mouse buttons without a controller, button hints with one
     const key = info.connected ? info.name || fam : null;
     if (key !== lastPad) {
@@ -145,7 +147,7 @@
       }
       else if (lastPad) {
         MOTION.press(); // one still being drawn says "connected" first, not after this
-        notify("Controller disconnected", "Use the mouse or keyboard, or connect a controller.", null, true);
+        notify("Controller disconnected", tv ? "Use the TV remote, or connect a controller." : "Use the mouse or keyboard, or connect a controller.", null, true);
         if (NAV.top() === base) MOTION.depart(PADFIG.draw({ family: lastFam }));
       }
     }
@@ -260,7 +262,8 @@
   // screen too since v1.88 (UX laws: recognition over recall).
   function ccTip() {
     const name = { ps5: "Options", ps4: "Options", xbox: "Menu" }[GLYPH.family] || "Start";
-    return S.platform === "androidtv" ? `During the stream, hold ${GLYPH.options} <b>${name}</b> or press <b>Back</b> for the stream menu.`
+    return GLYPH.family === "remote" ? "During the stream, press <b>Back</b> for the stream menu."
+      : S.platform === "androidtv" ? `During the stream, hold ${GLYPH.options} <b>${name}</b> or press <b>Back</b> for the stream menu.`
       : GLYPH.family === "keyboard" ? "During the stream, press <b>Esc</b> for the Control Center."
       : `During the stream, hold ${GLYPH.options} <b>${name}</b> for the Control Center.`;
   }
@@ -269,7 +272,8 @@
   // each time. Only things that are true on this device.
   function waitTip() {
     const G = GLYPH, tips = [ccTip()], many = S.cfg.consoles.length > 1;
-    if (G.family !== "keyboard") tips.push(`On home, ${G.triangle} then ${G.cross} opens Settings.`, `On home, press Up for <b>Your PS5s</b>.`,
+    if (G.family === "remote") tips.push(`On home, press Up for <b>Your PS5s</b>.`, `Hold ${G.cross} on a PS5 in the list to rename or remove it.`);
+    else if (G.family !== "keyboard") tips.push(`On home, ${G.triangle} then ${G.cross} opens Settings.`, `On home, press Up for <b>Your PS5s</b>.`,
       `In Settings, ${G.l2} and ${G.r2} jump to the top and bottom.`, ...(many ? [`On home, ${G.l1} and ${G.r1} switch between your PS5s.`] : []),
       ...(S.platform === "androidtv" ? [] : [`After a stream, ${G.square} shows every number.`]));
     let n = 0; try { n = +localStorage.getItem("psr-tip") || 0; localStorage.setItem("psr-tip", n + 1); } catch {}
@@ -2326,6 +2330,7 @@
         if (S.connecting && !document.body.classList.contains("reconnecting")) paintStep();
         break;
       case "controller": setController(e); break;
+      case "wanted_ps5": playWanted(); break;
       case "config": // changed in the in-stream Control Center
         S.cfg = e.config;
         if (settingsOpen()) rerender(curCat);
@@ -2406,6 +2411,14 @@
 
   // ------------------------------------------------------------ boot
   NAV.push(base);
+  // A PS5's card on the TV's own home screen: straight to connecting.
+  async function playWanted() {
+    if (!S.cfg || S.connecting || !api.wanted_ps5) return;
+    const i = await api.wanted_ps5();
+    if (i < 0 || !S.cfg.consoles[i]) return;
+    while (NAV.top() !== base && NAV.top().onBack) { const was = NAV.top(); was.onBack(); if (NAV.top() === was) return; }
+    S.focusIndex = i; renderConsoles(); connect(i);
+  }
   API.then(async (a) => {
     api = a;
     const st = await api.get_state();
@@ -2429,7 +2442,8 @@
     if (api.psn_state) { try { S.psn = await api.psn_state(); } catch {} renderConsoles(); }
     NAV.renderPrompts();
     pollTelemetry();
-    if (S.cfg.on_start === "connect") await autoConnect();
+    if (S.platform === "androidtv") await playWanted();
+    if (S.cfg.on_start === "connect" && !S.connecting) await autoConnect();
     if (st.updated && GUIDE.newsFor(st.version)) setTimeout(() => NAV.top() === base && !S.connecting && GUIDE.openNews(), 1600);
     // Consoles added on the home network: ask (once) before looking for them.
     if (S.cfg.lan_search === "ask" && S.cfg.consoles.some((c) => c.host)) setTimeout(() => { if (!S.connecting) askLanSearch(false); }, 600);

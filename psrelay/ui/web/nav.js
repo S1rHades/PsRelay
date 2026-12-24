@@ -281,7 +281,8 @@
         el.innerHTML = shown.map(([g, label]) => `<span class="prompt mouse${g === "circle" ? " back" : ""}" role="button" data-act="${g}">${g === "circle" ? '<span class="back-arrow">‹</span>' : ""}<span>${label}</span></span>`).join("");
         return;
       }
-      el.innerHTML = p.map(([g, label]) => `<span class="prompt" role="button" data-act="${g}">${GLYPH[g] || ""}<span>${label}</span></span>`).join("");
+      // (A TV's remote has no key for some: those prompts are left out.)
+      el.innerHTML = p.filter(([g]) => GLYPH[g] !== "").map(([g, label]) => `<span class="prompt" role="button" data-act="${g}">${GLYPH[g] || ""}${GLYPH.family === "remote" && label === "Back" ? "" : `<span>${label}</span>`}</span>`).join("");
     },
   };
   document.addEventListener("click", (ev) => {

@@ -91,6 +91,7 @@ jobs:
           path: |
             logcat.txt
             android-home.png
+            android-look
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:

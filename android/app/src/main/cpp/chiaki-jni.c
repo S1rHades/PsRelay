@@ -871,6 +871,15 @@ JNIEXPORT jint JNICALL JNI_FCN(sessionStop)(JNIEnv *env, jobject obj, jlong ptr)
 	return chiaki_session_stop(&session->session);
 }
 
+// PSRelay v2.39: "End and rest", the PS5 goes into rest mode as this stream ends.
+JNIEXPORT jint JNICALL JNI_FCN(sessionGotoBed)(JNIEnv *env, jobject obj, jlong ptr)
+{
+	AndroidChiakiSession *session = (AndroidChiakiSession *)ptr;
+	if(!session->session_started)
+		return CHIAKI_ERR_DISCONNECTED;
+	return chiaki_session_goto_bed(&session->session);
+}
+
 JNIEXPORT jint JNICALL JNI_FCN(sessionJoin)(JNIEnv *env, jobject obj, jlong ptr)
 {
 	AndroidChiakiSession *session = (AndroidChiakiSession *)ptr;

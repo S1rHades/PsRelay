@@ -62,8 +62,9 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 			KeyEvent.KEYCODE_BUTTON_Y -> "triangle"
 			KeyEvent.KEYCODE_BUTTON_X -> "square"
 			KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_MENU -> "options"
-			KeyEvent.KEYCODE_BUTTON_L1 -> "l1"
-			KeyEvent.KEYCODE_BUTTON_R1 -> "r1"
+			// The TV remote's own keys do L1 and R1 (v2.39).
+			KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_CHANNEL_DOWN -> "l1"
+			KeyEvent.KEYCODE_BUTTON_R1, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_CHANNEL_UP -> "r1"
 			KeyEvent.KEYCODE_BUTTON_L2 -> "l2"
 			KeyEvent.KEYCODE_BUTTON_R2 -> "r2"
 			else -> null
@@ -132,10 +133,13 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 	override fun onCreate(savedInstanceState: Bundle?)
 	{
 		super.onCreate(savedInstanceState)
+		// v2.39: a PS5's card on the TV's home screen. While a stream runs it just goes back to it.
+		if(savedInstanceState == null && com.metallic.chiaki.common.LogUpload.streams == 0)
+			HomeCards.want(intent)
 		// v2.28: the TV's launcher and the installer's Open start PSRelay with
 		// different intents, and Android then puts a second home screen on top of
 		// the running stream. Step aside: what was open is right underneath.
-		if(!isTaskRoot && intent.action == Intent.ACTION_MAIN)
+		if(!isTaskRoot && (intent.action == Intent.ACTION_MAIN || intent.action == HomeCards.ACTION_CONNECT))
 		{
 			Log.i(TAG, "PSRelay is already open: going back to it")
 			finish()
@@ -200,6 +204,14 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 		}
 		// Check for an update quietly a few seconds after start, as on Windows.
 		main.postDelayed({ worker.execute { api.checkUpdate() } }, 4000)
+		worker.execute { api.homeCards() }
+	}
+
+	override fun onResume()
+	{
+		super.onResume()
+		if(pageReady)
+			emit(JSONObject().put("type", "wanted_ps5")) // the page asks for it itself when it starts
 	}
 
 	override fun onDestroy()
@@ -265,6 +277,8 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 		noteDevice(event.device)
 		if(watchKey(event) || captureKey(event))
 			return true
+		if(remoteOk(event))
+			return true
 		val action = actionFor(event.keyCode) ?: return super.dispatchKeyEvent(event)
 		if(event.action == KeyEvent.ACTION_DOWN && pageReady)
 		{
@@ -273,6 +287,23 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 				nav(action)
 		}
 		return true // the page moves focus itself, as on Windows
+	}
+
+	private var okHeld = false
+
+	/** v2.39: a TV remote has no Square. Holding its OK does Square's job (the item's own menu), so a short OK acts when it's let go. */
+	private fun remoteOk(event: KeyEvent): Boolean
+	{
+		if(event.keyCode != KeyEvent.KEYCODE_DPAD_CENTER || fromPad(event.source) || !pageReady)
+			return false
+		if(event.action == KeyEvent.ACTION_DOWN)
+		{
+			if(event.repeatCount == 0) okHeld = false
+			else if(!okHeld && event.eventTime - event.downTime >= 500L) { okHeld = true; nav("square") }
+		}
+		else if(event.action == KeyEvent.ACTION_UP && !okHeld && !event.isCanceled)
+			nav("cross")
+		return true
 	}
 
 	// Sticks and hats (many pads send the D-pad as a hat): one step, then repeats while held.
