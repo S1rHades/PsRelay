@@ -52,7 +52,7 @@ STREAM_WINDOWS = ("app", "fullscreen")
 ENGINES = ("chiaki", "psrelay")
 ACCENTS = ("blue", "teal", "violet", "rose", "bronze", "silver")
 APP_ICONS = ("blueprint", "midnight", "paper")  # v2.5 relay-switch icon finishes
-BACKGROUNDS = ("animated", "glow", "tide", "shapes", "signal", "black")  # animated = Waves, the original
+BACKGROUNDS = ("animated", "glow", "tide", "shapes", "signal", "chip", "black")  # animated = Waves, the original
 # Retired colours (v2.13, v2.34) move to the nearest one left; a retired
 # background was a still one, so it moves to Black, which is still too.
 RETIRED_ACCENTS = {"green": "teal", "orange": "bronze", "red": "rose", "purple": "violet", "pink": "rose"}

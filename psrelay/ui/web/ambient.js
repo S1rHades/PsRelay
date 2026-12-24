@@ -1,5 +1,5 @@
 // Animated backgrounds: Waves (the original) and, since v2.34, Glow, Tide,
-// Shapes and Signal. Deliberately cheap: a few strokes or small rectangles,
+// Shapes, Signal and Chip. Deliberately cheap: a few strokes or small rectangles,
 // capped at 30 fps, drawn at half resolution, and fully stopped while
 // streaming or hidden. Each scene makes its own state and returns
 // draw(ctx, w, h, t, dt), so Settings' previews run the same code. The new
@@ -163,7 +163,97 @@
     };
   }
 
-  const SCENES = { animated: waves, glow, tide, shapes, signal };
+  // A processor seen at an angle: its core beats, and light runs out along the
+  // tracks on every side. The board is drawn once per size and colour; each
+  // frame adds only the core and the lights.
+  function chip() {
+    const PINS = 9, tracks = [];
+    let seed = 7;
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const iso = ([u, v]) => [(u - v) * 0.866, (u + v) * 0.5]; // the board lies flat, turned 45 degrees
+    for (let side = 0; side < 4; side++) {
+      for (let i = 0; i < PINS; i++) {
+        const o = (i / (PINS - 1)) * 2 - 1, lat = o * 0.82, end = o * 2.7, bend = 1.35 + (1 - Math.abs(o)) * 0.9;
+        const far = bend + Math.abs(end - lat), out = far + 0.6 + rnd() * 5.5;
+        const pts = [[1, lat], [bend, lat], [far, end], [out, end]].map(([a, b]) => iso([[a, b], [-b, a], [-a, -b], [b, -a]][side]));
+        let len = 0;
+        for (let k = 1; k < pts.length; k++) len += Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]);
+        tracks.push({ pts, len, every: 5200 + rnd() * 5200, wait: rnd() * 9000, tone: Math.floor(rnd() * 3) });
+      }
+    }
+    const board = document.createElement("canvas");
+    let made = "";
+    const face = (ctx, half, lift) => { // a square on the board, raised by `lift`
+      ctx.beginPath();
+      [[-half, -half], [half, -half], [half, half], [-half, half]].forEach((p, i) => { const [x, y] = iso(p); i ? ctx.lineTo(x, y - lift) : ctx.moveTo(x, y - lift); });
+      ctx.closePath();
+    };
+    function make(w, h, cx, cy, s) {
+      board.width = w; board.height = h;
+      const pen = board.getContext("2d"), rgb = THEME.rgb(), light = THEME.light();
+      pen.translate(cx, cy); pen.scale(s, s);
+      pen.lineJoin = pen.lineCap = "round";
+      for (const tr of tracks) {
+        const [x, y] = tr.pts[3];
+        pen.strokeStyle = rgba(rgb, 0.34); pen.lineWidth = 0.028;
+        pen.beginPath(); tr.pts.forEach((p, i) => (i ? pen.lineTo(p[0], p[1]) : pen.moveTo(p[0], p[1]))); pen.stroke();
+        pen.fillStyle = rgba(light, 0.4);
+        pen.beginPath(); pen.ellipse(x, y, 0.07, 0.04, 0, 0, TAU); pen.fill();
+      }
+      // The package: two sides, the top, and the frame around the core.
+      const down = ([x, y]) => [x, y + 0.2], L = iso([-1, 1]), B = iso([1, 1]), R = iso([1, -1]);
+      for (const [a, b, tone] of [[L, B, 0.3], [B, R, 0.18]]) {
+        pen.fillStyle = THEME.ink(); pen.beginPath();
+        [a, b, down(b), down(a)].forEach((p, i) => (i ? pen.lineTo(p[0], p[1] - 0.2) : pen.moveTo(p[0], p[1] - 0.2)));
+        pen.closePath(); pen.fill(); pen.fillStyle = rgba(rgb, tone); pen.fill();
+      }
+      face(pen, 1, 0.2); pen.fillStyle = THEME.ink(); pen.fill(); pen.fillStyle = rgba(rgb, 0.12); pen.fill();
+      pen.strokeStyle = rgba(light, 0.55); pen.lineWidth = 0.022; pen.stroke();
+      face(pen, 0.78, 0.2); pen.strokeStyle = rgba(light, 0.2); pen.stroke();
+      // Dim towards the words on the left.
+      pen.setTransform(1, 0, 0, 1, 0, 0);
+      const g = pen.createLinearGradient(w * 0.05, 0, w * 0.55, 0);
+      g.addColorStop(0, "rgba(0,0,0,0.1)"); g.addColorStop(1, "rgba(0,0,0,1)");
+      pen.globalCompositeOperation = "destination-in"; pen.fillStyle = g; pen.fillRect(0, 0, w, h);
+    }
+    return (ctx, w, h, t) => {
+      const cx = w * 0.74, cy = h * 0.42, s = h * 0.115;
+      if (made !== `${w} ${h} ${THEME.ink()}`) { made = `${w} ${h} ${THEME.ink()}`; make(w, h, cx, cy, s); }
+      ctx.clearRect(0, 0, w, h);
+      const beat = 0.5 + 0.5 * Math.sin(t * 0.0012), tones = [THEME.rgb(), THEME.deep(), THEME.light()];
+      ctx.save();
+      ctx.translate(cx, cy); ctx.scale(s, s);
+      const halo = ctx.createRadialGradient(0, 0, 0, 0, 0, 3.4);
+      halo.addColorStop(0, rgba(tones[0], 0.2 + 0.1 * beat)); halo.addColorStop(1, rgba(tones[0], 0));
+      ctx.fillStyle = halo; ctx.fillRect(-3.4, -3.4, 6.8, 6.8);
+      ctx.restore();
+      ctx.drawImage(board, 0, 0);
+      ctx.save();
+      ctx.translate(cx, cy); ctx.scale(s, s);
+      ctx.lineJoin = ctx.lineCap = "round";
+      for (const tr of tracks) {
+        const at = ((t + tr.wait) % tr.every) / 1000 * 1.9, tail = 0.9; // where its light is, in board units
+        if (at > tr.len + tail) continue;
+        ctx.beginPath(); tr.pts.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
+        ctx.setLineDash([tail, tr.len + tail * 2]); ctx.lineDashOffset = tail - at;
+        const k = Math.min(1, at / tr.len), here = right((cx + (tr.pts[1][0] + (tr.pts[3][0] - tr.pts[1][0]) * k) * s) / w);
+        const dim = (0.08 + 0.92 * here) * (1 - 0.6 * k);
+        ctx.strokeStyle = rgba(tones[tr.tone], 1);
+        ctx.globalAlpha = 0.24 * dim; ctx.lineWidth = 0.15; ctx.stroke();
+        ctx.globalAlpha = 0.95 * dim; ctx.lineWidth = 0.045; ctx.stroke();
+      }
+      ctx.setLineDash([]); ctx.globalAlpha = 1;
+      // The core, lit from within.
+      face(ctx, 0.46, 0.2);
+      const core = ctx.createRadialGradient(0, -0.2, 0, 0, -0.2, 0.8);
+      core.addColorStop(0, rgba(tones[2], 0.55 + 0.35 * beat)); core.addColorStop(0.5, rgba(tones[0], 0.6 + 0.2 * beat)); core.addColorStop(1, rgba(tones[1], 0.5));
+      ctx.fillStyle = core; ctx.fill();
+      ctx.strokeStyle = rgba(tones[2], 0.8); ctx.lineWidth = 0.02; ctx.stroke();
+      ctx.restore();
+    };
+  }
+
+  const SCENES = { animated: waves, glow, tide, shapes, signal, chip };
   const STILL_T = 4000; // the moment a still frame shows
 
   function resize() {

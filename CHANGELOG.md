@@ -4,7 +4,7 @@
 
 **New backgrounds and colours**
 
-- **Four new animated backgrounds** in Settings > PSRelay > Background: Glow (soft light folding over itself), Tide (a rolling sea of small lights), Shapes (the four controller shapes drifting up) and Signal (broken rings with a pulse travelling out). They stay dim on the left, where the words are.
+- **Five new animated backgrounds** in Settings > PSRelay > Background: Glow (soft light folding over itself), Tide (a rolling sea of small lights), Shapes (the four controller shapes drifting up), Signal (broken rings with a pulse travelling out) and Chip (a beating processor sending light out along its tracks, in the spirit of the PS5 Pro's own background). They stay dim on the left, where the words are.
 - **Waves is the original animated background,** unchanged in Blue, and new installs start with it.
 - **Midnight, Ocean and Carbon are gone.** Midnight and Black looked almost the same, and Ocean and Carbon ignored your colour. If you used one of them, you now have Black, which doesn't move either.
 - **A colour now changes the whole page,** not only a few highlights: the dark behind the menus takes a tint of it, and the backgrounds are lit with it.

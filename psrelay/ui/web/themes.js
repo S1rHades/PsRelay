@@ -19,6 +19,7 @@
     tide:     { name: "Tide" },
     shapes:   { name: "Shapes" },
     signal:   { name: "Signal" },
+    chip:     { name: "Chip" },
     black:    { name: "Black", still: true },
   };
   // Retired choices (v2.13, v2.34) fall back to the nearest one left; a still
