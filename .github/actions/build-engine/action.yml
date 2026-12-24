@@ -43,7 +43,7 @@ runs:
       run: |
         curl -fsSL --retry 3 -o json-c.tar.gz https://github.com/json-c/json-c/archive/json-c-0.19.tar.gz
         echo "bf3955d1ee3da728d8e7b46ecc0e752c9cd7c93dee71e853f9ed300416d4c2c5  json-c.tar.gz" | sha256sum -c
-        tar -xzf json-c.tar.gz
+        tar -xzf json-c.tar.gz --exclude='*.test' # links that Windows can't make; the tests aren't built
         cmake -G Ninja -S json-c-json-c-0.19 -B json-c-build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DBUILD_STATIC_LIBS=OFF -DBUILD_APPS=OFF -DCMAKE_INSTALL_PREFIX="$(cygpath -m /mingw64)"
         cmake --build json-c-build --target install
         pkgconf --modversion json-c
