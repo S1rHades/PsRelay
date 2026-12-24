@@ -34,8 +34,8 @@ def test_model_and_dim_hour_survive_a_restart_and_reject_junk(tmp_path):
     for saved, want in ((21, 21), (3, 0), ("21", 0)):
         p.write_text(json.dumps({"dim_from": saved}))
         assert AppConfig.load(p).dim_from == want
-    row = re.search(r'key: "dim_from".*?options: (\[\[.*?\]\])', APP).group(1)
-    assert tuple(int(x) for x in re.findall(r"\[(\d+),", row)) == DIM_HOURS
+    row = re.search(r'key: "dim_from".*?return \[\[0, "Off"\], \.\.\.\[([\d, ]+)\]', APP).group(1)
+    assert (0, *(int(x) for x in row.split(","))) == DIM_HOURS
     assert "setOf(0, 20, 21, 22, 23)" in KOTLIN
 
 

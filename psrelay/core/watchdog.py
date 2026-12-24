@@ -318,7 +318,7 @@ class Watchdog:
                     # the running process rather than kill a stream that works.
                     self._set(State.STREAMING, "Streaming")
                 else:
-                    self._fault("No video arrived from the console")
+                    self._fault("No video arrived from the PS5")
             return
 
         # STREAMING

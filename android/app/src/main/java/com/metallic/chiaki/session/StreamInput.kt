@@ -225,7 +225,7 @@ class StreamInput(val context: Context, val preferences: Preferences)
 			}
 		}
 
-		val buttonMask: UInt = buttonMaskFor(event.keyCode) ?: return false
+		val buttonMask: UInt = ButtonMap.onShield(event)?.let { ButtonMap.BIT[it] } ?: buttonMaskFor(event.keyCode) ?: return false
 
 		keyControllerState.buttons = keyControllerState.buttons.run {
 			when(event.action)

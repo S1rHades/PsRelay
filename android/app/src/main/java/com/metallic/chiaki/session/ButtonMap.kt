@@ -55,6 +55,24 @@ object ButtonMap
 		else -> null
 	}
 
+	/**
+	 * v2.41: a SHIELD reports a DualSense's Create as Back and its touchpad's
+	 * click as Select, so Create opened the stream menu and the touchpad sent
+	 * Create. Null for every other key, controller and TV: the table above is
+	 * right for those. The remote's Back still opens the menu, and so does
+	 * holding Options.
+	 */
+	fun onShield(keyCode: Int, vendor: Int, product: Int, maker: String): String? = when
+	{
+		!maker.equals("NVIDIA", true) || vendor != 0x054C || product !in DUALSENSE -> null
+		keyCode == KeyEvent.KEYCODE_BACK -> "share"
+		keyCode == KeyEvent.KEYCODE_BUTTON_SELECT -> "touchpad"
+		else -> null
+	}
+	private val DUALSENSE = setOf(0x0CE6, 0x0DF2) // and the Edge
+
+	fun onShield(event: KeyEvent) = event.device?.let { onShield(event.keyCode, it.vendorId, it.productId, android.os.Build.MANUFACTURER) }
+
 	/** Which button a controller key is, for "press the button you want to change". */
 	fun physicalFor(keyCode: Int, swapCrossMoon: Boolean): String? = buttonFor(keyCode, swapCrossMoon) ?: when(keyCode)
 	{

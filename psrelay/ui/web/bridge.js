@@ -35,12 +35,12 @@
   function mock() {
     // Mirrors AppConfig defaults (tests/test_v28_mock.py checks every key is here).
     const cfg = {
-      chiaki_path: "", ps_long_press_ms: 600, raise_stream_priority: true, fullscreen: false, accent: "blue", background: "animated", app_icon: "blueprint", menu_sounds: false, dim_from: 0, text_size: "normal", language: (/[?&]lang=(\w+)/.exec(location.search) || [])[1] || "en", glow: "soft", density: "normal", settings_view: "full", hints: "outlined", high_contrast: false, on_start: "home", config_version: 5, cc_hints_shown: 0, lan_search: "ask", logs_consent: false, logs_answered: false, reduce_motion: false, custom_mix: {}, custom_lag: {}, load_problem: "",
+      chiaki_path: "", ps_long_press_ms: 600, raise_stream_priority: true, fullscreen: false, accent: "blue", background: "animated", app_icon: "blueprint", menu_sounds: false, dim_from: 0, text_size: "normal", language: (/[?&]lang=(\w+)/.exec(location.search) || [])[1] || "en", glow: "soft", density: "normal", settings_view: "full", hints: "outlined", high_contrast: false, on_start: "home", config_version: 5, cc_hints_shown: 0, quick_fails: 0, lan_search: "ask", logs_consent: false, logs_answered: false, reduce_motion: false, custom_mix: {}, custom_lag: {}, load_problem: "",
       stream: { overlay_show: 0, overlay_place: "usual", overlay_size: "normal", cc_buttons: "", bitrate_mbps: 40, bitrate_auto: true, resolution: 1080, fps: 60, codec: "h265", hw_decoder: "auto", mtu: null, window: "app", engine: "psrelay", pacing: "adaptive", upscale: "fsr", fsr_sharpness: 0.2, fsr_denoise: true, upscale_to: "screen", fit: "fit", color: "accurate", hdr: "auto", hdr_sdr: "sdr", hide_broken: true, overlay: "off", recovery: "smart", present: "smooth", boost: true, frame_gen: "off", wifi_mode: true, latency_test: false, dualsense: true, motion: true, mic: true, mic_start: false, mic_device: "", vibration: "strong", triggers: "strong", light_bar: "", stick_rest: 0, sound: "normal", volume: 100, exp_launch_rtt_ms: 0, exp_start_bitrate: false, exp_bitrate_nudge: false },
       watchdog: { handshake_timeout_s: 25.0, stall_timeout_s: 4.0, stall_min_kbps: 300, hang_timeout_s: 5.0, max_recoveries: 3, recovery_window_s: 120.0 },
       controls: { touchpad_enabled: true, touchpad_combo: "l1_r1_up", touchpad_speed: 30, chiaki_menu_enabled: false, chiaki_menu_combo: "l1_r1_l3_r3", control_center: "ps_hold" },
       consoles: [{ name: "Living Room PS5", host: "192.168.1.20", nickname: "PS5-123" }, { name: "Bedroom PS5", host: "192.168.1.31", nickname: "PS5-456" }],
-      last_console: 0, seen_version: "",
+      last_console: 0, seen_version: "", window_place: [],
     };
     const defaults = JSON.parse(JSON.stringify(cfg));
     const emit = (e) => setTimeout(() => PSR.onEvent(e), 0);
@@ -49,6 +49,7 @@
     let mockRegistered = ["PS5-123", "PS5-456"];
     let psnState = /[?&]psn\b/.test(location.search) ? { signed_in: true, online_id: "Player_One", account_id: "KgAAAAAAAAA=", remote_ready: true } : { signed_in: false };
     if (/[?&]noconsoles\b/.test(location.search)) cfg.consoles = []; // a new install: the welcome
+    if (/[?&]learned\b/.test(location.search)) Object.assign(cfg.consoles[0], { auto_home_mbps: 40, auto_away_mbps: 25 });
     if (/[?&]autostart\b/.test(location.search)) cfg.on_start = "connect";
     // v2.18: one row per physical button, with what it sends now. ?mapfind=ps makes the first press PS.
     const MAP_KEYS = ["cross", "circle", "square", "triangle", "up", "down", "left", "right", "l1", "r1", "l2", "r2", "l3", "r3", "share", "options", "touchpad"];
@@ -97,7 +98,11 @@
       watch_controller: async (on) => { clearInterval(padTimer); let n = 0; if (on) padTimer = setInterval(() => { n++; emit({ type: "pad", state: n < 50 ? { on: [], l: [6, 2], r: [0, 1], t: [0, 0] } : { on: ["triangle", "l3", "r2"], l: [62, -40], r: [0, 1], t: [0, 72] } }); }, 33); return true; },
       mic_check: async (on) => { clearInterval(padTimer); let n = 0; if (on) padTimer = setInterval(() => { n++; emit({ type: "mic_level", v: Math.round(45 + 40 * Math.sin(n / 3) * Math.sin(n / 11)) }); }, 45); return { ok: true, name: "Headset Microphone (DualSense Wireless Controller)" }; },
       try_controller: async () => true,
-      restore_defaults: async () => ({ ok: true, config: cfg }),
+      restore_defaults: async () => { Object.assign(cfg.stream, defaults.stream); Object.assign(cfg.watchdog, defaults.watchdog); return { ok: true, config: JSON.parse(JSON.stringify(cfg)) }; },
+      // ?hdr=off|on|none and ?learned: what Windows and earlier streams would say.
+      screen_and_mics: async () => ({ hdr: (location.search.match(/hdr=(\w+)/) || [])[1] || "on", mics: ["Headset Microphone (USB Audio)", "Microphone Array (Realtek(R) Audio)"] }),
+      forget_bitrate: async () => { cfg.consoles.forEach((c) => { c.auto_home_mbps = c.auto_away_mbps = 0; }); return { ok: true, config: cfg }; },
+      show_report: async () => true,
       reset_mapping: async () => { MAP_KEYS.forEach((k) => { mapSends[k] = k; }); return { ok: true, info: mapInfoNow() }; },
       add_psn_console: async (name, duid) => { await new Promise((r) => setTimeout(r, 500)); if (!cfg.consoles.some((c) => c.duid === duid)) cfg.consoles.push({ name, host: "", nickname: name, duid }); return { ok: true, nickname: name, config: cfg }; },
       set_fullscreen: async (on) => { cfg.fullscreen = on; return { ok: true, fullscreen: on, config: cfg }; },
@@ -110,7 +115,7 @@
       save_settings: async (d) => { Object.assign(cfg.stream, d.stream || {}); Object.assign(cfg.watchdog, d.watchdog || {}); if (d.controls) cfg.controls = { ...cfg.controls, ...d.controls }; return { ok: true, config: cfg }; },
       connect: async () => {
         timers.forEach(clearTimeout); timers = [];
-        const steps = ["Starting the streaming engine", "Loading your settings", "Checking your network", "Waking your PS5", "Connecting to console", "Streaming"];
+        const steps = ["Starting the streaming engine", "Loading your settings", "Checking your network", "Waking your PS5", "Connecting to PS5", "Streaming"];
         steps.forEach((_, i) => timers.push(setTimeout(() => emit({ type: "progress", step: i, steps }), 250 + i * 450)));
         return { ok: true };
       },

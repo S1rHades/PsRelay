@@ -10,47 +10,24 @@ runs:
       with:
         path: dist/engine
         key: engine-${{ hashFiles('engine/**', 'scripts/build_engine.sh', 'scripts/patch_libchiaki.py', 'scripts/engine_selftest.py', 'scripts/engine_upscale_preview.py', 'scripts/engine_hdr_selftest.py', 'scripts/make_hdr_test_video.py', 'scripts/read_crash.py', '.github/actions/build-engine/action.yml', 'tests/assets/chroma-test.png') }}
+    # v2.41: UCRT64. MSYS2 is dropping packages for MINGW64 (protobuf on 18 Dec
+    # 2026, json-c on 24 Dec), and UCRT64 is its default now. The C runtime it
+    # uses is part of Windows 10 and 11.
     - uses: msys2/setup-msys2@v2
       if: steps.engine-cache.outputs.cache-hit != 'true'
       with:
-        msystem: mingw64
+        msystem: ucrt64
         update: true
         install: git unzip
         pacboy: >-
           cc:p cmake:p ninja:p pkgconf:p python:p python-pip:p
           openssl:p opus:p miniupnpc:p libevent:p curl:p SDL2:p
           libplacebo:p vulkan-headers:p vulkan-loader:p
-
-    # 18 Dec 2026: MSYS2 stopped building protobuf, python-protobuf and mesa for
-    # MINGW64 (ucrt64/clang64 only now), and pacman refused the whole install.
-    # libchiaki only needs protoc and Python's protobuf at build time (nanopb
-    # generates its C code), as on the Android build: take them from upstream.
-    - name: protoc and Python protobuf (libchiaki's nanopb code generation)
-      if: steps.engine-cache.outputs.cache-hit != 'true'
-      shell: msys2 {0}
-      run: |
-        curl -fsSLO https://github.com/protocolbuffers/protobuf/releases/download/v29.3/protoc-29.3-win64.zip
-        unzip -q -o protoc-29.3-win64.zip -d protoc
-        cp protoc/bin/protoc.exe /mingw64/bin/ && cp -a protoc/include/. /mingw64/include/
-        python -m pip install -q --break-system-packages protobuf==5.29.3
-        protoc --version && python -c "import google.protobuf as p; print('python protobuf', p.__version__)"
-
-    # 24 Dec 2026: json-c went the same way (ucrt64/clang64 only), and libchiaki
-    # links it. The same version and checksum as MSYS2's own recipe.
-    - name: json-c
-      if: steps.engine-cache.outputs.cache-hit != 'true'
-      shell: msys2 {0}
-      run: |
-        curl -fsSL --retry 3 -o json-c.tar.gz https://github.com/json-c/json-c/archive/json-c-0.19.tar.gz
-        echo "bf3955d1ee3da728d8e7b46ecc0e752c9cd7c93dee71e853f9ed300416d4c2c5  json-c.tar.gz" | sha256sum -c
-        tar -xzf json-c.tar.gz --exclude='*.test' # links that Windows can't make; the tests aren't built
-        cmake -G Ninja -S json-c-json-c-0.19 -B json-c-build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DBUILD_STATIC_LIBS=OFF -DBUILD_APPS=OFF -DCMAKE_INSTALL_PREFIX="$(cygpath -m /mingw64)"
-        cmake --build json-c-build --target install
-        pkgconf --modversion json-c
+          protobuf:p python-protobuf:p json-c:p
 
     # The self-tests' software Vulkan driver (lavapipe), test only: Mesa's
     # MSVC build, self-contained like a real graphics driver, so nothing of it
-    # mixes with the engine's MINGW64 DLLs.
+    # mixes with the engine's UCRT64 DLLs.
     - name: lavapipe (software Vulkan for the self-tests)
       if: steps.engine-cache.outputs.cache-hit != 'true'
       shell: msys2 {0}
@@ -74,7 +51,7 @@ runs:
         curl -fsSLO https://github.com/streetpea/FFmpeg-Builds/releases/download/latest/ffmpeg-n9.0-latest-win64-gpl-shared-9.0.zip
         unzip -q ffmpeg-n9.0-latest-win64-gpl-shared-9.0.zip
         d=ffmpeg-n9.0-latest-win64-gpl-shared-9.0
-        cp -a $d/bin/. /mingw64/bin && cp -a $d/include/. /mingw64/include && cp -a $d/lib/. /mingw64/lib
+        cp -a $d/bin/. /ucrt64/bin && cp -a $d/include/. /ucrt64/include && cp -a $d/lib/. /ucrt64/lib
 
     - name: Build
       if: steps.engine-cache.outputs.cache-hit != 'true'
@@ -121,6 +98,9 @@ runs:
         python scripts/engine_selftest.py ./dist/engine/psrelay-engine.exe test.h265 h265 --test-window 960x600 --upscale fsr --fit stretch
         # The in-stream Control Center, drawn at the user's screen size (fonts, shapes, layout).
         python scripts/engine_selftest.py ./dist/engine/psrelay-engine.exe test.h265 h265 --test-window 1920x1200 --test-cc control-center.ppm
+        # v2.41: in Arabic, laid out from the right, and in German (the longest words). Look at the pictures in the log.
+        python scripts/engine_selftest.py ./dist/engine/psrelay-engine.exe test.h265 h265 --test-window 1920x1080 --test-lang ar --test-cc control-center-ar.ppm
+        python scripts/engine_selftest.py ./dist/engine/psrelay-engine.exe test.h265 h265 --test-window 1920x1080 --test-lang de --test-cc control-center-de.ppm
         # v2.35: the blurred game behind it is held down as much with Vivid colour, and with an HDR picture on a normal screen.
         python scripts/engine_selftest.py ./dist/engine/psrelay-engine.exe test.h265 h265 --test-window 960x540 --color vivid --test-cc control-center-vivid.ppm
         python scripts/engine_selftest.py ./dist/engine/psrelay-engine.exe hdr.h265 h265 --test-window 960x540 --test-cc control-center-hdr.ppm

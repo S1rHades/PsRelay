@@ -19,7 +19,7 @@ class HomeTest
 		assertEquals("ps5-123", PsrApi.parseHost("PS5-123").first)
 		assertEquals("An IP address has four numbers, like 192.168.1.20.", PsrApi.parseHost("192.168.1").second)
 		assertEquals("Each part of an IP address must be 0 to 255.", PsrApi.parseHost("192.168.1.300").second)
-		assertEquals("Enter your console's IP address.", PsrApi.parseHost("  ").second)
+		assertEquals("Enter your PS5's IP address.", PsrApi.parseHost("  ").second)
 		assertNull(PsrApi.parseHost("0.0.0.0").first)
 	}
 

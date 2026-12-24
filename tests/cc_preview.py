@@ -1,14 +1,22 @@
 """Renders engine/cc_layout.h's display list with PIL: a preview of the in-stream
-Control Center (icons approximated; Windows draws them with Segoe MDL2 Assets).
+Control Center (symbols included).
 Usage: python tests/cc_preview.py <harness> W H out.png [background.png] [focus] [adjusting] [end_armed] [pending] [family]"""
-import json, subprocess, sys
+import json, re, subprocess, sys
+from pathlib import Path
+
 from PIL import Image, ImageDraw, ImageFont
 
-ICONS = {"play": "▶", "refresh": "↻", "stats": "☰", "wifi": "≈", "shield": "◐", "fullscreen": "⛶",
-         "power": "⏻", "volume": "♪", "mute": "×", "sharp": "◆", "plus": "+", "minus": "−",
-         "prev": "‹", "next": "›", "menu": "≡", "lr": "↔", "cross": "✕", "circle": "○", "mic": "◉",
-         "frames": "❐", "clock": "◷", "rate": "⌁", "lost": "⚠", "timer": "☾",
-         "flag": "⚑", "sound": "♫", "quality": "▥", "battery": "▮"}
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def symbols():
+    """engine/cc_symbols.h: name -> [(x, y, how)], in a 24 x 24 box."""
+    h = (ROOT / "engine" / "cc_symbols.h").read_text(encoding="utf-8")
+    points = [tuple(map(int, m)) for m in re.findall(r"\{(-?\d+), (-?\d+), (-?\d+)\}", h)]
+    return {n: [(x / 100, y / 100, how) for x, y, how in points[int(i):int(i) + int(k)]]
+            for n, i, k in re.findall(r'\{L"(\w+)", (\d+), (\d+)\}', h)}
+
+
 FONT = "/usr/share/fonts/opentype/inter/Inter-Regular.otf"
 BOLD = "/usr/share/fonts/opentype/inter/Inter-SemiBold.otf"
 SYM = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
@@ -50,29 +58,48 @@ def render(harness, W, H, out, bg=None, focus=None, adjusting=None, end_armed=0,
             r, g, b, a0 = rgba(d["rgba"])
             sh = Image.new("RGBA", (W, H), (0, 0, 0, 0))
             pen = ImageDraw.Draw(sh)
-            for y in range(int(d["y"]), int(d["y"] + d["h"])):
+            for y in range(int(d["y"]), min(H, int(d["y"] + d["h"]))):
                 pen.line([(0, y), (W, y)], fill=(r, g, b, int(a0 + (d["stroke"] - a0) * (y - d["y"]) / d["h"])))
             layer = Image.alpha_composite(layer, sh)
         elif k in (0, 1):
-            sh = Image.new("RGBA", (W * S, H * S), (0, 0, 0, 0))
+            st = d["stroke"] if k else 0  # only the shape's own box, as for a line
+            ox, oy = int(d["x"] - st) - 2, int(d["y"] - st) - 2
+            bw, bh = int(d["w"] + 2 * st) + 5, int(d["h"] + 2 * st) + 5
+            sh = Image.new("RGBA", (bw * S, bh * S), (0, 0, 0, 0))
             g = ImageDraw.Draw(sh)
-            x, y, w, h, r = (d[a] * S for a in ("x", "y", "w", "h", "r"))
+            x, y, w, h, r = (d["x"] - ox) * S, (d["y"] - oy) * S, d["w"] * S, d["h"] * S, d["r"] * S
             if k == 0:
                 g.rounded_rectangle([x, y, x + w, y + h], radius=r, fill=rgba(d["rgba"]))
             else:
-                st = d["stroke"] * S
-                g.rounded_rectangle([x - st, y - st, x + w + st, y + h + st], radius=r + st, fill=rgba(d["rgba"]))
+                g.rounded_rectangle([x - st * S, y - st * S, x + w + st * S, y + h + st * S], radius=r + st * S, fill=rgba(d["rgba"]))
                 g.rounded_rectangle([x, y, x + w, y + h], radius=r, fill=(0, 0, 0, 0))
-            layer = Image.alpha_composite(layer, sh.resize((W, H), Image.LANCZOS))
+            layer.alpha_composite(sh.resize((bw, bh), Image.LANCZOS), (max(0, ox), max(0, oy)), (max(0, -ox), max(0, -oy)))
         else:
             g = ImageDraw.Draw(layer)
             if k == 3:
-                f = ImageFont.truetype(SYM, max(1, int(d["size"])))
-                g.text((d["x"] + d["w"] / 2, d["y"] + d["h"] / 2), ICONS.get(d["text"], "?"), font=f, fill=rgba(d["rgba"]), anchor="mm")
+                u, big = d["size"] * 1.2 / 24, 4
+                box = int(24 * u) + 4
+                sh = Image.new("RGBA", (box * big, box * big), (0, 0, 0, 0))
+                pen = ImageDraw.Draw(sh)
+                last, r = None, 0.75 * u * big
+                for sx, sy, how in symbols()[d["text"]]:
+                    at = ((sx * u + 2) * big, (sy * u + 2) * big)
+                    if how >= 0:
+                        c = rgba(0x6EA8F2FF if how & 1 and d["rgba"] == 0xFFFFFFFF else d["rgba"])
+                        c = (*c[:3], c[3] // 2 if how & 2 else c[3])
+                        pen.line([last, at], fill=c, width=max(1, round(2 * r)))
+                        for ex, ey in (last, at):
+                            pen.ellipse([ex - r, ey - r, ex + r, ey + r], fill=c)
+                    last = at
+                layer.alpha_composite(sh.resize((box, box), Image.LANCZOS),
+                                      (max(0, round(d["x"] + d["w"] / 2 - box / 2)), max(0, round(d["y"] + d["h"] / 2 - box / 2))))
             else:
-                f = ImageFont.truetype(BOLD if d["bold"] else FONT, max(1, int(d["size"])))
+                arabic = any("\u0600" <= c <= "\u06ff" for c in d["text"])
+                name = (SYM.replace("Sans.", "Sans-Bold.") if d["bold"] else SYM) if arabic else BOLD if d["bold"] else FONT
+                f = ImageFont.truetype(name, max(1, int(d["size"] * (0.9 if arabic else 1))))
                 anchor = {0: "la", 1: "ma", 2: "ra"}[d["align"]]
-                g.text((d["x"], d["y"]), d["text"], font=f, fill=rgba(d["rgba"]), anchor=anchor)
+                g.text((d["x"], d["y"]), d["text"], font=f, fill=rgba(d["rgba"]), anchor=anchor,
+                       **({"direction": "rtl"} if arabic else {}))
     Image.alpha_composite(base.convert("RGBA"), layer).convert("RGB").save(out)
     return items
 

@@ -12,6 +12,18 @@ import org.junit.Test
 class ButtonMapTest
 {
 	@Test
+	fun aShieldsDualSenseSendsCreateAndTheTouchpad()
+	{
+		val on = { key: Int, product: Int, maker: String -> ButtonMap.onShield(key, 0x054C, product, maker) }
+		assertEquals("share", on(KeyEvent.KEYCODE_BACK, 0x0CE6, "NVIDIA"))
+		assertEquals("touchpad", on(KeyEvent.KEYCODE_BUTTON_SELECT, 0x0DF2, "NVIDIA"))
+		assertNull(on(KeyEvent.KEYCODE_BUTTON_A, 0x0CE6, "NVIDIA"))
+		assertNull(on(KeyEvent.KEYCODE_BACK, 0x0CE6, "Google")) // another TV
+		assertNull(on(KeyEvent.KEYCODE_BACK, 0x09CC, "NVIDIA")) // a DualShock 4
+		assertNull(ButtonMap.onShield(KeyEvent.KEYCODE_BACK, 0x0955, 0x7217, "NVIDIA")) // the SHIELD's own remote
+	}
+
+	@Test
 	fun assigningSwapsWithTheButtonThatHadTheJob()
 	{
 		val m = ButtonMap.assign(emptyMap(), "cross", "circle")

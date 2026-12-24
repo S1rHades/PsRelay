@@ -1,5 +1,6 @@
 """v2.29: the bugs found by reading the whole code (23 Dec)."""
 
+import os
 import http.client
 import io
 import json
@@ -288,6 +289,7 @@ def test_the_summary_is_shown_before_the_logs_are_packed(monkeypatch):
 def test_old_update_downloads_are_deleted(tmp_path):
     for n in ("PSRelay-v2.25-app.zip", "engine-abc.zip", "PSRelay-v2.24-win64.zip", "engine-abc.zip.part"):
         (tmp_path / n).write_bytes(b"x")
+        os.utime(tmp_path / n, (1e9, 1e9))  # a recent .part is kept, to carry on (v2.41)
     (tmp_path / "staging").mkdir()
     (tmp_path / "update.log").write_text("log")
     (tmp_path / updater.MARKER).write_text("{}")

@@ -41,6 +41,8 @@ static void json_text(const wchar_t *t)
 int main(int argc, char **argv)
 {
 	CcState s; CcList l; init(&s);
+	if(getenv("CC_LANG")) cc_set_lang(getenv("CC_LANG"));
+	if(getenv("CC_CLOCK")) { mbstowcs(s.clock, getenv("CC_CLOCK"), 11); if(s.timer) wcscpy(s.timer_at, s.clock); }
 	if(argc >= 3 && !strcmp(argv[1], "is-weak"))
 	{
 		printf("%d\n", cc_weak((unsigned)strtoul(argv[2], NULL, 2)));
@@ -54,6 +56,7 @@ int main(int argc, char **argv)
 			int n = argc > 3 ? atoi(argv[3]) : 0, w, h;
 			float k = argc > 4 ? (float)atof(argv[4]) : 1;
 			CcHud hud = {60, 1.8, 38.8, 14, 9, 0, 3.1, 2, 0, true, n != 0, getenv("CC_SHOW") ? (unsigned)atoi(getenv("CC_SHOW")) : 0, 2, L"21:47"};
+			wcscpy(hud.clock, s.clock);
 			if(!strcmp(argv[2], "top")) cc_hud_top(&l, &hud, k, &w, &h);
 			else if(!strcmp(argv[2], "side")) cc_hud_side(&l, &hud, k, &w, &h);
 			else if(!strcmp(argv[2], "battery")) cc_battery_card(&l, n, k, &w, &h);

@@ -15,7 +15,7 @@ _HOSTNAME_LABEL = re.compile(r"^(?!-)[A-Za-z0-9-]{1,63}(?<!-)$")
 def parse_host(raw: str) -> tuple[str | None, str | None]:
     """Accept '192.168.1.20', ' 192.168.001.020 ', 'http://ps5.local:9295/', 'PS5-123'."""
     if raw is None:
-        return None, "Enter your console's IP address."
+        return None, "Enter your PS5's IP address."
     text = raw.strip()
     text = re.sub(r"^[a-z]+://", "", text, flags=re.IGNORECASE)
     text = text.split("/", 1)[0]
@@ -24,7 +24,7 @@ def parse_host(raw: str) -> tuple[str | None, str | None]:
         text = text.split(":", 1)[0]
     text = text.strip("[] ")
     if not text:
-        return None, "Enter your console's IP address."
+        return None, "Enter your PS5's IP address."
 
     # Leading zeros ("192.168.001.020") are rejected by ipaddress; normalise them.
     if re.fullmatch(r"[0-9.]+", text):
@@ -39,7 +39,7 @@ def parse_host(raw: str) -> tuple[str | None, str | None]:
             return None, "Each part of an IP address must be 0 to 255."
         ip = ipaddress.IPv4Address(".".join(str(n) for n in nums))
         if ip.is_unspecified or ip.is_multicast:
-            return None, "That address can't belong to a console."
+            return None, "That address can't belong to a PS5."
         return str(ip), None
 
     try:

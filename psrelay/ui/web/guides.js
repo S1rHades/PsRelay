@@ -53,8 +53,8 @@ window.GUIDES = function (U) {
     const wifi = tv() ? null : ["Wi-Fi where you sit", "How strong it is there, and which quality it can carry.", () => openWifi(() => openWrong(k))];
     return ({
       blurry: [go("picture", "preset", "Quality", "A higher one sends more detail. It needs a steady connection."), go("smooth", "fps", "Frame rate", "30 gives each frame twice the data: clearer in motion, less smooth."), wifi],
-      stutter: [wifi, tv() ? go("smooth", "recovery", "Recovery", "Hides glitches by keeping the last good picture.") : go("smooth", "lag_mode", "Feel", "Balanced and Smoothest even out an uneven network. Lowest lag doesn't."), go("smooth", "bitrate_auto", "Lower bitrate by itself", "On finds the most your connection holds."), go("picture", "preset", "Quality", "A lower one is easier on a weak connection.")],
-      late: [tv() ? ["The TV's game mode", "Turn it on in your TV's own picture settings. It is often the biggest gain.", null] : go("smooth", "lag_mode", "Feel", "Lowest lag shows each frame the moment it's ready."), go("smooth", "fps", "Frame rate", "60 answers sooner than 30."), ["A cable instead of Wi-Fi", "From the PS5 to the router first. Through PSN, distance adds delay that no setting removes.", null]],
+      stutter: [wifi, tv() ? go("smooth", "recovery", "Recovery", "Hides glitches by keeping the last good picture.") : go("smooth", "lag_mode", "Feel", "Most games and Slower games even out an uneven network. Shooters doesn't."), go("smooth", "bitrate_auto", "Lower bitrate by itself", "On finds the most your connection holds."), go("picture", "preset", "Quality", "A lower one is easier on a weak connection.")],
+      late: [tv() ? ["The TV's game mode", "Turn it on in your TV's own picture settings. It is often the biggest gain.", null] : go("smooth", "lag_mode", "Feel", "Shooters shows each frame the moment it's ready."), go("smooth", "fps", "Frame rate", "60 answers sooner than 30."), ["A cable instead of Wi-Fi", "From the PS5 to the router first. Through PSN, distance adds delay that no setting removes.", null]],
       link: [["What your PS5 needs", "Its own settings, each menu drawn.", () => openNeeds(() => openWrong(k))], ["A VPN in the way", `Turn it off on ${tv() ? "this TV" : "this PC"} and try again.`, null], ["Away from home", "Whether everything is ready for playing through PSN.", () => openAway(() => openWrong(k))]],
     })[k].filter(Boolean);
   }
@@ -130,7 +130,7 @@ window.GUIDES = function (U) {
     localStorage.setItem("psr-msgs", JSON.stringify([[Date.now(), text, sub || "", level || "info"], ...a].slice(0, KEEP)));
   }
   function when(t) {
-    const d = new Date(t), hm = d.toLocaleTimeString(LANG.loc(), { hour: "2-digit", minute: "2-digit" });
+    const d = new Date(t), hm = LANG.time(d);
     return d.toDateString() === new Date().toDateString() ? hm : `${d.toLocaleDateString(LANG.loc(), { weekday: "short" })} ${hm}`;
   }
   function openMessages(back) {

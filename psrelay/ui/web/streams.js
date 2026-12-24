@@ -26,7 +26,7 @@ window.STREAMS = function (U) {
   function dayPage(key, by) {
     const s = by[key] || [], [y, m, d] = key.split("-").map(Number);
     return `<h2>${new Date(y, m, d).toLocaleDateString(LANG.loc(), { weekday: "long", day: "numeric", month: "long" })}</h2>${!s.length ? '<p class="say">No streams this day.</p>'
-      : `<p class="say">${fmtMin(sum(s, (x) => x.played_s))} in ${s.length} stream${s.length === 1 ? "" : "s"}</p><div class="day-list">${s.slice(0, 5).map((x) => `<div><span>${esc(startedAt(x).toLocaleTimeString(LANG.loc(), { hour: "2-digit", minute: "2-digit" }))}</span><span>${fmtMin(x.played_s)}</span><b class="${gradeCls(x.grade)}">${esc(x.grade || "")}</b>${gradeBars(x.grade)}</div>`).join("")}</div>`}`;
+      : `<p class="say">${fmtMin(sum(s, (x) => x.played_s))} in ${s.length} stream${s.length === 1 ? "" : "s"}</p><div class="day-list">${s.slice(0, 5).map((x) => `<div><span>${esc(LANG.time(startedAt(x)))}</span><span>${fmtMin(x.played_s)}</span><b class="${gradeCls(x.grade)}">${esc(x.grade || "")}</b>${gradeBars(x.grade)}</div>`).join("")}</div>`}`;
   }
 
   // ---- home against PSN, and the records

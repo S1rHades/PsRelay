@@ -44,9 +44,9 @@ REASONS: list[tuple[str, str, str, str, str]] = [
      "PSN found your PS5, but its first reply over the new connection got lost. That's usually a brief network hiccup.",
      "PSRelay retries this by itself. If it keeps happening, restart the PS5's internet connection or use a cable."),
     (r"already in use", "error", "Remote Play is busy on your PS5",
-     "Another device is already using Remote Play on this console.", "Close Remote Play on the other device, then connect again."),
+     "Another device is already using Remote Play on this PS5.", "Close Remote Play on the other device, then connect again."),
     (r"remote play on console has crashed|rp_crash", "error", "Remote Play crashed on your PS5",
-     "The console's Remote Play service stopped.", "Restart the PS5, then connect again."),
+     "The PS5's Remote Play service stopped.", "Restart the PS5, then connect again."),
     (r"version mismatch", "error", "Your PS5 and PSRelay don't agree on the Remote Play version",
      "", "Update the PS5's system software, and PSRelay."),
     (r"connection to your ps5 broke", "network", "The connection to your PS5 dropped",
@@ -55,16 +55,16 @@ REASONS: list[tuple[str, str, str, str, str]] = [
     (r"server shut(ting)? down", "console", "Your PS5 ended the stream",
      "It went into rest mode, was turned off, or Remote Play was stopped on it.", ""),
     (r"remote has disconnected", "console", "Your PS5 stopped the stream",
-     "The console closed the connection: it may have gone into rest mode or lost its network.", "Check the PS5 is on and connected, then connect again."),
+     "The PS5 closed the connection: it may have gone into rest mode or lost its network.", "Check the PS5 is on and connected, then connect again."),
     (r"connection refused", "error", "Your PS5 refused the connection",
-     "It may be busy pairing with another device, or this PC's pairing was removed on the PS5.", "If this keeps happening, pair the console again (press Up on home, then Add a PS5)."),
+     "It may be busy pairing with another device, or this PC's pairing was removed on the PS5.", "If this keeps happening, pair the PS5 again (press Up on home, then Add a PS5)."),
     (r"ctrl failed to connect|unknown ctrl error", "network", "Couldn't reach your PS5",
-     "The console didn't answer. It may be off, asleep without network wake-up, or a firewall is in the way.", "Check the PS5 is on, or in rest mode with Stay Connected to the Internet turned on."),
+     "The PS5 didn't answer. It may be off, asleep without network wake-up, or a firewall is in the way.", "Check the PS5 is on, or in rest mode with Stay Connected to the Internet turned on."),
     (r"didn't answer through psn", "console", "Your PS5 didn't answer through PSN",
      "It isn't connected to the internet (check its cable or Wi-Fi), it's off, or it's in rest mode without Stay Connected to the Internet.",
      "Check the PS5's network cable or Wi-Fi first. Then PS5: Settings → System → Power Saving → Features Available in Rest Mode: turn on Stay Connected to the Internet and Enable Turning On PS5 from Network."),
     (r"couldn't open a connection to it|blocking it", "network", "PSN couldn't connect you to your PS5",
-     "PSN found the console, but a router or firewall on one side blocked the connection.", "Try another network (a phone hotspot often works), or turn on UPnP on the router at home."),
+     "PSN found the PS5, but a router or firewall on one side blocked the connection.", "Try another network (a phone hotspot often works), or turn on UPnP on the router at home."),
     (r"psn servers didn't answer in time", "network", "Sony's PSN servers were too slow to answer",
      "The connection to your PS5 was being set up through PSN, but Sony's servers didn't reply in time.", "Try again. If it keeps happening at a certain time of day, it's usually the route to Sony's servers from your internet provider."),
     (r"couldn't connect to your ps5 through psn", "network", "Couldn't connect to your PS5 through PSN",
@@ -81,7 +81,7 @@ REASONS: list[tuple[str, str, str, str, str]] = [
      "PSRelay retries by itself. If it keeps happening, your internet connection may be losing packets: restart the router, or try a cable or another network."),
     (r"stream stalled", "network", "The connection stopped delivering video",
      "No video arrived for a few seconds. That's usually Wi-Fi interference or a busy network.", "Use 5 GHz Wi-Fi or a cable, or choose Quality: Balanced (Settings → Picture)."),
-    (r"no video arrived", "network", "The console didn't start sending video",
+    (r"no video arrived", "network", "The PS5 didn't start sending video",
      "The connection opened, but no picture followed.", "Check the PS5 is on and not busy with an update, then connect again."),
     (r"stopped responding", "crash", "The stream window froze",
      "", "If it happens again, save a diagnostics report and share it."),
@@ -888,7 +888,7 @@ def grade(s: dict) -> tuple[str, list[str]]:
     rtt = s.get("rtt_ms")
     if rtt is not None and rtt > 40:
         score -= 10
-        tips.append(f"Round trip to the console averaged {rtt:g} ms. Through PSN that's normal; at home, try a cable.")
+        tips.append(f"Round trip to the PS5 averaged {rtt:g} ms. Through PSN that's normal; at home, try a cable.")
     if not s.get("played"):
         return "None", tips
     g = "Excellent" if score >= 90 else "Good" if score >= 75 else "Fair" if score >= 55 else "Poor"

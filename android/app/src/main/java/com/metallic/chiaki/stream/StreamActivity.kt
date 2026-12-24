@@ -97,6 +97,18 @@ class StreamActivity : AppCompatActivity()
 
 	private val uiVisibilityHandler = Handler(Looper.getMainLooper())
 
+	/** v2.41: the language chosen in PSRelay's Settings, whatever the TV's own is (values-fr, -de, -ar; ar-DZ writes 0 to 9). */
+	override fun attachBaseContext(base: android.content.Context)
+	{
+		val code = try { org.json.JSONObject(java.io.File(base.filesDir, "psrelay-config.json").readText()).optString("language") } catch(e: Exception) { "" }
+		val tag = when(code) { "fr", "de" -> code; "ar" -> "ar-DZ"; else -> "en" }
+		val config = android.content.res.Configuration(base.resources.configuration)
+		config.setLocale(java.util.Locale.forLanguageTag(tag))
+		super.attachBaseContext(base.createConfigurationContext(config))
+	}
+
+	private val fromRight get() = resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
+
 	override fun onCreate(savedInstanceState: Bundle?)
 	{
 		super.onCreate(savedInstanceState)
@@ -124,6 +136,9 @@ class StreamActivity : AppCompatActivity()
 
 		binding = ActivityStreamBinding.inflate(layoutInflater)
 		binding.hud.still = stillMenus
+		// The game and the on-screen controls stay the way round they are in every language; only the words turn.
+		binding.root.layoutDirection = View.LAYOUT_DIRECTION_LTR
+		if(fromRight) binding.hud.layoutDirection = View.LAYOUT_DIRECTION_RTL
 		setContentView(binding.root)
 
 		// PSRelay v1.66: a TV has no touch screen: no on-screen controls and no
@@ -757,7 +772,8 @@ class StreamActivity : AppCompatActivity()
 		val fromGamepad = event.source and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD
 		val does = when(event.keyCode)
 		{
-			KeyEvent.KEYCODE_BACK -> "opens the stream menu"
+			KeyEvent.KEYCODE_BACK -> if(ButtonMap.onShield(event) != null) "Create" else "opens the stream menu"
+			KeyEvent.KEYCODE_BUTTON_SELECT -> if(ButtonMap.onShield(event) != null) "Touchpad" else viewModel.input.sendsFor(event.keyCode, event.device)
 			KeyEvent.KEYCODE_BUTTON_START -> viewModel.input.sendsFor(event.keyCode, event.device) + " (hold opens the stream menu)"
 			else -> viewModel.input.sendsFor(event.keyCode, event.device)
 		}
@@ -787,7 +803,7 @@ class StreamActivity : AppCompatActivity()
 				else if(event.action == KeyEvent.ACTION_UP)
 					uiVisibilityHandler.removeCallbacks(openMenuRunnable)
 			}
-			KeyEvent.KEYCODE_BACK -> {
+			KeyEvent.KEYCODE_BACK -> if(ButtonMap.onShield(event) == null) {
 				if(event.action == KeyEvent.ACTION_UP && !event.isCanceled)
 					showStreamMenu()
 				return true
@@ -807,7 +823,7 @@ class StreamActivity : AppCompatActivity()
 	private fun menuMoves(dialog: androidx.appcompat.app.AlertDialog)
 	{
 		dialog.window?.decorView?.let { v ->
-			v.translationX = -48f * resources.displayMetrics.density
+			v.translationX = (if(fromRight) 48f else -48f) * resources.displayMetrics.density
 			v.alpha = 0f
 			v.animate().translationX(0f).alpha(1f).setDuration(200L).setInterpolator(android.view.animation.DecelerateInterpolator()).start()
 		}
@@ -838,7 +854,7 @@ class StreamActivity : AppCompatActivity()
 		// game stays visible on the right.
 		dialog.window?.let { w ->
 			w.setLayout((resources.displayMetrics.widthPixels * width).toInt(), WindowManager.LayoutParams.WRAP_CONTENT)
-			w.setGravity(Gravity.START or Gravity.CENTER_VERTICAL)
+			w.setGravity((if(fromRight) Gravity.RIGHT else Gravity.LEFT) or Gravity.CENTER_VERTICAL)
 			w.attributes = w.attributes.also { it.x = (resources.displayMetrics.widthPixels * 0.05).toInt() }
 			w.setDimAmount(0.35f)
 		}

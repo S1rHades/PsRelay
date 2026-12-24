@@ -1,5 +1,42 @@
 # Changelog
 
+## v2.41
+
+**Small things that were rough**
+
+- **Your screen stays on while you play.** PSRelay now asks Windows not to dim or turn it off during a stream.
+- **Opening PSRelay twice** brings back the one that's already open.
+- **Messages stay long enough to read:** the longer the text, the longer it shows.
+- **The window opens where you left it,** at the size you gave it. (Windows)
+- **One clock:** 12 or 24 hours as your system is set, over the game too.
+- **After saving a report, its folder is one press away.** (Windows)
+- **Long names no longer break in the middle,** and it's "your PS5" everywhere, never "the console".
+
+**Settings that are easier to find**
+
+- **Look has its own page:** colours, background, language, text size and motion, apart from PSRelay's own settings.
+- **While you play** (Smoothness) holds the overlay and the Control Center's buttons.
+- **Bitrate it learned:** see what your connection holds, at home and through PSN, and start over if it's wrong.
+- **Restore defaults can be undone** with one press.
+- **HDR says when Windows has it off** for your screen.
+- **Which microphone:** choose it, and see that it hears you. (Windows)
+- **Plainer names,** and the same name for the same thing on every page.
+- **The keyboard opens on the letters,** and Shift is for one letter.
+
+**During a stream, in your language**
+
+- **The Control Center and the TV's stream menu** are in French, German and Arabic too, and Arabic runs from right to left. No native speaker has checked them yet.
+- **The Control Center uses the menus' own symbols.** (Windows)
+- **Create and the touchpad on a SHIELD** are sent to the PS5 as themselves, where the SHIELD mixed them up. The remote's Back still opens the stream menu.
+
+**Under the hood**
+
+- **Quicker reconnects:** after a drop, PSRelay skips the connection test it already did for this stream, which took 1.6 to 3.8 seconds. If that ever brings no picture, it tests again. (Windows)
+- **An update that stops downloading** carries on where it left off.
+- **The streaming engine is built with newer tools** (UCRT64), because the old ones are being retired.
+
+Not tried on a PS5, a SHIELD or a second screen yet. The skipped connection test and the SHIELD buttons are the two to watch.
+
 ## v2.40
 
 **Home and connecting tell you more**

@@ -270,7 +270,7 @@ def recommend(r: Report) -> Recommendation:
         bitrate, reasons["bitrate"] = 25, "Couldn't identify the connection, so this is a middle setting."
 
     if lat.loss_pct is not None and lat.loss_pct >= 100:
-        warnings.append("The console didn't answer pings. Make sure it's on and on the same network (or that ping is allowed).")
+        warnings.append("The PS5 didn't answer pings. Make sure it's on and on the same network (or that ping is allowed).")
     else:
         if lat.loss_pct and lat.loss_pct > 1:
             bitrate = max(15, bitrate - 10)

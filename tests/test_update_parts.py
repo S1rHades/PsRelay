@@ -61,7 +61,7 @@ def test_only_changed_components_are_downloaded(tmp_path, monkeypatch):
         def __exit__(self, *a):
             self.f.close()
 
-    def fake_open(url, token, accept, timeout=15):
+    def fake_open(url, token, accept, timeout=15, start=0):
         fetched.append(url)
         return Resp(files[url])
 

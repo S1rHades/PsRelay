@@ -50,7 +50,7 @@ class PsrApi(private val home: HomeActivity)
 			"quit" to listOf(), "games_refresh" to listOf(), "game_pin" to listOf(), "game_hide" to listOf(), "games_unhide" to listOf())
 		// Settings whose values never go in the log (names).
 		private val PRIVATE_KEYS = setOf("mic_device")
-		val STEPS = listOf("Starting the streaming engine", "Loading your settings", "Checking your network", "Waking your PS5", "Connecting to console", "Streaming")
+		val STEPS = listOf("Starting the streaming engine", "Loading your settings", "Checking your network", "Waking your PS5", "Connecting to PS5", "Streaming")
 		val AWAY_STEPS = listOf("Starting the streaming engine", "Loading your settings", "Checking your network", "Signing in to PSN", "Connecting through PSN", "Streaming")
 		const val SESSION_KEY_SIZE = 0x10 // CHIAKI_SESSION_AUTH_SIZE and the morning key
 		private val ROUTES = setOf("auto", "home", "psn")
@@ -108,7 +108,7 @@ class PsrApi(private val home: HomeActivity)
 				text = text.substringBefore(':')
 			text = text.trim('[', ']', ' ')
 			if(text.isEmpty())
-				return null to "Enter your console's IP address."
+				return null to "Enter your PS5's IP address."
 			if(Regex("[0-9.]+").matches(text))
 			{
 				val parts = text.split(".")
@@ -118,7 +118,7 @@ class PsrApi(private val home: HomeActivity)
 				if(nums.any { it > 255 })
 					return null to "Each part of an IP address must be 0 to 255."
 				if(nums.all { it == 0 } || nums[0] in 224..239)
-					return null to "That address can't belong to a console."
+					return null to "That address can't belong to a PS5."
 				return nums.joinToString(".") to null
 			}
 			val label = Regex("^(?!-)[A-Za-z0-9-]{1,63}(?<!-)$")
@@ -269,6 +269,7 @@ class PsrApi(private val home: HomeActivity)
 			.put("controller", home.controllerInfo())
 			.put("notice", "")
 			.put("updated", newVersion())
+			.put("clock24", android.text.format.DateFormat.is24HourFormat(home))
 		"wanted_ps5" -> if(connecting || streaming) -1 else synchronized(lock) { HomeCards.take(consoles) }
 		"get_link" -> linkNow()
 		"get_telemetry" -> JSONObject().put("battery", home.controllerInfo())
@@ -340,6 +341,11 @@ class PsrApi(private val home: HomeActivity)
 			save()
 			ok("config" to configForUi())
 		}
+		"forget_bitrate" -> synchronized(lock) { // auto bitrate starts from the Bitrate setting again
+			for(i in 0 until consoles.length()) consoles.optJSONObject(i)?.apply { put("auto_home_mbps", 0); put("auto_away_mbps", 0) }
+			save()
+			ok("config" to configForUi())
+		}
 		"get_update_state" -> updateState()
 		"check_update" -> checkUpdate()
 		"install_update" -> installUpdate()
@@ -372,10 +378,10 @@ class PsrApi(private val home: HomeActivity)
 	private fun addConsole(name: String, host: String, nickname: String): JSONObject = synchronized(lock) {
 		val (h, e) = parseHost(host)
 		if(h == null)
-			return err(e ?: "Enter your console's IP address.")
+			return err(e ?: "Enter your PS5's IP address.")
 		val nick = nickname.trim()
 		if(nick.isEmpty())
-			return err("Pair the console first.")
+			return err("Pair the PS5 first.")
 		consoles.put(JSONObject().put("name", name.ifBlank { nick }.trim().take(40)).put("host", h).put("nickname", nick)
 			.put("duid", "").put("refused_res_psn", 0).put("route", "auto"))
 		save()
@@ -388,7 +394,7 @@ class PsrApi(private val home: HomeActivity)
 		val n = name.trim()
 		val d = duid.trim()
 		if(n.isEmpty() || d.isEmpty())
-			return err("That console's PSN details are missing. Search again.")
+			return err("That PS5's PSN details are missing. Search again.")
 		val known = (0 until consoles.length()).any { consoles.getJSONObject(it).let { c -> c.optString("duid") == d || c.optString("nickname") == n } }
 		if(!known)
 		{
@@ -847,7 +853,7 @@ class PsrApi(private val home: HomeActivity)
 			return err("A stream is already running.")
 		val console = synchronized(lock) {
 			if(index !in 0 until consoles.length())
-				return err("Pick a console first.")
+				return err("Pick a PS5 first.")
 			cfg.put("last_console", index)
 			save()
 			JSONObject(consoles.getJSONObject(index).toString()).also { if(viaPsn) it.put("route", "psn") } // this stream only
@@ -921,7 +927,7 @@ class PsrApi(private val home: HomeActivity)
 		val acc = try { PsnStore.fresh(ctx) } catch(e: PsnAuth.PsnException) { return failed(e.message ?: "PSN sign-in failed.") }
 		if(acc == null || !acc.remoteReady)
 			return failed(if(host.isNotEmpty()) "Your PS5 didn't answer on this network. To play it from anywhere, sign in to PSN: press Up on home, then PlayStation account."
-				else "Sign in to PSN to play this console: press Up on home, then PlayStation account.")
+				else "Sign in to PSN to play this PS5: press Up on home, then PlayStation account.")
 		var duid = console.optString("duid")
 		if(duid.isEmpty())
 		{

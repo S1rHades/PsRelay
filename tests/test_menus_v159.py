@@ -35,7 +35,10 @@ def test_destructive_actions_ask_first_with_cancel_focused():
         assert "askConfirm(" in h, anchor
         assert h.index("askConfirm(") < h.index("api."), anchor  # asks before acting
     ask = _handler("function askConfirm(", 1200)
-    assert 'initial: "#cf-no"' in ask and 'class="btn danger"' in ask
+    # Only a question that puts nothing at risk (safe: true) starts on its own button.
+    assert 'initial: safe ? "#cf-yes" : "#cf-no"' in ask and 'safe ? "primary" : "danger"' in ask
+    app = _handler("async function saveReport()", 1200)
+    assert app.count("safe: true") == 1 and (ROOT / "psrelay/ui/web/app.js").read_text(encoding="utf-8").count("safe: true") == 1
     assert 'id="modal-confirm"' in HTML
     assert "askConfirm(" in _handler("async function resetDefaults()", 300)
 

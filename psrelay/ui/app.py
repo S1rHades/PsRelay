@@ -30,7 +30,7 @@ except Exception as _e:  # pragma: no cover - surfaced to the user in run()
     _WEBVIEW_ERROR = _e
 
 from .. import __version__
-from ..core import chiaki
+from ..core import chiaki, desktop
 from ..core.config import AppConfig, Console, StreamSettings, WatchdogSettings, snap_bitrate
 from ..core.network import discover
 from ..core.runner import StreamSession
@@ -63,7 +63,23 @@ class Api:
             "last_session": self._last_session(),
             "recent_sessions": self._recent_sessions(),
             "connect_times": self._connect_times(),
+            "clock24": desktop.clock24(),
         }
+
+    def screen_and_mics(self):
+        """For Settings: is Windows' HDR on, and which microphones are there."""
+        from ..input.miccheck import names
+
+        s = self._shell.session
+        return {"hdr": desktop.hdr_state(), "mics": None if s and s.active else names()}
+
+    def forget_bitrate(self):
+        """Auto bitrate starts from the Bitrate setting again, for every PS5."""
+        cfg = self._shell.cfg
+        for c in cfg.consoles:
+            c.auto_home_mbps = c.auto_away_mbps = 0
+        cfg.save()
+        return {"ok": True, "config": _config_for_ui(cfg)}
 
     def _new_version(self):
         """True once after an update (v2.38): Settings lights up the version number."""
@@ -149,7 +165,7 @@ class Api:
             return {"ok": False, "error": err}
         nickname = (nickname or "").strip()
         if not nickname:
-            return {"ok": False, "error": "Pick the console's chiaki-ng registration."}
+            return {"ok": False, "error": "Pick the PS5's chiaki-ng registration."}
         c = Console(name=(name or nickname).strip()[:40], host=host_v, nickname=nickname)
         self._shell.cfg.consoles.append(c)
         self._shell.cfg.save()
@@ -164,7 +180,7 @@ class Api:
         name = (name or "").strip()
         duid = (duid or "").strip()
         if not name or not duid:
-            return {"ok": False, "error": "That console's PSN details are missing. Search again."}
+            return {"ok": False, "error": "That PS5's PSN details are missing. Search again."}
         # PSRelay's engine connects with the PSN device ID alone: nothing to
         # set up in chiaki-ng for a console added through PSN.
         cfg = shell.cfg
@@ -187,11 +203,17 @@ class Api:
             log.exception("Diagnostics report failed")
             return {"ok": False, "error": f"Couldn't write the report: {e}"}
         log.info("Diagnostics report saved: %s", path)
-        if _is_windows():
+        self._report = path
+        return {"ok": True, "path": str(path), "text": text}
+
+    def show_report(self):
+        """Opens the folder with the report just saved, the file selected."""
+        path = getattr(self, "_report", None)
+        if path and _is_windows():
             import subprocess
 
-            subprocess.Popen(["explorer", "/select,", str(path)])  # show it, ready to attach
-        return {"ok": True, "path": str(path), "text": text}
+            subprocess.Popen(["explorer", "/select,", str(path)])
+        return True
 
     def set_fullscreen(self, on):
         return self._shell.set_fullscreen(bool(on))
@@ -795,6 +817,10 @@ class Shell:
             background_color="#05070d",
             fullscreen=self.cfg.fullscreen,
         )
+        try:
+            self.main.events.before_show += self._place_window
+        except AttributeError:  # an older pywebview: Windows picks the place
+            pass
         self.main.events.loaded += self._after_load
         self.main.events.closing += self._on_closing
         self.main.events.closed += self.quit
@@ -820,6 +846,27 @@ class Shell:
                 getattr(self.main.events, ev).__iadd__(lambda *a: self.embed.place())
             except Exception:
                 pass
+
+    # ---- the window's size and place (v2.41) -------------------------------
+    def _hwnd(self) -> int:
+        try:
+            return int(self.main.native.Handle.ToInt64())
+        except Exception:
+            return 0
+
+    def _place_window(self, *_):
+        if not self.cfg.fullscreen:
+            desktop.put_window(self._hwnd(), self.cfg.window_place)
+
+    def _keep_place(self):
+        """Remembered when PSRelay closes or goes full screen, not at each move."""
+        place = [] if self.cfg.fullscreen else desktop.window_place(self._hwnd())
+        if place and place != self.cfg.window_place:
+            self.cfg.window_place = place
+            try:
+                self.cfg.save()
+            except OSError:
+                pass  # a full disk mustn't keep the window open
 
     # ---- lifecycle ---------------------------------------------------------
     def _start_gamepad(self):
@@ -1005,6 +1052,7 @@ class Shell:
 
     def quit(self):
         self._closing = True
+        self._keep_place()
         self.disconnect("PSRelay closed")
         if self.gamepad:
             self.gamepad.stop()
@@ -1039,7 +1087,7 @@ class Shell:
         if self.session and self.session.active:
             return {"ok": False, "error": "A stream is already running."}
         if not 0 <= index < len(self.cfg.consoles):
-            return {"ok": False, "error": "Pick a console first."}
+            return {"ok": False, "error": "Pick a PS5 first."}
         self.api.mic_check(False)  # Settings' tests end where a stream begins
         self.api.watch_controller(False)
         console = self.cfg.consoles[index]
@@ -1380,12 +1428,14 @@ class Shell:
 
     def set_fullscreen(self, on: bool) -> dict:
         if on != self.cfg.fullscreen:
+            self._keep_place()
             try:
                 self.main.toggle_fullscreen()
             except Exception as e:
                 return {"ok": False, "error": f"Couldn't switch full screen: {e}"}
             self.cfg.fullscreen = on
             self.cfg.save()
+            self._place_window()
             if self.session and self.session.active:
                 self.session.send(f"CCSET fullscreen {int(on)}")  # the in-stream Control Center's switch
         return {"ok": True, "fullscreen": self.cfg.fullscreen, "config": _config_for_ui(self.cfg)}
@@ -1440,6 +1490,8 @@ def run(debug: bool = False):
         )
         return
     _set_app_id()
+    if not desktop.claim():
+        return  # PSRelay is open already, and now in front
     from ..core import applog
 
     applog.setup()
