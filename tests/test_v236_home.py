@@ -50,3 +50,11 @@ def test_a_battery_level_only_comes_with_bluetooth():
     assert read("050057564c050000e60c000000006800", "medium")["pct"] == 55
     assert read("030057564c050000e60c000000006800", "medium") == {"connected": True, "pct": None, "name": "DualSense Wireless Controller", "family": "ps5"}
     assert read("050057564c050000e60c000000006800", "unknown")["pct"] is None
+
+
+def test_the_lights_are_on_once_a_ps5_is_set_up():
+    js, html = _read(WEB / "app.js"), _read(WEB / "index.html")
+    assert "2f7bff" in _read(WEB / "console.svg") and "2f7bff" not in _read(WEB / "console-off.svg")
+    assert html.count('src="console.svg"') == 2 and "console-off" not in html  # home and connecting
+    assert '<img src="console-off.svg" alt="">`;' in js.split("function renderWelcome")[1].split("function ")[0]
+    assert "art(paired.has(f.host))" in js

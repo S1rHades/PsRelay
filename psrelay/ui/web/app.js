@@ -73,7 +73,7 @@
     }
     const n = $("#notify");
     // Controller notifications show the controller drawing on its own (no tile).
-    n.innerHTML = `<div class="n-ico${icon ? "" : " pad"}">${icon || '<img src="pad.png" alt="">'}</div><div><div class="n-title">${esc(title)}</div>${sub ? `<div class="n-sub">${esc(sub)}</div>` : ""}</div>`;
+    n.innerHTML = `<div class="n-ico${icon ? "" : " pad"}">${icon || '<img src="pad.svg" alt="">'}</div><div><div class="n-title">${esc(title)}</div>${sub ? `<div class="n-sub">${esc(sub)}</div>` : ""}</div>`;
     n.classList.remove("show"); void n.offsetWidth; n.classList.add("show");
     clearTimeout(notifyTimer); notifyTimer = setTimeout(() => n.classList.remove("show"), 4000);
   }
@@ -115,7 +115,7 @@
   // Line icons, one stroke (as the Settings categories).
   const line = (d) => `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   const ICON = {
-    ps5: line('<path d="M6 7.2l5.2-4.7L13.4 21.5 6 19.6C5.2 15 6 11 6 7.2zM14.2 5l4-1.7L16.6 21.2l2.6-.4c.1-4 0-7-1.4-10.3"/>'),
+    ps5: line('<path stroke-width="1.5" d="M4.4 7.2L10.6 2.4 12.8 21.6 4.6 19.6C3.6 15.5 4.4 11.5 4.4 7.2zM16.6 4.8L20.2 3.1 18 21.3 20.8 20.8C21 16.5 20.7 13.8 19.3 10.8"/><path stroke="#5b9dff" stroke-width="1.7" d="M13.9 6L15.4 20"/>'),
     user: line('<circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 4-7 8-7s7 2 8 7"/>'),
     wifi: line('<path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.5a9.5 9.5 0 0 1 13 0M8.8 16a4.8 4.8 0 0 1 6.4 0"/><path d="M12 19.3v.01"/>'),
     code: line('<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10v4M11 10v4M15 10v4M18 10v4"/>'),
@@ -149,7 +149,7 @@
     const was = base.focused && base.focused.id;
     $("#welcome").innerHTML = `<div><h1>Play your PS5 here</h1><p>Add it once. After that it's one press.</p>
       <div class="list">${rows.map(([id, ico, t, h]) => `<div class="row" data-focus id="${id}">${ico}<div><div class="label">${t}</div><div class="help">${h}</div></div><div class="value">${ICON.chev}</div></div>`).join("")}</div></div>
-      <img src="console.svg" alt="">`;
+      <img src="console-off.svg" alt="">`;
     $("#wl-psn").addEventListener("confirm", () => openAdd());
     // Choosing to look is the permission to look; nothing is sent before.
     $("#wl-lan").addEventListener("confirm", async () => { S.cfg = await api.set_lan_search(true); openAdd("find"); });
@@ -1315,13 +1315,14 @@
         <p class="lead">Extract the whole PSRelay zip again, or point PSRelay at a chiaki-ng folder under Your PS5s, Pairing helper.</p>
         <div class="actions"><span class="btn primary" data-focus id="pp-recheck">Check again</span><span class="btn" data-focus id="pp-close">Close</span></div>`;
     } else if (P.step === "find") {
+      const art = (added) => `<img src="${added ? "console" : "console-off"}.svg" alt="">`;  // its lights are on once it's set up
       const cards = P.found.map((f, i) => `<div class="pcard" data-focus id="pf-${i}">
-          <div class="pcard-art">${GLYPH.console}</div>
+          <div class="pcard-art">${art(paired.has(f.host))}</div>
           <div class="pcard-name">${esc(f.name)}</div>
           <div class="pcard-sub"><span class="dot ${f.awake ? "good" : "warn"}"></span>${f.awake ? "On" : "Rest mode"}, ${esc(f.host)}</div>
           ${paired.has(f.host) ? `<div class="pcard-tag">Already paired</div>` : ""}</div>`).join("") +
         (P.account || []).map((c, i) => `<div class="pcard alt" data-focus id="pa-${i}">
-          <div class="pcard-art">${GLYPH.console}</div>
+          <div class="pcard-art">${art(S.cfg.consoles.some((x) => x.duid === c.duid))}</div>
           <div class="pcard-name">${esc(c.name)}</div>
           <div class="pcard-sub">${c.remote_play ? "On your PSN account" : "Remote Play is off on this PS5"}</div>
           ${S.cfg.consoles.some((x) => x.duid === c.duid) ? `<div class="pcard-tag">Already added</div>` : c.remote_play ? `<div class="pcard-tag">Add through PSN</div>` : ""}</div>`).join("");

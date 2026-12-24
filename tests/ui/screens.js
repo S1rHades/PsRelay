@@ -27,11 +27,12 @@ const SCREENS = {
   "settings, picture, last row": { go: async (k) => { await k("t"); await k("Enter", 2); await k("ArrowDown", 12); } },
   "settings, smoothness": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown"); await k("ArrowRight"); } },
   "settings, controller": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown", 2); await k("ArrowRight"); } },
+  "button mapping": { go: async (k, page) => { await k("t"); await k("Enter"); await k("ArrowDown", 2); await k("ArrowRight"); for (let i = 0; i < 14 && !/^Button mapping/.test(await page.evaluate(() => document.querySelector(".focused").innerText.trim())); i++) await k("ArrowDown"); await k("Enter"); await sleep(300); await page.evaluate(() => PSR.onEvent({ type: "remap_found", button: "l2" })); await sleep(300); } },
   "settings, PSRelay, last row": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown", 3); await k("ArrowRight"); await k("ArrowDown", 14); } },
   "stream history, last": { go: async (k) => { await k("ArrowDown"); await k("Enter"); await sleep(300); await k("ArrowDown", 8); } },
   connecting: { go: async (k, page) => { await k("Enter"); await sleep(1200); } },
   "connect failed": { go: async (k, page) => { await k("Enter"); await sleep(2500); await page.evaluate(() => PSR.onEvent({ type: "watchdog", state: "failed", reason: "The PS5 did not answer", ending: { kind: "error", title: "Couldn't reach Living Room PS5" } })); } },
-  reconnecting: { go: async (k, page) => { await page.evaluate(() => { PSR.onEvent({ type: "stream_mode", on: true }); PSR.onEvent({ type: "watchdog", state: "recovering", reason: "The network went quiet for 4 s", retry_in: 7, recoveries: 1, played_s: 1380, recent_mbps: Array.from({ length: 60 }, (_, i) => 24 + 4 * Math.sin(i / 5)) }); }); } },
+  reconnecting: { go: async (k, page) => { await k("Enter"); await sleep(700); await page.evaluate(() => { PSR.onEvent({ type: "stream_mode", on: true }); PSR.onEvent({ type: "watchdog", state: "recovering", reason: "The network went quiet for 4 s", retry_in: 7, recoveries: 1, played_s: 1380, recent_mbps: Array.from({ length: 60 }, (_, i) => 24 + 4 * Math.sin(i / 5)) }); }); } },
   summary: { go: async (k, page) => { await SUMMARY(page); } },
   "summary, all numbers": { go: async (k, page) => { await SUMMARY(page); await sleep(400); await k("s"); } },
 };

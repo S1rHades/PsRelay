@@ -9,7 +9,8 @@
 - **What the list saved is deleted** the first time this version starts: game names, trophies and cover art.
 - **Your PS5s** is the button top left. Up on Connect opens it too, and L1 / R1 still switch PS5.
 - **The pictures beside Sharpness, Colour and Shape in Settings** used your last game's art. They now use a drawn scene, so they show for everyone.
-- **A new picture of your PS5:** a glowing outline drawn from the console's real measurements, with a DualSense in front. It is on home, connecting and the welcome page, and the small PS5 icons match it.
+- **A new picture of your PS5:** a glowing outline drawn from the console's real measurements, with a DualSense in front. Its lights are blue once a PS5 is set up, and off on the first start page and beside PS5s you haven't paired yet. It is on home, connecting, reconnecting and pairing, and the small PS5 icons match it.
+- **The same controller drawing** is on Button mapping and in the "controller connected" notice.
 - **A full screen button** sits beside the Settings gear on Windows, and the button hints now say that Options does the same.
 - **The controller battery shows only on Bluetooth.** On a cable, or with no controller, that space stays empty. Controllers that Windows runs as Xbox pads don't say how they're connected, so theirs stays hidden; on a TV it needs Android 12.
 - Checked in the built-in demo at laptop, small-window and TV size, not on a PS5 or a TV.
