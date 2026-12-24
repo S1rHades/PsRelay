@@ -4,6 +4,7 @@ package com.metallic.chiaki.common
 
 import android.app.ApplicationExitInfo
 import android.content.Context
+import android.system.OsConstants
 import android.util.Log
 import com.metallic.chiaki.BuildConfig
 import com.metallic.chiaki.update.GithubRoute
@@ -182,7 +183,9 @@ object LogUpload
 			.getHistoricalProcessExitReasons(null, 0, 0)
 			// Not the web page's own process, which Android ends right after ours.
 			.firstOrNull { it.timestamp >= since && it.processName == ctx.packageName } ?: return "unknown"
-		val why = when(x.reason)
+		// Android sometimes records only the signal that ended us, before its crash report is in (seen in CI).
+		val crashed = x.reason == ApplicationExitInfo.REASON_SIGNALED && x.status in setOf(OsConstants.SIGILL, OsConstants.SIGABRT, OsConstants.SIGFPE, OsConstants.SIGSEGV, OsConstants.SIGBUS)
+		val why = if(crashed) "native crash" else when(x.reason)
 		{
 			ApplicationExitInfo.REASON_CRASH_NATIVE -> "native crash"
 			ApplicationExitInfo.REASON_CRASH -> "app crash"

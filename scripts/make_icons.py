@@ -87,7 +87,6 @@ def write_svgs():
             (OUT / f"{fin}-{z}.svg").write_text(icon(fin, mini=z), encoding="utf-8")
         # The in-app marks are drawn about 34 to 44 px: the 48 px drawing.
         (WEB / f"logo-{fin}.svg").write_text(icon(fin, mini=48), encoding="utf-8")
-        (WEB / f"logo-{fin}-draw.svg").write_text(icon(fin, mini=48, draw=True), encoding="utf-8")
     (OUT / "symbol-blueprint.svg").write_text(icon("blueprint", bg=False), encoding="utf-8")
     (WEB / "logo-draw.svg").write_text(icon("blueprint", draw=True, bg=False), encoding="utf-8")  # the opening screen
     (OUT / "blueprint-draw.svg").write_text(icon("blueprint", draw=True), encoding="utf-8")
