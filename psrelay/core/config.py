@@ -52,7 +52,7 @@ STREAM_WINDOWS = ("app", "fullscreen")
 ENGINES = ("chiaki", "psrelay")
 ACCENTS = ("blue", "teal", "violet", "rose", "bronze", "silver")
 APP_ICONS = ("blueprint", "midnight", "paper")  # icon finishes, shown as Night, Black and Paper since v2.36
-BACKGROUNDS = ("animated", "glow", "tide", "shapes", "ripples", "signal", "chip", "joystick", "coil", "black")  # animated = Waves, the original
+BACKGROUNDS = ("animated", "glow", "tide", "shapes", "ripples", "signal", "chip", "joystick", "coil", "city", "black")  # animated = Waves, the original
 # Retired colours (v2.13, v2.34) move to the nearest one left; a retired
 # background was a still one, so it moves to Black, which is still too.
 RETIRED_ACCENTS = {"green": "teal", "orange": "bronze", "red": "rose", "purple": "violet", "pink": "rose"}
@@ -295,6 +295,7 @@ class AppConfig:
     controls: ControlsSettings = field(default_factory=ControlsSettings)
     consoles: list[Console] = field(default_factory=list)
     last_console: int = 0
+    seen_version: str = ""  # the version that ran last: a newer one lights up its number once
     cc_hints_shown: int = 0  # streams that showed the "hold Options for the Control Center" hint
     # Looking for consoles on the local network (discovery messages to the
     # devices on it) only with the user's permission: "ask" until they choose,
@@ -429,6 +430,7 @@ class AppConfig:
                 c.auto_home_mbps = c.auto_away_mbps = 0  # relearned from the setting (v1.84 rules)
         cfg.last_console = clamp(raw.get("last_console", 0), 0, max(0, len(cfg.consoles) - 1), 0)
         cfg.cc_hints_shown = clamp(raw.get("cc_hints_shown", 0), 0, 99, 0)
+        cfg.seen_version = str(raw.get("seen_version") or "")[:20]
         cfg.lan_search = raw.get("lan_search") if raw.get("lan_search") in ("ask", "yes", "no") else "ask"
         cfg.logs_consent = raw.get("logs_consent") is True
         cfg.logs_answered = raw.get("logs_answered") is True or cfg.logs_consent

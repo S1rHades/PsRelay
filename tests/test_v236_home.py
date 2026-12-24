@@ -56,7 +56,8 @@ def test_the_lights_are_on_once_a_ps5_is_set_up():
     js, html = _read(WEB / "app.js"), _read(WEB / "index.html")
     assert "2f7bff" in _read(WEB / "console.svg") and "2f7bff" not in _read(WEB / "console-off.svg")
     assert '<img src="console.svg" alt="" class="hero-pic">' in html
-    assert '<img src="console-off.svg" alt="">`;' in js.split("function renderWelcome")[1].split("function ")[0]
+    assert "${wayPic()}`;" in js.split("function renderWelcome")[1].split("function ")[0]  # v2.38: the way to it, unlit too
+    assert 'ps5 = cut ? "console" : "console-off"' in js
     assert "art(paired.has(f.host))" in js
 
 
@@ -71,7 +72,7 @@ def test_the_lights_rise_with_each_connecting_step():
 
 def test_controller_settings_light_their_part():
     js, fig = _read(WEB / "app.js"), _read(WEB / "padfig.js")
-    assert '["mic", "mic_start", "dualsense", "motion"].includes(row.key)' in js
+    assert '["mic", "dualsense", "motion"].includes(row.key)' in js
     for part in ("mic", "dualsense", "motion"):
         assert f"    {part}: \"M" in fig
 

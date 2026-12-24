@@ -1,5 +1,26 @@
 # Changelog
 
+## v2.38
+
+**More of PSRelay moves, and pictures beside the settings**
+
+The same rules as v2.37: each movement says something, a press never waits for it, Reduce motion turns it off, and nothing here runs while the game is on screen.
+
+- **A picture beside each setting** shows what the choice does: bitrate as light flowing from the PS5, sharper scaling, frames arriving, reconnecting, and so on. It plays once and stops.
+- **Starting:** the opening S stretches into the way to your PS5. The first time, light draws the way from your screen to it, and a dotted line shows where your first stream will go.
+- **Home:** the way lights up when your PS5 is found, a sweep of light crosses Connect, the PS5's lights sink when it goes to sleep, and home wakes up item by item after a rest.
+- **Your PS5s** opens out of its button and folds back into it. The PS5 you choose walks over to home, a new one slides in, and a card turns over to rename or remove it.
+- **Adding a PS5:** pages follow the steps, a box for each digit of the code, an address that lights up part by part, a light round Sony's page while you sign in, and two halves of a link that meet when pairing works.
+- **Connecting:** the wake signal travels to the PS5, tips change every eight seconds, the ring turns orange past the usual time, and a bar drains until the next try. When a connection fails, the step that failed flares.
+- **After a stream** the result fills up: its bars, the dial, the last two weeks. Every number unfolds from the main four, and your longest smooth stream says so.
+- **The stream graph:** move onto it, and Left and Right go through it minute by minute.
+- **Settings:** the light beside a page slides to the next one, pages open out of their tile, numbers roll, a value you are choosing lifts, Cancel springs it back, and the edge glows when there is more below.
+- **Button mapping** lights each button you press on the drawing, and a ring shows the one you are changing.
+- **Updates:** the S fills with light as one downloads, what's new arrives line by line, and the version number lights up once afterwards.
+- **Backgrounds:** a new one, **Night city**: far lights out of focus, drifting. The tile you are on plays, one background melts into the next, a new colour washes across, and Ripples answers where you press. They slow down behind pop-ups and while home rests, which also uses less of your PC.
+- **Notices** open from a dot of light, the one before moves up, and a warning pulses once.
+- **Android TV:** the menu over the game slides in, and the icon of the row you land on lifts.
+
 ## v2.37
 
 **The menus move**

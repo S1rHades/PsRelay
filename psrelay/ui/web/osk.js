@@ -26,7 +26,11 @@
   function paint() {
     const p = el.querySelector("#osk-preview");
     const shown = state.mask ? state.value.replace(/./g, "•") : state.value;
-    p.innerHTML = `${escapeHtml(shown) || `<span style="color:rgba(255,255,255,.4)">${escapeHtml(state.placeholder || "")}</span>`}<span class="caret"></span>`;
+    // A code of a known length has a box for each digit; an address lights each part that is right.
+    const parts = state.layout === "ip" && /^[\d.]+$/.test(shown) ? shown.split(".") : null;
+    if (state.boxes) { p.innerHTML = Array.from({ length: state.boxes }, (_, i) => `<b class="cell${i === shown.length ? " now" : ""}">${escapeHtml(shown[i] || "")}</b>`).join(""); const now = p.querySelector(".now"); if (now) MOTION.next(now); }
+    else if (parts) p.innerHTML = `${parts.map((x, i) => `<b class="part${x !== "" && +x <= 255 && i < 4 ? " good" : ""}">${escapeHtml(x)}</b>`).join(".")}<span class="caret"></span>`;
+    else p.innerHTML = `${escapeHtml(shown) || `<span style="color:rgba(255,255,255,.4)">${escapeHtml(state.placeholder || "")}</span>`}<span class="caret"></span>`;
     if (state.onInput) state.onInput(state.value);
   }
   function escapeHtml(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]); }
@@ -49,14 +53,14 @@
   el.addEventListener("confirm", (ev) => { const k = ev.target.closest(".key"); if (k) press(k.dataset.k); });
 
   window.OSK = {
-    open({ layout = "text", value = "", placeholder = "", max = 64, mask = false, onInput } = {}) {
+    open({ layout = "text", value = "", placeholder = "", max = 64, mask = false, boxes = 0, onInput } = {}) {
       return new Promise((resolve) => {
-        state = { layout, value: String(value || ""), placeholder, max, mask, onInput, resolve, shift: false };
+        state = { layout, value: String(value || ""), placeholder, max, mask, boxes, onInput, resolve, shift: false };
         render();
         el.classList.add("show"); scrim.classList.add("show");
         // Physical keyboard typing goes straight into the field.
         NAV.keyHook = (ev) => {
-          if (ev.key.length === 1 && !ev.ctrlKey && !ev.metaKey) { if (state.value.length < max) { state.value += ev.key; paint(); } return true; }
+          if (ev.key.length === 1 && !ev.ctrlKey && !ev.metaKey) { if (state.value.length < max && !(boxes && /\D/.test(ev.key))) { state.value += ev.key; paint(); } return true; }
           if (ev.key === "Backspace") { press("BS"); return true; }
           if (ev.key === "Enter" && ev.ctrlKey) { finish(true); return true; }
           return false;

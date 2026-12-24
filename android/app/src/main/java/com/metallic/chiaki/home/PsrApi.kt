@@ -190,6 +190,13 @@ class PsrApi(private val home: HomeActivity)
 		return out
 	}
 
+	/** True once after an update (v2.38): Settings lights up the version number. */
+	private fun newVersion(): Boolean = synchronized(lock) {
+		val seen = cfg.optString("seen_version")
+		if(seen != BuildConfig.VERSION_NAME) { cfg.put("seen_version", BuildConfig.VERSION_NAME); save() }
+		seen.isNotEmpty() && seen != BuildConfig.VERSION_NAME
+	}
+
 	private fun save() = synchronized(lock) {
 		// v1.93: what changed and what changed it, as the Windows app logs it
 		// (9 Dec: the picture fit was back to Stretch and nothing said why).
@@ -252,6 +259,7 @@ class PsrApi(private val home: HomeActivity)
 			.put("streaming", streaming)
 			.put("controller", home.controllerInfo())
 			.put("notice", "")
+			.put("updated", newVersion())
 		"get_telemetry" -> JSONObject().put("battery", home.controllerInfo())
 		"validate_host" -> parseHost(args.optString(0)).let { JSONObject().put("value", it.first ?: JSONObject.NULL).put("error", it.second ?: JSONObject.NULL) }
 		"validate_pin" -> parsePin(args.optString(0)).let { JSONObject().put("value", it.first ?: JSONObject.NULL).put("error", it.second ?: JSONObject.NULL) }

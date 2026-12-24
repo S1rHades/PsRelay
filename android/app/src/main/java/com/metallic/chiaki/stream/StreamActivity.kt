@@ -706,6 +706,33 @@ class StreamActivity : AppCompatActivity()
 
 	private var streamMenu: androidx.appcompat.app.AlertDialog? = null
 
+	/** Settings, PSRelay, Reduce motion. Android's own "Remove animations" already turns these moves off. */
+	private val stillMenus by lazy {
+		try { org.json.JSONObject(java.io.File(filesDir, "psrelay-config.json").readText()).optBoolean("reduce_motion") } catch(e: Exception) { false }
+	}
+
+	/** v2.38, as on Windows: the menu slides in from its own edge, and the icon of the row you land on lifts. The game's picture is not touched. */
+	private fun menuMoves(dialog: androidx.appcompat.app.AlertDialog)
+	{
+		dialog.window?.decorView?.let { v ->
+			v.translationX = -48f * resources.displayMetrics.density
+			v.alpha = 0f
+			v.animate().translationX(0f).alpha(1f).setDuration(200L).setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+		}
+		dialog.listView.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener
+		{
+			override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long)
+			{
+				val icon = view?.findViewById<View>(R.id.icon) ?: return
+				icon.animate().cancel()
+				icon.scaleX = 0.8f
+				icon.scaleY = 0.8f
+				icon.animate().scaleX(1f).scaleY(1f).setDuration(160L).setInterpolator(android.view.animation.OvershootInterpolator()).start()
+			}
+			override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+		}
+	}
+
 	private fun showStreamMenu()
 	{
 		if(streamMenu?.isShowing == true || dialog != null)
@@ -743,6 +770,8 @@ class StreamActivity : AppCompatActivity()
 		dialog.listView.setPadding(16, 8, 16, 16)
 		dialog.listView.setSelection(0)
 		dialog.listView.requestFocus()
+		if(!stillMenus)
+			menuMoves(dialog)
 		streamMenu = dialog
 	}
 
