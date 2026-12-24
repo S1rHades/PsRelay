@@ -6,6 +6,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.hardware.BatteryState
 import android.hardware.input.InputManager
 import android.os.Build
 import android.os.Bundle
@@ -194,6 +195,8 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 			Log.i(TAG, "libchiaki ready: ${com.metallic.chiaki.lib.ErrorCode(0)}")
 			// The HTTPS PSN connections use, through libcurl (CI's start-up test checks this line).
 			Log.i(TAG, "PSRelay TLS check: ${com.metallic.chiaki.lib.psrelayTlsCheck()}")
+			// The game list of v2.3 to v2.33 (names, trophies, cover art) is gone: so is what it saved.
+			java.io.File(filesDir, "library").deleteRecursively()
 		}
 		// Check for an update quietly a few seconds after start, as on Windows.
 		main.postDelayed({ worker.execute { api.checkUpdate() } }, 4000)
@@ -239,10 +242,9 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 
 	fun openPsnSignIn() = psnLauncher.launch(Intent(this, PsnSignInActivity::class.java))
 
-	fun startStream(info: ConnectInfo, picture: com.metallic.chiaki.stream.PictureSettings, refreshNotBefore: Long = 0L, launchGame: String? = null) = com.metallic.chiaki.common.LogUpload.markStream(this).let { streamLauncher.launch(Intent(this, StreamActivity::class.java)
+	fun startStream(info: ConnectInfo, picture: com.metallic.chiaki.stream.PictureSettings, refreshNotBefore: Long = 0L) = com.metallic.chiaki.common.LogUpload.markStream(this).let { streamLauncher.launch(Intent(this, StreamActivity::class.java)
 		.putExtra(StreamActivity.EXTRA_CONNECT_INFO, info).putExtra(StreamActivity.EXTRA_FIT, picture.fit)
-		.putExtra(StreamActivity.EXTRA_PICTURE, picture).putExtra(StreamActivity.EXTRA_REFRESH_NOT_BEFORE, refreshNotBefore)
-		.putExtra(StreamActivity.EXTRA_LAUNCH_GAME, launchGame)) }
+		.putExtra(StreamActivity.EXTRA_PICTURE, picture).putExtra(StreamActivity.EXTRA_REFRESH_NOT_BEFORE, refreshNotBefore)) }
 
 	// ---- the controller ----------------------------------------------------
 	private fun nav(action: String) = emit(JSONObject().put("type", "nav").put("action", action))
@@ -321,17 +323,18 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 	fun controllerInfo(): JSONObject
 	{
 		currentPad()?.let { d ->
-			val o = JSONObject().put("connected", true).put("name", d.name).put("family", family(d.vendorId, d.productId, d.name)).put("wired", false)
+			val o = JSONObject().put("connected", true).put("name", d.name).put("family", family(d.vendorId, d.productId, d.name))
 			var pct: Any = JSONObject.NULL
 			if(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
 			{
 				val c = d.batteryState.capacity
-				if(d.batteryState.isPresent && !c.isNaN())
+				// Running on its battery means Bluetooth: Android has no call that names the connection.
+				if(d.batteryState.isPresent && d.batteryState.status == BatteryState.STATUS_DISCHARGING && !c.isNaN())
 					pct = Math.round(c * 100)
 			}
 			return o.put("pct", pct)
 		}
-		return JSONObject().put("connected", false).put("pct", JSONObject.NULL).put("wired", false).put("name", "").put("family", "ps5")
+		return JSONObject().put("connected", false).put("pct", JSONObject.NULL).put("name", "").put("family", "ps5")
 	}
 
 	private fun controllerChanged() = emit(controllerInfo().put("type", "controller"))

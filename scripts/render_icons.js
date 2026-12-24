@@ -26,9 +26,9 @@ const sized = (s, z) => s.replace('width="512" height="512"', `width="${z}" heig
     await shot(p, sized(sq, z), z, z, path.join(dir, 'ic_launcher.png'));
     await shot(p, sized(svg('blueprint-round.svg'), z), z, z, path.join(dir, 'ic_launcher_round.png'));
   }
-  // Android TV banner 320x180: mark + wordmark on blueprint.
-  const mark = svg('symbol-blueprint.svg').replace('width="512" height="512"', 'width="132" height="132"');
-  const banner = `<div style="width:320px;height:180px;border-radius:0;background:radial-gradient(120% 140% at 30% 40%,#1670d6,#062f66);display:flex;align-items:center;gap:6px;padding-left:14px;box-sizing:border-box;font:700 44px/1 'Segoe UI',Arial,sans-serif;color:#f2f7ff;letter-spacing:-.5px;background-image:radial-gradient(120% 140% at 30% 40%,#1670d6,#062f66)">${mark}<span>PS<span style="font-weight:400">Relay</span></span></div>`;
+  // Android TV banner 320x180: mark + wordmark on the icon's night blue.
+  const mark = svg('symbol-blueprint.svg').replace('width="512" height="512"', 'width="120" height="120"');
+  const banner = `<div style="width:320px;height:180px;border-radius:0;background:radial-gradient(90% 130% at 24% 50%,#1b3a78,#0d1322 55%,#07090f);display:flex;align-items:center;gap:4px;padding-left:14px;box-sizing:border-box;font:700 44px/1 'Segoe UI',Arial,sans-serif;color:#f3f6fc;letter-spacing:-.5px;background-image:radial-gradient(90% 130% at 24% 50%,#1b3a78,#0d1322 55%,#07090f)">${mark}<span>PS<span style="font-weight:400">Relay</span></span></div>`;
   await shot(p, banner, 320, 180, path.join(root, 'android/app/src/main/res/mipmap-xxxhdpi/atv_banner.png'));
   await b.close();
 })();

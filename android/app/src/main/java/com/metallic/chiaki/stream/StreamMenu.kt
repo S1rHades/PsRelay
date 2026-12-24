@@ -45,15 +45,15 @@ class StreamMenu(context: Context, prompts: ButtonPrompts)
 
 	enum class Choice { BACK_TO_GAME, RECONNECT, END_STREAM, ARMED }
 
-	private class Item(var label: String, var sub: String, val icon: Int, val tint: Int)
+	private class Item(var label: String, var sub: String, val icon: Int, val circle: Int)
 
 	private val endAgain = context.getString(R.string.psrelay_stream_menu_end_again)
 	private val endAgainSub = context.getString(R.string.psrelay_stream_menu_end_again_sub, prompts.confirm)
 
 	private val items = listOf(
-		Item(context.getString(R.string.psrelay_stream_menu_back_to_game), context.getString(R.string.psrelay_stream_menu_resume_sub, prompts.back), R.drawable.psr_menu_play, 0xFF1A1E28.toInt()),
-		Item(context.getString(R.string.psrelay_stream_menu_reconnect), context.getString(R.string.psrelay_stream_menu_reconnect_sub), R.drawable.psr_menu_refresh, 0xFF1A1E28.toInt()),
-		Item(context.getString(R.string.psrelay_stream_menu_end), context.getString(R.string.psrelay_stream_menu_end_sub, prompts.confirm), R.drawable.psr_menu_power, 0xFFE5484D.toInt()))
+		Item(context.getString(R.string.psrelay_stream_menu_back_to_game), context.getString(R.string.psrelay_stream_menu_resume_sub, prompts.back), R.drawable.psr_menu_play, R.drawable.psr_menu_circle),
+		Item(context.getString(R.string.psrelay_stream_menu_reconnect), context.getString(R.string.psrelay_stream_menu_reconnect_sub), R.drawable.psr_menu_refresh, R.drawable.psr_menu_circle),
+		Item(context.getString(R.string.psrelay_stream_menu_end), context.getString(R.string.psrelay_stream_menu_end_sub, prompts.confirm), R.drawable.psr_menu_power, R.drawable.psr_menu_circle_end))
 
 	val adapter: BaseAdapter = object : BaseAdapter()
 	{
@@ -68,7 +68,7 @@ class StreamMenu(context: Context, prompts: ButtonPrompts)
 			v.findViewById<TextView>(R.id.sub).text = item.sub
 			val icon = v.findViewById<ImageView>(R.id.icon)
 			icon.setImageResource(item.icon)
-			icon.background.mutate().setTint(item.tint)
+			icon.setBackgroundResource(item.circle)
 			return v
 		}
 	}

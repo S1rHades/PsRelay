@@ -173,7 +173,7 @@ def test_signing_out_wins_over_a_refresh_in_flight(tmp_path, monkeypatch):
 
     monkeypatch.setattr(psn, "refresh", refresh)
     with pytest.raises(psn.PSNError, match="signed out"):
-        psn.ensure_fresh(acc)  # so the caller doesn't fetch that account's games either
+        psn.ensure_fresh(acc)  # so the caller doesn't use that account either
     assert psn.load() is None
 
 
@@ -294,28 +294,6 @@ def test_old_update_downloads_are_deleted(tmp_path):
     updater.clear_downloads(tmp_path)
     assert sorted(p.name for p in tmp_path.iterdir()) == [updater.MARKER, "staging", "update.log"]
     updater.clear_downloads(tmp_path / "none")  # nothing there: no error
-
-
-# ---- the game row -----------------------------------------------------------------
-def test_signing_out_forgets_that_accounts_games(tmp_path):
-    from psrelay.core.library import Library
-
-    title = {"npCommunicationId": "A", "trophyTitleName": "Game", "trophyTitlePlatform": "PS5"}
-    lib = Library(tmp_path, fetch=lambda url, tok: {"trophyTitles": [title]})
-    lib.note_running("PS5", "PPSA1", "Seen here")
-    lib.refresh("t")
-    assert lib.row("PS5", True, with_art=False)["source"] == "psn"
-    lib.forget_account()
-    assert [g["name"] for g in lib.row("PS5", False, with_art=False)["games"]] == ["Seen here"]
-    assert not Library(tmp_path).data["games"] and lib.stale()
-
-    def late(url, tok):
-        lib.forget_account()  # signed out while PSN was answering
-        return {"trophyTitles": [title]}
-
-    lib._fetch = late
-    lib.refresh("t")
-    assert not lib.data["games"]
 
 
 # ---- the page ------------------------------------------------------------------------

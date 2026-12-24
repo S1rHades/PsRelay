@@ -43,14 +43,14 @@ def check_control_center(path):
                 b += px[i] > 200 and px[i + 1] > 200 and px[i + 2] > 200
         return b / max(1, n)
 
-    def drawn(x0, x1, y0, y1):  # near-white text, or the blue slider fills (v2.13: blue = selected)
+    def drawn(x0, x1, y0, y1):  # near-white text, or the light blue slider fills (CC_LIT, #8CC2FF)
         n = b = 0
         for y in range(int(y0 * h), int(y1 * h)):
             for x in range(int(x0 * w), int(x1 * w)):
                 i = (y * w + x) * 3
                 r, g, bl = px[i], px[i + 1], px[i + 2]
                 n += 1
-                b += (r > 200 and g > 200 and bl > 200) or (r < 70 and 80 < g < 150 and bl > 170)
+                b += (r > 200 and g > 200 and bl > 200) or (115 < r < 165 and 170 < g < 215 and bl > 225)
         return b / max(1, n)
 
     # Where things are: the 1920 x 1080 design, scaled to fit and centred

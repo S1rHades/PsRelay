@@ -28,6 +28,7 @@
     <color name="psr_tx_3">#8a91a3</color>
     <color name="psr_blue">#1670d6</color>
     <color name="psr_blue_2">#6ea8f2</color>
+    <color name="psr_lit">#8cc2ff</color>
     <color name="psr_contact">#ffc247</color>
     <color name="psr_good">#4cc38a</color>
     <color name="psr_warn">#f0954b</color>

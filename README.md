@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/logo.png" width="112" alt="PSRelay's icon: the relay symbol from circuit diagrams, white lines on a blueprint-blue rounded square, with an amber contact where the switch closes"></p>
+<p align="center"><img src="docs/logo.png" width="112" alt="PSRelay's icon: a glowing blue S that runs from one white ring to another, on a dark rounded square"></p>
 
 <h1 align="center">PSRelay</h1>
 
@@ -7,7 +7,7 @@
   Its own streaming engine, behind an interface modelled on the PS5 system menu.
 </p>
 
-<p align="center"><img src="docs/screenshots/home.jpg" width="80%" alt="PSRelay's home screen: the last played game's art across the whole screen, its name in large type with Play, a row of games under it, the last stream, and the PS5 in use at the top"></p>
+<p align="center"><img src="docs/screenshots/home.jpg" width="80%" alt="PSRelay's home screen: the PS5's name in large type, that it's on, and Connect, with a drawing of the console beside it and the last stream in one line under it"></p>
 
 > [!IMPORTANT]
 > **Status: an active personal project.** The Windows app streams from a real PS5 at home and through PSN, and every release is built and checked automatically. Many recent changes have only been checked by those tests, and the [changelog](CHANGELOG.md) says so for each release. The Android TV app is still being verified on real hardware.
@@ -55,11 +55,11 @@ It has two parts: a native **streaming engine** that receives, decodes and draws
 
 ## Features
 
-### Home: your consoles, your games, your streams
+### Home: your PS5 and your streams
 
-- **Your last game first.** PSRelay opens on the game you played last, with its art across the screen, so Cross plays it. Your other games follow in the same row, read from your PSN trophy list, and **PS5 home** wakes the PS5 and stops at its home screen. Remote Play has no "start this game" command, so PSRelay presses the buttons you would.
-- **Your PS5s, in one panel.** Up opens it: switch PS5, rename or remove one, or add another. L1 and R1 switch straight from the home screen.
-- **Your last stream** sits under the games. Cross opens Stream history.
+- **Your PS5, ready to play.** Home opens on the PS5 you used last: its name, whether it's on or in rest mode, how long it usually takes, and Connect already picked, so Cross plays it.
+- **Your PS5s, in one panel.** Up from Connect opens it: switch PS5, rename or remove one, or add another. L1 and R1 switch straight from the home screen.
+- **Your last stream** sits under it, in one line. Cross opens Stream history.
 
 - **Stream history** shows every stream from the last 30 days, grouped by day, with time played, grades and round trip. L1 and R1 filter between all streams, through PSN and home network.
 
@@ -67,11 +67,11 @@ It has two parts: a native **streaming engine** that receives, decodes and draws
 
 ### Connecting
 
-- **One screen from start to finish.** Connecting, reconnecting and a failed connection share one layout: the game's art, a large message, the steps, and the buttons in the same place. When it fails, the step that stopped turns red and the message says what to do.
+- **One screen from start to finish.** Connecting, reconnecting and a failed connection share one layout: a large message, the steps, and the buttons in the same place. When it fails, the step that stopped turns red and the message says what to do.
 - **Waking from rest mode**, at home and through PSN.
 - **When PSRelay starts: Connect** (off by default) connects to the console you played last after a 5-second countdown you can cancel.
 
-<p align="center"><img src="docs/screenshots/connecting.jpg" width="80%" alt="The connecting screen: the game's art, a large message, the steps with the current one in progress, and the elapsed time"></p>
+<p align="center"><img src="docs/screenshots/connecting.jpg" width="80%" alt="The connecting screen: the console, a large message, the steps with the current one in progress, and the elapsed time"></p>
 
 ### Streaming
 
@@ -99,7 +99,7 @@ It has two parts: a native **streaming engine** that receives, decodes and draws
 
 - **Stream summary** when a stream ends: one verdict, a minute-by-minute bitrate chart with rough patches and reconnects marked, and tiles for frame rate, round trip, freezes and bitrate. Square shows every number and Save Report.
 
-<p align="center"><img src="docs/screenshots/stream-summary.jpg" width="80%" alt="The stream summary: the game's art, one large verdict, a minute-by-minute strip and four numbers"></p>
+<p align="center"><img src="docs/screenshots/stream-summary.jpg" width="80%" alt="The stream summary: one large verdict, a minute-by-minute strip and four numbers"></p>
 
 ### Controller-first
 
@@ -149,7 +149,7 @@ PSRelay checks for a new release a few seconds after it starts. To install it, g
 
 ## Adding a console (pairing)
 
-On the home screen, choose **Add a PS5** (Up from the games opens Your PS5s) and follow the three steps:
+On the home screen, choose **Add a PS5** (Up from Connect opens Your PS5s) and follow the three steps:
 
 <p align="center"><img src="docs/screenshots/pairing.jpg" width="70%" alt="Pair a Console, step 1 of 3: Sign in to PlayStation Network, with Sign In and Use a Link Code Instead buttons"></p>
 
@@ -169,9 +169,9 @@ Buttons work by position, so "Cross" means the bottom face button on any pad (A 
 | ✕ Cross | Confirm | Goes to the PS5 |
 | ○ Circle | Back | Goes to the PS5 |
 | △ Triangle | Move focus to the Settings gear (then Cross opens it) | Goes to the PS5 |
-| □ Square | The focused console's or game's menu | Goes to the PS5 |
+| □ Square | Rename or remove the PS5 focused in Your PS5s; every number in a stream summary | Goes to the PS5 |
 | L1 / R1 | Switch PS5 on the home screen; filter Stream history | Goes to the PS5 |
-| Options (Start) | Switch full screen (Windows) | Short press goes to the PS5. **Hold about 0.6 s** for the Control Center (Windows) or the stream menu (Android TV) |
+| Options (Start) | Switch full screen (Windows); so does the button beside the gear | Short press goes to the PS5. **Hold about 0.6 s** for the Control Center (Windows) or the stream menu (Android TV) |
 | PS | – | PS5 home, as usual. A SHIELD takes PS as its own Home button: the stream waits 60 seconds, so open PSRelay again to go straight back |
 
 On a keyboard, the arrow keys move, Enter confirms, and Esc or Backspace goes back. F11 switches full screen. Ending a stream from the Control Center takes a second press, so it can't happen by accident.
@@ -217,19 +217,15 @@ If you share, each stream's logs are sent after the stream ends (never during on
 
 ## About the icon
 
-<p align="center"><img src="docs/icon.png" width="90%" alt="The three icon finishes side by side, Blueprint (blue, the default), Midnight (near black with cyan lines) and Paper (white with blue lines), and below them six frames of the Draw-on animation: the circuit drawing itself, the switch arm swinging shut and the contact lighting amber"></p>
+<p align="center"><img src="docs/icon.png" width="90%" alt="The three icon finishes side by side, Night (dark with a glowing blue S, the default), Black (black with a white S) and Paper (white with a blue S), and below them six frames of the Draw-on animation: the first ring appears, the light runs along the S and the second ring lands"></p>
 
-PSRelay's icon is the **relay**: the symbol electricians draw for a switch that one circuit closes for another. It reads as the name:
+PSRelay's icon is an **S that runs from one point to another**: from your PS5 to the screen you play on. The line between the two ends is lit, like the lights in the menus.
 
-- **The coil** (the box with the diagonal, on the left) is the PS side: your console.
-- **The switch arm** (on the right) is the R side: PSRelay. The dashed line between them is the link that throws it.
-- **The contact** lights amber when the arm closes, which is the moment you're connected.
+It comes in three finishes. **Night** is the default; **Black** and **Paper** are in Settings › Appearance › App icon. The choice changes the mark in the top bar, in Settings and on the launch screen, and on Windows the window and taskbar icon too. The PSRelay.exe file icon and the Android TV launcher icon stay Night, because Windows and Android read those from the app itself.
 
-It comes in three finishes. **Blueprint** is the default; **Midnight** and **Paper** are in Settings › Appearance › App icon. The choice changes the mark in the top bar, in Settings and on the launch screen, and on Windows the window and taskbar icon too. The PSRelay.exe file icon and the Android TV launcher icon stay Blueprint, because Windows and Android read those from the app itself.
+At 16 to 48 px the same mark is drawn with a heavier line and solid ends, so it stays readable on a taskbar.
 
-At 16 to 48 px the whole symbol is still drawn, with thicker lines and solid terminals instead of the grid, so it stays readable on a taskbar.
-
-**Draw-on** is its animation: the circuit draws itself, the arm snaps shut and the contact lights, in 1.4 s. It plays once on the top-bar mark when PSRelay starts and on the launch screen when a connection starts, never while you stream. With Reduce motion on (in PSRelay or in your system), the finished mark shows instead.
+**Draw-on** is its animation: the first end appears, the light runs along the S and the far end lands, in 1.4 s. It plays once on the top-bar mark when PSRelay starts and on the launch screen when a connection starts, never while you stream. With Reduce motion on (in PSRelay or in your system), the finished mark shows instead.
 
 ## How releases are checked
 
@@ -278,7 +274,7 @@ The release builds use FFmpeg, libplacebo and SDL as shared libraries; their sou
 
 - PSRelay is an unofficial, independent personal project. It is **not affiliated with, endorsed, sponsored or supported by Sony Interactive Entertainment** or any of its affiliates.
 - "PlayStation", "PS5", "PSN", "DualSense" and "DualShock" are trademarks or registered trademarks of Sony Interactive Entertainment Inc. Other names are trademarks of their owners. They are used here only to describe what PSRelay works with.
-- PSRelay includes no Sony software, firmware, keys or artwork. The icon, the button glyphs and the console drawings are original. Game art shown on the home screen comes from your own PSN account at runtime; the screenshots in this README use placeholder art.
+- PSRelay includes no Sony software, firmware, keys or artwork. The icon, the button glyphs and the console drawings are original.
 - You need your own PS5 and PSN account, and you're responsible for using them within Sony's terms of service.
 - PSRelay is provided **"as is", without warranty of any kind**, as set out in sections 15 and 16 of the [AGPL](LICENSE). Use it at your own risk; the author isn't liable for any damage, data loss, account action or other harm arising from its use.
 - Screenshots were taken from the app's built-in demo mode, so the consoles, streams and numbers in them are examples.

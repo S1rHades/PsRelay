@@ -69,7 +69,6 @@ class StreamActivity : AppCompatActivity()
 		// when the next one may happen (elapsedRealtime ms; Long.MAX_VALUE: no
 		// more this stream) and hears back that a reconnect was one.
 		const val EXTRA_REFRESH_NOT_BEFORE = "refresh_not_before"
-		const val EXTRA_LAUNCH_GAME = "launch_game" // v2.3: {name, home_pos, woke, running} to open after the picture is up
 		const val EXTRA_REFRESH = "refresh"
 		const val REFRESH_REASON = "Restoring the picture: your PS5 kept its bitrate low after a network hiccup"
 		private const val RECOVERY_TICK_MS = 5000L
@@ -273,7 +272,6 @@ class StreamActivity : AppCompatActivity()
 			viewModel.session.shutdown()
 			return
 		}
-		launchAssist?.cancel() // don't press buttons nobody is watching
 		viewModel.session.leave()
 		leftAt = android.os.SystemClock.elapsedRealtime()
 		uiVisibilityHandler.postDelayed(endAway, AWAY_GRACE_MS)
@@ -414,12 +412,10 @@ class StreamActivity : AppCompatActivity()
 		uiVisibilityHandler.removeCallbacks(openMenuRunnable)
 		uiVisibilityHandler.removeCallbacks(recoveryTick)
 		uiVisibilityHandler.removeCallbacks(endAway)
-		launchAssist?.cancel()
 		streamMenu?.dismiss()
 		controlsJob?.cancel()
 	}
 
-	private var launchAssist: LaunchAssist? = null
 	private var countedStream = false
 	private var endReconnect = false
 	private var endDrop = false
@@ -536,11 +532,6 @@ class StreamActivity : AppCompatActivity()
 		binding.progressBar.visibility = if(state == StreamStateConnecting) View.VISIBLE else View.GONE
 		if(state == StreamStateConnected && !played)
 		{
-			// v2.3: a game picked on the home screen's row
-			intent.getStringExtra(EXTRA_LAUNCH_GAME)?.let { g ->
-				try { launchAssist = LaunchAssist(org.json.JSONObject(g), viewModel.input) { text -> android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_LONG).show() }.also { it.onFirstPicture() } }
-				catch(e: Exception) { android.util.Log.w("PSRelay", "Launch: $e") }
-			}
 			played = true
 			playStart = android.os.SystemClock.elapsedRealtime()
 			android.util.Log.i("PSRelay", "Connected after %.1f s, screen at %.2f Hz".format((playStart - createdAt) / 1000.0, screenHz()))
@@ -737,7 +728,7 @@ class StreamActivity : AppCompatActivity()
 				StreamMenu.Choice.ARMED -> {}
 			}
 		}
-		// v1.88: the Windows Control Center's look; v2.13: solid ink, white focus outline.
+		// v1.88: the Windows Control Center's look; v2.13: solid ink; v2.36: light blue focus outline.
 		dialog.window?.setBackgroundDrawableResource(R.drawable.psr_menu_panel)
 		// v2.13 (Night relay): a panel on the left, inside the 5% safe area, so the
 		// game stays visible on the right; wide enough for the three tiles.

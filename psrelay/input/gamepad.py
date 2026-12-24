@@ -109,7 +109,7 @@ class Gamepad:
     def __init__(self, on_action: Callable[[str], None], long_press_ms: int = 600):
         self.on_action = on_action
         self.ps = PSButtonGesture(long_press_ms)
-        self.battery: dict = {"connected": False, "pct": None, "wired": False, "name": "", "family": "ps5"}
+        self.battery: dict = {"connected": False, "pct": None, "name": "", "family": "ps5"}
         self.on_controller: Callable[[dict], None] | None = None  # called when the pad changes
         self.streaming = False  # while True: only the PS gesture is reported
         self.control_center = "ps_hold"  # or "view_menu_hold" (Xbox: Windows keeps the Xbox button)
@@ -272,7 +272,7 @@ class Gamepad:
     def _read_battery(self, pads, announce: bool = False):
         before = (self.battery.get("connected"), self.battery.get("name"))
         if not pads:
-            self.battery = {"connected": False, "pct": None, "wired": False, "name": "", "family": self.battery.get("family", "ps5")}
+            self.battery = {"connected": False, "pct": None, "name": "", "family": self.battery.get("family", "ps5")}
         else:
             c = next(iter(pads.values()))
             try:
@@ -290,13 +290,13 @@ class Gamepad:
                 self.info = {"name": name, "guid": guid, "mapping": mapping}
                 self.battery = {
                     "connected": True,
-                    "pct": POWER_TO_PCT.get(level),
-                    "wired": level == "wired",
+                    # Only on Bluetooth (an SDL id starts with the bus: 0300 USB, 0500 Bluetooth).
+                    "pct": POWER_TO_PCT.get(level) if guid.startswith("0500") else None,
                     "name": name,
                     "family": controller_family(name),
                 }
             except Exception:
-                self.battery = {"connected": True, "pct": None, "wired": False, "name": "", "family": "generic"}
+                self.battery = {"connected": True, "pct": None, "name": "", "family": "generic"}
         if announce and self.on_controller and (self.battery.get("connected"), self.battery.get("name")) != before:
             try:
                 self.on_controller(dict(self.battery))

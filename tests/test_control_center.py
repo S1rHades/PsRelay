@@ -19,10 +19,10 @@ def harness(tmp_path_factory):
     return str(exe)
 
 
-def layout(h, w, ht, focus=None, adjusting=0, end_armed=0, pending=0, family=0):
+def layout(h, w, ht, focus=None, adjusting=0, end_armed=0, pending=0, family=0, end_pick=0):
     args = [h, "layout", str(w), str(ht)]
     if focus is not None:
-        args += [str(focus), str(adjusting), str(end_armed), str(pending), str(family)]
+        args += [str(focus), str(adjusting), str(end_armed), str(pending), str(family), str(end_pick)]
     return [json.loads(x) for x in subprocess.run(args, capture_output=True, text=True, check=True).stdout.splitlines()]
 
 
@@ -31,10 +31,11 @@ def keys(h, seq, bitrate=None):
     return [dict(kv.split("=") for kv in line.split()[1:]) for line in out]
 
 
+@pytest.mark.parametrize("asking", [0, 1])
 @pytest.mark.parametrize("size", [(1920, 1200), (1920, 1080), (1366, 768), (1280, 800), (2560, 1440), (3440, 1440), (1024, 768)])
-def test_everything_fits_on_screen(harness, size):
+def test_everything_fits_on_screen(harness, size, asking):
     w, h = size
-    items = layout(harness, w, h, focus=4)
+    items = layout(harness, w, h, focus=4, end_armed=asking)
     for d in items:
         x, y = d["x"], d["y"]
         ww, hh = d.get("w", 0), d.get("h", 0)
@@ -64,19 +65,23 @@ def test_circle_while_adjusting_only_leaves_adjust_mode(harness):
 
 def test_options_closes_and_end_stream_asks_first(harness):
     assert keys(harness, "options")[0]["what"] == "2"
-    s = keys(harness, "right right right right right right right cross cross")
-    assert s[-2]["focus"] == "11" and s[-2]["what"] == "1" and s[-2]["end_armed"] == "1"  # "Press again"
-    assert s[-1]["what"] == "4"                                                           # ends
+    s = keys(harness, "right right right right right right right cross right cross")
+    assert s[-3]["focus"] == "11" and s[-3]["what"] == "1" and s[-3]["end_armed"] == "1"  # "End the stream?"
+    assert s[-2]["end_pick"] == "1" and s[-1]["what"] == "4"                              # picked, and it ends
 
 
 def test_anything_else_cancels_end_stream(harness):
     end = "right " * 7
+    s = keys(harness, end + "cross cross")
+    assert s[-1]["what"] == "1" and s[-1]["end_armed"] == "0"   # v2.36: Cross twice keeps playing, never ends
     s = keys(harness, end + "cross circle")
     assert s[-1]["what"] == "1" and s[-1]["end_armed"] == "0"   # Circle only cancels; the menu stays
-    s = keys(harness, end + "cross left right cross")
-    assert s[-1]["what"] == "1" and s[-1]["end_armed"] == "1"   # moving away cancelled; this arms again
-    s = keys(harness, end + "cross up")
-    assert s[-1]["end_armed"] == "0"
+    s = keys(harness, end + "cross right left cross")
+    assert s[-1]["what"] == "1" and s[-1]["end_armed"] == "0"   # back on Keep playing
+    s = keys(harness, end + "cross up down")
+    assert s[-1]["end_armed"] == "1" and s[-1]["end_pick"] == "0" and s[-1]["focus"] == "11"  # the dialog holds the focus
+    s = keys(harness, end + "cross right circle cross")
+    assert s[-1]["end_armed"] == "1" and s[-1]["end_pick"] == "0"  # asked again: on Keep playing again
     s = keys(harness, end + "cross options")
     assert s[-1]["what"] == "2" and s[-1]["end_armed"] == "0"
 
@@ -110,7 +115,9 @@ def test_captions_say_what_to_do(harness):
     assert "Apply now" in t and "Reconnect" not in t                     # v1.88: the button says it too
     assert "Apply now" not in texts(layout(harness, 1920, 1080, focus=2))
     t = texts(layout(harness, 1920, 1080, focus=11, end_armed=1))
-    assert "Press again" in t and "End stream" in t and "Cancel" in t   # label, and the Cross hint
+    assert "End the stream?" in t and "48 minutes so far. Your PS5 stays on." in t
+    assert t.count("Keep playing") == 2 and "End stream" in t           # the button and the Circle hint
+    assert "Volume" not in t and "Resume" not in t                       # the question has the screen to itself
     t = texts(layout(harness, 1920, 1080, focus=4))
     assert "Overlay" in t and "Top" in t                                # v1.92: the state on its own line
 
@@ -171,7 +178,7 @@ def test_mouse_click_outside_closes_inside_acts(harness):
     end = click(harness, 1920, 1080, 1745, 862)                     # End stream: asks first
     assert end["what"] == "1" and end["end_armed"] == "1"
     assert subprocess.run([harness, "click", "1920", "1080", "1745", "862", "twice"], capture_output=True,
-                          text=True, check=True).stdout.startswith("what=4")
+                          text=True, check=True).stdout.startswith("what=1")   # the same spot is outside the dialog: keeps playing
 
 
 def test_preview_renders(harness, tmp_path):
@@ -201,10 +208,47 @@ def test_live_tiles_are_not_focus_stops(harness):
 
 
 def test_draw_list_leaves_headroom(harness):
-    # v2.13: cc_add() drops shapes past CC_MAX_DRAW (520) without a word, so
+    # v2.13: cc_add() drops shapes past CC_MAX_DRAW (640) without a word, so
     # keep the fullest layout (live tiles with a minute of history) well under it.
     items = [d for d in layout(harness, 1920, 1080, focus=4) if "kind" in d]
-    assert len(items) <= 480, len(items)
+    assert len(items) <= 560, len(items)
+
+
+def test_header_shows_the_controllers_battery_in_lights_and_words(harness):
+    """v2.36: a level, not a made-up percentage, and never by colour alone."""
+    t = texts(layout(harness, 1920, 1080, focus=4))
+    assert "DualSense" in t and "Half" in t and not any("%" in x and x != "60%" for x in t)
+
+
+def small(h, *args):
+    out = subprocess.run([h, "small", *(str(a) for a in args)], capture_output=True, text=True, check=True).stdout.splitlines()
+    return json.loads(out[0])["canvas"], [json.loads(x) for x in out[1:]]
+
+
+@pytest.mark.parametrize("what", [("top", 0), ("top", 1), ("side", 0), ("side", 1), ("battery", 0), ("battery", 1), ("weak", 0)])
+@pytest.mark.parametrize("scale", [0.8, 1, 1.11, 2])
+def test_small_things_over_the_game_fit_their_pictures(harness, what, scale):
+    (w, h), items = small(harness, *what, scale)
+    for d in items:
+        grow = d["stroke"] if d["kind"] == 1 else 0
+        assert d["x"] - grow >= -1 and d["y"] - grow >= -1, d
+        assert d["x"] + d["w"] + grow <= w + 1 and d["y"] + d["h"] + grow <= h + 1, d
+        if d["kind"] == 2:
+            width = len(d["text"]) * d["size"] * 0.56
+            left = d["x"] - (0, width / 2, width)[d["align"]]
+            assert left >= 0 and left + width <= w and d["y"] + d["size"] * 1.33 <= h, d
+
+
+def test_overlay_says_a_weak_connection_in_words(harness):
+    assert "Weak" not in texts(small(harness, "top", 0)[1]) and "Weak" in texts(small(harness, "top", 1)[1])
+    t = texts(small(harness, "top", 0)[1])
+    assert "1.8" in t and "of 39 Mbps" in t   # v1.88: next to what the PS5 aims for, so a still scene doesn't read as a cut
+    assert "Good" in texts(small(harness, "side", 0)[1]) and "Weak" in texts(small(harness, "side", 1)[1])
+
+
+@pytest.mark.parametrize("seconds,weak", [("0", 0), ("1", 0), ("11", 1), ("1000000001", 1), ("10000000001", 0)])
+def test_weak_means_frames_lost_in_two_of_the_last_ten_seconds(harness, seconds, weak):
+    assert subprocess.run([harness, "is-weak", seconds], capture_output=True, text=True, check=True).stdout.strip() == str(weak)
 
 
 def opened(h, *args):

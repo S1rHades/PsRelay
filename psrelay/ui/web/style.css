@@ -43,6 +43,8 @@
   --text-help: var(--tx-2);
   --accent: #1670d6;          /* blue: the icon's Blueprint, the main action and the selected choice */
   --accent-2: #6ea8f2;        /* blue-2: chart lines, progress rings */
+  --lit: #8cc2ff;             /* the console's and controller's own lights: always blue */
+  --lit-glow: #2f7bff;
   --accent-glow: rgba(22, 112, 214, 0.45);
   --accent-rgb: 22, 112, 214;
   --blue-a1: rgba(var(--accent-rgb), 0.12);
@@ -56,7 +58,13 @@
   --bad: #ff8a8d;             /* text; fills use --bad-fill */
   --bad-fill: #e5484d;
   --bad-a: rgba(229, 72, 77, 0.16);
-  --focus-ring: #ffffff;
+  /* v2.36: lit like the console's light bars, in the chosen colour. Focus is the
+     only thing that glows; a chosen option gets a thin line and no glow. */
+  --focus-ring: var(--accent-2);
+  --glow: rgba(var(--accent-rgb), 0.9);
+  --glow-2: rgba(var(--accent-rgb), 0.55);
+  --focus-fill: rgba(var(--accent-rgb), 0.4);
+  --on-fill: rgba(var(--accent-rgb), 0.22);
   --radius: 16px;
   --radius-sm: 10px;
   --radius-lg: 20px;
@@ -124,13 +132,15 @@ body.streaming #ambient, body.streaming #ambient-still { display: none; }
 @keyframes grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 
 .status { display: flex; align-items: center; gap: 20px; font-size: var(--fs-2); color: var(--text-2); }
-.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); }
+/* A little light bar, like the console's. The words beside it say the state too. */
+.dot { display: inline-block; flex: none; width: 20px; height: 5px; border-radius: 3px; background: var(--text-3); }
 .dot.good { background: var(--good); box-shadow: 0 0 8px var(--good); }
 .dot.warn { background: var(--warn); box-shadow: 0 0 8px var(--warn); }
 .dot.away { background: var(--accent-2); box-shadow: 0 0 8px var(--accent-2); }
 .dot.bad { background: var(--bad); box-shadow: 0 0 8px var(--bad); }
 .clock { font-size: var(--fs-3); color: var(--text); font-variant-numeric: tabular-nums; font-weight: 500; }
 .battery { display: inline-flex; align-items: center; gap: 8px; }
+.battery:empty, body.androidtv #full-icon { display: none; }
 .battery svg { width: 26px; height: 14px; }
 .icon-btn {
   width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center;
@@ -149,14 +159,14 @@ body.streaming #ambient, body.streaming #ambient-still { display: none; }
 .screen.left { transform: translateX(-24px); }
 
 /* ---------- Focus ring (shared by every focusable) ---------- */
-/* One focus style everywhere: a white ring with a soft glow in the chosen
-   colour. Ring and scale share one duration and curve, so they move as one;
-   only opacity and transform animate (no layout, no repaint storms). */
+/* One focus style everywhere: a lit ring that glows, in the chosen colour.
+   Ring and scale share one duration and curve, so they move as one; only
+   opacity and transform animate (no layout, no repaint storms). */
 [data-focus] { position: relative; outline: none; transition: transform var(--t) var(--ease-out); }
 [data-focus]::before {
   content: ""; position: absolute; inset: -5px; border-radius: inherit;
   border: 2px solid var(--focus-ring);
-  box-shadow: 0 0 0 1px var(--k2), 0 0 16px var(--blue-a2);
+  box-shadow: 0 0 0 1px var(--k2), 0 0 10px var(--glow), 0 0 26px var(--glow-2), inset 0 0 14px var(--blue-a2);
   opacity: 0; transform: scale(0.985); pointer-events: none;
   transition: opacity var(--t) var(--ease-out), transform var(--t) var(--ease-out);
 }
@@ -166,12 +176,8 @@ body.streaming #ambient, body.streaming #ambient-still { display: none; }
 /* ---------- Console carousel ---------- */
 /* Padding larger than the focus glow's spread, so the focused card is never clipped. */
 
-.hero { margin-top: 8px; display: flex; flex-direction: column; gap: 16px; max-width: none; }
 .hero h1 { font-size: var(--fs-6); font-weight: 500; margin: 0; letter-spacing: -1px; line-height: 1.05; }
 .hero .meta { color: var(--text-2); font-size: var(--fs-2); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.hero .meta .chip { padding: 8px 12px; border-radius: 999px; background: var(--glass); border: 1px solid var(--glass-border); font-variant-numeric: tabular-nums; }
-.hero .meta .chip.note { color: var(--accent-2); border-color: var(--blue-a2); }
-.hero .actions { display: flex; gap: 16px; margin-top: 12px; }
 
 .btn {
   min-width: 200px; height: 58px; padding: 0 32px; border-radius: 999px;
@@ -180,10 +186,9 @@ body.streaming #ambient, body.streaming #ambient-still { display: none; }
   letter-spacing: -0.1px;
 }
 .btn svg { width: 18px; height: 18px; }
-/* v2.10: white means focus, as on PS5. The suggested button is a brighter
-   glass at rest; only the focused button is solid white. No glow. */
-.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--white); }
-.btn.focused { background: #ffffff; color: var(--ink-1); border-color: transparent; transform: scale(1.05); }
+/* The suggested button is tinted at rest; the focused one is lit and glows. */
+.btn.primary { background: var(--on-fill); border-color: var(--accent); }
+.btn.focused { background: var(--focus-fill); color: var(--white); border-color: transparent; transform: scale(1.05); }
 .btn.danger { color: var(--bad); }
 .btn.small { min-width: 0; height: 46px; font-size: var(--fs-3); padding: 0 24px; }
 .btn[disabled] { opacity: 0.4; }
@@ -209,9 +214,10 @@ body.streaming #ambient, body.streaming #ambient-still { display: none; }
 .row.focused .chev { opacity: 0.8; }
 .seg { display: flex; gap: 8px; }
 .seg span { white-space: nowrap; padding: 8px 16px; border-radius: 999px; font-size: var(--fs-2); color: var(--text-3); }
-.seg span.on { background: var(--accent); color: var(--white); font-weight: 500; }
-.meter { width: 220px; height: 6px; border-radius: 6px; background: var(--w4); overflow: hidden; }
-.meter i { display: block; height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent-2)); transform-origin: left; transition: transform var(--t) var(--ease); }
+.seg span.on, .chip.on, .pill.sel { background: var(--on-fill); color: var(--text); box-shadow: inset 0 0 0 1.5px var(--accent-2); font-weight: 500; }
+.meter { position: relative; width: 220px; height: 4px; margin: 0 12px; border-radius: 2px; background: var(--w4); }
+.meter i { display: block; height: 100%; width: calc(var(--v) * 100%); border-radius: 2px; background: var(--accent-2); box-shadow: 0 0 10px var(--glow); }
+.meter b { position: absolute; left: calc(var(--v) * 100%); top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; background: var(--ink-1); border: 2.5px solid var(--text); box-shadow: 0 0 10px var(--glow); }
 
 /* ---------- Settings page (full screen, PS5 layout) ---------- */
 .settings-page {
@@ -229,9 +235,11 @@ body.streaming #ambient, body.streaming #ambient-still { display: none; }
 .set-nav { display: flex; flex-direction: column; gap: 8px; }
 .set-cat { height: 62px; border-radius: var(--radius-sm); padding: 0 20px; display: flex; align-items: center; gap: 16px; font-size: var(--fs-3); font-weight: 500; color: var(--text-2);
   transition: background-color var(--t) var(--ease-out), color var(--t) var(--ease-out); }
+.set-cat { position: relative; }
 .set-cat.current { background: var(--glass); color: var(--text); }
+.set-cat.current::after { content: ""; position: absolute; left: 0; top: 14px; bottom: 14px; width: 4px; border-radius: 2px; background: var(--accent-2); box-shadow: 0 0 10px var(--glow); } /* the page you're on */
 .set-cat.focused { background: var(--glass-strong); color: var(--text); }
-.set-ico { width: 26px; text-align: center; opacity: 0.85; }
+.set-ico { width: 26px; text-align: center; }
 .set-panels { overflow-y: auto; scrollbar-width: none; padding: 8px 8px 40px 8px; scroll-padding: 16px 0; }
 .set-panel h2 { margin: 2px 0 8px; font-size: var(--fs-5); font-weight: 500; }
 .set-panel .lead { color: var(--text-3); margin: 0 0 20px; font-size: var(--fs-2); line-height: 1.5; }
@@ -241,11 +249,15 @@ body.streaming #ambient, body.streaming #ambient-still { display: none; }
 
 /* ---------- Pairing page ---------- */
 #pair { z-index: 22; }
-.psteps { display: flex; gap: 28px; padding: 4px 56px 20px; color: var(--text-3); font-size: var(--fs-2); }
-.pstep { display: inline-flex; align-items: center; gap: 12px; }
-.pstep b { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; border: 2px solid var(--w5); font-size: var(--fs-1); }
-.pstep.now { color: var(--text); } .pstep.now b { border-color: var(--white); }
-.pstep.done { color: var(--text-2); } .pstep.done b { background: var(--good); border-color: var(--good); color: var(--ink-0); }
+.psteps { display: flex; padding: 8px 56px 24px; color: var(--text-3); font-size: var(--fs-2); max-width: 980px; }
+/* The line from the logo: lit up to where you are. */
+.pstep { position: relative; flex: 1; display: grid; gap: 12px; }
+.pstep b { position: relative; z-index: 1; width: 24px; height: 24px; border-radius: 50%; border: 4px solid var(--w5); background: var(--ink-1); }
+.pstep:not(.end)::after { content: ""; position: absolute; left: 28px; right: 4px; top: 10px; height: 4px; border-radius: 2px; background: var(--w4); }
+.pstep.now { color: var(--text); font-weight: 600; } .pstep.now b { border-color: var(--text); box-shadow: 0 0 12px var(--glow); }
+.pstep.done { color: var(--text-2); } .pstep.done b { border-color: var(--text); background: var(--accent-2); }
+.pstep.end { flex: none; } .psteps .alt-path { margin-left: 48px; align-self: start; line-height: 24px; white-space: nowrap; }
+.pstep.done::after { background: var(--accent-2) !important; box-shadow: 0 0 10px var(--glow); }
 .pair-body { position: relative; flex: 1; padding: 12px 56px 92px; overflow-y: auto; }
 .pair-body h2 { margin: 0 0 8px; font-size: var(--fs-5); font-weight: 500; }
 .pair-body .lead { color: var(--text-2); font-size: var(--fs-3); line-height: 1.55; max-width: 760px; margin: 0 0 20px; }
@@ -254,7 +266,7 @@ body.streaming #ambient, body.streaming #ambient-still { display: none; }
   background: linear-gradient(160deg, var(--w4), var(--w1)); border: 1px solid var(--glass-border); }
 .pcard.focused { transform: scale(1.05); }
 .pcard.alt { background: var(--w2); }
-.pcard-art { flex: 1; display: grid; place-items: center; } .pcard-art svg { width: 84px; height: 84px; }
+.pcard-art { flex: 1; display: grid; place-items: center; } .pcard-art img { height: 120px; }
 .pcard-art.big { font-size: 46px; /* an icon, not text */ color: var(--text-2); }
 .pcard-name { font-size: var(--fs-3); font-weight: 500; } .pcard-sub { font-size: var(--fs-1); color: var(--text-3); display: flex; gap: 8px; align-items: center; }
 .pcard-tag { font-size: var(--fs-1); color: var(--good); }
@@ -272,6 +284,7 @@ body.streaming #ambient, body.streaming #ambient-still { display: none; }
   transition: opacity var(--t) var(--ease), transform 260ms var(--ease-out);
 }
 .modal.show { opacity: 1; transform: translate(-50%, -50%); pointer-events: auto; }
+.modal:not(.launch):not(.side):not(.page) { border-color: var(--accent-2); box-shadow: 0 0 34px var(--glow-2); }
 /* A confirmation over another dialog: only the question shows. */
 .modal.show.under { opacity: 0; pointer-events: none; }
 .modal.confirm { z-index: 33; width: min(620px, 92vw); }
@@ -301,7 +314,6 @@ body.streaming #ambient, body.streaming #ambient-still { display: none; }
 .fok { color: var(--good); }
 .chips { display: flex; flex-wrap: wrap; gap: 12px; margin: 8px 0 4px; }
 .chip { padding: 12px 20px; border-radius: 999px; background: var(--glass-strong); font-size: var(--fs-2); border: 1px solid var(--glass-border); }
-.chip.on { background: var(--accent); color: var(--white); font-weight: 500; }
 @keyframes pulse { 50% { opacity: 0.45; } }
 .progress { height: 6px; border-radius: 6px; background: var(--w3); overflow: hidden; margin-top: 20px; }
 .progress i { display: block; height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent-2)); transform-origin: left; transform: scaleX(0); transition: transform var(--t-slow) var(--ease-out); }
@@ -340,6 +352,9 @@ body.streaming #ambient, body.streaming #ambient-still { display: none; }
 .prompts { display: flex; align-items: center; justify-content: flex-end; gap: 28px; padding: 0 44px; font-size: var(--fs-2); color: var(--text-2); position: fixed; left: 0; right: 0; bottom: 0; height: 64px; z-index: 50; }
 .prompt { display: inline-flex; align-items: center; gap: 8px; }
 .glyph { width: 24px; height: 24px; display: inline-block; vertical-align: middle; }
+.glyph.wide { width: auto; height: 24px; } .glyph text { font: 700 11.5px var(--font); fill: var(--text); }
+.glyph .lit, .battery .lit { stroke: var(--accent-2); stroke-width: 1.4; stroke-linecap: round; } .battery .lit { stroke-width: 5; } .battery .low { stroke: var(--bad); }
+.sym { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; } .sym .lit-part { stroke: var(--accent-2); }
 .glyph-pill { display: inline-grid; place-items: center; height: 22px; min-width: 30px; padding: 0 8px; border-radius: 6px; border: 1.5px solid var(--w7); font-size: var(--fs-1); font-weight: 500; letter-spacing: 0.3px; }
 
 .toast { position: fixed; top: 86px; right: 44px; z-index: 60; max-width: min(560px, 80vw); line-height: 1.4; padding: 12px 20px; border-radius: 14px; background: var(--k5); border: 1px solid var(--glass-border); font-size: var(--fs-2); opacity: 0; transform: translateY(-8px); transition: opacity var(--t), transform var(--t) var(--ease-out); }
@@ -372,7 +387,8 @@ body.hide-cursor, body.hide-cursor * { cursor: none !important; }
   background: linear-gradient(180deg, var(--k5), var(--k5)); border: 1px solid var(--w4);
   box-shadow: 0 18px 50px var(--k3), inset 0 1px 0 var(--w2);
   opacity: 0; transform: translateX(28px); pointer-events: none; transition: opacity var(--t) var(--ease), transform var(--t-slow) var(--ease); }
-.notify.show { opacity: 1; transform: none; }
+.notify.show { opacity: 1; transform: none; border-color: var(--accent-2); box-shadow: 0 0 16px var(--glow-2); }
+.notify.off.show { border-color: var(--w5); box-shadow: none; } /* the controller went away: nothing is lit */
 .notify .n-ico { width: 54px; height: 54px; flex: none; display: grid; place-items: center; border-radius: 14px; background: radial-gradient(circle at 30% 25%, var(--blue-a2), var(--blue-a1)); }
 .notify .n-ico svg { width: 40px; height: 28px; }
 .notify .n-ico.pad { background: none; width: 64px; height: 54px; }
@@ -389,7 +405,6 @@ body.streaming.in-app.reconnecting #modal-connect, body.streaming.in-app.reconne
 
 /* ---- End-of-stream summary ---------------------------------------------- */
 .db-label { font-size: var(--fs-1); color: var(--text-2); letter-spacing: 0.3px; }
-.db-sub { font-size: var(--fs-1); color: var(--text-3); margin-top: 2px; }
 .conn-tip { margin-top: 12px; color: var(--text); font-size: var(--fs-2); }
 
 /* ---- Backgrounds (body.bgart-*; the same classes draw the picker previews) --- */
@@ -414,14 +429,12 @@ body:is(.bgart-chip, .bgart-joystick, .bgart-coil):not(.androidtv) :is(#ambient,
    let the stream summary scroll instead of running into them. */
 @media (max-height: 760px) {
   .app { grid-template-rows: 64px 1fr 56px; }
-  .hero { gap: 12px; margin-top: 2px; }
   .hero h1 { font-size: var(--fs-5); }
-  .hero .actions { margin-top: 4px; }
   .btn { height: 50px; min-width: 170px; font-size: var(--fs-3); }
   .prompts { height: 56px; }
   .modal:not(.launch) { max-height: calc(calc(100vh / var(--z)) - 72px); overflow-y: auto; scrollbar-width: none; }
   .pcard { width: 196px; height: 196px; padding: 16px; }
-  .pcard-art svg { width: 64px; height: 64px; }
+  .pcard-art img { height: 92px; }
   .pair-body { padding-top: 4px; padding-bottom: 72px; }
   .psteps { padding-bottom: 12px; }
 
@@ -430,12 +443,10 @@ body:is(.bgart-chip, .bgart-joystick, .bgart-coil):not(.androidtv) :is(#ambient,
 /* v1.88 (UX laws: Miller, progressive disclosure, visual hierarchy): help is
    one line until its row has focus, then shows in full. */
 .row:not(.focused) .help { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
-.set-ico svg { width: 22px; height: 22px; display: block; margin: 0 auto; }
+.set-ico svg { width: 26px; height: 26px; display: block; margin: 0 auto; }
 .pcard-art.big svg { width: 44px; height: 44px; }
 .hero-hint { color: var(--text-2); font-size: var(--fs-3); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.hero-hint b { color: var(--text); }
 .chip .dot { display: inline-block; margin-right: 8px; vertical-align: 1px; }
-.pstep.alt-path { margin-left: auto; color: var(--text-3); font-size: var(--fs-2); }
 /* v1.87: the first-launch page about stream logs (full window, above everything). */
 .modal.launch.consent { z-index: 40; overflow-y: auto; justify-content: flex-start; padding: 7vh 0; }
 .consent .launch-body { width: min(1100px, 84vw); }
@@ -494,10 +505,6 @@ body.reduce-motion [data-focus].pressed { transform: none !important; }
 .btn.done-note { background: var(--good-a); border-color: var(--good-a2); color: var(--good); cursor: default; }
 /* Dark patterns: both answers on the logs page carry the same weight. */
 .btn.equal { min-width: 260px; }
-/* Uniform connectedness: steps in a flow are joined by a line. */
-.psteps { position: relative; }
-.pstep + .pstep:not(.alt-path)::before { content: ""; width: 26px; height: 2px; margin-right: 2px; margin-left: -18px; background: var(--w5); border-radius: 2px; }
-.pstep.done + .pstep::before { background: var(--good); }
 /* 10-foot UI (field guide: platforms, TV): on Android TV the whole interface
    is 1.4x on a 1080p screen (was 1.2x), so the smallest labels are readable
    from the sofa, and everything sits inside the TV's safe area (Android TV:
@@ -524,11 +531,10 @@ body.androidtv .toast { right: var(--safe-x); }
 b.g-excellent, b.g-good, .good { color: var(--good); }
 .warn { color: var(--warn); }
 .bad { color: var(--bad); }
-.db-sub b.good, .db-sub b.warn, .db-sub b.bad { font-weight: 500; }
 /* The minute-by-minute chart. */
 .chart { display: block; width: 100%; overflow: visible; }
-.chart .area { fill: var(--blue-a2); }
-.chart .line { fill: none; stroke: var(--accent-2); stroke-width: 2.5; stroke-linejoin: round; }
+.chart .area { fill: url(#chart-fade); } .chart stop { stop-color: var(--accent); stop-opacity: 0.5; } .chart stop + stop { stop-opacity: 0; }
+.chart .line { fill: none; stroke: var(--accent-2); stroke-width: 2.5; stroke-linejoin: round; filter: drop-shadow(0 0 5px var(--glow)); }
 .chart .aim { fill: none; stroke: var(--w7); stroke-width: 1.5; stroke-dasharray: 6 6; }
 .chart .rough { fill: var(--warn-a); }
 .chart .drop { stroke: var(--bad); stroke-width: 2; }
@@ -536,7 +542,7 @@ b.g-excellent, b.g-good, .good { color: var(--good); }
 .drops { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 12px; font-size: var(--fs-2); color: var(--text-2); }
 .drops .mark { display: inline-block; width: 3px; height: 12px; background: var(--bad); margin-right: 8px; vertical-align: -1px; }
 .pill { display: inline-flex; align-items: center; padding: 8px 16px; border-radius: 999px; background: var(--glass); border: 1px solid var(--glass-border); font-size: var(--fs-2); color: var(--text-2); }
-.pill.sel { background: var(--accent); color: var(--white); border-color: var(--accent); font-weight: 500; }
+.pill.sel { border-color: transparent; }
 
 /* Launching and reconnecting: words and steps left, one big clock right. */
 .modal.launch .launch-body { position: relative; z-index: 1; width: min(980px, calc(54vw / var(--z))); margin-left: calc(9vw / var(--z)); }
@@ -549,44 +555,8 @@ b.g-excellent, b.g-good, .good { color: var(--good); }
 .h-body { display: grid; grid-template-columns: 400px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 24px; min-height: 0; flex: 1; } /* v2.23: the list scrolls inside the page (on TV it ran past the page's foot) */
 .h-list { overflow-y: auto; scrollbar-width: none; padding: 16px 16px 40px 16px; }
 
-/* ---------------------------------------------------------------- v2.3: the game row
-   Console home first, then games (square tiles, the focused one bigger with
-   a white ring and halo: focus never by size alone, WCAG 2.4.7), then All
-   games. The focused game's art is a tiny canvas stretched behind the page,
-   under a scrim that keeps every word at 4.5:1 (WCAG 1.4.3). */
-/* v2.13: the art panel, sharp, on the right; the page stays plain ink. */
-/* v2.23: inside the home screen (moves with it); app.js fitArt() sets its top
-   and size so it ends above the game row, and --art-room keeps the console
-   row and the title clear of it. Too little room: hidden. */
-.hero h1, .hero .meta { max-width: var(--art-max, none); }
-.games { display: flex; align-items: flex-end; gap: 20px; padding: 20px 40px 24px; margin: 0 -40px; overflow-x: hidden; scroll-behavior: smooth; min-height: 248px; min-width: 0; flex: 1 1 auto; }
-/* Rows measure their items from their own edge (nav.js scrolls by offsetLeft). */
-[data-scroll-row] { position: relative; }
 /* Lists that scroll up and down keep the focused item's ring and halo in view. */
 [data-scroll-col] { scroll-padding: 24px 0; }
-.g-tile { flex: none; position: relative; width: 168px; height: 168px; border-radius: 24px; overflow: hidden; background: var(--glass); border: 1px solid var(--glass-border);
-  box-shadow: 0 8px 24px var(--k2); transform-origin: 50% 100%; transition: transform var(--t-fast); cursor: pointer; }
-.g-tile.focused { transform: scale(1.2); margin: 0 20px; outline: 4px solid var(--white); outline-offset: 4px; box-shadow: 0 0 0 12px var(--blue-a2), 0 16px 40px var(--k3); }
-.g-tile img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.g-plain { position: absolute; inset: 0; background: linear-gradient(160deg, hsl(var(--h, 220) 40% 34%), var(--ink-1)); }
-.g-name { position: absolute; left: 0; right: 0; bottom: 0; padding: 32px 12px 12px; font-size: var(--fs-2); font-weight: 500; line-height: 1.2;
-  background: linear-gradient(180deg, var(--k1), var(--k5)); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.g-tile:not(.focused) img ~ .g-name { opacity: 0; } /* art speaks for itself; the name shows on focus and under the row */
-.g-home { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center; background: var(--k4); }
-.g-ghost { background: var(--w2); border-color: transparent; box-shadow: none; }
-.g-offer { width: 320px; padding: 20px; display: flex; flex-direction: column; justify-content: center; gap: 8px; background: var(--blue-a1); border: 1px solid var(--blue-a2); }
-.g-offer.focused { width: 340px; }
-.g-offer b { font-size: var(--fs-3); }
-.g-offer span { font-size: var(--fs-2); color: var(--text-2); line-height: 1.4; }
-.g-bar { width: 120px; height: 6px; border-radius: 4px; background: var(--w4); overflow: hidden; }
-.g-bar i { display: block; height: 100%; background: var(--accent-2); border-radius: 4px; }
-.g-note { color: var(--text-3); font-size: var(--fs-2); line-height: 1.5; margin: 16px 4px 0; max-width: 560px; }
-#modal-game .launch-kicker { margin: 0 4px 12px; }
-.g-grid { display: grid; grid-template-columns: repeat(auto-fill, 168px); gap: 24px; padding: 16px 8px 40px; overflow: hidden; align-content: start; }
-.g-grid .g-tile.focused { transform: none; }
-.g-grid .g-tile:not(.focused) img ~ .g-name, .g-grid .g-tile .g-name { opacity: 1; }
-body.reduce-motion .g-tile { transition: none; }
-body.androidtv .games { padding-left: var(--safe-x); padding-right: var(--safe-x); margin: 0 calc(-1 * var(--safe-x)); }
 
 /* v2.9 (menu review C1, R1, D1, W1): full pages keep their actions on screen.
    Summary and first run: the action row is pinned to the bottom of the page
@@ -607,7 +577,7 @@ body.androidtv .modal.launch.consent h2 { font-size: var(--fs-5); margin: 8px 0;
 .notify .n-sub { display: none; }
 body.androidtv .notify { top: calc(var(--safe-y) - 12px); right: auto; }
 /* v2.11: a row being chosen in: its choices get the focus ring. */
-.row.picking .value { outline: 2px solid var(--white); outline-offset: 6px; border-radius: 999px; }
+.row.picking .value { outline: 2px solid var(--focus-ring); outline-offset: 6px; border-radius: 999px; }
 .mp-count { font-size: var(--fs-2); font-weight: 500; color: var(--text-3); margin-left: 12px; }
 
 /* ---- v2.13 Night relay: Home ------------------------------------------------ */
@@ -648,17 +618,24 @@ body.androidtv .consent .cgrid li { margin: 0; line-height: 1.35; }
 .mp-stage { display: flex; flex-direction: column; min-height: 0; }
 .pf { position: relative; width: calc(100% - 200px); max-height: 100%; margin: auto; aspect-ratio: 3 / 2; }
 .pf-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-.pf .body { fill: var(--w2); stroke: var(--w7); stroke-width: 1.6; }
+.pf .body { fill: none; stroke: var(--text); stroke-width: 2.8; filter: drop-shadow(0 0 5px var(--blue-a2)); }
 .pf .b { fill: var(--ink-1); stroke: var(--w7); stroke-width: 1.6; }
 .pf .sym { fill: none; stroke: var(--w7); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .pf .deco { fill: none; stroke: var(--w5); stroke-width: 1.2; }
-.pf .bar { fill: none; stroke: var(--w5); stroke-width: 2; stroke-linecap: round; }
-.pf .core { fill: var(--k3); stroke: var(--w4); stroke-width: 1.2; }
+.pf .bar { fill: none; stroke-width: 3; stroke-linecap: round; }
+.pf .ds .body { stroke-width: 5.6; } .pf .ds .b, .pf .ds .sym { stroke-width: 3.4; } .pf .ds .deco { stroke-width: 3.2; } .pf .ds .bar { stroke-width: 6; }
+.pf .ds .glow { fill: none; stroke-width: 22; stroke-opacity: 0.55; filter: blur(9px); }
 .pf g.on .b, .pf g.on .sym { stroke: var(--focus-ring); stroke-width: 3; }
 .pf g.on .b { fill: var(--ink-4); }
+.pf .ds g.on .b { stroke-width: 6; }
 .pf g.mate .b, .pf g.mate .sym { stroke: var(--w7); stroke-width: 2.4; }
 .pf g.mate .b { fill: var(--ink-3); }
 .pf g.off .b, .pf g.off .sym { stroke: var(--w4); }
+.pf .lit { fill: none; stroke: var(--lit); stroke-width: 9; stroke-linecap: round; stroke-linejoin: round; }
+.pf .lit-glow { fill: none; stroke: var(--lit-glow); stroke-opacity: 0.6; stroke-width: 26; stroke-linecap: round; filter: blur(9px); }
+.pf.part { width: 84%; margin: 8px auto 20px; }
+.pf.part .glow { display: none; } .pf.part .ds .bar { stroke: var(--w5); stroke-width: 3.2; }
+.pf.part.motion .pf-svg { transform: rotate(-9deg); }
 .pf .mark { fill: var(--accent-2); }
 .pf-leader { stroke: var(--focus-ring); stroke-width: 1.4; fill: none; }
 .pf-leader.mate { stroke: var(--w6); }
@@ -712,42 +689,22 @@ body.androidtv .modal.page.map { padding: var(--safe-y) var(--safe-x); }
 
 /* ==== v2.26: the improved menus ==========================================
    Home, Your PS5s, Settings and the stream screens share the parts below:
-   the game's colours behind the page, one header, one big line, one kind of
-   number box. The wash is a 16 x 9 canvas stretched, never a live blur. */
+   one header, one big line, one kind of number box. */
 [hidden] { display: none !important; }
 .ico { width: 24px; height: 24px; flex: none; }
-.dot.rest { background: none; box-shadow: inset 0 0 0 2px var(--warn); }
-canvas.wash { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; pointer-events: none; transition: opacity var(--t-slow) var(--ease); }
-canvas.wash.show { opacity: 0.34; }
-#game-wash { z-index: -1; }
+.dot.rest { background: none; box-shadow: inset 0 0 0 1.5px var(--warn); }
 .app { z-index: 1; }
-#game-bg { position: absolute; right: 0; top: 0; z-index: -1; height: min(74%, 46vw); aspect-ratio: 1.25; object-fit: cover; opacity: 0; pointer-events: none; transition: opacity var(--t-slow) var(--ease);
-  -webkit-mask-image: linear-gradient(90deg, transparent, var(--ink-0) 55%), linear-gradient(0deg, transparent 4%, var(--ink-0) 50%); -webkit-mask-composite: source-in; mask-composite: intersect; }
-#game-bg.show { opacity: 0.85; }
-body.streaming #game-bg, body.streaming .app .wash { display: none; }
 
 /* ---- Home */
 .ps5-pill { display: inline-flex; align-items: center; gap: 12px; height: 48px; padding: 0 20px 0 16px; border-radius: 999px; background: var(--k3); border: 1px solid var(--w4); font-size: var(--fs-3); }
 .ps5-pill b { font-weight: 600; }
-.ps5-pill .st { display: inline-flex; align-items: center; gap: 8px; color: var(--text-2); font-size: var(--fs-2); }
-#screen-consoles { display: flex; flex-direction: column; justify-content: flex-end; padding-bottom: 12px; }
-.hero { margin: 0; gap: 12px; }
-.hero h1 { font-size: clamp(var(--fs-6), 6.2vh, 72px); font-size: clamp(var(--fs-6), calc(9.5vh / var(--z)), 72px); font-weight: 600; letter-spacing: -1.5px; max-width: 62%; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; padding-bottom: 4px; }
+#screen-consoles { display: flex; flex-direction: column; padding-bottom: 12px; }
+.hero { flex: 1; min-height: 0; margin: 0; display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); align-items: center; gap: 40px; }
+.hero-say { display: grid; gap: 12px; }
+.hero h1 { font-size: clamp(var(--fs-6), calc(9.5vh / var(--z)), 72px); font-weight: 600; letter-spacing: -1.5px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; padding-bottom: 4px; }
+.hero-pic { justify-self: center; height: calc(56vh / var(--z)); max-width: 100%; }
 .hero .meta { min-height: 24px; gap: 16px; font-size: var(--fs-3); }
 .play-line { display: flex; align-items: center; gap: 24px; margin-top: 8px; }
-.btn.play { background: var(--white); color: var(--ink-1); min-width: 168px; cursor: pointer; }
-.btn.play .glyph { filter: brightness(0.6); width: 26px; height: 26px; }
-.g-bar { width: 104px; }
-.g-bar i { transform-origin: left; }
-.games { flex: none; align-items: center; gap: 20px; min-height: 0; padding: 32px 44px 24px; margin: 0 -44px; }
-.g-tile { width: 118px; height: 118px; border-radius: 16px; }
-.g-tile.focused { transform: none; margin: 0; box-shadow: 0 0 0 4px var(--ink-0); }
-.g-home { font-size: var(--fs-2); font-weight: 500; color: var(--text-2); }
-.g-home.focused { color: var(--text); }
-.g-home .ico { width: 32px; height: 32px; }
-.games .g-tile img ~ .g-name { display: none; } /* the big title says it */
-.g-offer, .g-offer.focused { width: 300px; padding: 16px; gap: 4px; }
-.g-offer span { font-size: var(--fs-1); }
 .last { display: flex; align-items: center; gap: 16px; height: 68px; padding: 0 24px; border-radius: var(--radius); background: var(--k3); border: 1px solid var(--w3); font-size: var(--fs-3); color: var(--text-2); }
 .last.none { color: var(--text-3); }
 .last b { font-weight: 600; }
@@ -762,7 +719,7 @@ body.streaming #game-bg, body.streaming .app .wash { display: none; }
 .welcome p { color: var(--text-2); font-size: var(--fs-4); margin: 0 0 32px; }
 .welcome img { justify-self: center; width: min(320px, 24vw); }
 .welcome .row { justify-content: flex-start; }
-.row > .ico { color: var(--text-2); }
+.row > .ico { color: var(--text); }
 .row > .ico ~ .value { margin-left: auto; }
 .welcome .row .value .ico { width: 18px; height: 18px; }
 
@@ -776,28 +733,30 @@ body.streaming #game-bg, body.streaming .app .wash { display: none; }
 .modal.side .row { min-height: 60px; flex: none; }
 .modal.side .row > .label { flex: 1; }
 .modal.side .value .seg span { padding: 4px 12px; }
-.row.ps5 { display: block; padding: 16px 20px; background: none; }
-.row.ps5.focused { background: var(--ink-3); }
+.ps5-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.ps5-card { display: grid; justify-items: center; align-content: end; gap: 4px; padding: 16px 12px; border-radius: var(--radius); background: var(--k3); border: 1px solid var(--w3); text-align: center; min-width: 0; }
+.ps5-card img { height: 148px; margin-bottom: 8px; }
+.ps5-card b { font-size: var(--fs-3); font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ps5-card span { display: inline-flex; align-items: center; gap: 8px; color: var(--text-2); font-size: var(--fs-2); }
+.ps5-card.add { align-content: center; gap: 8px; color: var(--text-2); } .ps5-card.add .ico { width: 32px; height: 32px; }
+.ps5-card.add:nth-child(odd) { grid-column: 1 / -1; display: flex; align-items: center; justify-content: center; } /* alone on its line: a slim one */
+.ps5-card.add:nth-child(odd) .ico { width: 22px; height: 22px; }
 .modal.side .row:not(.focused) .help { display: none; }
 #eng-list .label { white-space: nowrap; }
-.p-top { display: flex; align-items: center; gap: 16px; }
-.p-top .value { margin-left: auto; gap: 8px; }
-.p-more { display: none; margin-top: 16px; }
-.row.ps5.focused .p-more { display: block; }
-.p-route { display: flex; align-items: center; justify-content: space-between; color: var(--text-2); }
-.p-more .help { margin-top: 12px; }
+.modal.side .row.p-route { flex-wrap: wrap; } .modal.side .p-route .value { margin-left: 0; }
 
 /* ---- Settings: name and value in the rows, the words at the side */
 .set-body { grid-template-columns: 236px minmax(0, 1fr) 340px; gap: 28px; }
 .set-panel .list { gap: 8px; }
 .set-panel .row { min-height: 58px; padding: 8px 20px; }
 .set-panel .row .label { white-space: nowrap; }
-.set-panel .row.wide { flex-direction: column; align-items: stretch; gap: 8px; padding: 12px 20px 16px; }
+.set-panel .row.wide { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 12px; padding: 12px 20px 16px; } .set-panel .row.wide .value { grid-column: 1 / -1; margin: 0; }
 .seg.cards { width: 100%; background: none; box-shadow: none; padding: 0; gap: 12px; }
 .seg.cards > span { flex: 1 1 0; min-width: 0; border-radius: var(--radius-sm); padding: 12px 16px; background: var(--ink-0); box-shadow: inset 0 0 0 1px var(--w3); font-size: var(--fs-3); font-weight: 500; color: var(--text); white-space: normal; }
-.seg.cards > span.on { background: var(--accent); }
+.seg.cards > span.on { background: var(--on-fill); color: var(--text); box-shadow: inset 0 0 0 1.5px var(--accent-2); }
 .seg.cards small { display: block; margin-top: 4px; font-size: var(--fs-1); font-weight: 400; color: var(--text-2); line-height: 1.4; }
-.seg.cards .on small { color: var(--white); }
+.seg.cards .on small { color: var(--text); }
+.seg.cards > span { position: relative; } .bars { position: absolute; right: 12px; bottom: 12px; width: 24px; height: 24px; fill: none; stroke: var(--w5); stroke-width: 2.8; stroke-linecap: round; } .bars .up { stroke: var(--accent-2); }
 .set-side { padding-top: 60px; min-width: 0; }
 .set-side h3 { font-size: var(--fs-4); font-weight: 500; margin: 0 0 8px; }
 .set-side p { color: var(--text-2); font-size: var(--fs-2); line-height: 1.55; margin: 0 0 12px; }
@@ -824,34 +783,55 @@ body.streaming #game-bg, body.streaming .app .wash { display: none; }
 .sh-head { position: absolute; left: 64px; right: 64px; top: 32px; display: flex; align-items: center; gap: 16px; font-size: var(--fs-3); }
 .sh-head .battery { margin-left: auto; color: var(--text-2); }
 .sh-name b { display: block; font-weight: 600; }
-.sh-name span { color: var(--text-2); font-size: var(--fs-2); }
 .thumb { position: relative; width: 52px; height: 52px; flex: none; border-radius: 12px; overflow: hidden; background: var(--ink-3); display: block; }
-.thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.thumb .own, .launch-pic .own { object-fit: contain; padding: 12%; }
+.thumb .ico { width: 100%; height: 100%; padding: 16%; display: block; } 
 .modal.launch h2 { font-weight: 600; letter-spacing: -1px; }
-.launch-main { position: relative; display: grid; grid-template-columns: 320px minmax(0, 760px); gap: 60px; align-items: center; margin: 0 64px; }
-.launch-pic { position: relative; width: 320px; aspect-ratio: 1; border-radius: 28px; overflow: hidden; background: var(--ink-2); transition: filter var(--t-slow) var(--ease); }
-.launch-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.fail .launch-pic { filter: saturate(0.35) brightness(0.75); }
+/* Same columns and picture as home, so the PS5 stays put when you press Connect. */
+.launch-main { position: relative; display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 40px; align-items: center; margin: 0 44px 0 64px; }
+.launch-pic { display: grid; place-items: center; min-width: 0; }
+.rise { position: relative; top: -24px; display: grid; height: calc(56vh / var(--z)); max-width: 100%; }
+.rise img { grid-area: 1 / 1; height: 100%; max-width: 100%; min-height: 0; }
+.rise img:first-child { filter: brightness(1.35); }  /* the outline as bright as home's */
+/* The light climbs behind a soft edge; the controller (right of 49.8%) has its own, last. */
+.rise .lights { --up: 24%; clip-path: inset(0 50.2% 0 0); -webkit-mask: linear-gradient(to top, black 47%, transparent 53%) 0 var(--up) / 100% 200%; mask: linear-gradient(to top, black 47%, transparent 53%) 0 var(--up) / 100% 200%; transition: -webkit-mask-position 900ms var(--ease), mask-position 900ms var(--ease); }
+.rise .pad { clip-path: inset(0 0 0 49.8%); opacity: 0; transition: opacity var(--t-slow) var(--ease); }
+[data-step="2"] .lights { --up: 34%; } [data-step="3"] .lights { --up: 46%; } [data-step="4"] .lights { --up: 72%; } [data-step="5"] .lights { --up: 100%; }
+[data-step="5"] .pad { opacity: 1; }
+.launch-pic .way { display: none; }
+.rc .rise, .fail .rise { display: none; } .rc .launch-pic .way, .fail .launch-pic .way { display: block; }
+.way { width: 100%; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.way .w-body { stroke: var(--text); stroke-width: 2.6; }
+.way .w-screen { stroke: var(--w5); stroke-width: 1.8; }
+.way .w-dots { stroke: var(--w7); stroke-width: 3; stroke-dasharray: 1 13; }
+.way .w-line, .way.cut .w-screen { stroke: var(--lit); stroke-width: 3; }
+.way .w-glow { stroke: var(--lit-glow); stroke-width: 10; stroke-opacity: 0.55; filter: blur(6px); }
+.way .w-x { stroke: var(--warn); stroke-width: 5; }
+#modal-lan .way { position: absolute; right: 64px; top: 50%; width: calc(42vw / var(--z)); transform: translateY(-50%); }
+#modal-lan .launch-body { width: calc(40vw / var(--z)); }
+body.androidtv #modal-lan .way { right: var(--safe-x); width: calc(38vw / var(--z)); }
+.pair-body .way { position: absolute; right: 56px; top: 290px; width: min(560px, 38vw); }
+body.androidtv .pair-body .way { right: var(--safe-x); width: 380px; }
+@media (max-width: 1100px) { #modal-lan .way, .pair-body .way { display: none; } #modal-lan .launch-body { width: 82vw; } }
 .modal.launch p.conn-text { font-size: var(--fs-4); line-height: 1.4; min-height: 2.8em; margin: 0 0 24px; font-variant-numeric: tabular-nums; }
 .conn-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
-.conn-steps i { display: block; height: 10px; border-radius: 5px; background: var(--w4); overflow: hidden; }
-.conn-steps i::before { content: ""; display: block; height: 100%; border-radius: 5px; background: var(--accent-2); transform-origin: left; transform: scaleX(0); transition: transform var(--t-slow) var(--ease); }
+.conn-steps i { display: block; height: 4px; border-radius: 2px; background: var(--w4); }
+.conn-steps i::before { content: ""; display: block; height: 100%; border-radius: 2px; background: var(--accent-2); box-shadow: 0 0 8px var(--glow), 0 0 20px var(--glow-2); transform-origin: left; transform: scaleX(0); transition: transform var(--t-slow) var(--ease); }
 .conn-steps .done i::before, .conn-steps .fail i::before { transform: none; }
 .conn-steps .now i::before { transform: scaleX(0.5); }
 .conn-steps span { display: block; margin-top: 12px; color: var(--text-3); font-size: var(--fs-3); }
 .conn-steps small { font-size: var(--fs-2); font-weight: 400; }
 .conn-steps .done span { color: var(--text-2); }
 .conn-steps .now span, .conn-steps .fail span { color: var(--text); font-weight: 600; }
-.rc .conn-steps .now i::before { background: var(--warn); }
-.conn-steps .fail i::before { background: var(--bad-fill); }
+.rc .conn-steps .now i::before { background: var(--warn); box-shadow: 0 0 10px var(--warn-a2); }
+.conn-steps .fail i::before { background: var(--bad-fill); box-shadow: 0 0 10px var(--bad-a); }
 .modal.launch .launch-tip { position: fixed; left: 64px; bottom: 20px; margin: 0; z-index: 51; font-size: var(--fs-2); }
 .modal .actions .btn { min-width: 160px; }
 
 .n-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 .n-tile { padding: 16px 20px; border-radius: var(--radius); background: var(--k3); border: 1px solid var(--w3); min-width: 0; }
 .n-tile .k { display: flex; justify-content: space-between; gap: 8px; font-size: var(--fs-2); color: var(--text-2); white-space: nowrap; }
-.n-tile .k b { font-weight: 500; }
+.n-tile .k b { font-weight: 500; margin-left: auto; }
+.n-tile .k .sym { flex: none; width: 20px; height: 20px; }
 .n-tile .n { margin-top: 4px; font-size: var(--fs-5); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .n-tile small { font-size: var(--fs-2); font-weight: 400; color: var(--text-2); }
 .n-tile .na { font-size: var(--fs-3); font-weight: 500; color: var(--text-3); }
@@ -873,9 +853,9 @@ body.streaming #game-bg, body.streaming .app .wash { display: none; }
 .history .h-list { padding: 8px; margin-left: -8px; display: flex; flex-direction: column; gap: 8px; }
 .s-row { flex: none; justify-content: flex-start; background: var(--k3); }
 .s-row .value { margin-left: auto; }
+.g-bars { display: inline-flex; gap: 2px; margin-left: 12px; } .g-bars i { width: 4px; height: 16px; border-radius: 2px; background: var(--w4); } .g-bars i.on { background: currentColor; box-shadow: 0 0 6px currentColor; }
 .s-row .label::after { content: none; } /* a stream has nothing to save */
 .s-row .label { white-space: nowrap; }
-.s-row .thumb { width: 44px; height: 44px; }
 .h-one { min-width: 0; }
 .h-one h2 { font-size: var(--fs-6); }
 
@@ -883,8 +863,8 @@ body.streaming #game-bg, body.streaming .app .wash { display: none; }
   .set-body { grid-template-columns: 180px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; padding-bottom: 64px; gap: 8px 20px; }
   .set-nav { grid-row: 1 / -1; }
   .set-side { padding: 0 8px; min-height: 92px; }
-  .set-side h3, .set-side .sp { display: none; } .set-side p { margin: 0 0 4px; }
-  .launch-main { grid-template-columns: 200px minmax(0, 1fr); gap: 32px; margin: 0 40px; } .launch-pic { width: 200px; }
+  .set-side h3, .set-side .sp, .set-side .pf { display: none; } .set-side p { margin: 0 0 4px; }
+  .launch-main { gap: 32px; margin: 0 40px; }
   .sh-head { left: 40px; right: 40px; top: 20px; } .modal.launch .launch-tip { left: 40px; }
   .s-page { margin: 80px 40px 56px; } .modal.launch.history { padding: 24px 40px 64px; }
   .history .h-body { grid-template-columns: 280px minmax(0, 1fr); gap: 20px; }
@@ -892,21 +872,26 @@ body.streaming #game-bg, body.streaming .app .wash { display: none; }
   .welcome { gap: 24px; grid-template-columns: minmax(0, 560px) minmax(0, 1fr); }
 }
 @media (max-height: 640px) {
-  .hero .meta { font-size: var(--fs-2); } .play-line { margin-top: 0; } .games { padding: 20px 44px 16px; } .g-tile { width: 104px; height: 104px; } .last { height: 56px; }
+  .hero .meta { font-size: var(--fs-2); } .play-line { margin-top: 0; } .last { height: 56px; }
   .welcome p { margin-bottom: 16px; }
   .s-page .chart, .history .chart { height: 84px !important; } /* over the height drawn into it */ .s-row { padding: 8px 12px; gap: 12px; }
 }
 /* TV: the same screens inside its safe area, at 1.5x. */
-body.androidtv .games { padding: 20px var(--safe-x); }
 body.androidtv .hero h1 { font-size: var(--fs-6); }
 body.androidtv .last { height: 60px; }
 body.androidtv #screen-consoles { padding-bottom: 20px; }
 body.androidtv .modal.side { padding: calc(var(--safe-y) + 8px) 24px 72px var(--safe-x); }
+/* Windows about 1280 wide: the side panel gives room, so no row is cut off. */
+@media (min-width: 1101px) and (max-width: 1480px) {
+  body:not(.androidtv) .set-body { grid-template-columns: 200px minmax(0, 1fr) 250px; gap: 20px; }
+  body:not(.androidtv) .set-panel .row { gap: 12px; padding-left: 16px; padding-right: 16px; } body:not(.androidtv) .meter { width: 120px; } body:not(.androidtv) .set-panel .seg span { padding: 8px 12px; }
+}
+body.androidtv .meter { width: 160px; } body.androidtv .bars { top: 12px; bottom: auto; right: 10px; width: 18px; height: 18px; } /* four cards with Custom */
 body.androidtv .set-body { grid-template-columns: 190px minmax(0, 1fr) 270px; gap: 20px; }
 body.androidtv .set-side { padding-top: 52px; }
 body.androidtv .modal.launch { padding: 0; justify-content: center; }
 body.androidtv .modal.launch.history { justify-content: flex-start; padding: var(--safe-y) var(--safe-x) 72px; }
-body.androidtv .launch-main { margin: 24px var(--safe-x) 0; grid-template-columns: 260px minmax(0, 1fr); gap: 40px; } body.androidtv .launch-pic { width: 260px; }
+body.androidtv .launch-main { margin: 24px var(--safe-x) 0; } body.androidtv .rise { top: -38px; }
 body.androidtv .sh-head { left: var(--safe-x); right: var(--safe-x); top: var(--safe-y); }
 body.androidtv .modal.launch .launch-tip { left: var(--safe-x); bottom: 34px; }
 body.androidtv .s-page { margin: 100px var(--safe-x) 64px; }
@@ -914,3 +899,40 @@ body.androidtv .modal.launch h2 { font-size: var(--fs-6); }
 body.androidtv .history .h-head h2 { font-size: var(--fs-5); }
 body.androidtv .history .h-body { grid-template-columns: 330px minmax(0, 1fr); gap: 24px; }
 body.androidtv .n-tile { padding: 12px 16px; }
+
+/* ---- v2.36: the approved rounds A and C */
+.mini-ps5 { position: relative; display: block; width: 45px; height: 60px; } .mini-ps5 img { filter: brightness(1.9); } .mini-ps5 img, .mini-ps5 svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.swatches { gap: 8px; } .swatch { width: auto; height: auto; border-radius: var(--radius-sm); box-shadow: none; padding: 4px; opacity: .85; }
+.swatch.on { opacity: 1; transform: none; box-shadow: inset 0 0 0 1.5px var(--accent-2); }
+.app-icons { display: flex; gap: 16px; } .app-icons > span { display: grid; justify-items: center; gap: 4px; font-size: var(--fs-1); color: var(--text-2); }
+.app-icons img { width: 48px; height: 48px; padding: 2px; border-radius: 14px; } .app-icons .on { color: var(--text); font-weight: 600; } .app-icons .on img { box-shadow: 0 0 0 2px var(--accent-2); }
+.dial { position: relative; width: 112px; height: 112px; flex: none; color: var(--text-3); } .dial svg { width: 100%; height: 100%; transform: rotate(135deg); overflow: visible; }
+.dial circle { fill: none; stroke: var(--w4); stroke-width: 7; stroke-linecap: round; } .dial circle.v { stroke: currentColor; filter: drop-shadow(0 0 5px currentColor); }
+.dial.g-excellent, .dial.g-good, .dial.good { color: var(--good); } .dial.g-fair, .dial.warn { color: var(--warn); } .dial.g-poor, .dial.bad { color: var(--bad); }
+.dial > div { position: absolute; inset: 0; display: grid; place-content: center; font-size: var(--fs-4); color: var(--text); } .dial .g-bars { margin: 0; gap: 4px; transform: scale(1.5); }
+.s-top { display: flex; align-items: center; gap: 28px; margin-bottom: 16px; } .s-top > div:nth-child(2) { flex: 1; min-width: 0; } .s-top h2 { margin-top: 0; } .s-top .say { margin-bottom: 0; }
+.feel { width: 250px; flex: none; display: grid; gap: 12px; font-size: var(--fs-2); color: var(--text-2); } .feel i { display: block; height: 4px; margin-top: 8px; border-radius: 2px; background: var(--w4); }
+.feel b { display: block; height: 100%; border-radius: 2px; background: var(--accent-2); box-shadow: 0 0 8px var(--glow); } .history .feel { display: none; }
+.ck-dials { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 16px 0; text-align: center; } .ck-dials > div { display: grid; justify-items: center; align-content: start; gap: 4px; }
+.ck-dials small, .ck-diff small { font-size: var(--fs-1); color: var(--text-2); line-height: 1.4; } .ck-dials > div > b, .ck-diff b { font-weight: 600; } .ck-diff b { color: var(--accent-2); }
+.ck-diff { display: grid; gap: 8px; } .ck-diff > div { display: flex; justify-content: space-between; align-items: center; gap: 20px; padding: 12px 16px; border-radius: var(--radius-sm); background: var(--k3); font-size: var(--fs-2); } .ck-diff > div > span:last-child { white-space: nowrap; } .ck-diff small { display: block; }
+.ck-warn { color: var(--warn); margin: 0 0 8px; }
+.weeks { flex: 1; max-width: 420px; height: 76px; display: flex; justify-content: space-between; align-items: stretch; font-size: var(--fs-1); color: var(--text-3); }
+.weeks span { display: grid; grid-template-rows: 1fr auto; justify-items: center; align-items: end; gap: 4px; } .weeks i { width: 6px; border-radius: 3px; background: var(--accent-2); box-shadow: 0 0 8px var(--glow); }
+.weeks i.none { height: 6px; background: var(--w4); box-shadow: none; } .weeks .today { color: var(--text); font-weight: 600; } .weeks .today i:not(.none) { background: var(--text); }
+.last.none { justify-content: space-between; } .last.none b { color: var(--text); margin-right: 12px; } .last.none svg { width: 300px; height: 40px; fill: none; stroke: var(--w6); stroke-width: 2.5; stroke-linecap: round; stroke-dasharray: 1 9; }
+.hero { position: relative; } .hero-side { position: relative; justify-self: center; display: flex; }
+.hero-way { position: absolute; right: calc(100% - 4px); bottom: 24px; width: 248px; text-align: right; font-size: var(--fs-2); color: var(--text-2); } .hero-way svg { width: 100%; display: block; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.hero-way .w-body { stroke: var(--w7); stroke-width: 3; } .hero-way .w-lit { stroke: var(--lit); stroke-width: 4; filter: drop-shadow(0 0 5px var(--lit-glow)); } .hero-way .w-dots { stroke: var(--w5); stroke-width: 4; stroke-dasharray: .1 11; }
+.hero-way > div { position: absolute; right: 8px; bottom: calc(100% - 36px); width: 128px; text-align: center; } .hero-way small { display: block; font-size: var(--fs-1); }
+.hero-next { position: absolute; right: -44px; bottom: 0; width: 88px; height: 78%; } .hero-next img { position: absolute; left: 0; top: 0; height: calc(100% - 48px); max-width: none; opacity: .3; }
+.hero-next span { position: absolute; right: 44px; bottom: 12px; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; font-size: var(--fs-2); color: var(--text-2); }
+.set-tiles { display: none; } .settings-page.tiles .set-body { display: none; }
+.settings-page.tiles .set-tiles { flex: 1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: minmax(120px, 190px); align-content: center; gap: 20px; width: 100%; max-width: 1040px; margin: 0 auto; padding: 12px 56px 100px; }
+.set-tile { display: flex; align-items: center; gap: 28px; padding: 0 32px; border-radius: var(--radius); background: var(--k3); border: 1px solid var(--w3); } .set-tile .sym { width: 64px; height: 64px; flex: none; }
+.set-tile b { display: block; font-size: var(--fs-4); font-weight: 600; } .set-tile span { display: block; margin-top: 4px; font-size: var(--fs-2); color: var(--text-2); }
+.splash { position: fixed; inset: 0; z-index: 400; display: grid; place-content: center; justify-items: center; background: radial-gradient(circle at 50% 45%, var(--blue-a2), transparent 60%), var(--ink-0); pointer-events: none; font-size: var(--fs-6); font-weight: 600; animation: splash-out .3s 1.5s both; }
+.splash b { font-weight: 400; } .splash img { width: 260px; height: 260px; margin: -16px; } @keyframes splash-out { to { opacity: 0; visibility: hidden; } }
+@media (max-width: 1180px) { .hero-way, .hero-next, .feel, .weeks { display: none; } .settings-page.tiles .set-tiles { padding: 8px 32px 72px; gap: 12px; } .last.none svg { width: 180px; } }
+@media (max-height: 640px) { .ck-dials .dial, .s-top .dial { width: 84px; height: 84px; } .ps5-card img { height: 96px; } .set-tile .sym { width: 44px; height: 44px; } .weeks { display: none; } }
+@media (prefers-reduced-motion: reduce) { .splash { animation-delay: .4s; } }

@@ -7,7 +7,7 @@
   window.__mockSessions = () => mockSessions();
   function mockSessions() {
     const now = Date.now() / 1000, out = [];
-    const mk = (agoH, min, route, grade, dip, drops, game) => {
+    const mk = (agoH, min, route, grade, dip, drops) => {
       const mb = [], fp = [], lo = [];
       for (let i = 0; i < min; i++) {
         const rough = dip && i >= dip[0] && i < dip[1];
@@ -15,28 +15,17 @@
         fp.push(rough ? 52 : 60); lo.push(rough ? 6 : (i % 17 === 0 ? 1 : 0));
       }
       const t0 = new Date((now - agoH * 3600) * 1000), z = (n) => String(n).padStart(2, "0");
-      return { started: `${t0.getFullYear()}-${z(t0.getMonth() + 1)}-${z(t0.getDate())} ${z(t0.getHours())}:${z(t0.getMinutes())}:00`, played_s: min * 60, console: "Living Room PS5", route, grade, ...(game ? { game } : {}),
+      return { started: `${t0.getFullYear()}-${z(t0.getMonth() + 1)}-${z(t0.getDate())} ${z(t0.getHours())}:${z(t0.getMinutes())}:00`, played_s: min * 60, console: "Living Room PS5", route, grade,
         fps_avg: grade === "Excellent" ? 59.8 : 57.1, fps_min: 48, rtt_ms: route === "away" ? 62 : 14, mbps_avg: 23.4,
         ps_target_mbps: 30, unrepaired_per_min: grade === "Excellent" ? 0.1 : 0.9, frames_lost: 41, reconnects: drops.length,
         settings: { codec: "h265", bitrate_mbps: 30, resolution: 1080, fps: 60 },
         timeline: { step_min: 1, mbps: mb, aim: mb.map(() => 30), fps: fp, rtt: mb.map(() => (route === "away" ? 62 : 14)), lost: lo, drops } };
     };
-    out.push(mk(2, 48, "away", "Good", [21, 25], [{ at_s: 1380, len_s: 9 }], { id: "NPWR00", name: "Ember Coast" }));
-    out.push(mk(26, 95, "home", "Excellent", null, [], { id: "NPWR01", name: "Neon Drift" }));
+    out.push(mk(2, 48, "away", "Good", [21, 25], [{ at_s: 1380, len_s: 9 }]));
+    out.push(mk(26, 95, "home", "Excellent", null, []));
     out.push(mk(50, 33, "away", "Fair", [8, 16], [{ at_s: 600, len_s: 14 }, { at_s: 900, len_s: 7 }]));
     for (let k = 0; k < 6; k++) out.push(mk(80 + k * 30, 20 + k * 9, k % 2 ? "home" : "away", ["Excellent", "Good", "Fair"][k % 3], k % 3 === 2 ? [4, 7] : null, []));
     return out;
-  }
-  // v2.3: made-up games with generated art for the game row (?nogames: none, ?nopsn: seen only).
-  function mockGames() {
-    const art = (a, b, c) => "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><rect width="64" height="64" fill="url(#g)"/><circle cx="22" cy="26" r="10" fill="${c}" opacity=".85"/><path d="M0 44 L14 36 L26 42 L40 32 L64 40 V64 H0Z" fill="#0b0716" opacity=".8"/></svg>`);
-    const day = (d) => new Date(Date.now() - d * 864e5).toISOString();
-    const G = [["Ember Coast", "#ff8a3d", "#2a0f3a", "#ffd28a", 46, "Lighthouse Keeper"], ["Neon Drift", "#2de0ff", "#1b0d4a", "#ff5ad1", 18, "Clean Lap"], ["Hollow Pines", "#9fd6b0", "#16352e", "#e9f5d0", 81, ""],
-      ["Starfall Tactics", "#b9c6ff", "#1a1f5e", "#fff", 9, ""], ["Tide Runner", "#7fe7d6", "#0d3b5c", "#fff4c2", 63, ""], ["Iron Bloom", "#ffcf6b", "#4a1d12", "#fff0b8", 4, ""],
-      ["Quiet Orbit", "#d7b8ff", "#2b1a55", "#ffe0f5", 52, ""], ["Lantern Knights", "#ffb36b", "#3a1730", "#ffe2a8", 70, ""], ["Glass Harbour", "#a8e0ff", "#123049", "#fff", 33, ""], ["Moss & Iron", "#c6e08a", "#26330f", "#fff", 12, ""]];
-    if (/[?&]nogames\b/.test(location.search)) return { source: "none", signed_in: false, games: [], updated: 0, hidden: 0 };
-    if (/[?&]nopsn\b/.test(location.search)) return { source: "seen", signed_in: false, updated: 0, hidden: 0, games: G.slice(0, 3).map((g, i) => ({ id: "PPSA0" + i, name: g[0], platform: "PS5", last_played: day(i + 1), seen_here: true, progress: null, latest: "", home_pos: i, icon: "" })) };
-    return { source: "psn", signed_in: true, updated: Date.now() / 1000 - 240, hidden: 0, games: G.map((g, i) => ({ id: "NPWR0" + i, name: g[0], platform: "PS5", last_played: day(i * 2 + 1), seen_here: i < 2, progress: g[4], latest: g[5], home_pos: i < 8 ? i : null, pinned: false, icon: art(g[1], g[2], g[3]) })) };
   }
   window.PSR = window.PSR || { onEvent() {} };
 
@@ -73,7 +62,7 @@
     let upd = { current: "1.0", from_source: false, has_token: false, status: "idle", release: null, error: "" };
     return {
       get_state: async () => ({ version: "dev", config: cfg, recent_sessions: location.search.includes("nohist") ? [] : mockSessions(), connect_times: { "Living Room PS5": 6 }, chiaki_found: location.search.includes("nochiaki") ? "" : "C:\\PSRelay\\chiaki-ng\\chiaki.exe", chiaki_bundled: !location.search.includes("nochiaki"), registered: location.search.includes("nochiaki") ? [] : ["PS5-123", "PS5-456"], streaming: false, platform: /[?&]tv\b/.test(location.search) ? "androidtv" : "windows", controller: { connected: !location.search.includes("nopad"), name: (location.search.match(/pad=([^&]+)/) || [])[1] || "DualSense Wireless Controller", family: (location.search.match(/fam=(\w+)/) || [])[1] || "ps5", pct: 55 } }),
-      get_telemetry: async () => ({ battery: { connected: true, pct: 55, wired: false } }),
+      get_telemetry: async () => ({ battery: { connected: true, pct: 55 } }),
       validate_host: async (s) => (ipOk(s) ? { value: s.trim(), error: null } : { value: null, error: "An IP address has four numbers, like 192.168.1.20." }),
       validate_pin: async (s) => { const d = s.replace(/\D/g, ""); return d.length === 8 ? { value: d, error: null } : { value: null, error: `The PIN has 8 digits; you entered ${d.length}.` }; },
       add_console: async (name, host, nick) => { cfg.consoles.push({ name: name || nick, host, nickname: nick }); return { ok: true, config: cfg }; },
@@ -95,8 +84,6 @@
         psn_phone_stop: async () => { ph = "stopped"; return true; },
       }; })() : {}),
       retry_now: async () => true,
-      games: async () => mockGames(), games_refresh: async () => true, game_detail: async () => ({ latest: "" }),
-      game_pin: async () => true, game_hide: async () => true, games_unhide: async () => true,
       controller_info: async () => mapInfoNow(),
       find_button: async () => { const first = mapFinds++ === 0; setTimeout(() => emit(first && /mapfind=ps/.test(location.search) ? { type: "remap_found", button: null, reason: "ps" } : { type: "remap_found", button: "circle", reason: null }), 1200); return { ok: true }; },
       assign_button: async (button, sends) => { const owner = MAP_KEYS.find((k) => mapSends[k] === sends && !(mapTv && k === "touchpad")); if (owner && owner !== button) mapSends[owner] = mapSends[button]; mapSends[button] = sends; return { ok: true, info: mapInfoNow() }; },

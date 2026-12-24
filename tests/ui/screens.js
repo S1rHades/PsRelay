@@ -15,27 +15,26 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const SUMMARY = (page) => page.evaluate(() => { const s = window.__mockSessions()[0]; s.ending = { kind: "normal", title: "You ended the stream" }; PSR.onEvent({ type: "debrief", summary: s }); });
 const SCREENS = {
   "home network question": { answer: false, go: async () => {} },
-  welcome: { answer: false, q: "&noconsoles&nogames&nohist", go: async () => {} },
+  welcome: { answer: false, q: "&noconsoles&nohist", go: async () => {} },
   home: { go: async () => {} },
-  "home, last tile": { go: async (k) => { await k("ArrowRight", 12); } },
   "home, last stream": { go: async (k) => { await k("ArrowDown"); } },
-  "home, no games": { q: "&nogames", go: async () => {} },
-  "all games": { go: async (k) => { await k("ArrowRight", 12); await k("Enter"); } },
-  "game options": { go: async (k) => { await k("s"); } },
+  "home, no streams": { q: "&nohist", go: async () => {} },
   "your PS5s": { go: async (k) => { await k("ArrowUp"); } },
   "your PS5s, last row": { go: async (k) => { await k("ArrowUp"); await k("ArrowDown", 6); } },
   "PS5 options": { go: async (k) => { await k("ArrowUp"); await k("s"); } },
   pairing: { go: async (k) => { await k("ArrowUp"); await k("ArrowDown", 2); await k("Enter"); } },
   settings: { go: async (k) => { await k("t"); await k("Enter"); } },
+  "settings, a page left": { go: async (k) => { await k("t"); await k("Enter", 2); await k("Escape"); } },
   "settings, picture, last row": { go: async (k) => { await k("t"); await k("Enter", 2); await k("ArrowDown", 12); } },
-  "settings, smoothness": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown"); await k("ArrowRight"); } },
-  "settings, controller": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown", 2); await k("ArrowRight"); } },
-  "settings, PSRelay, last row": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown", 3); await k("ArrowRight"); await k("ArrowDown", 14); } },
-  "background picker, last": { go: async (k, page) => { await k("t"); await k("Enter"); await k("ArrowDown", 3); await k("ArrowRight"); for (let i = 0; i < 8 && !(await page.evaluate(() => document.querySelector(".focused").textContent.trim().startsWith("Background"))); i++) await k("ArrowDown"); await k("Enter"); await k("ArrowDown"); await k("ArrowRight", 4); if (!(await page.evaluate(() => document.querySelector(".focused").dataset.bg === "black"))) throw new Error("the picker did not open on its last tile"); } },
+  "settings, smoothness": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowRight"); await k("Enter"); } },
+  "settings, controller": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown"); await k("Enter"); } },
+  "button mapping": { go: async (k, page) => { await k("t"); await k("Enter"); await k("ArrowDown"); await k("Enter"); for (let i = 0; i < 14 && !/^Button mapping/.test(await page.evaluate(() => document.querySelector(".focused").innerText.trim())); i++) await k("ArrowDown"); await k("Enter"); await sleep(300); await page.evaluate(() => PSR.onEvent({ type: "remap_found", button: "l2" })); await sleep(300); } },
+  "settings, PSRelay, last row": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown"); await k("ArrowRight"); await k("Enter"); await k("ArrowDown", 14); } },
+  "background picker, last": { go: async (k, page) => { await k("t"); await k("Enter"); await k("ArrowDown"); await k("ArrowRight"); await k("Enter"); for (let i = 0; i < 8 && !(await page.evaluate(() => document.querySelector(".focused").textContent.trim().startsWith("Background"))); i++) await k("ArrowDown"); await k("Enter"); await k("ArrowDown"); await k("ArrowRight", 4); if (!(await page.evaluate(() => document.querySelector(".focused").dataset.bg === "black"))) throw new Error("the picker did not open on its last tile"); } },
   "stream history, last": { go: async (k) => { await k("ArrowDown"); await k("Enter"); await sleep(300); await k("ArrowDown", 8); } },
   connecting: { go: async (k, page) => { await k("Enter"); await sleep(1200); } },
   "connect failed": { go: async (k, page) => { await k("Enter"); await sleep(2500); await page.evaluate(() => PSR.onEvent({ type: "watchdog", state: "failed", reason: "The PS5 did not answer", ending: { kind: "error", title: "Couldn't reach Living Room PS5" } })); } },
-  reconnecting: { go: async (k, page) => { await page.evaluate(() => { PSR.onEvent({ type: "stream_mode", on: true }); PSR.onEvent({ type: "watchdog", state: "recovering", reason: "The network went quiet for 4 s", retry_in: 7, recoveries: 1, played_s: 1380, recent_mbps: Array.from({ length: 60 }, (_, i) => 24 + 4 * Math.sin(i / 5)) }); }); } },
+  reconnecting: { go: async (k, page) => { await k("Enter"); await sleep(700); await page.evaluate(() => { PSR.onEvent({ type: "stream_mode", on: true }); PSR.onEvent({ type: "watchdog", state: "recovering", reason: "The network went quiet for 4 s", retry_in: 7, recoveries: 1, played_s: 1380, recent_mbps: Array.from({ length: 60 }, (_, i) => 24 + 4 * Math.sin(i / 5)) }); }); } },
   summary: { go: async (k, page) => { await SUMMARY(page); } },
   "summary, all numbers": { go: async (k, page) => { await SUMMARY(page); await sleep(400); await k("s"); } },
 };
@@ -127,9 +126,11 @@ async function check(page, tv) {
   }
   // Walks: D-pad paths that must land where the player expects (v2.9, H1/H3).
   const WALKS = [
-    ["Up opens Your PS5s on the one in use", ["ArrowRight", "ArrowRight", "ArrowUp"], "ps5-0"],
-    ["Circle there returns to the game you left", ["ArrowRight", "ArrowRight", "ArrowUp", "Escape"], (id, first) => id === first],
-    ["Up from the last stream returns to the game you left", ["ArrowRight", "ArrowRight", "ArrowDown", "ArrowUp"], (id, first) => id === first],
+    ["Home opens on Connect", [], "btn-connect"],
+    ["Up opens Your PS5s on the one in use", ["ArrowUp"], "ps5-0"],
+    ["Circle there returns to Connect", ["ArrowUp", "Escape"], "btn-connect"],
+    ["Picking another PS5 lands on Connect", ["ArrowUp", "ArrowRight", "Enter"], "btn-connect"],
+    ["Down and Up go to the last stream and back", ["ArrowDown", "ArrowUp"], "btn-connect"],
   ];
   for (const tv of [false, true]) {
     for (const [name, keys, want] of WALKS) {
@@ -138,13 +139,9 @@ async function check(page, tv) {
       await sleep(1300);
       await page.keyboard.press("Enter");
       await sleep(500);
-      let first = null;
-      for (const [i, key] of keys.entries()) {
-        await page.keyboard.press(key); await sleep(230);
-        if (i === 1) first = await page.evaluate(() => document.querySelector(".focused").id);
-      }
+      for (const key of keys) { await page.keyboard.press(key); await sleep(230); }
       const id = await page.evaluate(() => { const f = document.querySelector(".focused"); return f ? f.id || f.dataset.stream : ""; });
-      const ok = typeof want === "function" ? want(id, first) : id === want;
+      const ok = id === want;
       const tag = (tv ? "tv:" : "pc:") + "walk: " + name;
       console.log(`${ok ? "ok   " : "FAIL "} ${tag}${ok ? "" : ` - focus ended on ${id}`}`);
       if (!ok) fails.push(`${tag}: focus ended on ${id}`);

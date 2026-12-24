@@ -15,30 +15,34 @@
 <canvas id="ambient-still" aria-hidden="true"></canvas>
 <canvas id="ambient"></canvas>
 
+<!-- The S lights up while PSRelay starts. It only covers the screen: buttons already work under it. -->
+<div class="splash" id="splash" aria-hidden="true"><img src="logo-draw.svg" alt=""><span>PS<b>Relay</b></span></div>
+
 <div class="app">
-  <!-- The focused game's art: a soft wash over the page, and the picture itself top right. -->
-  <canvas class="wash" id="game-wash" aria-hidden="true"></canvas>
-  <canvas id="game-bg" aria-hidden="true"></canvas>
   <header class="topbar">
-    <!-- v2.26: the PS5 in use, where the brand was. Up on the game row opens "Your PS5s" too. -->
+    <!-- Your PS5s: Up on Connect opens it too. -->
     <span class="ps5-pill" id="ps5-pill" data-focus role="button"></span>
     <div class="brand"><img src="logo.svg" alt="" class="mark" id="brand-mark"><span>PS<b>Relay</b></span></div>
     <div class="status">
-      <span class="battery" id="battery" title="Controller"></span>
+      <span class="battery" id="battery" title="Controller battery"></span>
       <span class="clock" id="clock">--:--</span>
+      <span class="icon-btn" id="full-icon" data-focus role="button"></span>
       <span class="icon-btn" id="gear-icon" title="Settings"></span>
     </div>
   </header>
 
   <main class="screens">
-    <!-- Home (v2.26): the last game is already picked, its art fills the screen. -->
+    <!-- Home (v2.36): your PS5 and Connect, then the last stream. -->
     <section class="screen active" id="screen-consoles">
       <div class="hero" id="hero">
-        <h1 id="hero-name">&nbsp;</h1>
-        <div class="meta" id="hero-meta"></div>
-        <div class="play-line"><span class="btn play" id="hero-play" role="button"></span><span class="hero-hint" id="hero-hint"></span></div>
+        <div class="hero-say">
+          <h1 id="hero-name">&nbsp;</h1>
+          <div class="meta" id="hero-meta"></div>
+          <div class="play-line"><span class="btn" data-focus id="btn-connect">Connect</span><span class="hero-hint" id="hero-hint"></span></div>
+        </div>
+        <div class="hero-side"><div class="hero-way" id="hero-way"></div><img src="console.svg" alt="" class="hero-pic"></div>
+        <div class="hero-next" id="hero-next" aria-hidden="true" hidden></div>
       </div>
-      <div class="games" id="games" data-scroll-row data-mem="games"></div>
       <div id="hero-last"></div>
       <!-- No PS5 yet: adding one is the first thing on screen. -->
       <div class="welcome" id="welcome" hidden></div>
@@ -55,12 +59,13 @@
   <header class="set-head">
     <img src="logo.svg" alt="" class="set-logo mark"><h1>Settings</h1><span id="app-version" class="set-ver"></span>
   </header>
+  <div class="set-tiles" id="set-tiles" data-nav-group></div>
   <div class="set-body">
     <nav class="set-nav" id="set-nav" data-nav-group>
-      <div class="set-cat" data-focus data-cat="picture"><span class="set-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M10 9l4 2-4 2z" fill="currentColor"/><path d="M8 20h8"/></svg></span>Picture</div>
-      <div class="set-cat" data-focus data-cat="smooth"><span class="set-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12c3-7 6-7 10 0s7 7 10 0"/></svg></span>Smoothness</div>
-      <div class="set-cat" data-focus data-cat="controls"><span class="set-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 8h10a4 4 0 0 1 4 4l.6 4.2a2 2 0 0 1-3.5 1.5L16 15H8l-2.1 2.7a2 2 0 0 1-3.5-1.5L3 12a4 4 0 0 1 4-4z"/><path d="M8 10.5v3M6.5 12h3"/><circle cx="16" cy="11" r=".7" fill="currentColor"/><circle cx="17.6" cy="12.8" r=".7" fill="currentColor"/></svg></span>Controller and sound</div>
-      <div class="set-cat" data-focus data-cat="system"><span class="set-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg></span>PSRelay</div>
+      <div class="set-cat" data-focus data-cat="picture"><span class="set-ico"></span>Picture</div>
+      <div class="set-cat" data-focus data-cat="smooth"><span class="set-ico"></span>Smoothness</div>
+      <div class="set-cat" data-focus data-cat="controls"><span class="set-ico"></span>Controller and sound</div>
+      <div class="set-cat" data-focus data-cat="system"><span class="set-ico"></span>PSRelay</div>
     </nav>
     <div class="set-panels" data-scroll-col data-nav-group>
       <div class="set-panel" data-panel="picture"><h2>Picture</h2><div class="list" id="pic-list"></div></div>
@@ -84,16 +89,16 @@
 <div class="scrim modal-scrim" id="modal-scrim"></div>
 <!-- Launching a stream: full screen, like a PS5 game launch -->
 <div class="modal launch" id="modal-connect" role="dialog" aria-modal="true" aria-label="Connecting">
-  <canvas class="wash" aria-hidden="true"></canvas>
   <div class="sh-head" id="conn-head"></div>
   <div class="launch-main">
-    <div class="launch-pic" id="conn-pic" aria-hidden="true"></div>
     <div class="launch-say">
       <h2 id="conn-title">Connecting</h2>
       <p class="conn-text" id="conn-text" aria-live="polite"></p>
       <ol class="conn-steps" id="conn-steps"></ol>
       <div class="actions" id="conn-actions"></div>
     </div>
+    <!-- The lights rise with each step, then the controller's; .rc and .fail show the broken way instead. -->
+    <div class="launch-pic" id="conn-pic" aria-hidden="true"><div class="rise"><img src="console-off.svg" alt=""><img class="lights" src="console.svg" alt=""><img class="pad" src="console.svg" alt=""></div></div>
   </div>
   <div class="launch-tip" id="conn-tip"></div>
 </div>
@@ -109,8 +114,6 @@
 <div class="modal" id="modal-map" role="dialog" aria-label="Button mapping"></div>
 <div class="modal launch debrief" id="modal-debrief" role="dialog" aria-label="Stream summary"></div>
 <div class="modal launch history" id="modal-history" role="dialog" aria-label="Your streams"></div>
-<div class="modal" id="modal-game" role="dialog" aria-label="Game options"></div>
-<div class="modal page history" id="modal-games" role="dialog" aria-label="All games"></div>
 <div class="modal confirm" id="modal-confirm" role="alertdialog" aria-label="Are you sure?"></div>
 
 <!-- On-screen keyboard -->
@@ -123,6 +126,7 @@
 <script src="themes.js"></script>
 <script src="figures.js"></script>
 <script src="glyphs.js"></script>
+<script src="symbols.js"></script>
 <script src="padfig.js"></script>
 <script src="nav.js"></script>
 <script src="chip.js"></script>

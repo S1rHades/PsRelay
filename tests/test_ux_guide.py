@@ -38,7 +38,10 @@ def test_spacing_steps_of_four():
 def test_control_center_colours_are_the_web_tokens():
     def cc(name):
         return re.search(r"#define %s 0x([0-9A-Fa-f]{6})" % name, CC).group(1).lower()
-    assert cc("CC_BLUE") == "1670d6" == _token("accent").lstrip("#").lower()
+    assert cc("CC_ON") == "1670d6" == _token("accent").lstrip("#").lower()
+    assert cc("CC_LIT") == _token("lit").lstrip("#").lower()
+    assert cc("CC_LIT_GLOW") == _token("lit-glow").lstrip("#").lower()
+    assert cc("CC_END_EDGE") == _token("bad").lstrip("#").lower()
     assert cc("CC_WARN") == _token("warn").lstrip("#").lower()
     assert cc("CC_ACCENT") == _token("accent-2").lstrip("#").lower()
     assert "CC_GREEN" not in CC  # one "on" colour
@@ -50,7 +53,7 @@ def test_android_colours_are_the_web_tokens():
     xml = (ROOT / "android" / "app" / "src" / "main" / "res" / "values" / "colors.xml").read_text(encoding="utf-8")
     pairs = {"psr_ink_0": "ink-0", "psr_ink_1": "ink-1", "psr_ink_2": "ink-2", "psr_ink_3": "ink-3",
              "psr_ink_4": "ink-4", "psr_tx_1": "tx-1", "psr_tx_2": "tx-2", "psr_tx_3": "tx-3",
-             "psr_blue": "accent", "psr_blue_2": "accent-2", "psr_contact": "contact",
+             "psr_blue": "accent", "psr_blue_2": "accent-2", "psr_lit": "lit", "psr_contact": "contact",
              "psr_good": "good", "psr_warn": "warn", "psr_bad": "bad"}
     for name, tok in pairs.items():
         v = re.search(r'<color name="%s">(#[0-9a-fA-F]{6})</color>' % name, xml).group(1).lower()

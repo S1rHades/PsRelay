@@ -1,5 +1,45 @@
 # Changelog
 
+## v2.36
+
+**The game list is gone: home is your PS5 again**
+
+- **Home shows one thing: your PS5,** its name, whether it's on or in rest mode, how long it usually takes, and Connect, already picked. Your last stream stays in one line underneath. This is the same on Windows and Android TV.
+- **Removed with the list:** the row of games, All games, the game options, opening a game for you, and the game's cover art behind the home, connecting and summary screens. PSRelay no longer presses any button on the PS5 by itself, and no longer reads your PSN trophy list.
+- **What the list saved is deleted** the first time this version starts: game names, trophies and cover art.
+- **Your PS5s** is the button top left. Up on Connect opens it too, and L1 / R1 still switch PS5.
+- **The pictures beside Sharpness, Colour and Shape in Settings** used your last game's art. They now use a drawn scene, so they show for everyone.
+- **A new picture of your PS5:** a glowing outline drawn from the console's real measurements, with a DualSense in front. Its lights are blue once a PS5 is set up, and off on the first start page and beside PS5s you haven't paired yet. It is on home, connecting, reconnecting and pairing, and the small PS5 icons match it.
+- **The same controller drawing** is on Button mapping and in the "controller connected" notice.
+- **Connecting** keeps the PS5 where it is on home, and its lights rise with each step. The controller lights up last.
+- **When a connection drops or fails**, you see this PC (or TV) and the PS5 with the line between them broken.
+- **Microphone, DualSense features and Motion controls** show the controller with the part they change lit up.
+- **The home network question and the sign-in page** have a picture of what they set up.
+- **A new look for every menu**, lit like the console. What you're on has a glowing ring in your colour instead of white, and what you've chosen has a thin outline.
+- **A symbol for every setting**, new symbols for the Settings pages, the battery, full screen and Settings, and signal bars on the Quality choices.
+- **Button hints** show L1, R1, L2, R2 and Options in their real shapes.
+- The connecting steps, the stream graph and On / Rest mode are thin lights, and pop-ups have a lit edge.
+- **A new app icon:** an S that runs from one point to another, with a lit line. The three finishes are now Night, Black and Paper. If you had Blueprint you get Night, and Midnight becomes Black.
+- **The Control Center and the Android TV stream menu** have the new look too: a light blue ring on what you're on, lit meters, and a tint instead of solid blue or red.
+- **The Bitrate setting** is a lit slider with a round knob, and a light marks the Settings page you're on.
+- **Your streams** show bars beside each result, and symbols on the four main numbers.
+- **When a controller disconnects**, its picture in the notice goes dark.
+- **Home shows the way to your PS5:** this PC (or TV), the PS5 and the line between them, with how it's reached and the last delay. With two PS5s, the other one waits at the edge.
+- **Your PS5s** are cards with their picture. "Connect to" is now one row, for the PS5 you're on.
+- **Settings opens on four big tiles.** Circle in a page goes back to them, and Circle there goes home.
+- **A dial says how a stream went**, on its summary and in Your streams, which now starts with your last two weeks. The PC check shows dials for graphics, Wi-Fi and delay.
+- **Colour and App icon** show each choice as a picture. Before your first stream, home has a sketch of where it will appear.
+- **PSRelay starts on its S lighting up.** With Reduce motion on, this screen is skipped.
+- **Performance overlay (Windows):** Top is a slim bar in the middle with frame rate, delay, bitrate and a light for the connection. The rest of the numbers are in Side, one to a row.
+- **A weak connection shows as a thin orange edge** along the bottom of the picture, with a few words at first (Windows). It means frames were lost on the way in at least 2 of the last 10 seconds.
+- **A low controller battery** shows a notice during the stream, once at low and once at almost empty (Windows, on Bluetooth).
+- **Control Center:** symbols on the four live numbers, and your controller with its battery as five lights. Controllers only report four levels, so it says Full, Half, Low or Almost empty instead of a percentage.
+- **End stream opens a question** with how long you've played and your last minute. Keep playing is picked, so pressing Cross twice no longer ends the stream, and the question no longer closes by itself after 3 seconds. Android TV keeps its own two-step End stream.
+- **Fixed:** some choices in Settings were cut off in a window about 1280 wide.
+- **A full screen button** sits beside the Settings gear on Windows, and the button hints now say that Options does the same.
+- **The controller battery shows only on Bluetooth.** On a cable, or with no controller, that space stays empty. Controllers that Windows runs as Xbox pads don't say how they're connected, so theirs stays hidden; on a TV it needs Android 12.
+- Checked in the built-in demo at laptop, small-window and TV size, not on a PS5 or a TV.
+
 ## v2.35
 
 **The Control Center is easier to read**

@@ -54,25 +54,13 @@
     b.classList.toggle("reduce-motion", !!(cfg && cfg.reduce_motion));
     if (window.AMBIENT) { AMBIENT.stop(); AMBIENT.start(); }
     icon = APP_ICONS.includes(cfg && cfg.app_icon) ? cfg.app_icon : "blueprint";
-    document.querySelectorAll("img.mark").forEach((img) => { if (!img.dataset.drawing) img.src = `logo-${icon}.svg`; });
+    document.querySelectorAll("img.mark").forEach((img) => { img.src = `logo-${icon}.svg`; });
   }
 
-  // v2.5: the relay-switch mark. Settings > PSRelay > App icon picks the
-  // finish; Draw-on (1.4 s: the circuit draws, the switch snaps shut, the
-  // contact lights) plays on the top-bar mark once at start and on the launch
-  // screen when connecting starts. It's a few SVG strokes in an <img>, done
-  // before any stream; Reduce motion shows the finished mark instead.
+  // v2.36: the S mark, from one point to another. Settings > Appearance >
+  // App icon picks the finish. The opening screen draws it (logo-draw.svg).
   const APP_ICONS = ["blueprint", "midnight", "paper"];
   let icon = "blueprint";
-  function drawOn(img) {
-    if (!img) return;
-    const still = document.body.classList.contains("reduce-motion") || (window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches);
-    if (still) { img.src = `logo-${icon}.svg`; return; }
-    img.dataset.drawing = "1";
-    img.src = `logo-${icon}-draw.svg?t=${Date.now()}`; // a new URL restarts it
-    clearTimeout(img._drawT); // a second Draw-on within 1.6 s restarts the clock instead of being cut short
-    img._drawT = setTimeout(() => { delete img.dataset.drawing; img.src = `logo-${icon}.svg`; }, 1600);
-  }
-  window.THEME = { ACCENTS, BACKGROUNDS, APP_ICONS, apply, drawOn, icon: () => icon, accentOf, backgroundOf,
+  window.THEME = { ACCENTS, BACKGROUNDS, APP_ICONS, apply, icon: () => icon, accentOf, backgroundOf,
     key: () => Object.keys(ACCENTS).find((k) => ACCENTS[k] === cur), background: () => bg, rgb: () => cur.rgb, deep: () => cur.deep, light: () => hex(cur.light), glow: () => cur.glow, ink: () => ink(1), dust: () => cur.dust || cur.light };
 })();
