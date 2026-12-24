@@ -31,6 +31,7 @@ const SCREENS = {
   "settings, smoothness": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown"); await k("ArrowRight"); } },
   "settings, controller": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown", 2); await k("ArrowRight"); } },
   "settings, PSRelay, last row": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown", 3); await k("ArrowRight"); await k("ArrowDown", 14); } },
+  "background picker, last": { go: async (k, page) => { await k("t"); await k("Enter"); await k("ArrowDown", 3); await k("ArrowRight"); for (let i = 0; i < 8 && !(await page.evaluate(() => document.querySelector(".focused").textContent.trim().startsWith("Background"))); i++) await k("ArrowDown"); await k("Enter"); await k("ArrowDown"); await k("ArrowRight", 4); if (!(await page.evaluate(() => document.querySelector(".focused").dataset.bg === "black"))) throw new Error("the picker did not open on its last tile"); } },
   "stream history, last": { go: async (k) => { await k("ArrowDown"); await k("Enter"); await sleep(300); await k("ArrowDown", 8); } },
   connecting: { go: async (k, page) => { await k("Enter"); await sleep(1200); } },
   "connect failed": { go: async (k, page) => { await k("Enter"); await sleep(2500); await page.evaluate(() => PSR.onEvent({ type: "watchdog", state: "failed", reason: "The PS5 did not answer", ending: { kind: "error", title: "Couldn't reach Living Room PS5" } })); } },
