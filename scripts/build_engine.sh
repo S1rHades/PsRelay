@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build PSRelay's streaming engine in an MSYS2 MINGW64 shell (CI: .github/workflows/engine.yml).
+# Build PSRelay's streaming engine in an MSYS2 UCRT64 shell (CI: .github/workflows/engine.yml).
 # Output: dist/engine/ with psrelay-engine.exe and the DLLs it needs.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -22,7 +22,7 @@ cp build/engine/psrelay-engine.exe "$OUT/"
 # Every DLL the engine imports, recursively: anything that isn't part of
 # Windows comes from the MSYS2 prefix. (A missing DLL makes Windows show an
 # error box at start-up, which is why this walks the PE imports itself.)
-python3 - "$OUT" "$(cygpath -w /mingw64/bin)" <<'PY'
+python3 - "$OUT" "$(cygpath -w "$MINGW_PREFIX/bin")" <<'PY'
 import os, subprocess, sys
 out, mingw = sys.argv[1], sys.argv[2]  # native Windows Python: Windows paths
 sysdir = os.path.join(os.environ.get("SYSTEMROOT", r"C:\Windows"), "System32")
@@ -48,7 +48,7 @@ while todo:
 print(f"bundled {len(os.listdir(out))} files")
 PY
 # sdl2-compat loads SDL3 at run time
-[ -f /mingw64/bin/SDL3.dll ] && cp /mingw64/bin/SDL3.dll "$OUT/" || true
+[ -f "$MINGW_PREFIX/bin/SDL3.dll" ] && cp "$MINGW_PREFIX/bin/SDL3.dll" "$OUT/" || true
 # Must start with nothing but Windows on PATH (users don't have MSYS2).
 PATH="/c/Windows/System32:/c/Windows" /usr/bin/timeout 30 "$OUT/psrelay-engine.exe" --version
 cp "$SRC/COPYING" "$OUT/LICENSE-libchiaki.txt"

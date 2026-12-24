@@ -83,6 +83,9 @@
 // Set in PSRelay's libchiaki patches (scripts/patch_libchiaki.py).
 extern int psrelay_launch_rtt_ms;
 extern int psrelay_start_bitrate;
+extern uint32_t psrelay_known_mtu_in, psrelay_known_mtu_out; // v2.41: all three set = skip the connection test
+extern uint64_t psrelay_known_rtt_us;
+extern volatile bool psrelay_link_measured;
 extern volatile uint64_t psrelay_frame_first_us; // when the frame being built got its first packet (videoreceiver.c)
 
 // ---------------------------------------------------------------------------
@@ -247,6 +250,16 @@ static void read_stdin_config(void)
 		else if(!strcmp(k, "bitrate_kbps")) cfg.bitrate_kbps = atoi(v);
 		else if(!strcmp(k, "psn_join_wait_s")) { cfg.psn_join_wait_s = atoi(v); if(cfg.psn_join_wait_s < 0 || cfg.psn_join_wait_s > 50) cfg.psn_join_wait_s = 0; }
 		else if(!strcmp(k, "exp_launch_rtt_ms")) { cfg.exp_launch_rtt_ms = atoi(v); if(cfg.exp_launch_rtt_ms < 0 || cfg.exp_launch_rtt_ms > 500) cfg.exp_launch_rtt_ms = 0; }
+		else if(!strcmp(k, "known_link")) // v2.41, on a reconnect: "mtu_in mtu_out rtt_us" from the LINK line
+		{
+			unsigned in = 0, out = 0, rtt = 0;
+			if(sscanf(v, "%u %u %u", &in, &out, &rtt) == 3 && in >= 576 && in <= 1454 && out >= 576 && out <= 1454 && rtt >= 100 && rtt <= 1000000)
+			{
+				psrelay_known_mtu_in = in;
+				psrelay_known_mtu_out = out;
+				psrelay_known_rtt_us = rtt;
+			}
+		}
 		else if(!strcmp(k, "exp_start_bitrate")) cfg.exp_start_bitrate = atoi(v) != 0;
 		else if(!strcmp(k, "exp_bitrate_nudge")) cfg.exp_bitrate_nudge = atoi(v) != 0;
 		else if(!strcmp(k, "codec")) cfg.codec = !strcmp(v, "h264") ? CHIAKI_CODEC_H264 : !strcmp(v, "h265_hdr") ? CHIAKI_CODEC_H265_HDR : CHIAKI_CODEC_H265;
@@ -4328,6 +4341,8 @@ static DWORD WINAPI render_thread(LPVOID arg)
 			if(n == 1)
 			{
 				say("FIRST_FRAME %dx%d decode=%s", fr.frame->width, fr.frame->height, hw_decode ? "hw" : "sw");
+				if(psrelay_link_measured) // for the next reconnect (known_link)
+					say("LINK %u %u %llu", (unsigned)session.mtu_in, (unsigned)session.mtu_out, (unsigned long long)session.rtt_us);
 				log_sizes("first frame", win_w, win_h);
 				fprintf(stderr, "[psrelay] present mode: %s (asked for %s)\n", present_mode_name(present_mode_used),
 						cfg.present_immediate ? "immediate" : "mailbox");

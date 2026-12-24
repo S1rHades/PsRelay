@@ -2338,6 +2338,54 @@ static void psrelay_cant_display(ChiakiCtrl *ctrl, bool cant)
     print("libchiaki: \"can't be shown over Remote Play\" no longer crashes when nobody listens")
 
 
+# Reconnecting after a drop (v2.41). libchiaki's connection test (Senkusha:
+# round trip and packet size) took 1.6 to 3.8 s of each of 39 logged PSN
+# connects, and measured the same 1454-byte packets every time. On a reconnect
+# the engine may pass in what this stream's first connect measured and skip it.
+# Without a known link (a first connect, Android) nothing changes.
+KNOWN_LINK_DECL_OLD = "#define ENABLE_SENKUSHA\n"
+KNOWN_LINK_DECL_NEW = (KNOWN_LINK_DECL_OLD +
+                       "/* PSRelay: what an earlier connect of this stream measured; all set = skip the test */\n"
+                       "uint32_t psrelay_known_mtu_in = 0, psrelay_known_mtu_out = 0;\n"
+                       "uint64_t psrelay_known_rtt_us = 0;\n"
+                       "volatile bool psrelay_link_measured = false; /* the last test succeeded */\n")
+KNOWN_LINK_OLD = ("#ifdef ENABLE_SENKUSHA\n"
+                  "\tCHIAKI_LOGI(session->log, \"Starting Senkusha\");\n")
+KNOWN_LINK_NEW = ("#ifdef ENABLE_SENKUSHA\n"
+                  "\tpsrelay_link_measured = false;\n"
+                  "\tif(psrelay_known_mtu_in && psrelay_known_mtu_out && psrelay_known_rtt_us)\n"
+                  "\t{\n"
+                  "\t\tsession->mtu_in = psrelay_known_mtu_in;\n"
+                  "\t\tsession->mtu_out = psrelay_known_mtu_out;\n"
+                  "\t\tsession->rtt_us = psrelay_known_rtt_us;\n"
+                  "\t\tCHIAKI_LOGI(session->log, \"PSRelay: connection test skipped, using the last one (%.1f ms)\", session->rtt_us / 1000.0);\n"
+                  "\t}\n"
+                  "\telse\n"
+                  "\t{\n"
+                  "\tCHIAKI_LOGI(session->log, \"Starting Senkusha\");\n")
+KNOWN_LINK_OK_OLD = ("\tif(err == CHIAKI_ERR_SUCCESS)\n"
+                     "\t\tCHIAKI_LOGI(session->log, \"Senkusha completed successfully\");\n")
+KNOWN_LINK_OK_NEW = ("\tif(err == CHIAKI_ERR_SUCCESS)\n"
+                     "\t{\n"
+                     "\t\tpsrelay_link_measured = true;\n"
+                     "\t\tCHIAKI_LOGI(session->log, \"Senkusha completed successfully\");\n"
+                     "\t}\n")
+KNOWN_LINK_END_OLD = "\t\tsession->dontfrag = false;\n\t}\n#endif\n"
+KNOWN_LINK_END_NEW = "\t\tsession->dontfrag = false;\n\t}\n\t}\n#endif\n"
+
+
+def patch_known_link(src: Path) -> None:
+    p = src / "lib" / "src" / "session.c"
+    if "psrelay_known_rtt_us" in p.read_text(encoding="utf-8"):
+        print("known link already patched")
+        return
+    _replace_once(p, KNOWN_LINK_DECL_OLD, KNOWN_LINK_DECL_NEW, "known link values")
+    _replace_once(p, KNOWN_LINK_OLD, KNOWN_LINK_NEW, "known link skip")
+    _replace_once(p, KNOWN_LINK_OK_OLD, KNOWN_LINK_OK_NEW, "known link measured")
+    _replace_once(p, KNOWN_LINK_END_OLD, KNOWN_LINK_END_NEW, "known link end")
+    print("libchiaki: a reconnect can skip the connection test")
+
+
 if __name__ == "__main__":
     patch_audio(Path(sys.argv[1]))
     patch_quality(Path(sys.argv[1]))
@@ -2373,3 +2421,4 @@ if __name__ == "__main__":
     patch_quit_reasons(Path(sys.argv[1]))
     patch_stun(Path(sys.argv[1]))
     patch_cant_display(Path(sys.argv[1]))
+    patch_known_link(Path(sys.argv[1]))  # after patch_psn_connect (same place)

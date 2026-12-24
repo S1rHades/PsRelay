@@ -337,6 +337,7 @@ class AppConfig:
     last_console: int = 0
     seen_version: str = ""  # the version that ran last: a newer one lights up its number once
     cc_hints_shown: int = 0  # streams that showed the "hold Options for the Control Center" hint
+    quick_fails: int = 0  # v2.41: reconnects without the connection test that brought no picture (core/runner.py)
     # Looking for consoles on the local network (discovery messages to the
     # devices on it) only with the user's permission: "ask" until they choose,
     # then "yes" or "no" (Your PS5s on home can change it).
@@ -483,6 +484,7 @@ class AppConfig:
                 c.auto_home_mbps = c.auto_away_mbps = 0  # relearned from the setting (v1.84 rules)
         cfg.last_console = clamp(raw.get("last_console", 0), 0, max(0, len(cfg.consoles) - 1), 0)
         cfg.cc_hints_shown = clamp(raw.get("cc_hints_shown", 0), 0, 99, 0)
+        cfg.quick_fails = clamp(raw.get("quick_fails", 0), 0, 9, 0)
         cfg.seen_version = str(raw.get("seen_version") or "")[:20]
         cfg.lan_search = raw.get("lan_search") if raw.get("lan_search") in ("ask", "yes", "no") else "ask"
         cfg.logs_consent = raw.get("logs_consent") is True

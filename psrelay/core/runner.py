@@ -52,7 +52,7 @@ class _SharedLog:
     BURST = 5
     WINDOW_S = 2.0
     MAX_BYTES = 64 * 1024 * 1024
-    ALWAYS = ("STATS ", "LATENCY ", "LATTEST ", "READY", "FIRST_FRAME", "QUIT", "END ", "CRASH ", "STATUS ", "NOTICE ", "BLOCKED ", "AUTOREFRESH", "[psrelay]", "---")
+    ALWAYS = ("STATS ", "LATENCY ", "LATTEST ", "READY", "FIRST_FRAME", "QUIT", "END ", "CRASH ", "STATUS ", "NOTICE ", "BLOCKED ", "LINK ", "AUTOREFRESH", "[psrelay]", "---")
 
     def __init__(self, path: Path, clock: Callable[[], float] = time.monotonic):
         self.f = open(path, "a", encoding="utf-8", errors="replace", buffering=1)
@@ -313,6 +313,8 @@ class StreamSession:
         self.engine = "psrelay"  # PSRelay's engine streams; chiaki-ng only pairs consoles
         self._exe = None
         self._psn_no_answer = False  # the last PSN try: the PS5 never answered (v1.82)
+        self._link = ""  # v2.41: what this stream's connection test measured (the engine's LINK line)
+        self._link_skipped = False  # this try skipped the test, and no picture came yet
         from .report import StreamReport
 
         cfg.refresh_experiments()  # an exp_* edit made while PSRelay was open counts
@@ -810,6 +812,12 @@ class StreamSession:
         ff = self.report.first_frame
         if self.sleep_timer:  # a reconnect keeps it running
             extra["cc_timer"], extra["cc_timer_left_s"] = self.sleep_timer[0], max(61, round(self.sleep_timer[1] - time.monotonic()))
+        # v2.41: a reconnect skips the connection test (1.6 to 3.8 s) when this
+        # stream already measured a normal line. If that try brought no
+        # picture, the next one tests again.
+        extra_link = self._known_link()
+        if extra_link:
+            extra["known_link"] = extra_link
         return {**extra, "pad_map": maps,
                 "sound_output": self.sound_output,
                 "cc_played_s": round(time.time() - ff) if ff else 0,  # "End the stream?" counts reconnects too
@@ -824,6 +832,32 @@ class StreamSession:
                 "cc_fullscreen": int(bool(self.cfg.fullscreen)),
                 # The first few streams show how to open the Control Center.
                 "cc_hint": int(self.cfg.cc_hints_shown < self.CC_HINT_STREAMS)}
+
+    QUICK_FAILS_MAX = 2  # reconnects without the test that brought no picture, before PSRelay stops skipping it
+
+    def _known_link(self) -> str:
+        if self._link_skipped:  # the last try skipped the test and no picture came
+            self._link_skipped, self._link = False, ""
+        return self._link if self.cfg.quick_fails < self.QUICK_FAILS_MAX else ""
+
+    def _on_link_line(self, line: str) -> None:
+        """The engine's lines that matter to _known_link."""
+        if line.startswith("LINK "):  # only a normal line is worth remembering
+            parts = line.split()
+            self._link = " ".join(parts[1:4]) if parts[1:3] == ["1454", "1454"] else ""
+        elif "PSRelay: connection test skipped" in line:
+            self._link_skipped = True
+        elif self._link_skipped and line.startswith("FIRST_FRAME"):
+            self._link_skipped = False
+            if self.cfg.quick_fails:
+                self._count_quick(0)
+        elif self._link_skipped and line.startswith("QUIT ") and not line.startswith("QUIT 0 ") and not self.cancelled:
+            self._link_skipped, self._link = False, ""
+            self._count_quick(self.cfg.quick_fails + 1)
+
+    def _count_quick(self, n: int) -> None:
+        self.cfg.quick_fails = n
+        threading.Thread(target=self._save_quietly, daemon=True).start()  # not on the log thread
 
     def _start_wifi(self) -> None:
         if self.cfg.stream.normalised().wifi_mode and self.wifi is None:
@@ -897,6 +931,7 @@ class StreamSession:
             h.send(f"OVERLAY {OVERLAY_MODES.index(mode)}")
 
     def _engine_line(self, line: str) -> None:
+        self._on_link_line(line)
         if line.startswith("QUIT ") and "didn't answer through PSN" in line:
             self._psn_no_answer = True  # v1.82: the next try gives the PS5 the full wait
         if line.startswith("QUIT 0 ") and "closed the stream" in line:
