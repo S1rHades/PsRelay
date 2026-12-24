@@ -51,6 +51,7 @@ class Api:
         return {
             "version": __version__,
             "config": _config_for_ui(s.cfg),
+            "defaults": _config_for_ui(AppConfig()),  # v2.40: which settings you changed
             "chiaki_found": str(s.chiaki_exe) if s.chiaki_exe else "",
             "chiaki_bundled": chiaki.is_bundled(s.chiaki_exe),
             "registered": s.registered,
@@ -104,7 +105,7 @@ class Api:
     # the history page show (newest first; every stream the history keeps).
     SESSION_KEYS = ("console", "grade", "played_s", "route", "started", "connect_s", "fps_avg", "fps_min", "fps_target",
                     "mbps_avg", "ps_target_mbps", "rtt_ms", "loss_avg_pct", "loss_max_pct", "unrepaired_per_min",
-                    "frames_lost", "reconnects", "pc_ms", "decode", "decode_ms", "resolution", "timeline")
+                    "frames_lost", "reconnects", "pc_ms", "decode", "decode_ms", "resolution", "timeline", "compared")
 
     @classmethod
     def _recent_sessions(cls):
@@ -116,6 +117,7 @@ class Api:
                 if not sm.get("played_s"):
                     continue
                 d = {k: sm.get(k) for k in cls.SESSION_KEYS}
+                d["cause"] = report.cause(sm)  # also for streams from before v2.40
                 st = sm.get("settings") or {}
                 d["settings"] = {k: st.get(k) for k in ("codec", "bitrate_mbps", "resolution", "fps")}
                 out.append(d)
@@ -228,6 +230,16 @@ class Api:
                 cfg.save()
         return _config_for_ui(cfg)
 
+    def set_console_model(self, index, model):
+        """Which PS5 it is ("" = the first PS5, "slim", "pro", ...): only its drawing."""
+        from ..core.config import CONSOLE_MODELS
+
+        cfg = self._shell.cfg
+        if 0 <= index < len(cfg.consoles) and model in CONSOLE_MODELS:
+            cfg.consoles[index].model = model
+            cfg.save()
+        return _config_for_ui(cfg)
+
     def discover(self, full: bool = False):
         """Consoles on the local network, only with the user's permission.
         full: also message every address on the network (Add Console's
@@ -263,14 +275,14 @@ class Api:
         self._shell.refresh_chiaki()
         return {"registered": self._shell.registered, "chiaki_found": str(self._shell.chiaki_exe or "")}
 
-    CHIAKI_DOWNLOAD = "https://github.com/streetpea/chiaki-ng/releases/latest"
+    PROJECT = "https://github.com/S1rHades/PsRelay"
 
-    def open_chiaki_download(self):
-        """Open chiaki-ng's official releases page in the default browser (fixed URL only)."""
+    def open_project(self):
+        """About: PSRelay's page in the default browser (fixed URL only)."""
         import webbrowser
 
-        webbrowser.open(self.CHIAKI_DOWNLOAD)
-        return {"ok": True, "url": self.CHIAKI_DOWNLOAD}
+        webbrowser.open(self.PROJECT)
+        return {"ok": True}
 
     def chiaki_folder_hint(self):
         from ..core import chiaki as _c
@@ -348,7 +360,7 @@ class Api:
             cfg.controls = ControlsSettings(**{**asdict(cfg.controls), **{k: v for k, v in data["controls"].items() if k in asdict(cfg.controls)}}).normalised()
             if self._shell.gamepad:
                 self._shell.gamepad.control_center = cfg.controls.control_center
-        from ..core.config import ACCENTS, APP_ICONS, BACKGROUNDS
+        from ..core.config import ACCENTS, APP_ICONS, BACKGROUNDS, DIM_HOURS, LEVELS, LIGHT_BARS, LOOKS
 
         if data.get("app_icon") in APP_ICONS and data["app_icon"] != cfg.app_icon:
             cfg.app_icon = data["app_icon"]
@@ -361,6 +373,13 @@ class Api:
             cfg.lan_search = data["lan_search"]
         if isinstance(data.get("reduce_motion"), bool):
             cfg.reduce_motion = data["reduce_motion"]
+        if data.get("dim_from") in DIM_HOURS:
+            cfg.dim_from = int(data["dim_from"])
+        for k, vals in LOOKS.items():
+            if data.get(k) in vals:
+                setattr(cfg, k, data[k])
+        if isinstance(data.get("high_contrast"), bool):
+            cfg.high_contrast = data["high_contrast"]
         if "custom_mix" in data:
             from ..core.config import clean_mix
 
@@ -378,6 +397,16 @@ class Api:
             self._shell.refresh_chiaki_async()
         cfg.save()
         return {"ok": True, "config": _config_for_ui(cfg)}
+
+    # ---- Wi-Fi strength by the clock ---------------------------------------
+    def get_link(self):
+        """How this PC reaches the network right now. Windows' cached state: no scan."""
+        from ..core import wifi
+
+        s = self._shell
+        if s.session and s.session.active:
+            return {"kind": "unknown"}
+        return wifi.link_now()
 
     # ---- hardware & Wi-Fi check --------------------------------------------
     def run_hw_check(self):
@@ -556,6 +585,48 @@ class Api:
             return {"ok": False, "error": f"Couldn't save the mapping: {e}"}
         return {"ok": True, "info": self.controller_info()}
 
+    # ---- v2.40: try the controller and the microphone (Settings, before a stream)
+    def controllers(self):
+        gp = self._shell.gamepad
+        return list(gp.pads) if gp else []
+
+    def watch_controller(self, on):
+        """Send every change on the controller to the page ({"type": "pad", "state"}); the menu gets no presses meanwhile."""
+        sh = self._shell
+        if not sh.gamepad or (sh.session and sh.session.active):
+            return False
+        sh.gamepad.watch = (lambda st: sh._nav_q.put({"type": "pad", "state": st})) if on else None
+        return True
+
+    def try_controller(self, what, value):
+        gp = self._shell.gamepad
+        if gp and what == "vibration" and value in LEVELS:
+            gp.try_vibration(value)
+        elif gp and what == "light" and value and value in LIGHT_BARS:
+            gp.try_light(value)
+        return True
+
+    def mic_check(self, on):
+        """Start or stop showing how loud the microphone is ({"type": "mic_level", "v"})."""
+        from ..input.miccheck import MicCheck
+
+        sh = self._shell
+        if sh.mic_check:
+            sh.mic_check.stop()
+            sh.mic_check = None
+        if not on:
+            return {"ok": True}
+        if sh.session and sh.session.active:
+            return {"ok": False, "error": "Finish your stream first."}
+        m = MicCheck(lambda v: sh._nav_q.put({"type": "mic_level", "v": v}))
+        try:
+            name = m.start(sh.cfg.stream.mic_device)
+        except Exception:
+            m.stop()
+            return {"ok": False, "error": "Windows found no microphone PSRelay can use. Check Windows' Settings, Privacy, Microphone."}
+        sh.mic_check = m
+        return {"ok": True, "name": name}
+
     def cancel_remap(self):
         if self._shell.gamepad:
             self._shell.gamepad.capture = None
@@ -652,7 +723,7 @@ def set_window_icon(finish: str) -> bool:
 
 UI_ACTIONS = {
     "connect": ("index",), "disconnect": ("why",), "reconnect": ("why",), "retry_now": (),
-    "set_fullscreen": ("on",), "set_overlay": ("mode",), "set_console_route": ("index", "route"),
+    "set_fullscreen": ("on",), "set_overlay": ("mode",), "set_console_route": ("index", "route"), "set_console_model": ("index", "model"),
     "remove_console": ("index",), "rename_console": ("index",), "add_console": (), "add_psn_console": (), "pair_console": ("use_window",),
     "discover": ("full",), "set_lan_search": ("allowed",), "set_logs_consent": ("agreed",),
     "save_settings": (), "apply_settings": (), "restore_defaults": (), "run_hw_check": (),
@@ -703,6 +774,7 @@ class Shell:
         self.cfg = AppConfig.load()
         self.session: StreamSession | None = None
         self.gamepad = None
+        self.mic_check = None
         self.chiaki_exe = None
         self.registered: list[str] = []
         self.api = Api(self)
@@ -968,6 +1040,8 @@ class Shell:
             return {"ok": False, "error": "A stream is already running."}
         if not 0 <= index < len(self.cfg.consoles):
             return {"ok": False, "error": "Pick a console first."}
+        self.api.mic_check(False)  # Settings' tests end where a stream begins
+        self.api.watch_controller(False)
         console = self.cfg.consoles[index]
         self.cfg.last_console = index
         self.cfg.save()
@@ -986,6 +1060,10 @@ class Shell:
         return {"ok": True}
 
     def _on_stream_event(self, evt: dict):
+        if evt.get("type") in ("progress", "watchdog"):  # v2.40: the taskbar icon fills while it connects
+            from ..core import taskbar
+
+            taskbar.follow(evt)
         if evt.get("type") == "menu":
             self._menu_gesture()
             return
@@ -1046,6 +1124,7 @@ class Shell:
 
         try:
             summary = s.report.summary()
+            summary["compared"] = report.compared(summary, report.recent(30))
             report.save(summary)
             e = summary["ending"]
             log.info("Stream summary: %s, played %ss, %s fps avg, %s Mbps, %s reconnects, grade %s",
@@ -1220,7 +1299,7 @@ class Shell:
     def _cc_event(self, kind: str, args: list):
         """The in-stream Control Center: opened/closed, an action, or a setting changed."""
         from ..core.applog import log
-        from ..core.config import OVERLAY_MODES, RECOVERY_MODES
+        from ..core.config import OVERLAY_MODES, QUALITIES, RECOVERY_MODES
 
         self._last_cc = time.monotonic()
         s, st = self.session, self.cfg.stream
@@ -1232,8 +1311,12 @@ class Shell:
             log.info("Control Center: %s", act)
             if act == "reconnect" and s:
                 self.api.reconnect("Control Center: Reconnect")
-            elif act == "end":
-                threading.Thread(target=self.disconnect, args=("Control Center: End stream",), daemon=True).start()
+            elif act in ("end", "rest", "sleep"):
+                why = {"end": "End stream", "rest": "End and rest", "sleep": "Sleep timer"}[act]
+                threading.Thread(target=self.disconnect, args=(f"Control Center: {why}",), daemon=True).start()
+                said = {"rest": "Your PS5 was asked to go into rest mode.", "sleep": "The sleep timer ended your stream."}.get(act)
+                if said:
+                    self._push(self.main, {"type": "notice", "level": "info", "text": said})
             return
         if kind != "CCSET" or len(args) < 2:
             return
@@ -1248,6 +1331,20 @@ class Shell:
                 st.bitrate_mbps = snap_bitrate(int(vals[0]))
                 if s:
                     s.bitrate_chosen()  # auto bitrate starts again from the rate picked here
+            elif key == "quality" and vals[0] in QUALITIES:
+                st.bitrate_mbps, st.upscale = QUALITIES[vals[0]]
+                st.resolution, st.upscale_to, st.bitrate_auto = 1080, "screen", True
+                if s:
+                    s.bitrate_chosen()
+            elif key == "timer":
+                m = int(vals[0])
+                if s:
+                    s.sleep_timer = (m, time.monotonic() + m * 60) if m > 0 else None
+                return
+            elif key == "sound_output":
+                if s:
+                    s.sound_output = " ".join(vals) if vals != ["default"] else ""
+                return
             elif key == "picture" and len(vals) >= 2:
                 h, st.fps = int(vals[0]), int(vals[1])
                 # 2K/4K in the Control Center: 1080p from the PS5, upscaled on

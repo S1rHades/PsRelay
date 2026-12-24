@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- PSRelay v2.40: over the stream (StreamHud.kt). Everything but the edge keeps
+     the 5% a TV may cut off (48dp and 27dp of 960 x 540). -->
+<merge xmlns:android="http://schemas.android.com/apk/res/android">
+    <View
+        android:id="@+id/hudEdge"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/psr_hud_edge"
+        android:visibility="gone"/>
+
+    <TextView
+        android:id="@+id/hudNumbers"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|start"
+        android:layout_marginStart="48dp"
+        android:layout_marginTop="28dp"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:paddingTop="8dp"
+        android:paddingBottom="8dp"
+        android:background="@drawable/psr_hud_pill"
+        android:textColor="@color/psr_tx_1"
+        android:textSize="15sp"
+        android:fontFeatureSettings="tnum"
+        android:visibility="gone"/>
+
+    <TextView
+        android:id="@+id/hudPill"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="28dp"
+        android:paddingStart="20dp"
+        android:paddingEnd="20dp"
+        android:paddingTop="8dp"
+        android:paddingBottom="8dp"
+        android:background="@drawable/psr_hud_pill"
+        android:textColor="@color/psr_tx_1"
+        android:textSize="16sp"
+        android:accessibilityLiveRegion="polite"
+        android:visibility="gone"/>
+
+    <LinearLayout
+        android:id="@+id/hudCard"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|end"
+        android:layout_marginEnd="48dp"
+        android:layout_marginTop="28dp"
+        android:padding="16dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:background="@drawable/psr_hud_card"
+        android:accessibilityLiveRegion="polite"
+        android:visibility="gone">
+
+        <ImageView
+            android:id="@+id/hudCardIcon"
+            android:layout_width="80dp"
+            android:layout_height="64dp"
+            android:scaleType="fitCenter"
+            android:importantForAccessibility="no"/>
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="16dp"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/hudCardTitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:maxWidth="320dp"
+                android:textColor="@color/psr_tx_1"
+                android:textSize="18sp"
+                android:fontFamily="sans-serif-medium"/>
+
+            <TextView
+                android:id="@+id/hudCardSub"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:maxWidth="320dp"
+                android:textColor="@color/psr_tx_2"
+                android:textSize="15sp"/>
+        </LinearLayout>
+    </LinearLayout>
+</merge>

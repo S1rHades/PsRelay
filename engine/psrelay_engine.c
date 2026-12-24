@@ -32,6 +32,7 @@
 #include <dxgi1_6.h>  // HDR output: is Windows HDR on for the stream's screen
 
 #include <math.h>
+#include <time.h>
 #include <stdarg.h>
 #include <stdatomic.h>
 #include <stdbool.h>
@@ -72,6 +73,7 @@
 #include <chiaki/time.h>
 #include "dualsense.h"
 #include "mic.h"
+#include "soundshape.h"
 #include "framegen.h"
 #include "cc_redraw.h"
 #include "cc_blur.h"
@@ -124,6 +126,10 @@ typedef struct {
 	// starts, the PS5 is told the controller is one, and sends haptics,
 	// adaptive trigger effects, light bar colour and its intensity settings.
 	bool dualsense;
+	int vibration, triggers; // v2.40, chosen in PSRelay: 1 strong, 2 medium, 3 weak (dualsense.h ds_weaker)
+	int light_bar;           // 0xRRGGBB while the game sets none, -1 the PS5's
+	int stick_rest;          // percent of a stick's way that counts as resting
+	int sound;               // SOUND_* (soundshape.h)
 	bool motion; // gyro and accelerometer to the PS5 (any controller with them)
 	// Microphone to the PS5 (mic.h): the DualSense's mic button or the
 	// Control Center mutes and unmutes it. Starts muted unless mic_start.
@@ -141,6 +147,13 @@ typedef struct {
 	int cc_played_s; // seconds already played before this connection (a reconnect)
 	bool cc_wifi, cc_fullscreen;
 	int cc_volume; // 0..100
+	// v2.40, chosen in PSRelay: the round controls (cc_set_slots), the sleep
+	// timer carried over a reconnect, where the sound plays (a device's name,
+	// "": Windows' default), and what the overlay shows, where and how big.
+	char cc_buttons[96], sound_output[128];
+	int cc_timer, cc_timer_left_s;
+	int overlay_show, overlay_place; // CC_SHOW_* bits (0: the usual); 0 usual, 1 top left, 2 top right, 3 bottom left, 4 bottom right
+	float overlay_size;
 	// Saved button mappings: vid/pid ("0x054c:0x0ce6") and an SDL mapping
 	// without the GUID ("name,a:b0,..."), applied before a matching pad opens.
 	int pad_maps;
@@ -163,8 +176,13 @@ typedef struct {
 	const char *test_freeze_cc; // v2.22: stop feeding after 3 frames, open the Control Center on the frozen picture, save what it drew (PPM)
 } Config;
 
+static int level_of(const char *v)
+{
+	return !strcmp(v, "weak") ? 3 : !strcmp(v, "medium") ? 2 : 1;
+}
+
 static Config cfg = {
-	.pacing_adaptive = true, .chroma_scaler = -1, .upscale = 1, .fsr_sharpness = 0.2f, .fsr_denoise = true, .stretch_scaler = 1, .hide_broken = true, .menu_hold_ms = 600, .recovery = 1, .boost = true, .cc_volume = 100, .dualsense = true, .motion = true, .mic = true, .hdr_output = true,
+	.overlay_size = 1, .pacing_adaptive = true, .chroma_scaler = -1, .upscale = 1, .fsr_sharpness = 0.2f, .fsr_denoise = true, .stretch_scaler = 1, .hide_broken = true, .menu_hold_ms = 600, .recovery = 1, .boost = true, .cc_volume = 100, .dualsense = true, .motion = true, .vibration = 1, .triggers = 1, .light_bar = -1, .mic = true, .hdr_output = true,
 	.ps5 = true, .width = 1920, .height = 1080, .fps = 60, .bitrate_kbps = 30000,
 	.codec = CHIAKI_CODEC_H265, .decoder = "vulkan",
 };
@@ -248,11 +266,23 @@ static void read_stdin_config(void)
 		else if(!strcmp(k, "boost")) cfg.boost = atoi(v) != 0;
 		else if(!strcmp(k, "dualsense")) cfg.dualsense = atoi(v) != 0;
 		else if(!strcmp(k, "motion")) cfg.motion = atoi(v) != 0;
+		else if(!strcmp(k, "vibration")) cfg.vibration = level_of(v);
+		else if(!strcmp(k, "triggers")) cfg.triggers = level_of(v);
+		else if(!strcmp(k, "light_bar")) cfg.light_bar = v[0] ? (int)strtol(v, NULL, 16) & 0xffffff : -1;
+		else if(!strcmp(k, "stick_rest")) { cfg.stick_rest = atoi(v); if(cfg.stick_rest < 0 || cfg.stick_rest > 30) cfg.stick_rest = 0; }
+		else if(!strcmp(k, "sound")) cfg.sound = !strcmp(v, "night") ? SOUND_NIGHT : !strcmp(v, "voices") ? SOUND_VOICES : SOUND_NORMAL;
 		else if(!strcmp(k, "mic")) cfg.mic = atoi(v) != 0;
 		else if(!strcmp(k, "mic_start")) cfg.mic_start = atoi(v) != 0;
 		else if(!strcmp(k, "mic_device")) snprintf(cfg.mic_device, sizeof(cfg.mic_device), "%s", v);
 		else if(!strcmp(k, "menu_hold_ms")) cfg.menu_hold_ms = atoi(v);
 		else if(!strcmp(k, "overlay")) cfg.overlay = atoi(v);
+		else if(!strcmp(k, "overlay_show")) cfg.overlay_show = atoi(v) & 63;
+		else if(!strcmp(k, "overlay_place")) cfg.overlay_place = atoi(v);
+		else if(!strcmp(k, "overlay_size")) cfg.overlay_size = !strcmp(v, "small") ? 0.8f : !strcmp(v, "large") ? 1.3f : 1;
+		else if(!strcmp(k, "cc_buttons")) snprintf(cfg.cc_buttons, sizeof(cfg.cc_buttons), "%s", v);
+		else if(!strcmp(k, "cc_timer")) cfg.cc_timer = atoi(v);
+		else if(!strcmp(k, "cc_timer_left_s")) cfg.cc_timer_left_s = atoi(v);
+		else if(!strcmp(k, "sound_output")) snprintf(cfg.sound_output, sizeof(cfg.sound_output), "%s", v);
 		else if(!strcmp(k, "latency_test")) cfg.latency_test = atoi(v) != 0;
 		else if(!strcmp(k, "frame_gen")) cfg.frame_gen = !strcmp(v, "linear");
 		else if(!strcmp(k, "latency_csv")) snprintf(cfg.latency_csv, sizeof(cfg.latency_csv), "%s", v);
@@ -816,6 +846,8 @@ static atomic_int disp_refresh_hz;
 static atomic_bool hdr_stream_seen; // set by the render thread: the stream is HDR
 #define HDR_TIMER 7
 
+static void volume_step(int dir);
+
 static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 {
 	switch(msg)
@@ -890,6 +922,11 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 					return 0;
 				}
 				break;
+			}
+			if(wp == VK_UP || wp == VK_DOWN) // the PS5 gets no keyboard: these are free
+			{
+				volume_step(wp == VK_UP ? 1 : -1);
+				return 0;
 			}
 			if((wp == VK_ESCAPE || wp == VK_F1) && !(lp & (1 << 30))) // not auto-repeat
 			{
@@ -971,7 +1008,8 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 				cc_mouse_input(2, (float)pt.x, (float)pt.y, GET_WHEEL_DELTA_WPARAM(wp) > 0 ? 1 : -1);
 				return 0;
 			}
-			break;
+			volume_step(GET_WHEEL_DELTA_WPARAM(wp) > 0 ? 1 : -1);
+			return 0;
 		case WM_APP + 5: // the Control Center opened (1) or closed (0)
 			if(wp)
 				SetForegroundWindow(h); // keyboard and wheel come here
@@ -1095,15 +1133,14 @@ static bool text_texture(pl_gpu g, const wchar_t *text, HFONT font, int pad_x, i
 	return ok;
 }
 
-// The Control Center hint (v1.42): for a player's first few streams, a short
-// note at the bottom of the picture for 8 s, in the words of the controller
-// in use ("Hold OPTIONS ...", "Hold MENU ..." on Xbox).
-static pl_tex hint_tex;
-static int hint_w, hint_h;
+// The Control Center hint (v1.42): for a player's first few streams, a card at
+// the bottom of the picture for 8 s (cc_hold_card since v2.40).
 static double hint_until;
-static bool hint_built;
-// A note from PSRelay shown the same way, for 12 s ("NOTE <text>" on stdin,
-// v1.45), e.g. when the picture quality dropped and a reconnect would help.
+// A note at the bottom for 12 s ("NOTE <text>" on stdin, v1.45), e.g. when the
+// picture quality dropped and a reconnect would help.
+static pl_tex note_tex;
+static int note_w, note_h;
+static double note_until;
 static wchar_t note_text[200];
 static SRWLOCK note_lock = SRWLOCK_INIT;
 static atomic_bool note_new;
@@ -2244,6 +2281,10 @@ static atomic_bool fsr_rebuild;  // FSR sharpness changed: rebuild the shader (r
 static atomic_int audio_gain_pct = 100;
 static double cc_anim_t0;
 static bool cc_end_was_armed;  // for the engine log: asked / cancelled, once each
+static double cc_timer_end;    // when the sleep timer ends the stream (now_ms, 0: off)
+static double cc_armed_ms;     // when End stream asked: its graph draws itself once
+static atomic_llong hud_volume_ms; // when the volume last changed with the menu closed
+static atomic_bool sound_next; // Sound was pressed: play on the next output (input thread)
 static double cc_sharp_ms;     // when Sharpness was last changed (cc_blurs)
 static bool cc_animate = true; // Windows "Show animations" (read when the menu opens)
 static int cc_w = 1920, cc_h = 1200;
@@ -2253,12 +2294,40 @@ static int cc_pw, cc_ph;
 static double now_ms(void);
 
 static void mic_request_toggle(void);
+static atomic_bool session_live;
 
 static void cc_widen(wchar_t *dst, size_t n, const char *utf8)
 {
 	if(!MultiByteToWideChar(CP_UTF8, 0, utf8, -1, dst, (int)n))
 		dst[0] = 0;
 	dst[n - 1] = 0;
+}
+
+// With cc_lock held: the sleep timer runs out in `s` seconds (0: it's off).
+static void cc_timer_set(double s)
+{
+	cc_timer_end = s > 0 ? now_ms() + s * 1000.0 : 0;
+	cc.timer_at[0] = 0;
+	if(s <= 0)
+	{
+		cc.timer = 0;
+		return;
+	}
+	time_t t = time(NULL) + (time_t)s;
+	struct tm *at = localtime(&t);
+	if(at)
+		swprintf(cc.timer_at, 8, L"%02d:%02d", at->tm_hour, at->tm_min);
+}
+
+// The words for an output: "Speakers (Realtek(R) Audio)" is "Speakers".
+static void cc_output_name(const char *name)
+{
+	char b[24];
+	snprintf(b, sizeof(b), "%s", !name || !name[0] ? "" : ds_is_haptics_device(name) ? "Controller" : name);
+	char *cut = strstr(b, " (");
+	if(cut)
+		*cut = 0;
+	cc_widen(cc.output, 24, b);
 }
 
 // Once, before the stream starts (main thread).
@@ -2283,6 +2352,10 @@ static void cc_init(void)
 	cc.fullscreen = cfg.cc_fullscreen;
 	cc.mic = cfg.mic ? 0 : 3;
 	cc.pad_level = -1;
+	cc_set_slots(&cc, cfg.cc_buttons);
+	cc_output_name(cfg.sound_output);
+	cc.timer = cfg.cc_timer;
+	cc_timer_set(cfg.cc_timer ? cfg.cc_timer_left_s : 0);
 	cc_widen(cc.console, 64, cfg.cc_console[0] ? cfg.cc_console : "PS5");
 	cc_widen(cc.route, 96, cfg.cc_route);
 	cc_widen(cc.band, 16, cfg.cc_band);
@@ -2352,9 +2425,9 @@ static bool cc_blurs(void)
 static bool draw_picture(const struct pl_frame *img, struct pl_frame *target)
 {
 	static bool failed;
-	static float amount; // how blurred: fades in and out as the menu slides (180 ms)
+	static float amount; // how blurred: fades in and out as the menu slides (200 ms)
 	static double last;
-	double now = now_ms(), step = cc_animate ? fmin(now - last, 50) / 180 : 1;
+	double now = now_ms(), step = cc_animate ? fmin(now - last, 50) / 200 : 1;
 	bool on = cc_blurs();
 	last = now;
 	amount = !cc_visible ? 0 : (float)(on ? fmin(amount + step, 1) : fmax(amount - step, 0));
@@ -2396,6 +2469,12 @@ static void cc_do(CcAction a)
 	if(a.what == CC_DO_RECONNECT)
 	{
 		AcquireSRWLockExclusive(&cc_lock);
+		if(a.item == CC_QUALITY)
+			for(int i = 0; i < 3; i++)
+			{
+				if(cc_quality(&cc) == i)
+					say("CCSET quality %s", cc_qualities[i].name); // PSRelay sets all it stands for
+			}
 		if(a.item == CC_BITRATE) // the lower bitrate offered while the stream was breaking up
 			say("CCSET bitrate %d", cc.bitrate);
 		cc.apply_pending = 0; // the reconnect applies them
@@ -2410,9 +2489,31 @@ static void cc_do(CcAction a)
 		say("CCACT end");
 		return;
 	}
+	if(a.what == CC_DO_REST)
+	{
+		cc_set_open(false);
+		ChiakiErrorCode err = session_live ? chiaki_session_goto_bed(&session) : CHIAKI_ERR_DISCONNECTED;
+		fprintf(stderr, "[psrelay] End and rest: asking the PS5 to go into rest mode: %s\n", chiaki_error_string(err));
+		say("CCACT %s", err == CHIAKI_ERR_SUCCESS ? "rest" : "end");
+		return;
+	}
+	if(a.what == CC_DO_MARK)
+	{
+		cc_set_open(false);
+		say("MARK");
+		AcquireSRWLockExclusive(&note_lock);
+		wcscpy(note_text, L"Marked. You'll find it on this stream's graph.");
+		ReleaseSRWLockExclusive(&note_lock);
+		note_new = true;
+		return;
+	}
 	AcquireSRWLockExclusive(&cc_lock);
 	bool armed_now = cc.end_armed, was = cc_end_was_armed;
 	cc_end_was_armed = armed_now;
+	if(armed_now && !was)
+		cc_armed_ms = now_ms();
+	if(a.what == CC_DO_SET && a.item == CC_TIMER)
+		cc_timer_set(cc.timer * 60);
 	CcState s = cc;
 	cc_relayout();
 	ReleaseSRWLockExclusive(&cc_lock);
@@ -2456,10 +2557,88 @@ static void cc_do(CcAction a)
 		case CC_FULLSCREEN:
 			say("CCSET fullscreen %d", s.fullscreen ? 1 : 0);
 			break;
+		case CC_TIMER:
+			say("CCSET timer %d", s.timer);
+			break;
+		case CC_OUTPUT:
+			sound_next = true;
+			break;
 		case CC_MIC:
 			mic_request_toggle(); // the mic thread shows the result
 			break;
 	}
+}
+
+// The volume with the menu closed (window thread: the mouse wheel, Up and Down).
+static void volume_step(int dir)
+{
+	AcquireSRWLockExclusive(&cc_lock);
+	int was = cc.volume, v = was + dir * 5;
+	cc.volume = v < 0 ? 0 : v > 100 ? 100 : v;
+	v = cc.volume;
+	ReleaseSRWLockExclusive(&cc_lock);
+	audio_gain_pct = v;
+	hud_volume_ms = (long long)now_ms();
+	if(v != was)
+		say("CCSET volume %d", v);
+}
+
+// Twice a second (input thread): in its last minute the sleep timer asks, over
+// the game. Keep playing, or anything that closes the question, turns it off.
+static void sleep_timer_poll(void)
+{
+	static double next;
+	static bool asked;
+	double now = now_ms();
+	if(now < next)
+		return;
+	next = now + 500.0;
+	AcquireSRWLockExclusive(&cc_lock);
+	int left = cc_timer_end > 0 ? (int)ceil((cc_timer_end - now) / 1000.0) : 0;
+	bool on = cc_timer_end > 0, kept = asked && on && !cc.end_armed;
+	if(!on || left > 60)
+	{
+		asked = false;
+		ReleaseSRWLockExclusive(&cc_lock);
+		return;
+	}
+	if(kept || left <= 0)
+	{
+		cc_timer_set(0);
+		cc.asking = 0;
+		asked = false;
+		cc_relayout();
+	}
+	ReleaseSRWLockExclusive(&cc_lock);
+	if(kept)
+	{
+		fprintf(stderr, "[psrelay] sleep timer: kept playing\n");
+		say("CCSET timer 0");
+		return;
+	}
+	if(left <= 0)
+	{
+		fprintf(stderr, "[psrelay] sleep timer: nobody answered, ending the stream\n");
+		cc_set_open(false);
+		say("CCACT sleep");
+		return;
+	}
+	if(!asked)
+		cc_set_open(true); // already open: stays as it is
+	AcquireSRWLockExclusive(&cc_lock);
+	if(!asked)
+	{
+		cc.focus = CC_END;
+		cc.adjusting = cc.quality_open = false;
+		cc.end_armed = true;
+		cc.end_pick = 0;
+		cc_armed_ms = now;
+		fprintf(stderr, "[psrelay] sleep timer: asking first\n");
+	}
+	asked = true;
+	cc.asking = left;
+	cc_relayout();
+	ReleaseSRWLockExclusive(&cc_lock);
 }
 
 // Controller (input thread) and keyboard (window thread).
@@ -2664,6 +2843,7 @@ static CcHud hud;             // the live numbers (render thread)
 static bool hud_dirty = true; // they changed: draw the overlay again
 static unsigned hud_lossy;    // one bit a second: frames were lost on the way (cc_weak)
 static double hud_weak_since; // when the connection turned weak (0: it isn't)
+static double hud_steady_at;  // when it was steady again after that
 
 static void cc_live(double fps, double mbps, double rtt, int net, int local, double draw, int target_kbps)
 {
@@ -2677,13 +2857,18 @@ static void cc_live(double fps, double mbps, double rtt, int net, int local, dou
 	if(weak != (hud_weak_since > 0))
 	{
 		hud_weak_since = weak ? now_ms() : 0;
+		hud_steady_at = weak ? 0 : now_ms();
 		fprintf(stderr, "[psrelay] connection %s\n", weak ? "weak: frames lost in 2 of the last 10 s" : "steady again");
 	}
-	hud = (CcHud){ fps, mbps, target_kbps / 1000.0, rtt, pc_ms_avg, hw_decode ? 0 : decode_ms_avg, draw, net, local, hw_decode, weak };
+	hud = (CcHud){ fps, mbps, target_kbps / 1000.0, rtt, pc_ms_avg, hw_decode ? 0 : decode_ms_avg, draw, net, local, hw_decode, weak, (unsigned)cfg.overlay_show, -1, L"" };
+	SYSTEMTIME lt;
+	GetLocalTime(&lt);
+	swprintf(hud.clock, 8, L"%02d:%02d", lt.wHour, lt.wMinute);
 	hud_dirty = true;
 	// v2.2: the last minute is kept whether the menu is open or not (a few
 	// hundred bytes, once a second), so its tiles have history when it opens.
 	AcquireSRWLockExclusive(&cc_lock);
+	hud.pad_level = cc.pad_level;
 	cc_history_push(&cc, fps, mbps, rtt, net + local);
 	cc.minutes = (int)((cfg.cc_played_s + (now_ms() - t0) / 1000.0) / 60.0);
 	cc.fps_target = cfg.fps > 0 ? cfg.fps : 60;
@@ -2821,6 +3006,7 @@ static const wchar_t *cc_icon_glyph(const wchar_t *name)
 		{L"prev", L""}, {L"next", L""}, {L"menu", L""}, {L"lr", L""},
 		{L"cross", L""}, {L"circle", L""}, {L"mic", L""},
 		{L"frames", L""}, {L"clock", L""}, {L"rate", L""}, {L"lost", L""},
+		{L"timer", L"\uE708"}, {L"flag", L"\uE7C1"}, {L"sound", L"\uE7F6"}, {L"quality", L"\uE870"}, {L"battery", L"\uE83F"},
 	};
 	for(size_t i = 0; i < sizeof(map) / sizeof(map[0]); i++)
 		if(!wcscmp(name, map[i].name))
@@ -3020,8 +3206,12 @@ typedef struct
 	pl_tex tex;
 	int w, h;
 } HudTex;
-static HudTex hud_strip, hud_card, hud_pill;
-static pl_tex hud_edge_tex;
+static HudTex hud_strip, hud_card, hud_pill, hud_steady, hud_volume, hud_big;
+static pl_tex hud_edge_tex; // the edge's colours (hud_edge) and two plain ones, 4 px wide each
+#define HUD_EDGE_GREEN 16
+#define HUD_ORANGE 32
+#define HUD_DIALOG 33
+#define HUD_COLS 34
 static CcList hud_list;
 static atomic_int hud_card_level = -1; // a low battery to tell about (input thread sets it)
 
@@ -3075,73 +3265,160 @@ static int hud_add(struct pl_overlay_part *parts, struct pl_overlay *ovs, int n,
 	return n + 1;
 }
 
-// Adds what's showing to the frame's overlays, at most four; returns how many
-// there are now. `note`: words are already shown at the bottom.
-static int hud_overlays(pl_gpu g, const pl_rect2df *pic, struct pl_overlay_part *parts, struct pl_overlay *ovs, int n, bool note)
+// One column of hud_edge_tex over `dst`: a move drawn this way (a fade, a bar
+// filling) costs the GPU one more small blend and this thread nothing.
+static int hud_column(pl_gpu g, struct pl_overlay_part *parts, struct pl_overlay *ovs, int n, int col, pl_rect2df dst)
+{
+	if(!hud_edge_tex)
+	{
+		static uint8_t px[64][HUD_COLS * 4][4];
+		static const uint8_t rgb[4][3] = {{0xF0, 0x95, 0x4B}, {0x4C, 0xC3, 0x8A}, {0xF0, 0x95, 0x4B}, {0x12, 0x15, 0x1E}};
+		for(int y = 0; y < 64; y++)
+			for(int x = 0; x < HUD_COLS * 4; x++)
+			{
+				int c = x / 4, a = y >= 60 ? 230 : 130 * y * y / 3600;
+				memcpy(px[y][x], rgb[c < 16 ? 0 : c < 32 ? 1 : c - 30], 3);
+				px[y][x][3] = (uint8_t)(c < 32 ? a * (c % 16 + 1) / 16 : 255);
+			}
+		pl_fmt fmt = pl_find_named_fmt(g, "rgba8");
+		if(fmt)
+			hud_edge_tex = pl_tex_create(g, pl_tex_params(.w = HUD_COLS * 4, .h = 64, .format = fmt, .sampleable = true, .initial_data = px));
+		if(!hud_edge_tex)
+			return n;
+	}
+	n = hud_add(parts, ovs, n, hud_edge_tex, 1, 64, dst);
+	parts[n - 1].src = (pl_rect2df){ col * 4 + 1, 0, col * 4 + 3, 64 };
+	return n;
+}
+
+// 0 to 1 over `ms` from t0, easing out; at once when Windows' "Show animations" is off.
+static float hud_ease(double t0, double ms)
+{
+	double t = cc_animate ? (now_ms() - t0) / ms : 1;
+	t = t < 0 ? 0 : t > 1 ? 1 : t;
+	return (float)(1 - (1 - t) * (1 - t) * (1 - t));
+}
+
+// The light along the bottom edge, `level` 0..1 strong.
+static int hud_edge(pl_gpu g, const pl_rect2df *pic, float scale, struct pl_overlay_part *parts, struct pl_overlay *ovs, int n, int colour, float level)
+{
+	int step = (int)lroundf(level * 16);
+	return step < 1 ? n : hud_column(g, parts, ovs, n, colour + step - 1, (pl_rect2df){ pic->x0, pic->y1 - roundf(56 * scale), pic->x1, pic->y1 });
+}
+
+// A small texture at (x, y).
+static int hud_put(struct pl_overlay_part *parts, struct pl_overlay *ovs, int n, const HudTex *t, float x, float y)
+{
+	x = roundf(x);
+	y = roundf(y);
+	return t->w ? hud_add(parts, ovs, n, t->tex, t->w, t->h, (pl_rect2df){ x, y, x + t->w, y + t->h }) : n;
+}
+
+// Adds what's showing to the frame's overlays, at most HUD_MOST; returns how
+// many there are now. `hold`: the first streams' card on opening the menu;
+// `note`: words are already shown at the bottom.
+#define HUD_MOST 7
+static int hud_overlays(pl_gpu g, const pl_rect2df *pic, struct pl_overlay_part *parts, struct pl_overlay *ovs, int n, bool hold, bool note)
 {
 	static float drawn_scale;
-	static int drawn_mode;
-	static double card_until;
+	static int drawn_mode, volume_drawn = -1, big_drawn, card_level;
+	static double card_until, card_from, strip_from;
 	float pw = pic->x1 - pic->x0, ph = pic->y1 - pic->y0;
 	float scale = ph / 1080.0f < 0.8f ? 0.8f : ph / 1080.0f; // readable in a small window too
-	float m = 0.05f * ph; // v2.13: inside the picture's 5% margin (a TV's safe area)
+	float m = 0.05f * ph, mid = pic->x0 + pw / 2; // v2.13: inside the picture's 5% margin (a TV's safe area)
 	bool moved = scale != drawn_scale; // the window was resized
+	double now = now_ms();
 	drawn_scale = scale;
-	int w, h, mode = strip_mode;
+	int w, h, mode = strip_mode, place = cfg.overlay_place;
 	if(mode)
 	{
 		if(hud_dirty || moved || mode != drawn_mode)
 		{
+			if(mode != drawn_mode)
+				strip_from = now;
 			hud_dirty = false;
-			drawn_mode = mode;
 			if(mode == 2)
-				cc_hud_side(&hud_list, &hud, scale, &w, &h);
+				cc_hud_side(&hud_list, &hud, scale * cfg.overlay_size, &w, &h);
 			else
-				cc_hud_top(&hud_list, &hud, scale, &w, &h);
+				cc_hud_top(&hud_list, &hud, scale * cfg.overlay_size, &w, &h);
 			hud_paint(g, &hud_strip, w, h);
 		}
-		if(hud_strip.w)
-		{
-			float x = roundf(mode == 2 ? pic->x0 + m : pic->x0 + (pw - hud_strip.w) / 2), y = roundf(pic->y0 + m);
-			n = hud_add(parts, ovs, n, hud_strip.tex, hud_strip.w, hud_strip.h, (pl_rect2df){ x, y, x + hud_strip.w, y + hud_strip.h });
-		}
+		// It slides in from the edge it sits at (200 ms).
+		float off = 1 - hud_ease(strip_from, 200);
+		bool left = place ? place % 2 == 1 : mode == 2, right = place && !left, low = place > 2;
+		float x = left ? pic->x0 + m : right ? pic->x1 - m - hud_strip.w : mid - hud_strip.w / 2.0f;
+		float y = low ? pic->y1 - m - hud_strip.h : pic->y0 + m;
+		if(mode == 2)
+			x += (right ? 1 : -1) * off * (m + hud_strip.w);
+		else
+			y += (low ? 1 : -1) * off * (m + hud_strip.h);
+		n = hud_put(parts, ovs, n, &hud_strip, x, y);
 	}
-	if(hud_weak_since > 0)
+	drawn_mode = mode;
+	// A weak connection: an orange edge that breathes in once and stays; steady
+	// again, it is green for a moment and fades.
+	double steady = hud_steady_at > 0 ? now - hud_steady_at : 1e9;
+	bool weak = hud_weak_since > 0;
+	if(weak)
+		n = hud_edge(g, pic, scale, parts, ovs, n, 0, hud_ease(hud_weak_since, 600));
+	else if(steady < 2400)
+		n = hud_edge(g, pic, scale, parts, ovs, n, HUD_EDGE_GREEN, steady < 1800 ? 1 : 1 - hud_ease(hud_steady_at + 1800, 600));
+	bool say_weak = weak && now - hud_weak_since < 6000.0, say_steady = !weak && steady < 2200; // the words only at first
+	bool volume = now - (double)hud_volume_ms < 1200.0 && hud_volume_ms > 0;
+	if((say_weak || say_steady) && !note && !hold && !volume)
 	{
-		if(!hud_edge_tex)
+		HudTex *t = weak ? &hud_pill : &hud_steady;
+		if(!t->w || moved)
 		{
-			static uint8_t px[64 * 4];
-			for(int i = 0; i < 64; i++)
-				memcpy(px + i * 4, (uint8_t[4]){ 0xF0, 0x95, 0x4B, (uint8_t)(i >= 60 ? 230 : 130 * i * i / 3600) }, 4);
-			pl_fmt fmt = pl_find_named_fmt(g, "rgba8");
-			if(fmt)
-				hud_edge_tex = pl_tex_create(g, pl_tex_params(.w = 1, .h = 64, .format = fmt, .sampleable = true, .initial_data = px));
+			cc_weak_pill(&hud_list, !weak, scale, &w, &h);
+			hud_paint(g, t, w, h);
 		}
-		if(hud_edge_tex)
-			n = hud_add(parts, ovs, n, hud_edge_tex, 1, 64, (pl_rect2df){ pic->x0, pic->y1 - roundf(56 * scale), pic->x1, pic->y1 });
-		if(now_ms() - hud_weak_since < 6000.0 && !note) // the words only at first; the edge stays
+		n = hud_put(parts, ovs, n, t, mid - t->w / 2.0f, pic->y1 - 72 * scale - t->h);
+	}
+	if(volume)
+	{
+		int v = audio_gain_pct;
+		if(v != volume_drawn || moved)
 		{
-			if(!hud_pill.w || moved)
-			{
-				cc_weak_pill(&hud_list, scale, &w, &h);
-				hud_paint(g, &hud_pill, w, h);
-			}
-			float x = roundf(pic->x0 + (pw - hud_pill.w) / 2), y = roundf(pic->y1 - 72 * scale - hud_pill.h);
-			if(hud_pill.w)
-				n = hud_add(parts, ovs, n, hud_pill.tex, hud_pill.w, hud_pill.h, (pl_rect2df){ x, y, x + hud_pill.w, y + hud_pill.h });
+			cc_volume_bar(&hud_list, v, scale, &w, &h);
+			hud_paint(g, &hud_volume, w, h);
+			volume_drawn = v;
 		}
+		n = hud_put(parts, ovs, n, &hud_volume, mid - hud_volume.w / 2.0f, pic->y1 - 72 * scale - hud_volume.h);
+	}
+	// The PS5 hides its screen, or the first streams' card: one at a time.
+	int big = atomic_load(&ps5_blocked) ? 2 : hold && !volume ? 1 : 0;
+	if(big)
+	{
+		if(big != big_drawn || moved)
+		{
+			AcquireSRWLockShared(&cc_lock);
+			int family = cc.pad_family;
+			ReleaseSRWLockShared(&cc_lock);
+			(big == 2 ? cc_blocked_card : cc_hold_card)(&hud_list, family, scale, &w, &h);
+			hud_paint(g, &hud_big, w, h);
+			big_drawn = big;
+		}
+		n = hud_put(parts, ovs, n, &hud_big, mid - hud_big.w / 2.0f, big == 2 ? pic->y0 + (ph - hud_big.h) / 2 : pic->y1 - 40 * scale - hud_big.h);
 	}
 	int level = atomic_exchange(&hud_card_level, -1);
 	if(level >= 0)
 	{
 		cc_battery_card(&hud_list, level, scale, &w, &h);
 		if(hud_paint(g, &hud_card, w, h))
-			card_until = now_ms() + 8000.0;
+		{
+			card_from = now;
+			card_until = now + 8000.0;
+			card_level = level;
+		}
 	}
-	if(now_ms() < card_until && hud_card.w)
+	if(now < card_until && hud_card.w)
 	{
-		float x = roundf(pic->x0 + (pw - hud_card.w) / 2), y = roundf(pic->y0 + m + (mode == 1 ? 60 * scale : 0));
-		n = hud_add(parts, ovs, n, hud_card.tex, hud_card.w, hud_card.h, (pl_rect2df){ x, y, x + hud_card.w, y + hud_card.h });
+		float x = roundf(mid - hud_card.w / 2.0f), y = roundf(pic->y0 + m + (mode == 1 && place < 3 ? 60 * scale : 0));
+		n = hud_put(parts, ovs, n, &hud_card, x, y);
+		// Its bar drains from full to where the battery is (400 ms).
+		float k = hud_card.h / 158.0f, full = cc_meter(card_level), f = 1 - (1 - full) * hud_ease(card_from, 400);
+		n = hud_column(g, parts, ovs, n, HUD_ORANGE, (pl_rect2df){ x + CC_METER_X * k, y + CC_METER_Y * k, x + (CC_METER_X + CC_METER_W * f) * k, y + (CC_METER_Y + CC_METER_H) * k });
 	}
 	return n;
 }
@@ -3169,16 +3446,16 @@ static bool cc_dump(const char *path)
 }
 
 // How far the menu is slid down (pixels): it rises into place when it
-// opens and sinks the same distance when it closes, over 180 ms (at once
+// opens and sinks the same distance when it closes, over 200 ms (at once
 // when Windows' "Show animations" is off). Returns false once it has
 // finished closing (render thread).
 static bool cc_slide(float *dy)
 {
-	double t = cc_animate ? (now_ms() - cc_anim_t0) / 180.0 : 1; // "Show animations" off: no slide
+	double t = cc_animate ? (now_ms() - cc_anim_t0) / 200.0 : 1; // "Show animations" off: no slide
 	if(t > 1)
 		t = 1;
 	double e = 1 - (1 - t) * (1 - t) * (1 - t); // ease out
-	float dist = 48.0f * (cc_list.scale > 0 ? cc_list.scale : 1);
+	float dist = 24.0f * (cc_list.scale > 0 ? cc_list.scale : 1);
 	if(cc_closing)
 	{
 		if(t >= 1)
@@ -3280,8 +3557,8 @@ static bool present_ex(AVFrame *prev, uint64_t prev_sig, AVFrame *f, uint64_t si
 	}
 	// The performance overlay (at the top or the side) and the Control Center hint
 	// (bottom centre), blended into the picture; not while the menu is up.
-	struct pl_overlay_part ov_parts[7]; // latency test 2, hud_overlays 4, a note
-	struct pl_overlay ovs[7];
+	struct pl_overlay_part ov_parts[3 + HUD_MOST]; // latency test 2, hud_overlays, a note
+	struct pl_overlay ovs[3 + HUD_MOST];
 	int nov = 0;
 	if(cfg.latency_test && !nav_mode)
 	{
@@ -3330,53 +3607,30 @@ static bool present_ex(AVFrame *prev, uint64_t prev_sig, AVFrame *f, uint64_t si
 			nov = hud_add(ov_parts, ovs, nov, lat_text_tex, (float)lat_text_w, (float)lat_text_h, (pl_rect2df) {x1 - lat_text_w, y0, x1, y0 + lat_text_h});
 		}
 	}
-	if(!nav_mode && frames_rendered > 0)
-		nov = hud_overlays(gpu, &target.crop, ov_parts, ovs, nov, (cfg.cc_hint && hint_until == 0) || now_ms() < hint_until || atomic_load(&ps5_blocked));
 	if(atomic_exchange(&note_new, false))
 	{
-		// A note replaces whatever is showing at the bottom (the first-stream hint).
 		wchar_t text[200];
 		AcquireSRWLockShared(&note_lock);
 		wcscpy(text, note_text);
 		ReleaseSRWLockShared(&note_lock);
-		HFONT f = CreateFontW(-22, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
-				CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, L"Segoe UI");
-		if(f && text[0] && text_texture(gpu, text, f, 22, 10, 220, &hint_tex, &hint_w, &hint_h))
-		{
-			hint_built = true;
-			hint_until = now_ms() + 12000.0;
-		}
+		HFONT f = text[0] ? CreateFontW(-22, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+				CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, L"Segoe UI") : NULL;
+		if(f && text_texture(gpu, text, f, 22, 10, 220, &note_tex, &note_w, &note_h))
+			note_until = now_ms() + 12000.0;
 		if(f)
 			DeleteObject(f);
 	}
-	if((cfg.cc_hint || hint_built) && !nav_mode && frames_rendered > 0)
+	if(!nav_mode && frames_rendered > 0)
 	{
 		double t = now_ms();
+		bool blocked = atomic_load(&ps5_blocked), note = t < note_until && !blocked;
 		if(hint_until == 0 && cfg.cc_hint)
 			hint_until = t + 8000.0;
-		if(t < hint_until || atomic_load(&ps5_blocked))
+		nov = hud_overlays(gpu, &target.crop, ov_parts, ovs, nov, t < hint_until && !note, note); // a note takes the first streams' card's place
+		if(note)
 		{
-			if(!hint_built && cfg.cc_hint)
-			{
-				hint_built = true;
-				int fam;
-				AcquireSRWLockShared(&cc_lock);
-				fam = cc.pad_family;
-				ReleaseSRWLockShared(&cc_lock);
-				HFONT f = CreateFontW(-22, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
-						CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, L"Segoe UI");
-				if(f)
-				{
-					text_texture(gpu, fam == 1 ? L"Hold MENU for the Control Center   \u00B7   or press Esc, or right-click"
-							: L"Hold OPTIONS for the Control Center   \u00B7   or press Esc, or right-click", f, 22, 10, 210, &hint_tex, &hint_w, &hint_h);
-					DeleteObject(f);
-				}
-			}
-			if(hint_tex && hint_w > 0)
-			{
-				float x = (target.crop.x0 + target.crop.x1 - hint_w) / 2, y = target.crop.y1 - 40 - hint_h;
-				nov = hud_add(ov_parts, ovs, nov, hint_tex, (float)hint_w, (float)hint_h, (pl_rect2df) {x, y, x + hint_w, y + hint_h});
-			}
+			float x = (target.crop.x0 + target.crop.x1 - note_w) / 2, y = target.crop.y1 - 40 - note_h;
+			nov = hud_add(ov_parts, ovs, nov, note_tex, (float)note_w, (float)note_h, (pl_rect2df) {x, y, x + note_w, y + note_h});
 		}
 	}
 	if(nov)
@@ -3385,8 +3639,8 @@ static bool present_ex(AVFrame *prev, uint64_t prev_sig, AVFrame *f, uint64_t si
 		target.num_overlays = nov;
 	}
 	// The Control Center, over the picture, sliding in and out.
-	struct pl_overlay_part cc_part[2];
-	struct pl_overlay cc_ov;
+	struct pl_overlay_part cc_part[2], cover_part[1];
+	struct pl_overlay cc_ov[2];
 	if(cc_visible && swf.fbo)
 	{
 		int tw = swf.fbo->params.w, th = swf.fbo->params.h;
@@ -3403,7 +3657,7 @@ static bool present_ex(AVFrame *prev, uint64_t prev_sig, AVFrame *f, uint64_t si
 				.src = {0, 0, (float)tw, 1},
 				.dst = {0, 0, (float)tw, dy},
 			};
-			cc_ov = (struct pl_overlay) {
+			cc_ov[0] = (struct pl_overlay) {
 				.tex = cc_tex,
 				.mode = PL_OVERLAY_NORMAL,
 				.coords = PL_OVERLAY_COORDS_DST_FRAME,
@@ -3412,9 +3666,20 @@ static bool present_ex(AVFrame *prev, uint64_t prev_sig, AVFrame *f, uint64_t si
 				.parts = cc_part,
 				.num_parts = dy > 0 ? 2 : 1,
 			};
-			cc_ov.repr.alpha = PL_ALPHA_INDEPENDENT;
-			target.overlays = &cc_ov;
+			cc_ov[0].repr.alpha = PL_ALPHA_INDEPENDENT;
+			target.overlays = cc_ov;
 			target.num_overlays = 1;
+			// The question's graph draws itself once, left to right (400 ms): what's
+			// still to come is covered, nothing is drawn again.
+			float seen = hud_ease(cc_armed_ms, 400);
+			if(cc.end_armed && seen < 1)
+			{
+				float k = cc_list.scale, y = cc_list.oy + 468 * k + dy;
+				target.num_overlays = hud_column(gpu, cover_part, &cc_ov[1], 0, HUD_DIALOG,
+						(pl_rect2df){ cc_list.ox + (576 + 768 * seen) * k, y, cc_list.ox + 1346 * k, y + 72 * k }) + 1;
+				cc_dirty = true; // on a frozen picture too
+				SetEvent(frame_event);
+			}
 		}
 	}
 	gpu_draw_ns = 0;
@@ -4349,19 +4614,76 @@ static ChiakiOpusDecoder opus;
 static SDL_AudioDeviceID audio_dev;
 static uint32_t audio_rate, audio_channels;
 static bool audio_filling = true;
+static char audio_on[128]; // the output's name ("": Windows' default)
+static atomic_uint audio_dev_new, audio_dev_old; // another output: opened and closed by the input thread, taken by the sound thread
 
-static void audio_settings_cb(uint32_t channels, uint32_t rate, void *user)
+static SDL_AudioDeviceID audio_open(const char *name, uint32_t rate, uint32_t channels)
 {
-	(void)user;
-	if(audio_dev)
-		SDL_CloseAudioDevice(audio_dev);
 	SDL_AudioSpec want, have;
 	SDL_zero(want);
 	want.freq = (int)rate;
 	want.format = AUDIO_S16SYS;
 	want.channels = (Uint8)channels;
 	want.samples = 256; // ~5 ms device buffer at 48 kHz
-	audio_dev = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
+	return SDL_OpenAudioDevice(name && name[0] ? name : NULL, 0, &want, &have, 0);
+}
+
+// Sound in the Control Center (input thread): the next output Windows has that
+// opens, and after the last one Windows' own choice again.
+static void sound_poll(void)
+{
+	SDL_AudioDeviceID old = atomic_exchange(&audio_dev_old, 0);
+	if(old)
+		SDL_CloseAudioDevice(old);
+	if(!atomic_load(&sound_next) || atomic_load(&audio_dev_new)) // the last press is still being taken
+		return;
+	sound_next = false;
+	if(!audio_dev)
+		return;
+	int n = SDL_GetNumAudioDevices(0), at = -1;
+	for(int i = 0; i < n && audio_on[0]; i++)
+	{
+		const char *name = SDL_GetAudioDeviceName(i, 0);
+		if(name && !strcmp(name, audio_on))
+			at = i;
+	}
+	SDL_AudioDeviceID dev = 0;
+	const char *name = NULL;
+	for(at++; at < n && !dev; at++)
+		if((name = SDL_GetAudioDeviceName(at, 0)))
+			dev = audio_open(name, audio_rate, audio_channels);
+	if(!dev)
+	{
+		name = "";
+		dev = audio_open(NULL, audio_rate, audio_channels);
+	}
+	if(!dev)
+	{
+		fprintf(stderr, "[psrelay] sound: no other output opened: %s\n", SDL_GetError());
+		return;
+	}
+	snprintf(audio_on, sizeof(audio_on), "%s", name);
+	atomic_store(&audio_dev_new, dev);
+	fprintf(stderr, "[psrelay] sound: now on %s\n", audio_on[0] ? audio_on : "Windows' default output");
+	say("CCSET sound_output %s", audio_on[0] ? audio_on : "default");
+	AcquireSRWLockExclusive(&cc_lock);
+	cc_output_name(audio_on);
+	cc_relayout();
+	ReleaseSRWLockExclusive(&cc_lock);
+}
+
+static void audio_settings_cb(uint32_t channels, uint32_t rate, void *user)
+{
+	(void)user;
+	if(audio_dev)
+		SDL_CloseAudioDevice(audio_dev);
+	snprintf(audio_on, sizeof(audio_on), "%s", cfg.sound_output);
+	audio_dev = audio_open(audio_on, rate, channels);
+	if(!audio_dev && audio_on[0]) // unplugged since
+	{
+		audio_on[0] = 0;
+		audio_dev = audio_open(NULL, rate, channels);
+	}
 	audio_rate = rate;
 	audio_channels = channels;
 	audio_filling = true; // starts once the cushion (audio_cushion_ms) is queued
@@ -4517,6 +4839,13 @@ static void audio_frame_cb(int16_t *buf, size_t samples, void *user)
 {
 	(void)user;
 	boost_once("audio"); // libchiaki's audio thread (v1.57)
+	SDL_AudioDeviceID other = atomic_exchange(&audio_dev_new, 0);
+	if(other)
+	{
+		atomic_store(&audio_dev_old, audio_dev);
+		audio_dev = other;
+		audio_filling = true;
+	}
 	if(!audio_dev || !audio_rate || !audio_channels)
 		return;
 	// Sound waits for the first picture (v1.52). On 2 Dec it started 0.35 s
@@ -4574,11 +4903,14 @@ static void audio_frame_cb(int16_t *buf, size_t samples, void *user)
 	// Control Center volume (this PC only; the PS5's own volume is unchanged).
 	static int16_t gained[8192];
 	int gain = audio_gain_pct;
-	if(gain != 100 && samples * audio_channels <= sizeof(gained) / sizeof(gained[0]))
+	if((gain != 100 || cfg.sound) && samples * audio_channels <= sizeof(gained) / sizeof(gained[0]))
 	{
-		for(size_t i = 0; i < samples * audio_channels; i++)
-			gained[i] = (int16_t)((int32_t)buf[i] * gain / 100);
+		memcpy(gained, buf, samples * audio_channels * sizeof(gained[0]));
 		buf = gained;
+		static SoundShape shape; // this callback only
+		sound_shape(&shape, cfg.sound, buf, samples, audio_channels, audio_rate);
+		for(size_t i = 0; gain != 100 && i < samples * audio_channels; i++)
+			buf[i] = (int16_t)((int32_t)buf[i] * gain / 100);
 	}
 	static int16_t paced[8192 + 64];
 	if(samples * audio_channels <= 8192 && audio_channels <= 8)
@@ -5030,7 +5362,7 @@ static void apply_dualsense(void)
 	{
 		rumble_at = now + 30;
 		unsigned n = atomic_exchange(&haptics_rumble_n, 0), sum = atomic_exchange(&haptics_rumble_sum, 0);
-		unsigned strength = n ? sum / (n > 3 ? n : 3) : 0;
+		unsigned strength = n ? sum / (n > 3 ? n : 3) / cfg.vibration : 0; // medium half, weak a third
 		if(strength > 0 || rumbling)
 			for(int i = 0; i < MAX_PADS; i++)
 				if(pads[i])
@@ -5240,6 +5572,26 @@ static void pad_battery_poll(void)
 	}
 }
 
+// This PC's own battery, every 30 s: told at 15% and again at 7%.
+static void pc_battery_poll(void)
+{
+	static double next;
+	static int told = 100;
+	if(input_now_ms() < next)
+		return;
+	next = input_now_ms() + 30000.0;
+	SYSTEM_POWER_STATUS p;
+	if(!GetSystemPowerStatus(&p) || p.ACLineStatus != 0 || p.BatteryLifePercent > 100)
+	{
+		told = 100;
+		return;
+	}
+	int at = p.BatteryLifePercent <= 7 ? 7 : p.BatteryLifePercent <= 15 ? 15 : 100;
+	if(at < told)
+		hud_card_level = 100 + p.BatteryLifePercent;
+	told = at;
+}
+
 static void rebuild_pad_state(void)
 {
 	static const struct { SDL_GameControllerButton sdl; uint32_t ps; } map[] = {
@@ -5275,10 +5627,17 @@ static void rebuild_pad_state(void)
 		if(t > l2) l2 = t;
 		t = SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) >> 7;
 		if(t > r2) r2 = t;
-		lx = bigger(lx, SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_LEFTX));
-		ly = bigger(ly, SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_LEFTY));
-		rx = bigger(rx, SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_RIGHTX));
-		ry = bigger(ry, SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_RIGHTY));
+		int16_t s[4] = { SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_LEFTX), SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_LEFTY),
+			SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_RIGHTX), SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_RIGHTY) };
+		if(cfg.stick_rest)
+		{
+			stick_rest(&s[0], &s[1], cfg.stick_rest);
+			stick_rest(&s[2], &s[3], cfg.stick_rest);
+		}
+		lx = bigger(lx, s[0]);
+		ly = bigger(ly, s[1]);
+		rx = bigger(rx, s[2]);
+		ry = bigger(ry, s[3]);
 	}
 	options_polling = options_gesture(&buttons);
 	pad_state.buttons = buttons;
@@ -5464,6 +5823,9 @@ static DWORD WINAPI input_thread(LPVOID arg)
 			while(SDL_PollEvent(&e));
 		}
 		pad_battery_poll();
+		pc_battery_poll();
+		sleep_timer_poll();
+		sound_poll();
 		// The Control Center opened or closed (on any thread): the game gets an
 		// idle pad at once, and the real one back on close, not only at the
 		// next input change (a held stick kept the character running).
@@ -5589,8 +5951,7 @@ static void cant_display_cb(void *user, bool cant)
 		return; // it repeats itself
 	say("BLOCKED %d", cant);
 	AcquireSRWLockExclusive(&note_lock);
-	wcscpy(note_text, cant ? L"Your PS5 won't let Remote Play show this. Cloud games and some video apps are blocked. Press the PS button to leave it."
-			: L"Your PS5 can be shown again.");
+	wcscpy(note_text, cant ? L"" : L"Your PS5 can be shown again."); // blocked: cc_blocked_card says it
 	ReleaseSRWLockExclusive(&note_lock);
 	note_new = true;
 }
@@ -5662,16 +6023,22 @@ static void event_cb(ChiakiEvent *e, void *user)
 		case CHIAKI_EVENT_TRIGGER_INTENSITY:
 			AcquireSRWLockExclusive(&ds_lock);
 			if(e->type == CHIAKI_EVENT_HAPTIC_INTENSITY)
-				ds_intensity_set_haptic(&ds_intensity, (int)e->intensity);
+				ds_intensity_set_haptic(&ds_intensity, ds_weaker((int)e->intensity, cfg.vibration));
 			else
-				ds_intensity_set_trigger(&ds_intensity, (int)e->intensity);
+				ds_intensity_set_trigger(&ds_intensity, ds_weaker((int)e->intensity, cfg.triggers));
 			trig_pending = true; // the intensity rides on the trigger report
 			fprintf(stderr, "[psrelay] PS5 intensity: vibration %d, triggers %d\n", ds_intensity.rumble_byte, ds_intensity.trigger_byte);
 			ReleaseSRWLockExclusive(&ds_lock);
 			break;
 		case CHIAKI_EVENT_LED_COLOR:
-			led_pending = (e->led_state[0] << 16) | (e->led_state[1] << 8) | e->led_state[2];
+		{
+			int rgb = (e->led_state[0] << 16) | (e->led_state[1] << 8) | e->led_state[2];
+			static int seen = -1; // this thread only
+			if(cfg.light_bar >= 0 && rgb != seen)
+				fprintf(stderr, "[psrelay] light bar from the PS5: %06x%s\n", seen = rgb, ds_led_is_plain(rgb) ? ", yours stays" : "");
+			led_pending = cfg.light_bar >= 0 && ds_led_is_plain(rgb) ? cfg.light_bar : rgb;
 			break;
+		}
 		case CHIAKI_EVENT_PLAYER_INDEX:
 			player_pending = e->player_index;
 			break;
@@ -6233,8 +6600,14 @@ static DWORD WINAPI session_thread(LPVOID arg)
 	// DualSense plays well.
 	AcquireSRWLockExclusive(&ds_lock);
 	ds_intensity_init(&ds_intensity);
+	ds_intensity_set_haptic(&ds_intensity, cfg.vibration);
+	ds_intensity_set_trigger(&ds_intensity, cfg.triggers);
 	ReleaseSRWLockExclusive(&ds_lock);
 	ds_on = cfg.dualsense && dualsense_connected();
+	if(ds_on && (cfg.vibration > 1 || cfg.triggers > 1))
+		trig_set = trig_pending = true; // the levels ride on the trigger report
+	if(cfg.dualsense)
+		led_pending = cfg.light_bar;
 	ci.enable_dualsense = ds_on;
 	fprintf(stderr, "[psrelay] DualSense features %s\n", ds_on ? "on (haptics, adaptive triggers, light bar)"
 			: cfg.dualsense ? "off: no DualSense connected at the start" : "off in Settings");
@@ -6755,10 +7128,13 @@ int main(int argc, char **argv)
 	pl_tex_destroy(vk->gpu, &hud_strip.tex);
 	pl_tex_destroy(vk->gpu, &hud_card.tex);
 	pl_tex_destroy(vk->gpu, &hud_pill.tex);
+	pl_tex_destroy(vk->gpu, &hud_steady.tex);
+	pl_tex_destroy(vk->gpu, &hud_volume.tex);
+	pl_tex_destroy(vk->gpu, &hud_big.tex);
 	pl_tex_destroy(vk->gpu, &hud_edge_tex);
 	pl_tex_destroy(vk->gpu, &cc_tex);
 	cc_blur_free(vk->gpu);
-	pl_tex_destroy(vk->gpu, &hint_tex);
+	pl_tex_destroy(vk->gpu, &note_tex);
 	pl_tex_destroy(vk->gpu, &lat_text_tex);
 	pl_tex_destroy(vk->gpu, &lat_on_tex);
 	pl_tex_destroy(vk->gpu, &lat_off_tex);

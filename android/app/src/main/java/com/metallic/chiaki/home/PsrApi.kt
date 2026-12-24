@@ -43,7 +43,7 @@ class PsrApi(private val home: HomeActivity)
 		// v1.93: page calls that are user actions -> which arguments may be logged (by position)
 		private val UI_ACTIONS = mapOf(
 			"connect" to listOf(0), "disconnect" to listOf(0), "reconnect" to listOf(0), "retry_now" to listOf(),
-			"set_console_route" to listOf(0, 1), "remove_console" to listOf(0), "rename_console" to listOf(0), "add_console" to listOf(), "add_psn_console" to listOf(),
+			"set_console_route" to listOf(0, 1), "set_console_model" to listOf(0, 1), "remove_console" to listOf(0), "rename_console" to listOf(0), "add_console" to listOf(), "add_psn_console" to listOf(),
 			"pair_console" to listOf(), "discover" to listOf(), "set_lan_search" to listOf(0), "set_logs_consent" to listOf(0),
 			"save_settings" to listOf(), "apply_settings" to listOf(), "restore_defaults" to listOf(), "check_update" to listOf(),
 			"install_update" to listOf(), "psn_sign_in" to listOf(), "psn_phone_start" to listOf(), "psn_sign_out" to listOf(),
@@ -54,6 +54,10 @@ class PsrApi(private val home: HomeActivity)
 		val AWAY_STEPS = listOf("Starting the streaming engine", "Loading your settings", "Checking your network", "Signing in to PSN", "Connecting through PSN", "Streaming")
 		const val SESSION_KEY_SIZE = 0x10 // CHIAKI_SESSION_AUTH_SIZE and the morning key
 		private val ROUTES = setOf("auto", "home", "psn")
+		private val LOOKS = mapOf("text_size" to setOf("normal", "large", "largest"), "glow" to setOf("soft", "off", "bright"),
+			"density" to setOf("normal", "compact", "roomy"), "settings_view" to setOf("full", "simple"), "hints" to setOf("outlined", "filled", "names"),
+			"language" to setOf("en", "fr", "de", "ar")) // config.py LOOKS
+		private val MODELS = setOf("", "digital", "slim", "slim-digital", "pro") // config.py CONSOLE_MODELS
 
 
 		/** Saved settings over the defaults, section by section (as AppConfig.load does). */
@@ -212,7 +216,11 @@ class PsrApi(private val home: HomeActivity)
 		val tmp = File(cfgFile.path + ".tmp")
 		tmp.writeText(cfg.toString(1))
 		tmp.renameTo(cfgFile)
+		homeCards()
 	}
+
+	/** v2.40: the PS5 cards on the TV's own home screen follow the list. */
+	fun homeCards() = synchronized(lock) { HomeCards.update(ctx, consoles) }
 
 	private fun configForUi(): JSONObject = synchronized(lock) { JSONObject(cfg.toString()) }
 
@@ -253,6 +261,7 @@ class PsrApi(private val home: HomeActivity)
 			.put("version", BuildConfig.VERSION_NAME)
 			.put("platform", "androidtv")
 			.put("config", configForUi())
+			.put("defaults", defaults)
 			.put("chiaki_found", "built-in") // pairing is built into this app
 			.put("chiaki_bundled", true)
 			.put("registered", JSONArray(registered().mapNotNull { it.serverNickname }))
@@ -260,6 +269,8 @@ class PsrApi(private val home: HomeActivity)
 			.put("controller", home.controllerInfo())
 			.put("notice", "")
 			.put("updated", newVersion())
+		"wanted_ps5" -> if(connecting || streaming) -1 else synchronized(lock) { HomeCards.take(consoles) }
+		"get_link" -> linkNow()
 		"get_telemetry" -> JSONObject().put("battery", home.controllerInfo())
 		"validate_host" -> parseHost(args.optString(0)).let { JSONObject().put("value", it.first ?: JSONObject.NULL).put("error", it.second ?: JSONObject.NULL) }
 		"validate_pin" -> parsePin(args.optString(0)).let { JSONObject().put("value", it.first ?: JSONObject.NULL).put("error", it.second ?: JSONObject.NULL) }
@@ -297,6 +308,12 @@ class PsrApi(private val home: HomeActivity)
 			}
 			configForUi()
 		}
+		"set_console_model" -> synchronized(lock) {
+			val i = args.optInt(0, -1)
+			val model = args.optString(1)
+			if(i in 0 until consoles.length() && model in MODELS) { consoles.getJSONObject(i).put("model", model); save() }
+			configForUi()
+		}
 		// v1.87: the first-launch page about stream logs. Only a yes is saved.
 		"set_logs_consent" -> synchronized(lock) {
 			val yes = args.opt(0) == true
@@ -330,6 +347,8 @@ class PsrApi(private val home: HomeActivity)
 		"disconnect" -> { cancelled = true; true }
 		"retry_now" -> { retryNow = true; true }
 		"reconnect" -> true
+		"controllers" -> home.controllers()
+		"watch_controller" -> home.watchController(args.optBoolean(0))
 		"cancel_remap" -> { home.cancelCapture(); true }
 		"find_button" -> home.findButton()
 		"assign_button" -> home.assignButton(args.optString(0), args.optString(1))
@@ -433,6 +452,17 @@ class PsrApi(private val home: HomeActivity)
 		return ok("nickname" to (rh.serverNickname ?: h))
 	}
 
+	/** v2.40: Wi-Fi strength for the bars beside the clock (Android 10+; older TVs don't tell without a location permission). */
+	private fun linkNow(): JSONObject
+	{
+		val cm = ctx.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+		val caps = cm?.getNetworkCapabilities(cm.activeNetwork) ?: return JSONObject().put("kind", "unknown")
+		if(!caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)) return JSONObject().put("kind", "ethernet")
+		val out = JSONObject().put("kind", "wifi")
+		if(android.os.Build.VERSION.SDK_INT < 29 || caps.signalStrength == android.net.NetworkCapabilities.SIGNAL_STRENGTH_UNSPECIFIED) return out
+		return out.put("signal_pct", (2 * (caps.signalStrength + 100)).coerceIn(0, 100)) // dBm to Windows' own percentage
+	}
+
 	// ---- settings ----------------------------------------------------------
 	private fun saveSettings(data: JSONObject): JSONObject = synchronized(lock) {
 		for(section in listOf("stream", "watchdog", "controls"))
@@ -445,14 +475,18 @@ class PsrApi(private val home: HomeActivity)
 			if(data.has(k)) cfg.put(k, data.optString(k))
 		if(data.optString("lan_search") in setOf("yes", "no"))
 			cfg.put("lan_search", data.optString("lan_search"))
-		if(data.opt("reduce_motion") is Boolean)
-			cfg.put("reduce_motion", data.optBoolean("reduce_motion"))
+		for(k in listOf("reduce_motion", "high_contrast"))
+			if(data.opt(k) is Boolean) cfg.put(k, data.optBoolean(k))
+		for((k, vals) in LOOKS)
+			if(data.optString(k) in vals) cfg.put(k, data.optString(k))
 		data.optJSONObject("custom_mix")?.let { m ->
 			val clean = JSONObject()
 			for(k in listOf("resolution", "bitrate_mbps", "bitrate_auto", "upscale", "upscale_to"))
 				if(m.has(k) && (m.get(k) is Int || m.get(k) is String || m.get(k) is Boolean)) clean.put(k, m.get(k))
 			cfg.put("custom_mix", clean)
 		}
+		if(data.optInt("dim_from", -1) in setOf(0, 20, 21, 22, 23))
+			cfg.put("dim_from", data.optInt("dim_from"))
 		if(data.opt("menu_sounds") is Boolean)
 			cfg.put("menu_sounds", data.optBoolean("menu_sounds"))
 		if(data.optString("on_start") in setOf("home", "connect"))
@@ -818,6 +852,7 @@ class PsrApi(private val home: HomeActivity)
 			save()
 			JSONObject(consoles.getJSONObject(index).toString()).also { if(viaPsn) it.put("route", "psn") } // this stream only
 		}
+		com.metallic.chiaki.stream.StreamActivity.setSleep(0) // v2.40: a new stream starts without a sleep timer
 		connecting = true
 		cancelled = false
 		sessIndex = index
@@ -844,6 +879,7 @@ class PsrApi(private val home: HomeActivity)
 		}
 		val profileFor = { away: Boolean -> base.copy(bitrate = bitrateFor(stream, console, away) * 1000) }
 		val picture = com.metallic.chiaki.stream.PictureSettings.fromStream(stream)
+		com.metallic.chiaki.common.Preferences(ctx).stickRest = stream.optInt("stick_rest", 0).coerceIn(0, 30)
 		progress(0, STEPS)
 		progress(1, STEPS)
 		progress(2, STEPS)

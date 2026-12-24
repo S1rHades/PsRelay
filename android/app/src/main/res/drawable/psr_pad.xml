@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- PSRelay v2.40: the DualSense drawing (psrelay/ui/web/pad.svg), for the notices over a stream. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="78dp" android:height="54dp" android:viewportWidth="988" android:viewportHeight="684">
+    <group android:translateX="14" android:translateY="6">
+        <path android:pathData="M163 90h36q5 0 5 5v44l-23 24l-23 -24v-44q0 -5 5 -5ZM163 267h36q5 0 5 -5v-44l-23 -24l-23 24v44q0 5 5 5ZM93 161v36q0 5 5 5h44l24 -23l-24 -23h-44q-5 0 -5 5ZM269 161v36q0 5 -5 5h-44l-24 -23l24 -23h44q5 0 5 5Z" android:strokeColor="#A7B1C6" android:strokeWidth="20" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+        <path android:pathData="M753 114a27 27 0 1 0 54 0a27 27 0 1 0 -54 0ZM689 179a27 27 0 1 0 54 0a27 27 0 1 0 -54 0ZM817 179a27 27 0 1 0 54 0a27 27 0 1 0 -54 0ZM753 243a27 27 0 1 0 54 0a27 27 0 1 0 -54 0ZM308 311a50 50 0 1 0 100 0a50 50 0 1 0 -100 0ZM552 311a50 50 0 1 0 100 0a50 50 0 1 0 -100 0Z" android:strokeColor="#A7B1C6" android:strokeWidth="20" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+        <path android:pathData="M480 316h1" android:strokeColor="#A7B1C6" android:strokeWidth="44" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+        <path android:pathData="M284 44L307 150Q319 212 385 212H575Q641 212 653 150L676 44" android:strokeColor="#2F7BFF" android:strokeWidth="70" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeAlpha="0.45"/>
+        <path android:pathData="M284 44L307 150Q319 212 385 212H575Q641 212 653 150L676 44" android:strokeColor="#8CC2FF" android:strokeWidth="30" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+        <path android:pathData="M480 14C400 14 310 19 240 28L237 12C200 11 160 18 120 38L122 56C104 66 95 82 86 104C38 218 8 350 8 480C8 560 24 657 92 657C128 657 146 628 158 598C184 534 206 480 240 430Q250 414 270 414Q400 420 480 420Q560 420 690 414Q710 414 720 430C754 480 776 534 802 598C814 628 832 657 868 657C936 657 952 560 952 480C952 350 922 218 874 104C865 82 856 66 838 56L840 38C800 18 760 11 723 12L720 28C650 19 560 14 480 14Z" android:strokeColor="#F3F6FC" android:strokeWidth="32" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+    </group>
+</vector>

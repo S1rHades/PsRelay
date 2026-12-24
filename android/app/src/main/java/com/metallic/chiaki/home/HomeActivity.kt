@@ -62,8 +62,9 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 			KeyEvent.KEYCODE_BUTTON_Y -> "triangle"
 			KeyEvent.KEYCODE_BUTTON_X -> "square"
 			KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_MENU -> "options"
-			KeyEvent.KEYCODE_BUTTON_L1 -> "l1"
-			KeyEvent.KEYCODE_BUTTON_R1 -> "r1"
+			// The TV remote's own keys do L1 and R1 (v2.40).
+			KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_CHANNEL_DOWN -> "l1"
+			KeyEvent.KEYCODE_BUTTON_R1, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_CHANNEL_UP -> "r1"
 			KeyEvent.KEYCODE_BUTTON_L2 -> "l2"
 			KeyEvent.KEYCODE_BUTTON_R2 -> "r2"
 			else -> null
@@ -132,10 +133,13 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 	override fun onCreate(savedInstanceState: Bundle?)
 	{
 		super.onCreate(savedInstanceState)
+		// v2.40: a PS5's card on the TV's home screen. While a stream runs it just goes back to it.
+		if(savedInstanceState == null && com.metallic.chiaki.common.LogUpload.streams == 0)
+			HomeCards.want(intent)
 		// v2.28: the TV's launcher and the installer's Open start PSRelay with
 		// different intents, and Android then puts a second home screen on top of
 		// the running stream. Step aside: what was open is right underneath.
-		if(!isTaskRoot && intent.action == Intent.ACTION_MAIN)
+		if(!isTaskRoot && (intent.action == Intent.ACTION_MAIN || intent.action == HomeCards.ACTION_CONNECT))
 		{
 			Log.i(TAG, "PSRelay is already open: going back to it")
 			finish()
@@ -200,6 +204,14 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 		}
 		// Check for an update quietly a few seconds after start, as on Windows.
 		main.postDelayed({ worker.execute { api.checkUpdate() } }, 4000)
+		worker.execute { api.homeCards() }
+	}
+
+	override fun onResume()
+	{
+		super.onResume()
+		if(pageReady)
+			emit(JSONObject().put("type", "wanted_ps5")) // the page asks for it itself when it starts
 	}
 
 	override fun onDestroy()
@@ -263,7 +275,9 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 	override fun dispatchKeyEvent(event: KeyEvent): Boolean
 	{
 		noteDevice(event.device)
-		if(captureKey(event))
+		if(watchKey(event) || captureKey(event))
+			return true
+		if(remoteOk(event))
 			return true
 		val action = actionFor(event.keyCode) ?: return super.dispatchKeyEvent(event)
 		if(event.action == KeyEvent.ACTION_DOWN && pageReady)
@@ -273,6 +287,23 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 				nav(action)
 		}
 		return true // the page moves focus itself, as on Windows
+	}
+
+	private var okHeld = false
+
+	/** v2.40: a TV remote has no Square. Holding its OK does Square's job (the item's own menu), so a short OK acts when it's let go. */
+	private fun remoteOk(event: KeyEvent): Boolean
+	{
+		if(event.keyCode != KeyEvent.KEYCODE_DPAD_CENTER || fromPad(event.source) || !pageReady)
+			return false
+		if(event.action == KeyEvent.ACTION_DOWN)
+		{
+			if(event.repeatCount == 0) okHeld = false
+			else if(!okHeld && event.eventTime - event.downTime >= 500L) { okHeld = true; nav("square") }
+		}
+		else if(event.action == KeyEvent.ACTION_UP && !okHeld && !event.isCanceled)
+			nav("cross")
+		return true
 	}
 
 	// Sticks and hats (many pads send the D-pad as a hat): one step, then repeats while held.
@@ -286,7 +317,7 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 		if(event.source and InputDevice.SOURCE_JOYSTICK != InputDevice.SOURCE_JOYSTICK || event.action != MotionEvent.ACTION_MOVE)
 			return super.dispatchGenericMotionEvent(event)
 		noteDevice(event.device)
-		if(captureMotion(event))
+		if(watchMotion(event) || captureMotion(event))
 			return true
 		val x = event.getAxisValue(MotionEvent.AXIS_HAT_X).let { if(it != 0f) it else event.getAxisValue(MotionEvent.AXIS_X) }
 		val y = event.getAxisValue(MotionEvent.AXIS_HAT_Y).let { if(it != 0f) it else event.getAxisValue(MotionEvent.AXIS_Y) }
@@ -335,6 +366,65 @@ class HomeActivity: AppCompatActivity(), InputManager.InputDeviceListener
 			return o.put("pct", pct)
 		}
 		return JSONObject().put("connected", false).put("pct", JSONObject.NULL).put("name", "").put("family", "ps5")
+	}
+
+	/** Every connected controller, for the list in Settings (v2.40). */
+	fun controllers(): JSONArray = JSONArray(InputDevice.getDeviceIds().toList().mapNotNull { InputDevice.getDevice(it) }
+		.filter { !it.isVirtual && it.sources and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD }.map { d ->
+			val bat = if(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) d.batteryState else null
+			val onBattery = bat != null && bat.isPresent && bat.status == BatteryState.STATUS_DISCHARGING && !bat.capacity.isNaN()
+			JSONObject().put("name", d.name).put("family", family(d.vendorId, d.productId, d.name)).put("used", d.id == (currentPad()?.id ?: -1))
+				.put("bluetooth", if(onBattery) true else JSONObject.NULL).put("pct", if(onBattery) Math.round(bat!!.capacity * 100) else JSONObject.NULL)
+		})
+
+	// ---- controller test (v2.40): the page gets what is held, not menu presses. Only on home, never in a stream.
+	@Volatile private var watching = false
+	private val heldKeys = linkedSetOf<String>()
+	private var axes = FloatArray(6) // left x y, right x y, triggers
+	private var padSent = ""
+
+	fun watchController(on: Boolean): Boolean
+	{
+		main.post { stopRepeat(); heldKeys.clear(); axes = FloatArray(6); padSent = ""; watching = on; if(on) main.post(padTick) }
+		return true
+	}
+
+	// 30 times a second at most, and only when something moved (at rest too, once a second, so the page can tell).
+	private val padTick = object: Runnable {
+		private var idle = 0
+		override fun run()
+		{
+			if(!watching) return
+			val p = axes.map { Math.round(it * 100) }
+			val on = heldKeys + listOfNotNull("l2".takeIf { p[4] > 5 }, "r2".takeIf { p[5] > 5 })
+			val state = JSONObject().put("on", JSONArray(on.toList())).put("l", JSONArray(p.subList(0, 2))).put("r", JSONArray(p.subList(2, 4))).put("t", JSONArray(p.subList(4, 6)))
+			if(state.toString() != padSent || ++idle >= 30)
+			{
+				idle = 0
+				padSent = state.toString()
+				emit(JSONObject().put("type", "pad").put("state", state))
+			}
+			main.postDelayed(this, 33)
+		}
+	}
+
+	private fun watchKey(event: KeyEvent): Boolean
+	{
+		if(!watching || !fromPad(event.source)) return false
+		ButtonMap.physicalFor(event.keyCode, prefs.swapCrossMoon)?.let { if(event.action == KeyEvent.ACTION_DOWN) heldKeys.add(it) else heldKeys.remove(it) }
+		return true
+	}
+
+	private fun watchMotion(event: MotionEvent): Boolean
+	{
+		if(!watching) return false
+		fun ax(a: Int) = event.getAxisValue(a)
+		axes = floatArrayOf(ax(MotionEvent.AXIS_X), ax(MotionEvent.AXIS_Y), ax(MotionEvent.AXIS_Z), ax(MotionEvent.AXIS_RZ),
+			maxOf(ax(MotionEvent.AXIS_LTRIGGER), ax(MotionEvent.AXIS_BRAKE)), maxOf(ax(MotionEvent.AXIS_RTRIGGER), ax(MotionEvent.AXIS_GAS)))
+		val hx = ax(MotionEvent.AXIS_HAT_X); val hy = ax(MotionEvent.AXIS_HAT_Y)
+		for((k, held) in listOf("left" to (hx < -0.5f), "right" to (hx > 0.5f), "up" to (hy < -0.5f), "down" to (hy > 0.5f)))
+			if(held) heldKeys.add(k) else heldKeys.remove(k)
+		return true
 	}
 
 	private fun controllerChanged() = emit(controllerInfo().put("type", "controller"))

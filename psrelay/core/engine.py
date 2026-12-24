@@ -14,7 +14,7 @@ import os
 import sys
 from pathlib import Path
 
-from .config import BITRATE_MAX, BITRATE_MIN, Console, StreamSettings
+from .config import OVERLAY_PLACES, BITRATE_MAX, BITRATE_MIN, Console, StreamSettings
 from .validation import clamp
 
 EXE = "psrelay-engine.exe"
@@ -88,8 +88,17 @@ def _stream_lines(s: StreamSettings) -> dict:
         "present": s.present,
         "boost": int(s.boost),
         "frame_gen": s.frame_gen,
+        "overlay_show": s.overlay_show,
+        "overlay_place": OVERLAY_PLACES.index(s.overlay_place),
+        "overlay_size": s.overlay_size,
+        "cc_buttons": s.cc_buttons,
         "dualsense": int(s.dualsense),
         "motion": int(s.motion),
+        "vibration": s.vibration,
+        "triggers": s.triggers,
+        "light_bar": s.light_bar,
+        "stick_rest": s.stick_rest,
+        "sound": s.sound,
         "mic": int(s.mic),
         "mic_start": int(s.mic_start),
         "mic_device": s.mic_device,

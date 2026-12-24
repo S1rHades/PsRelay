@@ -436,6 +436,7 @@ class StreamReport:
     vpn_worked: bool = False  # v2.27: a picture came while this PC was on a VPN
     uplink_stalls: int = 0  # v1.93: times nothing sent from here was acknowledged for 2+ s
     stat_times: list[float] = field(default_factory=list)  # v2.2: when each STATS sample came (for the timeline)
+    marks: list[float] = field(default_factory=list)  # v2.40: moments the player marked
     drops: list[list] = field(default_factory=list)  # v2.2: [start, end or None] of each reconnect
 
     # ---- feeding -----------------------------------------------------------
@@ -461,6 +462,9 @@ class StreamReport:
             return
         if line.startswith("CRASH code="):
             self.crashes.append(line[6:])
+            return
+        if line == "MARK":  # v2.40: "Mark this" in the Control Center
+            self.marks.append(time.time())
             return
         if line.startswith("BLOCKED "):
             self.blocked = line[8:].strip() == "1"
@@ -591,6 +595,7 @@ class StreamReport:
                 out["lost"].append(max(0, int(a["lost"] - min(prev, a["lost0"]))))
                 prev = a["lost"]
         out["drops"] = [{"at_s": round(d[0] - t0), "len_s": round((d[1] or end) - d[0])} for d in self.drops if d[0] >= t0]
+        out["marks"] = [round(t - t0) for t in self.marks if t >= t0]
         return out
 
     @property
@@ -737,6 +742,7 @@ class StreamReport:
         }
         s["grade"], s["tips"] = grade(s)
         s["fix"] = suggested_fix(s)
+        s["cause"] = cause(s)
         return s
 
 
@@ -771,6 +777,62 @@ def suggested_fix(s: dict) -> dict | None:
     if st.get("codec") == "h264":
         return {"label": "Switch to HEVC", "stream": {"codec": "h265"}}
     return None
+
+
+def cause(s: dict) -> dict | None:
+    """v2.40: where a stream that wasn't smooth most likely went wrong, for the
+    summary's picture: {"part": "device" | "wifi" | "home" | "internet", "why",
+    "tip"}. None when it was fine or nothing measured points at one place."""
+    if not s.get("played_s"):
+        return None
+    lost = max(s.get("loss_avg_pct") or 0, 0)
+    upm, drops = s.get("unrepaired_per_min") or 0, s.get("reconnects") or 0
+    local, net = s.get("local_dropped") or 0, s.get("net_lost") or 0
+    if s.get("decode") == "sw":
+        return {"part": "device", "why": "Video was decoded without the graphics chip", "tip": "Close other apps that play video, then connect again."}
+    if local > 30 and local > net:
+        return {"part": "device", "why": "Drawing fell behind on this PC", "tip": "Set Sharpening & scaling to Sharp."}
+    if lost <= 0.5 and upm <= 0.2 and not drops:
+        return None
+    if s.get("wifi_band") == "2.4 GHz":
+        return {"part": "wifi", "why": "This PC was on slow 2.4 GHz Wi-Fi", "tip": "Use your router's 5 GHz Wi-Fi, or a cable."}
+    if s.get("route") == "away":
+        return {"part": "internet", "why": "Packets went missing between here and your PS5's home", "tip": "Try a lower bitrate, or play at a quieter hour."}
+    kind = (s.get("network") or {}).get("kind")
+    if kind == "wifi":
+        return {"part": "wifi", "why": "Packets went missing on your Wi-Fi", "tip": "Sit closer to the router, or use a cable."}
+    if kind == "wired":
+        return {"part": "home", "why": "This PC is on a cable, so it was likely the PS5's own Wi-Fi", "tip": "Connect the PS5 to the router with a cable."}
+    return None
+
+
+# Settings whose change the summary follows up on, one stream later.
+FOLLOWED = ("bitrate_mbps", "resolution", "fps", "codec", "upscale", "fsr_sharpness", "recovery", "present", "pacing", "frame_gen", "wifi_mode", "hw_decoder")
+COMPARE_MIN_S = 300
+
+
+def compared(s: dict, earlier: list[dict]) -> dict | None:
+    """v2.40: did a changed setting help? Against the last stream of 5 minutes
+    or more on the same PS5 and route, when one or two settings differ:
+    {"changed": [[key, was, now]], "lost": [was, now] frames a minute,
+    "verdict": "better" | "worse" | "same"}. One stream each: a hint, not proof."""
+    def ok(x):
+        return (x.get("played_s") or 0) >= COMPARE_MIN_S and x.get("frames_lost") is not None
+
+    if not ok(s):
+        return None
+    was = next((x for x in reversed(earlier) if ok(x) and x.get("console") == s.get("console") and x.get("route") == s.get("route")), None)
+    if was is None:
+        return None
+    a, b = was.get("settings") or {}, s.get("settings") or {}
+    changed = [[k, a[k], b[k]] for k in FOLLOWED if k in a and k in b and a[k] != b[k]]
+    if not 1 <= len(changed) <= 2:
+        return None
+    lost = [round(x["frames_lost"] / (x["played_s"] / 60), 1) for x in (was, s)]
+    gap, dropped = lost[0] - lost[1], (was.get("reconnects") or 0) - (s.get("reconnects") or 0)
+    big = abs(gap) >= max(1.0, 0.3 * max(lost))
+    verdict = ("better" if gap > 0 else "worse") if big else "better" if dropped > 0 else "worse" if dropped < 0 else "same"
+    return {"changed": changed, "lost": lost, "verdict": verdict}
 
 
 def grade(s: dict) -> tuple[str, list[str]]:

@@ -345,6 +345,10 @@ class StreamSession:
 
     PSN_SETTLE_S = 4.0
     CC_HINT_STREAMS = 3
+    # v2.40, set in the Control Center for this stream only: (minutes, when it
+    # ends) and the output's name ("": Windows' default).
+    sleep_timer: tuple | None = None
+    sound_output = ""
 
     def _stream(self):
         """The stream settings for the next (re)start: the user's, with the
@@ -804,7 +808,10 @@ class StreamSession:
             logs.mkdir(parents=True, exist_ok=True)
             extra["latency_csv"] = str(logs / f"latency-{datetime.now():%Y%m%d-%H%M%S}.csv")
         ff = self.report.first_frame
+        if self.sleep_timer:  # a reconnect keeps it running
+            extra["cc_timer"], extra["cc_timer_left_s"] = self.sleep_timer[0], max(61, round(self.sleep_timer[1] - time.monotonic()))
         return {**extra, "pad_map": maps,
+                "sound_output": self.sound_output,
                 "cc_played_s": round(time.time() - ff) if ff else 0,  # "End the stream?" counts reconnects too
                 "menu_hold_ms": int(self.cfg.ps_long_press_ms or 600),
                 "overlay": OVERLAY_MODES.index(s.overlay),

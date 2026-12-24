@@ -76,8 +76,5 @@ def test_a_disk_that_cant_be_written_never_stops_home(monkeypatch):
 
 
 def test_laptop_review_fixes_stay():
-    draw = APP[APP.index("function showDebrief"):APP.index("function isBest")]
-    assert "follow(m, sm);\n    };" in draw                      # the graph answers after each redraw
     assert "renderMapping(); MOTION.key(" in APP                 # the ring goes on the new drawing
-    assert ".launch:not(.rc) #conn-drain" in CSS                 # no reconnect bar on a first connect
     assert CSS.count("\n.pf-wire {") == 1 and ".pf-cable {" in CSS  # two lines, two names

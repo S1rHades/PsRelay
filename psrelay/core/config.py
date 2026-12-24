@@ -51,11 +51,24 @@ CODECS = ("h264", "h265", "h265_hdr")
 STREAM_WINDOWS = ("app", "fullscreen")
 ENGINES = ("chiaki", "psrelay")
 ACCENTS = ("blue", "teal", "violet", "rose", "bronze", "silver")
-APP_ICONS = ("blueprint", "midnight", "paper")  # icon finishes, shown as Night, Black and Paper since v2.36
+APP_ICONS = ("blueprint", "midnight", "paper", "teal", "violet", "rose", "bronze", "silver")  # icon finishes; the first three are shown as Night, Black and Paper since v2.36
+# v2.40: how the menus look, never the stream. The first of each is the default.
+LOOKS = {"text_size": ("normal", "large", "largest"), "glow": ("soft", "off", "bright"), "density": ("normal", "compact", "roomy"),
+         "settings_view": ("full", "simple"), "hints": ("outlined", "filled", "names"),
+         "language": ("en", "fr", "de", "ar")}
+# v2.40: what the performance overlay can show, where and how big; the round
+# controls the player can choose from (engine/cc_layout.h, cc_choices); and
+# Quality's presets for the Control Center, as in the page's presetValues.
+OVERLAY_NUMBERS = ("fps", "delay", "bitrate", "lost", "battery", "clock")
+OVERLAY_PLACES = ("usual", "tl", "tr", "bl", "br")
+OVERLAY_SIZES = ("normal", "small", "large")
+CC_BUTTONS = ("quality", "overlay", "mark", "timer", "mic", "fullscreen", "wifi", "recovery", "output")
+QUALITIES = {"balanced": (25, "sharp"), "high": (40, "fsr"), "best": (80, "fsr")}
 BACKGROUNDS = ("animated", "glow", "tide", "shapes", "ripples", "signal", "chip", "joystick", "coil", "city", "black")  # animated = Waves, the original
 # Retired colours (v2.13, v2.34) move to the nearest one left; a retired
 # background was a still one, so it moves to Black, which is still too.
 RETIRED_ACCENTS = {"green": "teal", "orange": "bronze", "red": "rose", "purple": "violet", "pink": "rose"}
+DIM_HOURS = (0, 20, 21, 22, 23)  # Dim at night starts at one of these, 0 = off
 DECODERS = ("auto", "vulkan", "d3d11va", "cuda", "none")
 CONFIG_VERSION = 5  # 5: v1.84 bitrate 30 -> 40, learned rates relearned, Stretch -> Fit (1:1 on 16:10)
 # 4: Upscaling "Sharp" became "FSR 1.0" (v1.69 default, sharper at 1:1)
@@ -72,6 +85,10 @@ def app_dir() -> Path:
 
 OVERLAY_MODES = ("off", "top", "side")
 RECOVERY_MODES = ("off", "smart", "strong")
+LEVELS = ("weak", "medium", "strong")  # v2.40: vibration and triggers
+LIGHT_BARS = ("", "ffffff", "00a8b0", "7a5cff", "e0409a", "ff8a1f", "30c060")
+STICK_RESTS = (0, 5, 10, 15, 20)
+SOUNDS = ("normal", "night", "voices")
 FRAME_GEN_MODES = ("off", "linear")  # v1.94 (Windows): linear blending; no optical flow ("Flow") yet
 
 
@@ -106,6 +123,10 @@ class StreamSettings:
     hdr_sdr: str = "sdr"
     hide_broken: bool = True  # keep the last good picture after a frame FEC couldn't repair
     overlay: str = "off"  # performance strip: "off", "top" (one line) or "side" (stacked, left)
+    overlay_show: int = 0  # v2.40: the numbers ticked for it, bits in OVERLAY_NUMBERS' order (0: the usual ones)
+    overlay_place: str = "usual"  # OVERLAY_PLACES
+    overlay_size: str = "normal"  # OVERLAY_SIZES
+    cc_buttons: str = ""  # v2.40: the Control Center's five free round controls, CC_BUTTONS names ("": the first five)
     recovery: str = "smart"  # smart frame recovery: "off", "smart" or "strong" (see engine)
     present: str = "smooth"  # latency: "smooth" (no tearing) or "immediate" (may tear, a little sooner)
     boost: bool = True  # latency: Windows' game scheduling for the engine's threads
@@ -114,6 +135,11 @@ class StreamSettings:
     latency_test: bool = False  # v1.71: press marker, button-to-picture timing and a per-frame CSV (docs/latency-test.md)
     dualsense: bool = True  # haptics, adaptive triggers and light bar when a DualSense is connected
     motion: bool = True  # the controller's gyro and accelerometer go to the PS5
+    vibration: str = "strong"  # v2.40: LEVELS, never more than the PS5's own setting
+    triggers: str = "strong"
+    light_bar: str = ""  # LIGHT_BARS: the DualSense's light while the game sets none; "" = the PS5's
+    stick_rest: int = 0  # percent of a stick's way that counts as resting (STICK_RESTS)
+    sound: str = "normal"  # SOUNDS: what gets louder
     mic: bool = True  # microphone to the PS5: the DualSense's mic button or the Control Center unmutes it
     mic_start: bool = False  # start each stream with the mic on (else muted, like a PS5)
     mic_device: str = ""  # part of an input device's name; "" = a DualSense's mic, else Windows' default
@@ -157,6 +183,10 @@ class StreamSettings:
         s.hdr_sdr = self.hdr_sdr if self.hdr_sdr in ("sdr", "10bit") else "sdr"
         s.hide_broken = bool(self.hide_broken)
         s.overlay = self.overlay if self.overlay in OVERLAY_MODES else "off"
+        s.overlay_show = clamp(self.overlay_show, 0, 2 ** len(OVERLAY_NUMBERS) - 1, 0)
+        s.overlay_place = self.overlay_place if self.overlay_place in OVERLAY_PLACES else "usual"
+        s.overlay_size = self.overlay_size if self.overlay_size in OVERLAY_SIZES else "normal"
+        s.cc_buttons = ",".join(dict.fromkeys(b for b in str(self.cc_buttons or "").split(",") if b in CC_BUTTONS))
         s.recovery = self.recovery if self.recovery in RECOVERY_MODES else "smart"
         s.hide_broken = s.recovery != "off"  # older name for the same thing
         s.present = self.present if self.present in ("smooth", "immediate") else "smooth"
@@ -166,6 +196,11 @@ class StreamSettings:
         s.latency_test = self.latency_test is True
         s.dualsense = self.dualsense is not False
         s.motion = self.motion is not False
+        s.vibration = self.vibration if self.vibration in LEVELS else "strong"
+        s.triggers = self.triggers if self.triggers in LEVELS else "strong"
+        s.light_bar = self.light_bar if self.light_bar in LIGHT_BARS else ""
+        s.stick_rest = self.stick_rest if self.stick_rest in STICK_RESTS else 0
+        s.sound = self.sound if self.sound in SOUNDS else "normal"
         s.mic = self.mic is not False
         s.mic_start = self.mic_start is True
         s.mic_device = " ".join(self.mic_device.split())[:120] if isinstance(self.mic_device, str) else ""
@@ -204,6 +239,7 @@ class WatchdogSettings:
         )
 
 
+CONSOLE_MODELS = ("", "digital", "slim", "slim-digital", "pro")
 CONSOLE_ROUTES = ("auto", "home", "psn")
 
 
@@ -222,6 +258,7 @@ class Console:
     # "home" (home network only) or "psn" (always through PSN: the home
     # network isn't searched first, which saves time away from home).
     route: str = "auto"
+    model: str = ""  # v2.40: which PS5 it is, for its drawing (CONSOLE_MODELS), "" = the first PS5
     # Auto bitrate (v1.69): the rate learned to hold on each route, 0 = not yet.
     auto_home_mbps: int = 0
     auto_away_mbps: int = 0
@@ -262,6 +299,7 @@ class Console:
 
         return cls(name=name[:40], host=host, nickname=nickname, duid=duid,
                    refused_res_psn=res("refused_res_psn"), refused_res_home=res("refused_res_home"), route=route,
+                   model=d.get("model") if d.get("model") in CONSOLE_MODELS else "",
                    auto_home_mbps=learned("auto_home_mbps"), auto_away_mbps=learned("auto_away_mbps"))
 
 
@@ -309,6 +347,14 @@ class AppConfig:
     logs_answered: bool = False
     # v1.92: Settings > Appearance > Reduce motion (else the system's setting).
     reduce_motion: bool | None = None  # None: never started yet, so the page takes the system's choice
+    text_size: str = "normal"  # v2.40, these six: LOOKS
+    language: str = "en"  # the menus' words, words.js
+    glow: str = "soft"
+    density: str = "normal"
+    settings_view: str = "full"  # simple: only the ten settings that matter most
+    hints: str = "outlined"  # how the button prompts look
+    high_contrast: bool = False
+    dim_from: int = 0  # v2.40: Dim at night: the hour the menus get darker and warmer (until 7), 0 = off
     # v1.92: the player's own Quality mix, kept when they try a preset, so
     # Custom can bring it back (keys: resolution, bitrate_mbps, bitrate_auto,
     # upscale, upscale_to; checked by StreamSettings when applied).
@@ -383,6 +429,10 @@ class AppConfig:
         cfg.background = bg if bg in BACKGROUNDS else "black"
         cfg.app_icon = raw.get("app_icon") if raw.get("app_icon") in APP_ICONS else "blueprint"
         cfg.menu_sounds = raw.get("menu_sounds") is True
+        cfg.dim_from = raw.get("dim_from") if raw.get("dim_from") in DIM_HOURS else 0
+        for k, vals in LOOKS.items():
+            setattr(cfg, k, raw.get(k) if raw.get(k) in vals else vals[0])
+        cfg.high_contrast = raw.get("high_contrast") is True
         cfg.on_start = "connect" if raw.get("on_start") == "connect" else "home"
         st = raw.get("stream") if isinstance(raw.get("stream"), dict) else {}
         if "recovery" not in st and st.get("hide_broken") is False:

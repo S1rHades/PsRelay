@@ -480,7 +480,7 @@
   const dots = (p) => p.getAttribute("points").trim().split(/\s+/).map((q) => q.split(",").map(Number));
   const shape = (root) => { const p = on() && root.querySelector(".s-chart .line"); return p ? dots(p) : null; };
   function bend(root, was) {
-    const p = on() && root.querySelector(".s-chart .line"); if (!p) return;
+    const p = on() && root.querySelector(".s-chart .line"); if (!p || !root.querySelector(".s-chart .area")) return; // two streams compared have lines only
     if (!was) return draw(root);
     const area = root.querySelector(".s-chart .area"), to = dots(p), end = p.getAttribute("points"), full = area.getAttribute("points"), h = p.ownerSVGElement.viewBox.baseVal.height;
     const from = to.map((_, i) => { const at = (i / (to.length - 1)) * (was.length - 1), a = Math.floor(at), b = Math.min(was.length - 1, a + 1); return was[a][1] + (was[b][1] - was[a][1]) * (at - a); });

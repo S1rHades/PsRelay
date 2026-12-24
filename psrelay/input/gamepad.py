@@ -114,6 +114,10 @@ class Gamepad:
         self.streaming = False  # while True: only the PS gesture is reported
         self.control_center = "ps_hold"  # or "view_menu_hold" (Xbox: Windows keeps the Xbox button)
         self.capture: Callable[[str], None] | None = None  # set while remapping: gets "b3", "h0.1", "a4"
+        self.watch: Callable[[dict], None] | None = None  # v2.40, the controller test: gets state() when it changes; the menu gets nothing
+        self.pads: list[dict] = []  # every connected controller, for the list in Settings
+        self._last_used = None  # instance id of the one that moved last
+        self._ask: Callable | None = None  # one thing to do with the active controller, on this thread (try a vibration, a light)
         self._swallow_until = 0.0  # after a capture, its own press must not also act on the menu
         self.info: dict = {}  # name, guid, mapping of the active controller
         self._stop = threading.Event()
@@ -126,7 +130,24 @@ class Gamepad:
     def stop(self):
         self._stop.set()
 
+    def try_vibration(self, level: str):
+        """One second of rumble at the strength chosen. A DualSense on Bluetooth stays still here (see the hint above)."""
+        k = {"weak": 1 / 3, "medium": 1 / 2}.get(level, 1.0)
+        self._ask = lambda c: c.rumble(0.8 * k, 0.8 * k, 700)
+
+    def try_light(self, rgb: str):
+        self._ask = lambda c: c.set_led(tuple(bytes.fromhex(rgb)))
+
+    @staticmethod
+    def state(c, buttons: dict) -> dict:
+        """What a controller sends now: buttons held, sticks -100..100, triggers 0..100."""
+        ax = [round(c.get_axis(i) / 327.67) for i in range(6)]  # SDL's order: left x y, right x y, triggers
+        return {"on": [k for b, k in buttons.items() if c.get_button(b)] + [k for k, v in (("l2", ax[4]), ("r2", ax[5])) if v > 5],
+                "l": ax[0:2], "r": ax[2:4], "t": ax[4:6]}
+
     def _emit(self, action: str | None):
+        if self.watch is not None:
+            return
         if action and (not self.streaming or action.startswith("ps")):
             try:
                 self.on_action(action)
@@ -161,6 +182,9 @@ class Gamepad:
             pygame.CONTROLLER_BUTTON_DPAD_LEFT: "left",
             pygame.CONTROLLER_BUTTON_DPAD_RIGHT: "right",
         }
+        TEST = {**{b: k for b, k in B.items()}, **DPAD, pygame.CONTROLLER_BUTTON_BACK: "share", pygame.CONTROLLER_BUTTON_GUIDE: "ps",
+                pygame.CONTROLLER_BUTTON_LEFTSTICK: "l3", pygame.CONTROLLER_BUTTON_RIGHTSTICK: "r3"}
+        seen = None
         pads: dict[int, object] = {}
         dpad_held: set[str] = set()
         combo = PSButtonGesture(self.ps.long_s * 1000)  # View + Menu held together
@@ -168,7 +192,7 @@ class Gamepad:
         axis_rest: dict[tuple, float] = {}
         rep = StickRepeater()
         triggers: set[str] = set()
-        last_battery = 0.0
+        last_battery = last_seen = 0.0
 
         while not self._stop.is_set():
             now = time.monotonic()
@@ -196,6 +220,8 @@ class Gamepad:
                     continue
                 if now < self._swallow_until and ev.type in (pygame.CONTROLLERBUTTONDOWN, pygame.CONTROLLERBUTTONUP, pygame.CONTROLLERAXISMOTION):
                     continue  # the press that was just captured: it found a button, it isn't a menu press
+                if ev.type == pygame.CONTROLLERBUTTONDOWN:
+                    self._last_used = ev.instance_id
                 if ev.type == pygame.CONTROLLERDEVICEADDED:
                     try:
                         c = controller.Controller(ev.device_index)
@@ -228,6 +254,21 @@ class Gamepad:
                     elif ev.button in DPAD:
                         dpad_held.discard(DPAD[ev.button])
 
+            if self._ask or self.watch:
+                c = pads.get(self._last_used) or next(iter(pads.values()), None)
+                ask, self._ask = self._ask, None
+                try:
+                    if ask and c and not self.streaming:
+                        ask(c)
+                    if self.watch and now - last_seen >= 1 / 30:
+                        st = self.state(c, TEST) if c else None
+                        if st != seen:
+                            seen, last_seen = st, now
+                            self.watch(st)
+                except Exception:
+                    pass  # it was unplugged just now
+            else:
+                seen = None
             self._emit(self.ps.poll(now))
             if self.control_center == "view_menu_hold":
                 self._emit(combo.poll(now))  # "ps_long" when View + Menu are held
@@ -269,34 +310,39 @@ class Gamepad:
             # keep the event queue drained and the battery level fresh.
             self._stop.wait(1 / 4 if self.streaming else 1 / 120)
 
+    @staticmethod
+    def _pad_info(c) -> dict:
+        """One controller, as the page shows it."""
+        try:
+            js = c.as_joystick()
+            name = js.get_name()
+            try:
+                guid = js.get_guid()
+            except Exception:
+                guid = ""
+            wireless = guid.startswith("0500")  # an SDL id starts with the bus: 0300 USB, 0500 Bluetooth
+            return {"name": name, "family": controller_family(name), "guid": guid, "bluetooth": wireless,
+                    "pct": POWER_TO_PCT.get(js.get_power_level()) if wireless else None}
+        except Exception:
+            return {"name": "", "family": "generic", "guid": "", "bluetooth": False, "pct": None}
+
     def _read_battery(self, pads, announce: bool = False):
         before = (self.battery.get("connected"), self.battery.get("name"))
+        used = self._last_used if self._last_used in pads else next(iter(pads), None)
+        found = {i: self._pad_info(c) for i, c in pads.items()}
+        self.pads = [{k: v for k, v in p.items() if k != "guid"} | {"used": i == used} for i, p in found.items()]
         if not pads:
             self.battery = {"connected": False, "pct": None, "name": "", "family": self.battery.get("family", "ps5")}
         else:
-            c = next(iter(pads.values()))
+            first, c = next(iter(pads.items()))
+            p = found[first]
             try:
-                js = c.as_joystick()
-                level = js.get_power_level()
-                name = js.get_name()
-                try:
-                    guid = js.get_guid()
-                except Exception:
-                    guid = ""
-                try:
-                    mapping = c.get_mapping()
-                except Exception:
-                    mapping = {}
-                self.info = {"name": name, "guid": guid, "mapping": mapping}
-                self.battery = {
-                    "connected": True,
-                    # Only on Bluetooth (an SDL id starts with the bus: 0300 USB, 0500 Bluetooth).
-                    "pct": POWER_TO_PCT.get(level) if guid.startswith("0500") else None,
-                    "name": name,
-                    "family": controller_family(name),
-                }
+                mapping = c.get_mapping()
             except Exception:
-                self.battery = {"connected": True, "pct": None, "name": "", "family": "generic"}
+                mapping = {}
+            if p["name"]:
+                self.info = {"name": p["name"], "guid": p["guid"], "mapping": mapping}
+            self.battery = {"connected": True, "pct": p["pct"], "name": p["name"], "family": p["family"]}
         if announce and self.on_controller and (self.battery.get("connected"), self.battery.get("name")) != before:
             try:
                 self.on_controller(dict(self.battery))

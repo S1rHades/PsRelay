@@ -68,7 +68,12 @@ def test_reconnect_holds_the_game():
 def test_tv_menu_has_read_only_tiles():
     act = (KT / "StreamActivity.kt").read_text(encoding="utf-8")
     stats = (KT / "StreamMenuStats.kt").read_text(encoding="utf-8")
-    assert "liveHistory.push(b[0], b[1], b[2], b[3])" in act and "StreamMenuStats.header(" in act
+    assert "liveHistory.push(b[0], b[1], b[3], shown[2], shown[1]" in act and "StreamMenuStats.header(" in act
     assert "FOCUS_BLOCK_DESCENDANTS" in stats  # the D-pad goes straight to the actions
-    for w in ('"Great", "Good", "OK", "Slow"', "PS5 aims for"):
-        assert w in stats
+    # v2.40: the Windows Control Center's four numbers, in its order and words.
+    strings = (KT.parents[4] / "res" / "values" / "strings.xml").read_text(encoding="utf-8")
+    cc = (ROOT / "engine" / "cc_layout.h").read_text(encoding="utf-8")
+    at = [stats.index("tile(R.string.psrelay_tile_%s," % k) for k in ("fps", "delay", "bitrate", "lost")]
+    assert at == sorted(at)
+    for k, w in (("fps", "Frame rate"), ("delay", "Delay"), ("bitrate", "Bitrate"), ("lost", "Frames lost")):
+        assert '<string name="psrelay_tile_%s">%s</string>' % (k, w) in strings and '{L"%s", L"%%.' % w in cc

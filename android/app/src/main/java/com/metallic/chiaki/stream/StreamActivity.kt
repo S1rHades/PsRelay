@@ -77,6 +77,18 @@ class StreamActivity : AppCompatActivity()
 		/** v2.32: the display mode the last stream asked for (0: none). The home screen keeps it while it reconnects. */
 		var screenModeId = 0
 			private set
+		/** v2.40: the sleep timer, in minutes (0: off), and when it ends the stream (elapsedRealtime). Here, so it
+		 *  goes on through a reconnect; a stream the user starts begins without one (PsrApi.connect). */
+		@Volatile var sleepMin = 0
+			private set
+		private var sleepAt = 0L
+		fun setSleep(minutes: Int)
+		{
+			sleepMin = minutes
+			sleepAt = android.os.SystemClock.elapsedRealtime() + minutes * 60_000L
+		}
+		private const val SLEEP_ASKS_MS = 60_000L
+		private const val REST_WAIT_MS = 1500L // "End and rest": time for the PS5 to hear it before the stream closes
 	}
 
 	private lateinit var viewModel: StreamViewModel
@@ -111,6 +123,7 @@ class StreamActivity : AppCompatActivity()
 		onBackPressedDispatcher.addCallback(this) { showStreamMenu() }
 
 		binding = ActivityStreamBinding.inflate(layoutInflater)
+		binding.hud.still = stillMenus
 		setContentView(binding.root)
 
 		// PSRelay v1.66: a TV has no touch screen: no on-screen controls and no
@@ -171,7 +184,9 @@ class StreamActivity : AppCompatActivity()
 		viewModel.session.state.observe(this, Observer { this.stateChanged(it) })
 		viewModel.session.cantDisplay.observe(this, Observer {
 			if(it)
-				android.widget.Toast.makeText(this, getString(R.string.psrelay_cant_display), android.widget.Toast.LENGTH_LONG).show()
+				binding.hud.card(R.drawable.psr_ps5_off, getString(R.string.psrelay_hud_hidden), getString(R.string.psrelay_hud_hidden_sub), 0L)
+			else
+				binding.hud.hideCard()
 		})
 		adjustStreamViewAspect()
 
@@ -226,6 +241,8 @@ class StreamActivity : AppCompatActivity()
 		viewModel.session.resume()
 		if(kept)
 		{
+			if(played)
+				watchSleep()
 			android.util.Log.i("PSRelay", "back in the stream after %.1f s away: same session".format(awayMs / 1000.0))
 			if(recovery != null)
 			{
@@ -267,6 +284,7 @@ class StreamActivity : AppCompatActivity()
 		super.onPause()
 		uiVisibilityHandler.removeCallbacks(recoveryTick)
 		uiVisibilityHandler.removeCallbacks(openMenuRunnable)
+		uiVisibilityHandler.removeCallbacks(sleepAsks)
 		if(isFinishing)
 		{
 			viewModel.session.shutdown()
@@ -288,7 +306,9 @@ class StreamActivity : AppCompatActivity()
 		{
 			val r = recovery ?: return
 			val b = viewModel.session.bitrate()
-			liveHistory.push(b[0], b[1], b[2], b[3]) // v2.2: the stream menu's tiles
+			val shown = viewModel.session.counters()
+			liveHistory.push(b[0], b[1], b[3], shown[2], shown[1], android.os.SystemClock.elapsedRealtime()) // v2.2: the stream menu's tiles
+			paintHud()
 			// v1.86, as on Windows: the refresh only on a clean internet line (7 Dec
 			// 21:24 a refresh on a line losing packets cost 36 s without a picture).
 			refreshCheck?.let { c ->
@@ -326,6 +346,70 @@ class StreamActivity : AppCompatActivity()
 			}
 			uiVisibilityHandler.postDelayed(this, RECOVERY_TICK_MS)
 		}
+	}
+
+	// v2.40: the numbers, the edge of light and the controller's battery, on the
+	// same 5 s tick: between ticks nothing over the picture is drawn again.
+	private fun paintHud()
+	{
+		binding.hud.numbers(if(viewModel.preferences.streamOverlay) liveHistory else null)
+		binding.hud.weak(liveHistory.weak)
+		if(++batteryTicks % 12 == 1)
+			checkBattery()
+	}
+
+	private var batteryTicks = 0
+	private var batterySaid = 0
+
+	/** Only from Android 12 on: before it, Android doesn't tell apps a controller's battery. */
+	private fun checkBattery()
+	{
+		if(Build.VERSION.SDK_INT < Build.VERSION_CODES.S)
+			return
+		val (pct, name) = InputDevice.getDeviceIds().toList().mapNotNull { InputDevice.getDevice(it) }
+			.filter { !it.isVirtual && ButtonPrompts.isPad(it.sources) }
+			.mapNotNull { d -> d.batteryState.let { b -> if(b.isPresent && b.status == android.hardware.BatteryState.STATUS_DISCHARGING && !b.capacity.isNaN()) Math.round(b.capacity * 100) to d.name else null } }
+			.minByOrNull { it.first } ?: return
+		val step = StreamHud.batteryStep(pct)
+		if(step > batterySaid)
+			binding.hud.card(R.drawable.psr_pad, getString(if(step == 2) R.string.psrelay_hud_battery_empty else R.string.psrelay_hud_battery_low),
+				getString(R.string.psrelay_hud_battery_sub, name, pct), 6000L)
+		batterySaid = step // charged in between: said again next time
+	}
+
+	/** The first stream: how to open the stream menu, once, for 8 s. */
+	private fun sayHold()
+	{
+		if(viewModel.preferences.holdSeen)
+			return
+		viewModel.preferences.holdSeen = true
+		val pad = InputDevice.getDeviceIds().toList().mapNotNull { InputDevice.getDevice(it) }.firstOrNull { !it.isVirtual && ButtonPrompts.isPad(it.sources) }
+		val p = pad?.let { ButtonPrompts.forDevice(it) } ?: ButtonPrompts.REMOTE
+		binding.hud.card(R.drawable.psr_pad, getString(if(p == ButtonPrompts.REMOTE) R.string.psrelay_hud_press else R.string.psrelay_hud_hold, p.menu),
+			getString(R.string.psrelay_hud_hold_sub), 8000L)
+	}
+
+	// ---- the sleep timer (v2.40), as on Windows: it asks "Still playing?" in its
+	// last minute, and ends the stream when nobody answers.
+	private val sleepAsks = Runnable { askSleep() }
+
+	private fun watchSleep()
+	{
+		uiVisibilityHandler.removeCallbacks(sleepAsks)
+		if(sleepMin > 0)
+			uiVisibilityHandler.postDelayed(sleepAsks, (sleepAt - SLEEP_ASKS_MS - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0L))
+	}
+
+	private fun sleepLeftMin() = ((sleepAt - android.os.SystemClock.elapsedRealtime() + 59_999L) / 60_000L).toInt().coerceAtLeast(1)
+
+	private fun askSleep()
+	{
+		if(isFinishing || sleepMin == 0)
+			return
+		streamMenu?.dismiss()
+		// Late (the TV slept, or a long reconnect): the whole minute to answer still.
+		sleepAt = maxOf(sleepAt, android.os.SystemClock.elapsedRealtime() + SLEEP_ASKS_MS)
+		askEnd(true)
 	}
 
 	private fun startRecoveryWatch()
@@ -412,6 +496,7 @@ class StreamActivity : AppCompatActivity()
 		uiVisibilityHandler.removeCallbacks(openMenuRunnable)
 		uiVisibilityHandler.removeCallbacks(recoveryTick)
 		uiVisibilityHandler.removeCallbacks(endAway)
+		uiVisibilityHandler.removeCallbacks(sleepAsks)
 		streamMenu?.dismiss()
 		controlsJob?.cancel()
 	}
@@ -538,7 +623,12 @@ class StreamActivity : AppCompatActivity()
 			setResult(RESULT_OK, Intent().putExtra(EXTRA_PLAYED, true))
 		}
 		if(state == StreamStateConnected)
+		{
 			startRecoveryWatch()
+			binding.hud.numbers(if(viewModel.preferences.streamOverlay) liveHistory else null)
+			watchSleep()
+			sayHold()
+		}
 
 		when(state)
 		{
@@ -546,7 +636,9 @@ class StreamActivity : AppCompatActivity()
 			{
 				if(dialogContents != StreamQuitDialog)
 				{
-					if(state.reason.isError && !played)
+					if(resting)
+						finish()
+					else if(state.reason.isError && !played)
 						failToHome(if(viewModel.session.cantDisplay.value == true) getString(R.string.psrelay_cant_display) else state.reasonString ?: state.reason.toString())
 					else if(state.reason.isError)
 					{
@@ -733,34 +825,19 @@ class StreamActivity : AppCompatActivity()
 		}
 	}
 
-	private fun showStreamMenu()
+	/** The stream menu and its questions are one panel: a title, then a list. */
+	private fun menuPanel(header: View, rows: android.widget.BaseAdapter, width: Double, chosen: (androidx.appcompat.app.AlertDialog, Int) -> Unit): androidx.appcompat.app.AlertDialog
 	{
-		if(streamMenu?.isShowing == true || dialog != null)
-			return
-		val menu = StreamMenu(this, menuPrompts)
-		val dialog = MaterialAlertDialogBuilder(this)
-			// v2.2: the title, then the last minute in three read-only tiles.
-			.setCustomTitle(StreamMenuStats.header(this, viewModel.input.lastControllerName?.let { getString(R.string.psrelay_stream_menu_title_controller, it) }
-				?: getString(R.string.psrelay_stream_menu_title), liveHistory))
-			.setAdapter(menu.adapter, null)
-			.setOnDismissListener { streamMenu = null }
-			.create()
+		val dialog = MaterialAlertDialogBuilder(this).setCustomTitle(header).setAdapter(rows, null).create()
+		dialog.setOnDismissListener { if(streamMenu === dialog) streamMenu = null }
 		dialog.show()
-		dialog.listView.setOnItemClickListener { _, _, position, _ ->
-			when(menu.choose(position))
-			{
-				StreamMenu.Choice.BACK_TO_GAME -> dialog.dismiss()
-				StreamMenu.Choice.RECONNECT -> { dialog.dismiss(); endBy = "user: stream menu Reconnect"; reconnect(false) }
-				StreamMenu.Choice.END_STREAM -> { dialog.dismiss(); endBy = "user: stream menu End stream"; finish() }
-				StreamMenu.Choice.ARMED -> {}
-			}
-		}
+		dialog.listView.setOnItemClickListener { _, _, position, _ -> chosen(dialog, position) }
 		// v1.88: the Windows Control Center's look; v2.13: solid ink; v2.36: light blue focus outline.
 		dialog.window?.setBackgroundDrawableResource(R.drawable.psr_menu_panel)
 		// v2.13 (Night relay): a panel on the left, inside the 5% safe area, so the
-		// game stays visible on the right; wide enough for the three tiles.
+		// game stays visible on the right.
 		dialog.window?.let { w ->
-			w.setLayout((resources.displayMetrics.widthPixels * 0.5).toInt(), WindowManager.LayoutParams.WRAP_CONTENT)
+			w.setLayout((resources.displayMetrics.widthPixels * width).toInt(), WindowManager.LayoutParams.WRAP_CONTENT)
 			w.setGravity(Gravity.START or Gravity.CENTER_VERTICAL)
 			w.attributes = w.attributes.also { it.x = (resources.displayMetrics.widthPixels * 0.05).toInt() }
 			w.setDimAmount(0.35f)
@@ -773,6 +850,95 @@ class StreamActivity : AppCompatActivity()
 		if(!stillMenus)
 			menuMoves(dialog)
 		streamMenu = dialog
+		return dialog
+	}
+
+	private fun showStreamMenu()
+	{
+		if(streamMenu?.isShowing == true || dialog != null)
+			return
+		val prefs = viewModel.preferences
+		val rows = StreamMenu.rows(this, menuPrompts, prefs.streamOverlay, sleepMin, sleepLeftMin())
+		val title = viewModel.input.lastControllerName?.let { getString(R.string.psrelay_stream_menu_title_controller, it) } ?: getString(R.string.psrelay_stream_menu_title)
+		val profile = viewModel.session.connectInfo.videoProfile
+		// v2.2: the title, then the last minute in read-only tiles.
+		menuPanel(StreamMenuStats.header(this, title, liveHistory, profile.maxFPS to profile.bitrate / 1000.0), rows, 0.6) { dialog, position ->
+			when(rows.rows[position].id)
+			{
+				StreamMenu.Item.RESUME -> dialog.dismiss()
+				StreamMenu.Item.RECONNECT -> { dialog.dismiss(); endBy = "user: stream menu Reconnect"; reconnect(false) }
+				StreamMenu.Item.OVERLAY ->
+				{
+					prefs.streamOverlay = !prefs.streamOverlay
+					rows.say(StreamMenu.Item.OVERLAY, StreamMenu.overlaySays(this, prefs.streamOverlay))
+					binding.hud.numbers(if(prefs.streamOverlay) liveHistory else null)
+				}
+				StreamMenu.Item.TIMER ->
+				{
+					setSleep(StreamMenu.nextTimer(sleepMin))
+					android.util.Log.i("PSRelay", "sleep timer: ${if(sleepMin == 0) "off" else "$sleepMin min"}")
+					rows.say(StreamMenu.Item.TIMER, StreamMenu.timerSays(this, sleepMin, sleepLeftMin()))
+					watchSleep()
+				}
+				StreamMenu.Item.END -> { dialog.dismiss(); askEnd(false) }
+			}
+		}
+	}
+
+	/** "End the stream?", Keep playing first and picked; the sleep timer asks the same way, with its seconds. */
+	private fun askEnd(sleep: Boolean)
+	{
+		if(streamMenu?.isShowing == true || dialog != null)
+			return
+		val rows = StreamMenu.endRows(this)
+		val minutes = ((android.os.SystemClock.elapsedRealtime() - playStart) / 60_000L).toInt()
+		val secondsLeft = { ((sleepAt - android.os.SystemClock.elapsedRealtime() + 999L) / 1000L).toInt() }
+		val header = StreamMenuStats.title(this, getString(if(sleep) R.string.psrelay_sleep_title else R.string.psrelay_end_title),
+			if(sleep) getString(R.string.psrelay_sleep_sub, secondsLeft()) else if(minutes > 0 && played) getString(R.string.psrelay_end_so_far, minutes) else null)
+		val by = if(sleep) "user: sleep timer's question" else "user: stream menu End stream"
+		val asking = menuPanel(header, rows, 0.44) { dialog, position ->
+			when(rows.rows[position].id)
+			{
+				StreamMenu.End.KEEP -> dialog.dismiss()
+				StreamMenu.End.END -> { dialog.dismiss(); endBy = by; finish() }
+				StreamMenu.End.REST -> { dialog.dismiss(); endBy = "$by, End and rest"; endAndRest() }
+			}
+		}
+		if(!sleep)
+			return
+		val count = object: Runnable {
+			override fun run()
+			{
+				val left = secondsLeft()
+				if(left <= 0)
+				{
+					android.util.Log.i("PSRelay", "sleep timer: nobody answered, ending the stream")
+					endBy = "app: sleep timer"
+					asking.dismiss()
+					finish()
+					return
+				}
+				header.findViewById<android.widget.TextView>(R.id.sub).text = getString(R.string.psrelay_sleep_sub, left)
+				uiVisibilityHandler.postDelayed(this, 1000L)
+			}
+		}
+		uiVisibilityHandler.postDelayed(count, 1000L)
+		asking.setOnDismissListener {
+			uiVisibilityHandler.removeCallbacks(count)
+			if(streamMenu === asking) streamMenu = null
+			setSleep(0) // answered: Keep playing (or Back) turns the timer off
+		}
+	}
+
+	private var resting = false
+
+	/** The PS5 closes the stream itself when it goes to rest; if it doesn't, this screen closes a moment later. */
+	private fun endAndRest()
+	{
+		if(resting) return
+		resting = true
+		android.util.Log.i("PSRelay", "End and rest: asking the PS5 to go into rest mode: ${viewModel.session.rest()}")
+		uiVisibilityHandler.postDelayed({ if(!isFinishing) finish() }, REST_WAIT_MS)
 	}
 
 	override fun onGenericMotionEvent(event: MotionEvent): Boolean

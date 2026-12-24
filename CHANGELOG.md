@@ -1,5 +1,84 @@
 # Changelog
 
+## v2.40
+
+**Home and connecting tell you more**
+
+- **Connect says which way it goes:** Connect at home, or Connect through PSN.
+- **Your PS5's real model:** choose PS5, PS5 Digital, Slim, Slim Digital or Pro under Your PS5s (Square on the PS5), and its drawing matches everywhere.
+- **Wi-Fi strength** beside the clock, with a warning when it's weak. Nothing shows on a cable. On a TV it needs Android 10.
+- **A light on the Settings gear** while a new version waits.
+- **Dim at night** (Settings, PSRelay): from the hour you choose until 7 in the morning, the menus get darker and warmer. The stream never changes.
+- **When a connection fails, the picture shows where it stopped:** this PC, the router, a VPN, PSN or the PS5, or a sign for "busy", "needs a PIN" and the others. When PSRelay doesn't know, the line is simply broken in the middle.
+- **Reconnecting has a dial** that counts down to the next try.
+- **A different tip each time you connect.** Rest mode help shows where the PS5's power button is.
+
+**Your streams say more** (Windows)
+
+- **Where a rough stream likely went wrong:** this PC, your Wi-Fi, the internet or the PS5's own Wi-Fi, lit orange on the way to your PS5, with one thing to try. Nothing shows when the numbers don't point at one place.
+- **Every minute of the graph:** move up to it, then Left and Right. Cross jumps between the worst and the best minute.
+- **Did a changed setting help?** The next summary compares it with the stream before, on the same PS5 and the same route.
+- **Month:** each day green or orange. Open a day to see its streams.
+- **Totals:** home against PSN, and your records.
+- **Compare two streams:** Triangle marks one, then move to another.
+- **Your week:** on Mondays, last week takes the last stream's place on home until you open it.
+
+**Settings you can trust, and a look that's yours**
+
+- **What you changed** (Settings, PSRelay): every setting that isn't how PSRelay came, with a small light beside it in the pages. Cross puts one back.
+- **Undo:** for a few seconds after a change, Square puts it back.
+- **Simple or Full settings:** Simple keeps the ten that matter most.
+- **How much Quality can download in an hour,** and where your Feel settings sit between quickest and smoothest.
+- **Text size, High contrast, Glow and row spacing,** and five more app icons that match the colours.
+- **Good, fair and poor differ in shape** as well as colour: a dot, a triangle and a square.
+
+**Try your controller and microphone before you play** (Settings, Controller and sound)
+
+- **Controller test:** press anything and it lights up on the drawing. It shows how far the sticks and triggers go, and where the sticks rest when you let go.
+- **Stick rest zone:** hides a stick that drifts, on Windows and Android TV.
+- **Your controllers:** each one connected, with its battery, and which you used last.
+- **Vibration and Trigger strength:** weak, medium or strong. The PS5's own setting still counts when it is weaker. (Windows)
+- **Light bar:** your own colour on a DualSense while the game sets none. (Windows)
+- **Sound balance:** Night makes quiet sounds louder and loud ones softer, Voices lifts speech. (Windows)
+- **Mic check:** bars move with your voice. Nothing is recorded or sent. (Windows)
+- **Button mapping draws every change** on the controller, and button hints can be outlined, filled or named.
+
+**Setting up, and help with pictures**
+
+- **The three things you need** are ticked on the first page as they are found, the PS5's own menus are drawn on the way to its code, and the code has a box for each digit.
+- **Help** (Settings, PSRelay): pick the picture that looks like your problem and see what to try first. It also has what your PS5 needs, a check for playing away from home, and the messages of the last seven days.
+- **Wi-Fi where you sit:** the signal as you move around, and the quality it can carry. (Windows)
+- **An update says what it brings** in short lines, and the first start after it shows what's new. About has the version, the licences and the project page.
+
+**During a stream** (Windows)
+
+- **Quality in one press:** Balanced, High or Best as three cards.
+- **Choose five of the Control Center's eight buttons** (Settings, Smoothness, Control Center buttons).
+- **Sleep timer:** ends the stream in 30, 60 or 90 minutes, and asks first.
+- **End and rest:** a third answer to the End stream question, which also puts the PS5 in rest mode.
+- **Mark this:** press it when something looks wrong, and the stream's graph shows where.
+- **Sound:** move it to the next speaker, headphones or controller without leaving the game.
+- **The overlay is yours:** which numbers, which corner and how big (Settings, Smoothness, Overlay).
+- A volume bar, "Steady again" when the connection is back, a notice when the laptop's battery is low, a drawing when the PS5 hides a cloud game or film, and once, where to find the Control Center.
+- **The taskbar icon fills** while PSRelay wakes the PS5 and connects.
+
+**Android TV**
+
+- **The stream menu shows four numbers** with their last minute: frame rate, delay, bitrate and frames lost.
+- **The same End stream question,** with End and rest, the overlay, the sleep timer, an orange edge when the connection is weak, and a battery notice (Android 12 and newer).
+- **Your PS5s on the TV's own home screen:** a card for each, which connects.
+- **With only the TV's remote,** the prompts show OK and Back, and holding OK opens the options.
+
+**French, German and Arabic**
+
+- **Language** (Settings, PSRelay): the menus in Français, Deutsch or العربية, on Windows and Android TV. Arabic turns the whole page from right to left, and Left and Right on the controller follow.
+- The Control Center and the TV's stream menu stay in English for now.
+- No native speaker has read the translations yet.
+
+**Steadier pop-ups:** changing something inside a pop-up no longer plays its opening again.
+
+Checked in the built-in demo, with automatic tests and with the Android build. Not tried on a PS5, a TV or a real controller yet.
+
 ## v2.39
 
 **The menus, checked item by item**

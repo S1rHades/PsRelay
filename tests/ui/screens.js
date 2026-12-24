@@ -5,14 +5,34 @@
 //   2. the open page's buttons sit inside the screen (TV: inside the safe area);
 //   3. on TV, no visible text is under 24 px (v2.13).
 // Run: node tests/ui/screens.js   (needs Playwright + Chromium; CI installs them)
+// UI_LANG=ar node tests/ui/screens.js checks the same screens in Arabic (fr and de too).
 const { chromium } = require("playwright");
 const path = require("path");
 
 const URL = "file://" + path.resolve(__dirname, "../../psrelay/ui/web/index.html").replace(/\\/g, "/");
+const UI_LANG = process.env.UI_LANG || ""; // fr, de or ar: the same screens in that language
+const SWAP = UI_LANG === "ar" ? { ArrowLeft: "ArrowRight", ArrowRight: "ArrowLeft" } : {}; // it runs from right to left
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Each screen: how to get there. `answer: false` leaves the home-network question open; `q`: more of the mock's switches.
 const SUMMARY = (page) => page.evaluate(() => { const s = window.__mockSessions()[0]; s.ending = { kind: "normal", title: "You ended the stream" }; PSR.onEvent({ type: "debrief", summary: s }); });
+// Down to a setting, by its key: its name changes with the language.
+async function toRow(k, page, key) {
+  for (let i = 0; i < 40 && !(await page.evaluate((x) => { const r = document.querySelector(".focused")._row; return !!r && r.key === x; }, key)); i++) await k("ArrowDown");
+}
+// Settings, PSRelay, down to a row, then one thing on the page it opens.
+async function helpPage(k, page, row, then) {
+  await k("t"); await k("Enter"); await k("ArrowDown"); await k("ArrowRight"); await k("Enter");
+  await toRow(k, page, row);
+  await k("Enter");
+  if (then) { await page.evaluate((id) => NAV.setFocus(document.querySelector(id)), then); await k("Enter"); }
+}
+// Settings, Smoothness, down to a row and into it.
+async function smoothPage(k, page, row) {
+  await k("t"); await k("Enter"); await k("ArrowRight"); await k("Enter");
+  await toRow(k, page, row);
+  await k("Enter");
+}
 const HIT = async (page, sel) => { await page.evaluate((x) => NAV.setFocus(document.querySelector(x), { instant: true }), sel); await page.keyboard.press("Enter"); await sleep(700); };
 const SCREENS = {
   "home network question": { answer: false, go: async () => {} },
@@ -29,9 +49,28 @@ const SCREENS = {
   "settings, picture, last row": { go: async (k) => { await k("t"); await k("Enter", 2); await k("ArrowDown", 12); } },
   "settings, smoothness": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowRight"); await k("Enter"); } },
   "settings, controller": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown"); await k("Enter"); } },
-  "button mapping": { go: async (k, page) => { await k("t"); await k("Enter"); await k("ArrowDown"); await k("Enter"); for (let i = 0; i < 14 && !/^Button mapping/.test(await page.evaluate(() => document.querySelector(".focused").innerText.trim())); i++) await k("ArrowDown"); await k("Enter"); await sleep(300); await page.evaluate(() => PSR.onEvent({ type: "remap_found", button: "l2" })); await sleep(300); } },
-  "settings, PSRelay, last row": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown"); await k("ArrowRight"); await k("Enter"); await k("ArrowDown", 14); } },
-  "background picker, last": { go: async (k, page) => { await k("t"); await k("Enter"); await k("ArrowDown"); await k("ArrowRight"); await k("Enter"); for (let i = 0; i < 8 && !(await page.evaluate(() => document.querySelector(".focused").textContent.trim().startsWith("Background"))); i++) await k("ArrowDown"); await k("Enter"); await k("ArrowDown"); await k("ArrowRight", 4); if (!(await page.evaluate(() => document.querySelector(".focused").dataset.bg === "black"))) throw new Error("the picker did not open on its last tile"); } },
+  "controller test": { nofocus: true /* every press lights the drawing instead */, go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown"); await k("Enter"); await sleep(300); await k("ArrowDown"); await k("Enter"); await sleep(900); } },
+  "your controllers": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown"); await k("Enter"); await sleep(300); await k("ArrowDown", 2); await k("Enter"); } },
+  "settings, controller, last row": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown"); await k("Enter"); await sleep(300); await k("ArrowDown", 16); } },
+  "help": { go: async (k, page) => { await helpPage(k, page, "help"); } },
+  "help, blurry": { go: async (k, page) => { await helpPage(k, page, "help", "#gh-blurry"); } },
+  "help, won't connect": { go: async (k, page) => { await helpPage(k, page, "help", "#gh-link"); } },
+  "help, what your PS5 needs": { go: async (k, page) => { await helpPage(k, page, "help", "#gh-needs"); } },
+  "help, away from home": { go: async (k, page) => { await helpPage(k, page, "help", "#gh-away"); } },
+  "help, messages": { go: async (k, page) => { await helpPage(k, page, "help", "#gh-msgs"); } },
+  "overlay": { pc: true, go: async (k, page) => { await smoothPage(k, page, "overlay"); await k("Enter"); } },
+  "control center buttons": { pc: true, go: async (k, page) => { await smoothPage(k, page, "cc_buttons"); } },
+  "control center buttons, choose": { pc: true, go: async (k, page) => { await smoothPage(k, page, "cc_buttons"); await k("Enter"); } },
+  "about": { go: async (k, page) => { await helpPage(k, page, "about"); } },
+  "what's new": { go: async (k, page) => { await helpPage(k, page, "about", "#gb-news"); } },
+  "what you changed": { go: async (k, page) => { await k("t"); await k("Enter"); await k("ArrowDown"); await k("ArrowRight"); await k("Enter"); await toRow(k, page, "changed"); await k("Enter"); } },
+  "button mapping": { go: async (k, page) => { await k("t"); await k("Enter"); await k("ArrowDown"); await k("Enter"); await toRow(k, page, "mapping"); await k("Enter"); await sleep(300); await page.evaluate(() => PSR.onEvent({ type: "remap_found", button: "l2" })); await sleep(300); } },
+  "settings, PSRelay, last row": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown"); await k("ArrowRight"); await k("Enter"); await k("ArrowDown", 22); } },
+  "background picker, last": { go: async (k, page) => { await k("t"); await k("Enter"); await k("ArrowDown"); await k("ArrowRight"); await k("Enter"); await toRow(k, page, "background"); await k("Enter"); await k("ArrowDown"); await k("ArrowRight", 4); if (!(await page.evaluate(() => document.querySelector(".focused").dataset.bg === "black"))) throw new Error("the picker did not open on its last tile"); } },
+  "stream history, one minute": { go: async (k) => { await k("ArrowDown"); await k("Enter"); await sleep(300); await k("ArrowRight"); await k("ArrowUp"); } },
+  "stream history, compared": { go: async (k) => { await k("ArrowDown"); await k("Enter"); await sleep(300); await k("ArrowDown", 2); await k("t"); await k("ArrowUp", 2); } },
+  "stream history, month": { go: async (k) => { await k("ArrowDown"); await k("Enter"); await sleep(300); await k("e", 3); } },
+  "stream history, totals": { go: async (k) => { await k("ArrowDown"); await k("Enter"); await sleep(300); await k("q"); await k("ArrowDown"); } },
   "stream history, last": { go: async (k) => { await k("ArrowDown"); await k("Enter"); await sleep(300); await k("ArrowDown", 8); } },
   connecting: { go: async (k, page) => { await k("Enter"); await sleep(1200); } },
   "connect failed": { go: async (k, page) => { await k("Enter"); await sleep(2500); await page.evaluate(() => PSR.onEvent({ type: "watchdog", state: "failed", reason: "The PS5 did not answer", ending: { kind: "error", title: "Couldn't reach Living Room PS5" } })); } },
@@ -43,7 +82,7 @@ const SCREENS = {
   "rename a PS5": { go: async (k, page) => { await k("ArrowUp"); await k("s"); await HIT(page, "#opt-rename"); } },
   "sign in": { go: async (k, page) => { await k("ArrowUp"); await HIT(page, "#ps5-psn"); } },
   "choose your PS5": { q: "&psn", go: async (k, page) => { await k("ArrowUp"); await HIT(page, "#ps5-add"); await sleep(2200); } },
-  "rest mode help": { go: async (k, page) => { await k("Enter"); await sleep(2500); await page.evaluate(() => PSR.onEvent({ type: "watchdog", state: "failed", reason: "The PS5 did not answer", ending: { kind: "error", title: "Couldn't reach Living Room PS5" } })); await sleep(700); await k("ArrowRight"); await k("Enter"); await sleep(400); } },
+  "rest mode help": { go: async (k, page) => { await k("Enter"); await sleep(2500); await page.evaluate(() => PSR.onEvent({ type: "watchdog", state: "failed", reason: "The PS5 did not answer", ending: { kind: "error", title: "Couldn't reach Living Room PS5" } })); await sleep(700); await HIT(page, "#conn-rest"); } },
   "summary, all numbers": { go: async (k, page) => { await SUMMARY(page); await sleep(400); await k("s"); } },
 };
 
@@ -114,6 +153,15 @@ async function check(page, tv) {
         if (r.t < sy - t || r.l < sx - t || r.r > vw - sx + t || r.b > vh - sy + t) out.push(`button “${b.textContent.trim().slice(0, 30)}” is outside the ${tv ? "safe area" : "screen"}`);
       }
     }
+    // v2.40: nothing sticks out of its own box, and no words end in "…".
+    for (const card of document.querySelectorAll(".row, .btn, .n-tile, .seg, .ps5-card, .rec, .vs, .g-tile, .g-ctrl, .set-cat, .set-tile, .ctl")) {
+      if (!card.offsetParent || card.closest(".hero-next")) continue;
+      const c = box(card), words = card.textContent.trim().slice(0, 30);
+      if (c.r < 0 || c.l > vw || c.t > vh || c.b < 0) continue;
+      const over = [...card.querySelectorAll("*")].find((e) => { if (!e.getClientRects().length || +getComputedStyle(e).opacity === 0) return false; const r = box(e); return r.r > r.l && (r.r > c.r + 2 || r.l < c.l - 2) && !e.closest(".focus-ring, [aria-hidden=true]"); });
+      if (over) out.push(`“${words}” has something sticking out (${over.tagName.toLowerCase()}.${over.getAttribute("class") || ""})`);
+      if (card.closest(".guide") && [...card.querySelectorAll("*")].some((e) => getComputedStyle(e).overflow === "hidden" && (e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1))) out.push(`“${words}” is cut short`);
+    }
     // v2.39: no words of the open page hide under its buttons or past its end.
     if (open) {
       const walk = document.createTreeWalker(open, NodeFilter.SHOW_TEXT);
@@ -150,16 +198,17 @@ async function check(page, tv) {
   // v2.23: a small laptop window that isn't maximised (960 x 600 less the title bar) too.
   for (const [tv, small] of [[false, false], [false, true], [true, false]]) {
     for (const [name, s] of Object.entries(SCREENS)) {
+      if (tv && s.pc) continue; // Windows only
       const page = await browser.newPage({ viewport: tv ? { width: 1920, height: 1080 } : small ? { width: 960, height: 570 } : { width: 1536, height: 960 } });
       const errors = [];
       page.on("pageerror", (e) => errors.push(e.message));
-      await page.goto(URL + (tv ? "?tv" : "?pc") + (s.q || "") + "#mock");
+      await page.goto(URL + (tv ? "?tv" : "?pc") + (UI_LANG ? `&lang=${UI_LANG}` : "") + (s.q || "") + "#mock");
       await sleep(1300);
-      const k = async (key, n = 1) => { for (let i = 0; i < n; i++) { await page.keyboard.press(key); await sleep(220); } };
+      const k = async (key, n = 1) => { for (let i = 0; i < n; i++) { await page.keyboard.press(SWAP[key] || key); await sleep(220); } };
       if (s.answer !== false) { await k("Enter"); await sleep(500); }
       await s.go(k, page);
       await sleep(500);
-      const probs = [...errors.map((e) => "script error: " + e), ...(await check(page, tv))];
+      const probs = [...errors.map((e) => "script error: " + e), ...(await check(page, tv)).filter((x) => !(s.nofocus && x === "nothing is focused"))];
       const id = (tv ? "tv:" : small ? "small:" : "pc:") + name;
       if (KNOWN[id]) { if (!probs.length) fixed.push(`${id} now passes; remove it from KNOWN (${KNOWN[id]})`); }
       else if (probs.length) fails.push(`${id}: ${probs.join("; ")}`);
@@ -182,7 +231,7 @@ async function check(page, tv) {
       await sleep(1300);
       await page.keyboard.press("Enter");
       await sleep(500);
-      for (const key of keys) { await page.keyboard.press(key); await sleep(230); }
+      for (const key of keys) { await page.keyboard.press(SWAP[key] || key); await sleep(230); }
       const id = await page.evaluate(() => { const f = document.querySelector(".focused"); return f ? f.id || f.dataset.stream : ""; });
       const ok = id === want;
       const tag = (tv ? "tv:" : "pc:") + "walk: " + name;
@@ -212,7 +261,7 @@ async function check(page, tv) {
   });
   await check1("pc: Play again on a PS5 that's gone starts nothing", false, async (page) => {
     await page.evaluate(() => { const s = window.__mockSessions()[0]; s.console = "Old name"; s.ending = { kind: "normal" }; PSR.onEvent({ type: "debrief", summary: s }); });
-    await sleep(500); await page.keyboard.press("ArrowRight"); await sleep(250); await page.keyboard.press("Enter"); await sleep(700);
+    await sleep(500); await page.keyboard.press(SWAP.ArrowRight || "ArrowRight"); await sleep(250); await page.keyboard.press("Enter"); await sleep(700);
     return !(await shown(page, "#modal-debrief")) && !(await shown(page, "#modal-connect"));
   });
   await browser.close();

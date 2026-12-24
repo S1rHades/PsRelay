@@ -19,9 +19,12 @@
         fps_avg: grade === "Excellent" ? 59.8 : 57.1, fps_min: 48, rtt_ms: route === "away" ? 62 : 14, mbps_avg: 23.4,
         ps_target_mbps: 30, unrepaired_per_min: grade === "Excellent" ? 0.1 : 0.9, frames_lost: 41, reconnects: drops.length,
         settings: { codec: "h265", bitrate_mbps: 30, resolution: 1080, fps: 60 },
-        timeline: { step_min: 1, mbps: mb, aim: mb.map(() => 30), fps: fp, rtt: mb.map(() => (route === "away" ? 62 : 14)), lost: lo, drops } };
+        timeline: { step_min: 1, mbps: mb, aim: mb.map(() => 30), fps: fp, rtt: mb.map(() => (route === "away" ? 62 : 14)), lost: lo, drops, marks: [660] } };
     };
     out.push(mk(2, 48, "away", "Good", [21, 25], [{ at_s: 1380, len_s: 9 }]));
+    // v2.40: one with its likely cause, one after a changed setting (?helped shows that one first).
+    out[0].cause = { part: "internet", why: "Packets went missing between here and your PS5's home", tip: "Try a lower bitrate, or play at a quieter hour." };
+    if (/[?&]helped\b/.test(location.search)) out[0].compared = { changed: [["bitrate_mbps", 40, 20]], lost: [5.2, 0.8], verdict: "better" };
     out.push(mk(26, 95, "home", "Excellent", null, []));
     out.push(mk(50, 33, "away", "Fair", [8, 16], [{ at_s: 600, len_s: 14 }, { at_s: 900, len_s: 7 }]));
     for (let k = 0; k < 6; k++) out.push(mk(80 + k * 30, 20 + k * 9, k % 2 ? "home" : "away", ["Excellent", "Good", "Fair"][k % 3], k % 3 === 2 ? [4, 7] : null, []));
@@ -32,13 +35,14 @@
   function mock() {
     // Mirrors AppConfig defaults (tests/test_v28_mock.py checks every key is here).
     const cfg = {
-      chiaki_path: "", ps_long_press_ms: 600, raise_stream_priority: true, fullscreen: false, accent: "blue", background: "animated", app_icon: "blueprint", menu_sounds: false, on_start: "home", config_version: 5, cc_hints_shown: 0, lan_search: "ask", logs_consent: false, logs_answered: false, reduce_motion: false, custom_mix: {}, custom_lag: {}, load_problem: "",
-      stream: { bitrate_mbps: 40, bitrate_auto: true, resolution: 1080, fps: 60, codec: "h265", hw_decoder: "auto", mtu: null, window: "app", engine: "psrelay", pacing: "adaptive", upscale: "fsr", fsr_sharpness: 0.2, fsr_denoise: true, upscale_to: "screen", fit: "fit", color: "accurate", hdr: "auto", hdr_sdr: "sdr", hide_broken: true, overlay: "off", recovery: "smart", present: "smooth", boost: true, frame_gen: "off", wifi_mode: true, latency_test: false, dualsense: true, motion: true, mic: true, mic_start: false, mic_device: "", volume: 100, exp_launch_rtt_ms: 0, exp_start_bitrate: false, exp_bitrate_nudge: false },
+      chiaki_path: "", ps_long_press_ms: 600, raise_stream_priority: true, fullscreen: false, accent: "blue", background: "animated", app_icon: "blueprint", menu_sounds: false, dim_from: 0, text_size: "normal", language: (/[?&]lang=(\w+)/.exec(location.search) || [])[1] || "en", glow: "soft", density: "normal", settings_view: "full", hints: "outlined", high_contrast: false, on_start: "home", config_version: 5, cc_hints_shown: 0, lan_search: "ask", logs_consent: false, logs_answered: false, reduce_motion: false, custom_mix: {}, custom_lag: {}, load_problem: "",
+      stream: { overlay_show: 0, overlay_place: "usual", overlay_size: "normal", cc_buttons: "", bitrate_mbps: 40, bitrate_auto: true, resolution: 1080, fps: 60, codec: "h265", hw_decoder: "auto", mtu: null, window: "app", engine: "psrelay", pacing: "adaptive", upscale: "fsr", fsr_sharpness: 0.2, fsr_denoise: true, upscale_to: "screen", fit: "fit", color: "accurate", hdr: "auto", hdr_sdr: "sdr", hide_broken: true, overlay: "off", recovery: "smart", present: "smooth", boost: true, frame_gen: "off", wifi_mode: true, latency_test: false, dualsense: true, motion: true, mic: true, mic_start: false, mic_device: "", vibration: "strong", triggers: "strong", light_bar: "", stick_rest: 0, sound: "normal", volume: 100, exp_launch_rtt_ms: 0, exp_start_bitrate: false, exp_bitrate_nudge: false },
       watchdog: { handshake_timeout_s: 25.0, stall_timeout_s: 4.0, stall_min_kbps: 300, hang_timeout_s: 5.0, max_recoveries: 3, recovery_window_s: 120.0 },
       controls: { touchpad_enabled: true, touchpad_combo: "l1_r1_up", touchpad_speed: 30, chiaki_menu_enabled: false, chiaki_menu_combo: "l1_r1_l3_r3", control_center: "ps_hold" },
       consoles: [{ name: "Living Room PS5", host: "192.168.1.20", nickname: "PS5-123" }, { name: "Bedroom PS5", host: "192.168.1.31", nickname: "PS5-456" }],
       last_console: 0, seen_version: "",
     };
+    const defaults = JSON.parse(JSON.stringify(cfg));
     const emit = (e) => setTimeout(() => PSR.onEvent(e), 0);
     const ipOk = (s) => /^\s*(\d{1,3}\.){3}\d{1,3}\s*$/.test(s) && s.trim().split(".").every((n) => +n <= 255);
     let timers = [];
@@ -58,10 +62,10 @@
       rows: [...MAP_KEYS.filter((k) => !(mapTv && k === "touchpad")).map((k) => ({ key: k, label: lab(k), sends: mapSends[k], sends_label: lab(mapSends[k]), custom: mapSends[k] !== k })),
         ...(mapTv ? [{ key: "touchpad", label: "Touchpad", locked: "Not a button on TV" }, { key: "ps", label: "PS", locked: "Kept by the TV" }] : [])],
       ...(mapTv ? { targets: [...MAP_KEYS, "ps"] } : {}) });
-    let mapFinds = 0;
+    let mapFinds = 0, padTimer = 0;
     let upd = { current: "1.0", from_source: false, has_token: false, status: "idle", release: null, error: "" };
     return {
-      get_state: async () => ({ version: "dev", config: cfg, recent_sessions: location.search.includes("nohist") ? [] : mockSessions(), connect_times: { "Living Room PS5": 6 }, chiaki_found: location.search.includes("nochiaki") ? "" : "C:\\PSRelay\\chiaki-ng\\chiaki.exe", chiaki_bundled: !location.search.includes("nochiaki"), registered: location.search.includes("nochiaki") ? [] : ["PS5-123", "PS5-456"], streaming: false, platform: /[?&]tv\b/.test(location.search) ? "androidtv" : "windows", controller: { connected: !location.search.includes("nopad"), name: (location.search.match(/pad=([^&]+)/) || [])[1] || "DualSense Wireless Controller", family: (location.search.match(/fam=(\w+)/) || [])[1] || "ps5", pct: 55 } }),
+      get_state: async () => ({ version: "dev", config: cfg, defaults, recent_sessions: location.search.includes("nohist") ? [] : mockSessions(), connect_times: { "Living Room PS5": 6 }, chiaki_found: location.search.includes("nochiaki") ? "" : "C:\\PSRelay\\chiaki-ng\\chiaki.exe", chiaki_bundled: !location.search.includes("nochiaki"), registered: location.search.includes("nochiaki") ? [] : ["PS5-123", "PS5-456"], streaming: false, platform: /[?&]tv\b/.test(location.search) ? "androidtv" : "windows", controller: { connected: !location.search.includes("nopad"), name: (location.search.match(/pad=([^&]+)/) || [])[1] || "DualSense Wireless Controller", family: (location.search.match(/fam=(\w+)/) || [])[1] || "ps5", pct: 55 } }),
       get_telemetry: async () => ({ battery: { connected: true, pct: 55 } }),
       validate_host: async (s) => (ipOk(s) ? { value: s.trim(), error: null } : { value: null, error: "An IP address has four numbers, like 192.168.1.20." }),
       validate_pin: async (s) => { const d = s.replace(/\D/g, ""); return d.length === 8 ? { value: d, error: null } : { value: null, error: `The PIN has 8 digits; you entered ${d.length}.` }; },
@@ -70,11 +74,12 @@
       rename_console: async (i, name) => { cfg.consoles[i].name = name.trim(); return { ok: true, config: cfg }; },
       set_logs_consent: async (ok) => { cfg.logs_consent = ok === true; cfg.logs_answered = true; return cfg; },
       set_lan_search: async (ok) => { cfg.lan_search = ok ? "yes" : "no"; return cfg; },
+      set_console_model: async (i, m) => { if (cfg.consoles[i]) cfg.consoles[i].model = m; return cfg; },
       set_console_route: async (i, r) => { if (cfg.consoles[i] && (r !== "home" || cfg.consoles[i].host)) cfg.consoles[i].route = r; return cfg; },
       discover: async () => { await new Promise((r) => setTimeout(r, 500)); if (cfg.lan_search !== "yes") return []; return [{ host: "192.168.1.20", name: "PS5-123", awake: true, type: "PS5" }, { host: "192.168.1.31", name: "PS5-456", awake: false, type: "PS5" }]; },
       refresh_registered: async () => ({ registered: mockRegistered, chiaki_found: "C:\\chiaki-ng\\chiaki.exe" }),
       open_chiaki_for_registration: async () => ({ ok: true }),
-      open_chiaki_download: async () => ({ ok: true }),
+      open_project: async () => ({ ok: true }),
       psn_state: async () => psnState,
       psn_sign_in: async () => { setTimeout(() => { psnState = { signed_in: true, online_id: "Player_One", account_id: "KgAAAAAAAAA=", remote_ready: true }; emit({ type: "psn", status: "signed_in", ...psnState }); }, 900); return { ok: true }; },
       psn_sign_out: async () => (psnState = { signed_in: false }),
@@ -88,6 +93,10 @@
       find_button: async () => { const first = mapFinds++ === 0; setTimeout(() => emit(first && /mapfind=ps/.test(location.search) ? { type: "remap_found", button: null, reason: "ps" } : { type: "remap_found", button: "circle", reason: null }), 1200); return { ok: true }; },
       assign_button: async (button, sends) => { const owner = MAP_KEYS.find((k) => mapSends[k] === sends && !(mapTv && k === "touchpad")); if (owner && owner !== button) mapSends[owner] = mapSends[button]; mapSends[button] = sends; return { ok: true, info: mapInfoNow() }; },
       cancel_remap: async () => true,
+      controllers: async () => /[?&]nopads/.test(location.search) ? [] : [{ name: "DualSense Wireless Controller", family: "ps5", pct: 55, bluetooth: true, used: true }, { name: "Xbox Wireless Controller", family: "xbox", pct: null, bluetooth: false, used: false }],
+      watch_controller: async (on) => { clearInterval(padTimer); let n = 0; if (on) padTimer = setInterval(() => { n++; emit({ type: "pad", state: n < 50 ? { on: [], l: [6, 2], r: [0, 1], t: [0, 0] } : { on: ["triangle", "l3", "r2"], l: [62, -40], r: [0, 1], t: [0, 72] } }); }, 33); return true; },
+      mic_check: async (on) => { clearInterval(padTimer); let n = 0; if (on) padTimer = setInterval(() => { n++; emit({ type: "mic_level", v: Math.round(45 + 40 * Math.sin(n / 3) * Math.sin(n / 11)) }); }, 45); return { ok: true, name: "Headset Microphone (DualSense Wireless Controller)" }; },
+      try_controller: async () => true,
       restore_defaults: async () => ({ ok: true, config: cfg }),
       reset_mapping: async () => { MAP_KEYS.forEach((k) => { mapSends[k] = k; }); return { ok: true, info: mapInfoNow() }; },
       add_psn_console: async (name, duid) => { await new Promise((r) => setTimeout(r, 500)); if (!cfg.consoles.some((c) => c.duid === duid)) cfg.consoles.push({ name, host: "", nickname: name, duid }); return { ok: true, nickname: name, config: cfg }; },
@@ -108,6 +117,7 @@
       disconnect: async () => { timers.forEach(clearTimeout); emit({ type: "stream_mode", on: false }); emit({ type: "watchdog", state: "stopped", reason: "Stream ended" }); return true; },
       reconnect: async () => true, set_overlay: async (m) => { cfg.stream.overlay = m; return { ok: true, mode: m }; }, quit: async () => {},
       get_update_state: async () => upd,
+      get_link: async () => ({ kind: "wifi", signal_pct: +(location.search.match(/wifi=(\d+)/) || [0, 82])[1], rx_mbps: 433, band: "5 GHz" }),
       run_hw_check: async () => { await new Promise((r) => setTimeout(r, 600)); return {
         report: { gpus: [{ name: "NVIDIA GeForce RTX 3060", hevc: true }], cpu_cores: 12, cpu_ghz: 3.7, link: { kind: "wifi", name: "Wi-Fi", band: "5 GHz", signal_pct: 62, rx_mbps: 300 }, latency: { ping_ms: 4.2, jitter_ms: 3.1, loss_pct: 0 }, console: "192.168.1.20" },
         current: { ...cfg.stream }, recommended: { ...cfg.stream, bitrate_mbps: 20 },

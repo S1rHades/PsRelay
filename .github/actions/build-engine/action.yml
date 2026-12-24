@@ -18,7 +18,7 @@ runs:
         install: git unzip
         pacboy: >-
           cc:p cmake:p ninja:p pkgconf:p python:p python-pip:p
-          openssl:p opus:p json-c:p miniupnpc:p libevent:p curl:p SDL2:p
+          openssl:p opus:p miniupnpc:p libevent:p curl:p SDL2:p
           libplacebo:p vulkan-headers:p vulkan-loader:p
 
     # 18 Dec 2026: MSYS2 stopped building protobuf, python-protobuf and mesa for
@@ -34,6 +34,19 @@ runs:
         cp protoc/bin/protoc.exe /mingw64/bin/ && cp -a protoc/include/. /mingw64/include/
         python -m pip install -q --break-system-packages protobuf==5.29.3
         protoc --version && python -c "import google.protobuf as p; print('python protobuf', p.__version__)"
+
+    # 24 Dec 2026: json-c went the same way (ucrt64/clang64 only), and libchiaki
+    # links it. The same version and checksum as MSYS2's own recipe.
+    - name: json-c
+      if: steps.engine-cache.outputs.cache-hit != 'true'
+      shell: msys2 {0}
+      run: |
+        curl -fsSL --retry 3 -o json-c.tar.gz https://github.com/json-c/json-c/archive/json-c-0.19.tar.gz
+        echo "bf3955d1ee3da728d8e7b46ecc0e752c9cd7c93dee71e853f9ed300416d4c2c5  json-c.tar.gz" | sha256sum -c
+        tar -xzf json-c.tar.gz --exclude='*.test' # links that Windows can't make; the tests aren't built
+        cmake -G Ninja -S json-c-json-c-0.19 -B json-c-build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DBUILD_STATIC_LIBS=OFF -DBUILD_APPS=OFF -DCMAKE_INSTALL_PREFIX="$(cygpath -m /mingw64)"
+        cmake --build json-c-build --target install
+        pkgconf --modversion json-c
 
     # The self-tests' software Vulkan driver (lavapipe), test only: Mesa's
     # MSVC build, self-contained like a real graphics driver, so nothing of it

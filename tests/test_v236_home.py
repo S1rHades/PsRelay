@@ -43,7 +43,7 @@ def test_a_battery_level_only_comes_with_bluetooth():
 
     def read(guid, level):
         js = SimpleNamespace(get_power_level=lambda: level, get_name=lambda: "DualSense Wireless Controller", get_guid=lambda: guid)
-        gp = SimpleNamespace(battery={}, on_controller=None)
+        gp = Gamepad(lambda a: None)
         Gamepad._read_battery(gp, {0: SimpleNamespace(as_joystick=lambda: js, get_mapping=dict)})
         return gp.battery
 
@@ -56,8 +56,8 @@ def test_the_lights_are_on_once_a_ps5_is_set_up():
     js, html = _read(WEB / "app.js"), _read(WEB / "index.html")
     assert "2f7bff" in _read(WEB / "console.svg") and "2f7bff" not in _read(WEB / "console-off.svg")
     assert '<img src="console.svg" alt="" class="hero-pic">' in html
-    assert "${wayPic()}`;" in js.split("function renderWelcome")[1].split("function ")[0]  # v2.38: the way to it, unlit too
-    assert 'ps5 = cut ? "console" : "console-off"' in js
+    assert "${wayPic()}${GUIDE.three()}" in js.split("function renderWelcome")[1].split("function ")[0]  # v2.38: the way to it, unlit too
+    assert 'ps5 = picOf(c, !cut && !lit)' in js
     assert "art(paired.has(f.host))" in js
 
 

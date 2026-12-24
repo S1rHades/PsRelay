@@ -90,6 +90,7 @@ struct psrelay_decoder_private
 
 	// stats (approximate counters, logged every 5 s like the Windows STATS line)
 	volatile long frames_in, bytes_in, frames_shown, frames_hidden, net_lost, local_dropped, queue_flushes, fec_failures;
+	volatile long shown_total; // v2.40: never reset (the stream menu's frame rate)
 	// v2.0 (output thread only): how long the decoder held each picture, and
 	// frame complete -> picture out (the Windows LATENCY line's net..decode)
 	double dec_sum, dec_max, pipe_sum, pipe_max;
@@ -154,13 +155,13 @@ fail_p:
 }
 
 // PSRelay v1.69: counters for auto bitrate (since the session started):
-// out[0] frames lost beyond repair (episodes), out[1] frames lost, out[2] frames shown.
+// out[0] frames lost beyond repair (episodes), out[1] frames lost, out[2] frames shown so far.
 void android_chiaki_video_decoder_counters(AndroidChiakiVideoDecoder *decoder, int64_t out[6])
 {
 	struct psrelay_decoder_private *p = decoder->p;
 	out[0] = p ? p->fec_failures : 0;
 	out[1] = p ? p->net_lost : 0;
-	out[2] = p ? p->frames_shown : 0;
+	out[2] = p ? p->shown_total : 0;
 	double peak = 0;
 	if(p)
 		for(int i = 0; i < 24; i++)
@@ -802,7 +803,10 @@ static void *android_chiaki_video_decoder_output_thread_func(void *user)
 			}
 			AMediaCodec_releaseOutputBuffer(decoder->codec, (size_t)status, render);
 			if(render && decoder->p)
+			{
 				decoder->p->frames_shown++;
+				decoder->p->shown_total++;
+			}
 			if(decoder->p)
 				psrelay_stats(decoder);
 			if(info.flags & AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM)
