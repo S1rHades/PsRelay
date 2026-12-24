@@ -1,5 +1,40 @@
 # Changelog
 
+## v2.37
+
+**The menus move**
+
+Each movement shows what changed or where something came from. All of it is short, a press never waits for it, and Settings, PSRelay, Reduce motion turns it off. Nothing here runs while the game is on screen.
+
+- **Moving around:** the focus ring glides to the next item, a setting's symbol wakes up when you land on it, and Settings pages come in from the side you're heading to.
+- **Choosing:** switches slide, the signal bars on Quality fill up, and a new Colour goes out over the page from its dot. Pop-ups grow out of what you pressed and fold back into it.
+- **Button hints** dip and light up in their own colour as you press them.
+- **L1 / R1 on home** slides one PS5 out and the next one in.
+- **Connect** stretches into the connecting steps, and the Wake step's light breathes while a PS5 comes out of rest mode. On home, a PS5 that turns on lights up.
+- **When a connection drops,** the line to the PS5 breaks, and it reaches out again with each new try.
+- **Streams:** the graph draws itself while the numbers count up. Leaving the summary shrinks it into the last stream's line on home.
+- **Adding a PS5:** rings go out while PSRelay looks, the PS5s it finds light up one by one, the code drops in digit by digit, and a tick draws itself at the end. Removing one slides it away.
+- **A controller that connects** while home is open is drawn in light in the middle of the screen. Any press skips it.
+- **Settings pictures:** the drawn controller shakes, tilts or lights its microphone to match the setting, and the frames on Feel run along their lanes for five seconds.
+- **Button mapping** draws the line to the button you pick, and a light runs between two buttons that swap jobs.
+- **Updating** shows an arrow dropping into its tray, then a tick when you have the latest version.
+- **Opening PSRelay** draws your PS5 in light, then the menu comes in around it.
+- **Connect wakes the background:** it runs faster and the waves rise for a moment. A ring closes round the seconds over the time your PS5 usually takes.
+- **With Chip, Joystick or Coil** the background takes the drawn PS5's place on home, so the two never overlap.
+- **The top bar:** only the clock's changed digits roll over, and a battery that gets low drains to its new level and blinks twice. Low is orange now, not red.
+- **Pictures beside more settings:** bars for Volume, a sun for HDR, a line that wipes Sharpness across one picture, and Shape stretches from one choice to the other. More settings unfold and fold away.
+- **Restore defaults** lists what went back, one after another.
+- **Your streams:** one stream's graph bends into the next, and a rough patch lifts its minutes out.
+- **Test this PC and connection** has a needle that swings while it measures, then its three dials fill up to your results.
+- **Full screen** sends four corners out to the edges, a new app icon turns over like a coin, and on Android TV the sign-in code builds up square by square and folds into a tick.
+- **Your PS5s:** Home or PSN draws the way there, straight or over the globe. A new name writes itself on its card, and a name too long for the card slides past while you are on it.
+- **Frame rate and Colour have pictures:** the same ball moved 30 or 60 times a second, and Vivid spreads out from the middle.
+- **Backgrounds** open from their tile to the whole screen when you choose one. Holding a direction gives the focus ring a tail of light, and "Saved" writes itself.
+- **While PSRelay reconnects,** the tries left are lights, and one goes out with each that failed.
+- **A controller that disconnects** goes dark from the edges in, a saved report drops into its folder, and closing PSRelay folds the screen into a line of light.
+- **Fixed:** the steps on the test and phone sign-in pages showed each number twice.
+- **The home screen rests** after three minutes without a press: only the clock and your background stay. Any button brings the menu back, and that press does nothing else.
+
 ## v2.36
 
 **The game list is gone: home is your PS5 again**

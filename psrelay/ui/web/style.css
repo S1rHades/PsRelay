@@ -353,7 +353,7 @@ body.streaming #ambient, body.streaming #ambient-still { display: none; }
 .prompt { display: inline-flex; align-items: center; gap: 8px; }
 .glyph { width: 24px; height: 24px; display: inline-block; vertical-align: middle; }
 .glyph.wide { width: auto; height: 24px; } .glyph text { font: 700 11.5px var(--font); fill: var(--text); }
-.glyph .lit, .battery .lit { stroke: var(--accent-2); stroke-width: 1.4; stroke-linecap: round; } .battery .lit { stroke-width: 5; } .battery .low { stroke: var(--bad); }
+.glyph .lit, .battery .lit { stroke: var(--accent-2); stroke-width: 1.4; stroke-linecap: round; } .battery .lit { stroke-width: 5; } .battery .low { stroke: var(--warn); }
 .sym { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; } .sym .lit-part { stroke: var(--accent-2); }
 .glyph-pill { display: inline-grid; place-items: center; height: 22px; min-width: 30px; padding: 0 8px; border-radius: 6px; border: 1.5px solid var(--w7); font-size: var(--fs-1); font-weight: 500; letter-spacing: 0.3px; }
 
@@ -900,6 +900,130 @@ body.androidtv .history .h-head h2 { font-size: var(--fs-5); }
 body.androidtv .history .h-body { grid-template-columns: 330px minmax(0, 1fr); gap: 24px; }
 body.androidtv .n-tile { padding: 12px 16px; }
 
+/* ---- Menu motion (v2.37, motion.js) */
+/* A switch's lit part is its own layer, so it can slide to the next choice. */
+.seg:not(.cards) > span { position: relative; isolation: isolate; }
+.seg:not(.cards) > span.on { background: none; box-shadow: none; }
+.seg:not(.cards) > span.on::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--on-fill); box-shadow: inset 0 0 0 1.5px var(--accent-2); }
+.sym .lit-part { transform-box: view-box; }
+/* The Connect button on its way to the connecting steps; motion.js reads its zoom from this width. */
+.morph { position: fixed; left: 0; top: 0; width: 100px; height: 4px; z-index: 60; border-radius: 999px; background: var(--focus-fill); border: 2px solid var(--accent-2); box-shadow: 0 0 10px var(--glow), 0 0 26px var(--glow-2); pointer-events: none; }
+/* A controller that just connected. */
+.arrive { position: fixed; inset: 0; z-index: 290; display: grid; place-content: center; justify-items: center; gap: 20px; pointer-events: none; background: rgba(4, 5, 8, 0.9); font-size: var(--fs-4); }
+.arrive .pf { width: 380px; margin: 0; filter: drop-shadow(0 0 10px var(--glow-2)); }
+.arrive b { font-weight: 600; }
+/* The summary page on its way to the last stream's line. */
+.morph.card { border-radius: var(--radius); background: var(--ink-2); }
+/* A pressed button's hint, after the hints changed. */
+.hint-copy { position: fixed; height: 24px; z-index: 51; pointer-events: none; }
+/* The PS5 that L1 / R1 left. */
+.hero.hero-gone { position: fixed; margin: 0; pointer-events: none; } .hero-gone .play-line { visibility: hidden; }
+/* Signal bars fill up from the bottom. */
+.bars .up { transform-origin: 0 21px; }
+/* Looking for PS5s: rings go out until the search ends. */
+.ping { position: relative; width: 84px; height: 84px; }
+.ping i { position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--accent-2); animation: ping 2.4s var(--ease-out) infinite backwards; }
+.ping i:nth-child(2) { animation-delay: 0.8s; } .ping i:nth-child(3) { animation-delay: 1.6s; }
+@keyframes ping { from { transform: scale(0.1); opacity: 1; } to { transform: none; opacity: 0; } }
+body.reduce-motion .ping i:nth-child(2) { transform: scale(0.62); } body.reduce-motion .ping i:nth-child(3) { transform: scale(0.26); }
+.paired { display: flex; align-items: center; gap: 16px; }
+.tick { width: 40px; height: 40px; flex: none; fill: none; stroke: var(--good); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+/* The light between two buttons that swap jobs. */
+.pf-wire { fill: none; stroke: var(--focus-ring); stroke-width: 3; stroke-linecap: round; filter: drop-shadow(0 0 5px var(--glow)); }
+/* A new colour going out from its dot. */
+.spread { position: fixed; left: 0; top: 0; width: 200px; height: 200px; border-radius: 50%; z-index: 280; pointer-events: none; background: radial-gradient(closest-side, transparent 76%, var(--glow-2) 97%, transparent); }
+/* A PS5 that is waking up while PSRelay connects: the step's light breathes like the console's own. */
+.conn-steps .now.waking i::before { background: var(--warn); box-shadow: 0 0 10px var(--warn-a2); animation: breathe 1.8s ease-in-out infinite; }
+@keyframes breathe { 50% { opacity: 0.35; } }
+/* The broken way: dots in the gap while a try runs, the cross while it waits. */
+.way .w-x { transform-box: fill-box; transform-origin: center; }
+.way.cut .w-dots, .trying .way.cut .w-x { display: none; } .trying .way.cut .w-dots { display: inline; }
+/* Frames run along the lanes for five seconds (WCAG 2.2.2), then rest. */
+.lanes i { overflow: hidden; } .lanes u { position: absolute; top: 0; bottom: 0; left: -100%; width: 200%; animation: frames 2.5s linear 2; }
+@keyframes frames { to { transform: translateX(50%); } }
+/* Updating: the arrow drops into its tray. */
+.up-pic { display: block; width: 56px; height: 56px; margin: 0 0 12px; fill: none; stroke: var(--text); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.up-pic .drop { stroke: var(--accent-2); animation: drop 1.2s var(--ease-out) infinite; }
+@keyframes drop { from { transform: translateY(-5px); opacity: 0; } 40%, 75% { transform: none; opacity: 1; } to { transform: translateY(2px); opacity: 0; } }
+/* The home screen at rest: the clock and the background. */
+.app, .prompts { transition: opacity var(--t); }
+body.resting .app, body.resting .prompts { opacity: 0; transition-duration: 0.5s; }
+.rest-clock { position: fixed; right: 64px; bottom: 56px; font-size: calc(var(--fs-6) * 2); font-weight: 500; letter-spacing: -2px; line-height: 1; font-variant-numeric: tabular-nums; transform-origin: 100% 100%; opacity: 0; pointer-events: none; transition: opacity var(--t); }
+body.resting .rest-clock { opacity: 0.85; }
+.rest-clock[data-at="1"] { right: 80px; } .rest-clock[data-at="2"] { right: 80px; bottom: 72px; } .rest-clock[data-at="3"] { bottom: 72px; }
+/* PSRelay opening: the PS5 drawn in light; motion.js reads its zoom from this width. */
+.drawing, .signed { position: fixed; left: 0; top: 0; width: 100px; height: 100px; z-index: 5; pointer-events: none; }
+.depart > div { grid-area: 1 / 1; } .depart > :first-child { opacity: 0.25; filter: grayscale(1); }
+.filed svg { width: 240px; fill: var(--ink-2); stroke: var(--text); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.f-page rect { stroke: var(--accent-2); } .f-line { stroke: var(--accent-2); stroke-width: 4; } .f-tick { fill: none; stroke: var(--good); stroke-width: 5; }
+/* The chosen background on its way from its tile to the whole screen. */
+.opens { background: var(--ink-1); }
+.opens.opens { position: fixed; inset: 0; width: 100%; height: 100%; aspect-ratio: auto; border-radius: 0; z-index: 280; transform-origin: 0 0; pointer-events: none; }
+.nib { position: fixed; width: 3px; z-index: 290; border-radius: 2px; background: var(--text); box-shadow: 0 0 14px 4px var(--glow); pointer-events: none; }
+.closing { position: fixed; inset: 0; z-index: 500; pointer-events: none; }
+.closing i { position: absolute; left: 0; right: 0; height: 50%; background: var(--ink-0); transform-origin: 0 0; } .closing i + i { bottom: 0; transform-origin: 0 100%; }
+.closing b { position: absolute; left: 0; right: 0; top: calc(50% - 2px); height: 4px; border-radius: 2px; background: var(--text); box-shadow: 0 0 22px 5px var(--glow); }
+/* The "Saved" tick writes itself from the left. */
+.row.saved .label::after { animation: saved 0.32s ease-out; } @keyframes saved { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+/* The tries left while PSRelay reconnects. */
+.tries { display: none; align-items: center; gap: 12px; margin: 0 0 28px; font-size: var(--fs-2); color: var(--text-2); } .rc .tries:not(:empty) { display: flex; } .tries small { font-size: inherit; margin-left: 4px; }
+.tries i { width: 48px; height: 8px; border-radius: 4px; background: var(--w3); } .tries .on { background: var(--accent-2); box-shadow: 0 0 10px var(--glow); }
+/* One ball, moved 30 or 60 times a second, four times slower; it stops within five seconds. */
+.lanes.fps em { position: absolute; left: 0; top: 4px; width: 100%; height: 16px; animation: ball 2.4s steps(18) 2; } .lanes.fps .f60 em { animation-timing-function: steps(36); }
+.lanes.fps em::before { content: ""; display: block; width: 16px; height: 16px; border-radius: 50%; background: var(--w5); } .lanes.fps .on em::before { background: var(--accent-2); box-shadow: 0 0 10px var(--glow); }
+@keyframes ball { to { transform: translateX(100%); } }
+/* The way to a PS5 in Your PS5s. */
+.r-way { width: 150px; height: 50px; flex: none; fill: none; stroke: var(--text-2); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.r-way .r-lit { stroke: var(--accent-2); stroke-width: 2.6; filter: drop-shadow(0 0 4px var(--glow)); } .r-way .r-dots { stroke: var(--w5); stroke-dasharray: 1 6; } .r-way .r-off { display: none; } .r-way g { opacity: 0.45; }
+@media (max-width: 1180px) { .r-way { display: none; } }
+.drawing { filter: drop-shadow(0 0 8px var(--glow)); }
+/* A clock digit that changed: the old one goes up as the new one comes in. */
+.roll { display: inline-block; position: relative; } .clock, .rest-clock { overflow: clip; }
+.roll::before { content: attr(data-was); position: absolute; left: 0; bottom: 100%; opacity: 0; }
+/* The usual connecting time as a ring round the seconds. */
+.conn-wait { display: flex; align-items: center; gap: 20px; margin: 0 0 24px; min-height: 76px; }
+.modal.launch .conn-wait p.conn-text { margin: 0; min-height: 0; }
+#conn-ring { position: relative; flex: none; width: 72px; height: 72px; display: grid; place-items: center; font-size: var(--fs-4); font-variant-numeric: tabular-nums; }
+#conn-ring[hidden], .rc #conn-ring, .fail #conn-ring { display: none; }
+#conn-ring svg { position: absolute; inset: 0; transform: rotate(-90deg); fill: none; stroke: var(--w3); stroke-width: 4; }
+#conn-ring .done { stroke: var(--accent-2); stroke-linecap: round; stroke-dasharray: 100; stroke-dashoffset: 100; transition: stroke-dashoffset 1s linear; }
+body.reduce-motion #conn-ring .done { transition: none; }
+/* Chip, Joystick and Coil are a picture themselves: on home they take the PS5's
+   place, and the connecting page stays plain so the PS5 and its lights read well. */
+.bg-3d .hero-pic { visibility: hidden; }
+/* While connecting the background shows behind the page; over a stream it stays plain. */
+body.launching:not(.streaming):not(.bg-3d) #modal-connect.show:not(.rc) { background: transparent; }
+body.launching:not(.streaming) :is(.app, .modal-scrim) { opacity: 0; }
+/* What a setting does: volume, HDR, sharpness, and what Restore defaults changed. */
+.sp.vol { height: 120px; padding: 12px 16px; display: flex; align-items: center; gap: 4px; }
+.vol i { flex: 1; border-radius: 99px; background: var(--w3); } .vol .on { background: var(--accent-2); }
+.sp.sun { display: block; width: 100%; } .sun * { transform-box: fill-box; transform-origin: center; }
+.sun .disc { fill: var(--w5); } .sun .hill { fill: var(--ink-2); } .sun .rays, .sun .halo { opacity: 0; }
+.sun .rays { stroke: var(--warn); stroke-width: 5; stroke-linecap: round; fill: none; }
+.sun.on .disc { fill: var(--text); } .sun.on .rays, .sun.on .halo { opacity: 1; }
+.sun .halo { fill: url(#halo); } .sun stop { stop-color: var(--warn); stop-opacity: 0.75; } .sun stop + stop { stop-opacity: 0; }
+.sp.wipe { height: 180px; } .wipe img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.wipe .sharp { clip-path: inset(0 0 0 50%); }
+.wipe i { position: absolute; inset: 0; background: linear-gradient(var(--accent-2), var(--accent-2)) center / 2px 100% no-repeat; }
+.wipe span { position: absolute; bottom: 8px; left: 12px; font-size: var(--fs-1); font-weight: 600; padding: 4px 8px; border-radius: 8px; background: var(--k4); } .wipe span + span { left: auto; right: 12px; }
+.back { list-style: none; margin: 0 0 20px; padding: 0; } .back li { display: flex; justify-content: space-between; gap: 16px; padding: 8px 0; border-bottom: 1px solid var(--w3); font-size: var(--fs-2); }
+.back b { color: var(--accent-2); font-weight: 500; }
+/* The ping on a dial. */
+.gauge { width: 132px; height: 75px; fill: none; stroke-width: 6; stroke-linecap: round; } .g-back { stroke: var(--w3); } .g-good { stroke: var(--accent-2); }
+.gauge circle { fill: var(--text); } .needle { transform-origin: 60px 60px; transform: rotate(var(--at)); stroke: var(--text); stroke-width: 3; }
+.gauge.busy .needle { animation: swing 1.6s ease-in-out infinite alternate; }
+@keyframes swing { from { transform: rotate(-80deg); } 30% { transform: rotate(10deg); } 55% { transform: rotate(-30deg); } to { transform: rotate(60deg); } }
+/* Full screen: four corners. */
+.corners { position: fixed; inset: 0; z-index: 280; pointer-events: none; }
+.corners i { position: absolute; width: 64px; height: 64px; border: 3px solid var(--accent-2); filter: drop-shadow(0 0 8px var(--glow)); }
+.corners i:nth-child(1) { left: 0; top: 0; border-width: 3px 0 0 3px; border-radius: 16px 0 0 0; } .corners i:nth-child(2) { right: 0; top: 0; border-width: 3px 3px 0 0; border-radius: 0 16px 0 0; }
+.corners i:nth-child(3) { left: 0; bottom: 0; border-width: 0 0 3px 3px; border-radius: 0 0 0 16px; } .corners i:nth-child(4) { right: 0; bottom: 0; border-width: 0 3px 3px 0; border-radius: 0 0 16px 0; }
+/* The sign-in code building up, and its tick. */
+.ph-qr { position: relative; } .qr-tiles { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(9, 1fr); } .qr-tiles i { background: var(--ink-1); }
+.signed { z-index: 290; display: grid; place-items: center; } .signed > * { grid-area: 1 / 1; } .signed img { width: 100%; } .signed .tick { width: 96px; height: 96px; padding: 20px; border-radius: 50%; box-sizing: content-box; background: var(--ink-2); box-shadow: 0 0 34px var(--glow-2); }
+.chart .rough { transform-box: fill-box; transform-origin: bottom; }
+/* Numbered steps: the number is part of the page, a tick once it's done. */
+ol.steps { list-style: none; margin: 12px 0; padding: 0; } .steps li { display: flex; gap: 12px; padding: 4px 0; } .steps .n { flex: none; width: 1.2em; color: var(--accent-2); } .steps .done { color: var(--text-3); }
 /* ---- v2.36: the approved rounds A and C */
 .mini-ps5 { position: relative; display: block; width: 45px; height: 60px; } .mini-ps5 img { filter: brightness(1.9); } .mini-ps5 img, .mini-ps5 svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .swatches { gap: 8px; } .swatch { width: auto; height: auto; border-radius: var(--radius-sm); box-shadow: none; padding: 4px; opacity: .85; }

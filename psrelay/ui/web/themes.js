@@ -20,9 +20,9 @@
     shapes:   { name: "Big shapes" },
     ripples:  { name: "Ripples" },
     signal:   { name: "Signal" },
-    chip:     { name: "Chip" },
-    joystick: { name: "Joystick" },
-    coil:     { name: "Coil" },
+    chip:     { name: "Chip", scene: true },
+    joystick: { name: "Joystick", scene: true },
+    coil:     { name: "Coil", scene: true },
     black:    { name: "Black", still: true },
   };
   // Retired choices (v2.13, v2.34) fall back to the nearest one left; a still
@@ -49,6 +49,7 @@
     Object.keys(BACKGROUNDS).forEach((k) => b.classList.remove(`bgart-${k}`));
     b.classList.add(`bgart-${bg}`);
     b.classList.toggle("bg-still", !!BACKGROUNDS[bg].still);
+    b.classList.toggle("bg-3d", !!BACKGROUNDS[bg].scene);
     // v1.92 (field guide: WCAG 2.3.3, motion): Settings > PSRelay > Reduce
     // motion, for TVs and PCs whose system setting isn't reachable or isn't set.
     b.classList.toggle("reduce-motion", !!(cfg && cfg.reduce_motion));
