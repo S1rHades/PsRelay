@@ -217,6 +217,8 @@ async function check(page, tv) {
       if (s.answer !== false) { await k("Enter"); await sleep(500); }
       await s.go(k, page);
       await sleep(500);
+      // The ring glides to its item: measure it once it's there, however slow this computer is.
+      await page.waitForFunction(() => { const f = document.querySelector(".focused"); return !f || !f.getAnimations({ subtree: true }).some((x) => x.effect.pseudoElement === "::before" && x.effect.getComputedTiming().iterations < 9 && x.playState === "running"); }, null, { timeout: 3000 }).catch(() => {});
       const probs = [...errors.map((e) => "script error: " + e), ...(await check(page, tv)).filter((x) => !(s.nofocus && x === "nothing is focused"))];
       const id = (tv ? "tv:" : small ? "small:" : "pc:") + name;
       if (KNOWN[id]) { if (!probs.length) fixed.push(`${id} now passes; remove it from KNOWN (${KNOWN[id]})`); }
