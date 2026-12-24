@@ -51,7 +51,7 @@ CODECS = ("h264", "h265", "h265_hdr")
 STREAM_WINDOWS = ("app", "fullscreen")
 ENGINES = ("chiaki", "psrelay")
 ACCENTS = ("blue", "teal", "green", "orange", "red", "silver")
-APP_ICONS = ("blueprint", "midnight", "paper")  # v2.5 relay-switch icon finishes
+APP_ICONS = ("blueprint", "midnight", "paper")  # icon finishes, shown as Night, Black and Paper since v2.36
 BACKGROUNDS = ("animated", "midnight", "ocean", "carbon", "black")
 # v2.13: retired with the "Night relay" look; saved choices move to these.
 RETIRED_THEMES = {"purple": "blue", "pink": "blue", "aurora": "midnight", "nebula": "midnight", "dusk": "midnight"}
@@ -285,7 +285,7 @@ class AppConfig:
     fullscreen: bool = False  # PSRelay's own window (the stream is always full screen)
     accent: str = "blue"  # Appearance colour (ui/web/themes.js)
     background: str = "midnight"  # Appearance background (v2.13: still Midnight by default; Animated is a choice)
-    app_icon: str = "blueprint"  # Appearance > App icon (v2.5): blueprint, midnight or paper
+    app_icon: str = "blueprint"  # Appearance > App icon (v2.5): blueprint (Night), midnight (Black) or paper
     menu_sounds: bool = False  # soft clicks on menu moves (never while streaming)
     on_start: str = "home"  # "home", or "connect": wake and connect to the last console on start (5 s to cancel)
     config_version: int = CONFIG_VERSION

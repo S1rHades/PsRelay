@@ -1,15 +1,17 @@
-"""Draws PSRelay's relay-switch icon (v2.5) as SVG files.
+"""Draws PSRelay's icon (v2.36) as SVG files.
 
-The mark is the circuit symbol for a relay: a coil (the PS side) that throws
-a switch (the R side), whose contact lights amber when it closes. Three
-finishes: blueprint (the default), midnight and paper.
+The mark is an S that runs from one point to another: from your PS5 to the
+screen you play on. The line between them is lit, like the menus. Three
+finishes, by their saved names: blueprint (shown as "Night", the default),
+midnight ("Black") and paper ("Paper"). The names are older than the drawing;
+they stay so a saved choice keeps working.
 
     python scripts/make_icons.py          # writes the SVGs
     node scripts/render_icons.js          # renders them to PNG (Playwright)
     python scripts/make_icons.py --pack   # packs the PNGs into .ico files
 
-Sizes up to 48 px use the "mini" drawing: the same symbol, every part kept,
-with heavier lines, solid terminals and no grid, so it stays readable.
+Sizes up to 48 px use the "mini" drawing: the same mark with a heavier line
+and solid ends, so it stays readable.
 """
 from __future__ import annotations
 
@@ -20,99 +22,76 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "assets" / "icon"
 WEB = ROOT / "psrelay" / "ui" / "web"
 
+# bg: top and bottom; line: the S; glow: the light round it; end: the two ends.
 FINISHES = {
-    "blueprint": dict(bg=("#1670d6", "#062f66"), line="#f2f7ff", acc="#ffc247", gloss=0.10, edge="#ffffff", edgeo=0.18),
-    "midnight": dict(bg=("#1b2333", "#0a0d14"), line="#8fe3ff", acc="#ffc247", gloss=0.06, edge="#ffffff", edgeo=0.18),
-    "paper": dict(bg=("#ffffff", "#e9eef6"), line="#0b4aa2", acc="#e88a00", gloss=0.0, edge="#0b4aa2", edgeo=0.22),
+    "blueprint": dict(bg=("#1a2236", "#07090f"), line="#8cc2ff", glow="#2f7bff", end="#f3f6fc", halo=0.22, edge="#9cc4ff", edgeo=0.35),
+    "midnight": dict(bg=("#11131a", "#000000"), line="#f3f6fc", glow="#8a93a8", end="#f3f6fc", halo=0.0, edge="#ffffff", edgeo=0.25),
+    "paper": dict(bg=("#ffffff", "#e9eef6"), line="#1670d6", glow="#8cc2ff", end="#0b2e63", halo=0.0, edge="#0b4aa2", edgeo=0.22),
 }
-MINI_STROKE = {16: 46, 24: 40, 32: 34, 48: 28}
+MINI_STROKE = {16: 50, 24: 44, 32: 40, 48: 36}
+S_PATH = "M184 132H300C376 132 400 170 400 196S376 256 300 256H212C136 256 112 290 112 316S136 380 212 380H328"
+ENDS = ((140, 132), (372, 380))
 
+# Draw-on: the first end appears, the light runs along the S, the far end lands.
 DRAW_CSS = """
-.arm,.gl{transform-box:view-box}.arm{transform-origin:316px 372px}.gl{transform-origin:412px 268px}
-.tm{transform-box:fill-box;transform-origin:center}
-.wp{stroke-dasharray:1;animation:d .7s ease-out both}
-.wp:nth-child(2){animation-delay:.12s}.wp:nth-child(3){animation-delay:.22s}.wp:nth-child(4){animation-delay:.32s}.wp:nth-child(5){animation-delay:.42s}
-.lk{animation:f .3s .6s both}.tm{animation:p .3s .5s cubic-bezier(.3,1.7,.5,1) both}.armw{animation:f .2s .75s both}
-.arm{animation:s .5s .9s cubic-bezier(.3,1.7,.5,1) both}.ct{animation:l .2s 1.2s both}.gl{animation:g .5s 1.2s both}
-@keyframes d{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}@keyframes f{from{opacity:0}to{opacity:1}}
-@keyframes p{from{transform:scale(0)}to{transform:scale(1)}}@keyframes s{from{transform:rotate(24deg)}to{transform:rotate(0)}}
-@keyframes l{from{fill:BG}to{fill:ACC}}@keyframes g{from{opacity:0;transform:scale(.4)}to{opacity:1;transform:scale(1)}}
+.tm{transform-box:fill-box;transform-origin:center;animation:p .3s cubic-bezier(.3,1.7,.5,1) both}.t2{animation-delay:1s}
+.s{stroke-dasharray:1 2;animation:d .85s .2s cubic-bezier(.4,0,.3,1) both}.gl{animation:g .5s .9s both}
+@keyframes d{from{stroke-dashoffset:1.1}to{stroke-dashoffset:0}}@keyframes g{from{opacity:0}to{opacity:1}}
+@keyframes p{from{transform:scale(0)}to{transform:scale(1)}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important}}
 """
 
 
-def relay(finish: str = "blueprint", *, mini: int = 0, draw: bool = False, shape: str = "square", bg: bool = True) -> str:
+def icon(finish: str = "blueprint", *, mini: int = 0, draw: bool = False, shape: str = "square", bg: bool = True) -> str:
     """One icon as an SVG string. mini: the pixel size it's drawn for (0 = full
     detail). shape: "square" (rounded square) or "round" (Android round icon)."""
     f = FINISHES[finish]
-    L, A, (B0, B1) = f["line"], f["acc"], f["bg"]
-    s = MINI_STROKE.get(mini, 28) if mini else 18
-    grid = not mini
-    pl = ' pathLength="1"' if draw else ""
-
-    def term(x, y):
-        if mini:
-            return f'<circle class="tm" cx="{x}" cy="{y}" r="{s * .85:g}" fill="{L}"/>'
-        return f'<circle class="tm" cx="{x}" cy="{y}" r="15" fill="{B1}" stroke="{L}" stroke-width="{s * .75:g}"/>'
-
+    top, bottom = f["bg"]
+    s = MINI_STROKE[mini] if mini else 21
     if shape == "round":
-        frame = '<circle cx="256" cy="256" r="248"/>'
+        frame, edge = '<circle cx="256" cy="256" r="248"/>', '<circle cx="256" cy="256" r="246"/>'
     else:
-        frame = '<rect x="16" y="16" width="480" height="480" rx="112"/>'
-    fill_frame = frame.replace("/>", ' fill="url(#bg)"/>')
-    defs = (f'<radialGradient id="bg" cx=".5" cy=".42" r=".75"><stop offset="0" stop-color="{B0}"/><stop offset="1" stop-color="{B1}"/></radialGradient>'
-            f'<linearGradient id="gl" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="{f["gloss"]}"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/></linearGradient>'
-            f'<radialGradient id="rg"><stop offset="0" stop-color="{A}" stop-opacity=".75"/><stop offset=".45" stop-color="{A}" stop-opacity=".25"/><stop offset="1" stop-color="{A}" stop-opacity="0"/></radialGradient>'
-            f'<clipPath id="c">{frame}</clipPath>')
-    if grid:
-        defs += (f'<pattern id="p1" width="16" height="16" patternUnits="userSpaceOnUse"><path d="M16 0H0V16" fill="none" stroke="{L}" stroke-opacity=".06" stroke-width="1"/></pattern>'
-                 f'<pattern id="p2" width="64" height="64" patternUnits="userSpaceOnUse"><path d="M64 0H0V64" fill="none" stroke="{L}" stroke-opacity=".14" stroke-width="1.5"/></pattern>')
+        frame, edge = '<rect x="16" y="16" width="480" height="480" rx="112"/>', '<rect x="18" y="18" width="476" height="476" rx="110"/>'
+    defs = ('<filter id="gw" x="0" y="0" width="512" height="512" filterUnits="userSpaceOnUse"><feGaussianBlur stdDeviation="16"/></filter>')
     parts = []
     if bg:
-        parts.append(fill_frame)
-        if grid:
-            parts.append('<g clip-path="url(#c)"><rect width="512" height="512" fill="url(#p1)"/><rect width="512" height="512" fill="url(#p2)"/></g>')
-        if f["gloss"]:
-            parts.append(frame.replace("/>", ' fill="url(#gl)"/>'))
-        if shape == "square":
-            parts.append(f'<rect x="17.5" y="17.5" width="477" height="477" rx="110.5" fill="none" stroke="{f["edge"]}" stroke-opacity="{f["edgeo"]}" stroke-width="3"/>')
-        else:
-            parts.append(f'<circle cx="256" cy="256" r="246.5" fill="none" stroke="{f["edge"]}" stroke-opacity="{f["edgeo"]}" stroke-width="3"/>')
-    sym = [
-        f'<g fill="none" stroke="{L}" stroke-width="{s}" stroke-linecap="round" stroke-linejoin="round">'
-        f'<rect class="wp"{pl} x="112" y="188" width="104" height="136" rx="4"/><path class="wp"{pl} d="M112 324 L216 188"/>'
-        f'<path class="wp"{pl} d="M164 188 V127 M164 324 V385"/><path class="wp"{pl} d="M412 261 V127"/><path class="wp"{pl} d="M316 372 V385"/></g>',
-        f'<path class="lk" d="M232 300 H368" fill="none" stroke="{L}" stroke-width="{s * .7:g}" stroke-linecap="round" stroke-dasharray="{"40 30" if mini else "14 16"}"/>',
-        f'<circle class="gl" cx="412" cy="268" r="46" fill="url(#rg)"/>',
-        term(164, 112), term(164, 400), term(412, 112), term(316, 400),
-        f'<g class="armw"><g class="arm"><path d="M316 372 L404 276" stroke="{L}" stroke-width="{s}" stroke-linecap="round"/>'
-        f'<circle cx="316" cy="372" r="{s * .8 if mini else 13:g}" fill="{L}"/></g></g>',
-        f'<circle class="ct" cx="412" cy="268" r="{s * .9 if mini else 14:g}" fill="{A}" stroke="{A}" stroke-width="6"/>',
-    ]
-    body = "".join(sym)
+        defs += f'<linearGradient id="bg" x2="0" y2="1"><stop stop-color="{top}"/><stop offset="1" stop-color="{bottom}"/></linearGradient>'
+        parts.append(frame.replace("/>", ' fill="url(#bg)"/>'))
+        if f["halo"]:
+            defs += (f'<radialGradient id="ha" r=".6"><stop stop-color="{f["glow"]}" stop-opacity="{f["halo"]}"/>'
+                     f'<stop offset="1" stop-color="{f["glow"]}" stop-opacity="0"/></radialGradient>')
+            parts.append(frame.replace("/>", ' fill="url(#ha)"/>'))
+        parts.append(edge.replace("/>", f' fill="none" stroke="{f["edge"]}" stroke-opacity="{f["edgeo"]}" stroke-width="4"/>'))
+    pl = ' pathLength="1"' if draw else ""
+    r, w = (s * .78, 0) if mini else (22, 15)
+    ends = "".join(
+        f'<circle class="tm t{n}" cx="{x}" cy="{y}" r="{r:g}" ' + (f'fill="{f["end"]}"/>' if mini else f'fill="{bottom}" stroke="{f["end"]}" stroke-width="{w}"/>')
+        for n, (x, y) in enumerate(ENDS, 1))
+    body = (f'<g fill="none" stroke-linecap="round" stroke-linejoin="round">'
+            f'<path class="gl" d="{S_PATH}" stroke="{f["glow"]}" stroke-width="{56 if mini else 46}" filter="url(#gw)"/>'
+            f'<path class="s"{pl} d="{S_PATH}" stroke="{f["line"]}" stroke-width="{s}"/></g>{ends}')
     if shape == "round":
-        body = f'<g transform="translate(256 262) scale(.84) translate(-256 -256)">{body}</g>'
-    style = f"<style>{DRAW_CSS.replace('BG', B1).replace('ACC', A)}</style>" if draw else ""
-    label = "PSRelay" if bg else ""
-    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512"'
-            f'{f" role=" + chr(34) + "img" + chr(34) + " aria-label=" + chr(34) + label + chr(34) if label else ""}>'
+        body = f'<g transform="translate(256 256) scale(.84) translate(-256 -256)">{body}</g>'
+    style = f"<style>{DRAW_CSS}</style>" if draw else ""
+    label = ' role="img" aria-label="PSRelay"' if bg else ""
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512"{label}>'
             f'{style}<defs>{defs}</defs>{"".join(parts)}{body}</svg>\n')
 
 
 def write_svgs():
     OUT.mkdir(parents=True, exist_ok=True)
     for fin in FINISHES:
-        (OUT / f"{fin}.svg").write_text(relay(fin), encoding="utf-8")
-        (OUT / f"{fin}-round.svg").write_text(relay(fin, shape="round"), encoding="utf-8")
+        (OUT / f"{fin}.svg").write_text(icon(fin), encoding="utf-8")
+        (OUT / f"{fin}-round.svg").write_text(icon(fin, shape="round"), encoding="utf-8")
         for z in MINI_STROKE:
-            (OUT / f"{fin}-{z}.svg").write_text(relay(fin, mini=z), encoding="utf-8")
+            (OUT / f"{fin}-{z}.svg").write_text(icon(fin, mini=z), encoding="utf-8")
         # The in-app marks are drawn about 34 to 44 px: the 48 px drawing.
-        (WEB / f"logo-{fin}.svg").write_text(relay(fin, mini=48), encoding="utf-8")
-        (WEB / f"logo-{fin}-draw.svg").write_text(relay(fin, mini=48, draw=True), encoding="utf-8")
-    (OUT / "symbol-blueprint.svg").write_text(relay("blueprint", bg=False), encoding="utf-8")
-    (OUT / "blueprint-draw.svg").write_text(relay("blueprint", draw=True), encoding="utf-8")
-    (ROOT / "assets" / "logo.svg").write_text(relay("blueprint"), encoding="utf-8")
-    (WEB / "logo.svg").write_text(relay("blueprint", mini=48), encoding="utf-8")
+        (WEB / f"logo-{fin}.svg").write_text(icon(fin, mini=48), encoding="utf-8")
+        (WEB / f"logo-{fin}-draw.svg").write_text(icon(fin, mini=48, draw=True), encoding="utf-8")
+    (OUT / "symbol-blueprint.svg").write_text(icon("blueprint", bg=False), encoding="utf-8")
+    (OUT / "blueprint-draw.svg").write_text(icon("blueprint", draw=True), encoding="utf-8")
+    (ROOT / "assets" / "logo.svg").write_text(icon("blueprint"), encoding="utf-8")
+    (WEB / "logo.svg").write_text(icon("blueprint", mini=48), encoding="utf-8")
 
 
 def pack_icos():

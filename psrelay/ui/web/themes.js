@@ -44,9 +44,9 @@
     document.querySelectorAll("img.mark").forEach((img) => { if (!img.dataset.drawing) img.src = `logo-${icon}.svg`; });
   }
 
-  // v2.5: the relay-switch mark. Settings > PSRelay > App icon picks the
-  // finish; Draw-on (1.4 s: the circuit draws, the switch snaps shut, the
-  // contact lights) plays on the top-bar mark once at start and on the launch
+  // v2.36: the S mark, from one point to another. Settings > Appearance >
+  // App icon picks the finish; Draw-on (1.4 s: the light runs along the S to
+  // the far end) plays on the top-bar mark once at start and on the launch
   // screen when connecting starts. It's a few SVG strokes in an <img>, done
   // before any stream; Reduce motion shows the finished mark instead.
   const APP_ICONS = ["blueprint", "midnight", "paper"];

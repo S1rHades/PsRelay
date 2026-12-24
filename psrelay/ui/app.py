@@ -590,7 +590,7 @@ class Api:
 # token. Polling calls (get_state, psn_state ...) aren't logged.
 def icon_file(finish: str) -> Path:
     """The window icon for Settings > Appearance > App icon (v2.5). The exe's
-    own icon (Explorer, pinned shortcuts) stays Blueprint: Windows reads that
+    own icon (Explorer, pinned shortcuts) stays Night: Windows reads that
     from the file, so it can't follow the setting."""
     f = WEB / f"psrelay-{finish}.ico"
     return f if f.is_file() else WEB / "psrelay.ico"

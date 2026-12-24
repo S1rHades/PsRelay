@@ -728,7 +728,7 @@ class StreamActivity : AppCompatActivity()
 				StreamMenu.Choice.ARMED -> {}
 			}
 		}
-		// v1.88: the Windows Control Center's look; v2.13: solid ink, white focus outline.
+		// v1.88: the Windows Control Center's look; v2.13: solid ink; v2.36: light blue focus outline.
 		dialog.window?.setBackgroundDrawableResource(R.drawable.psr_menu_panel)
 		// v2.13 (Night relay): a panel on the left, inside the 5% safe area, so the
 		// game stays visible on the right; wide enough for the three tiles.

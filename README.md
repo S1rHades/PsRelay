@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/logo.png" width="112" alt="PSRelay's icon: the relay symbol from circuit diagrams, white lines on a blueprint-blue rounded square, with an amber contact where the switch closes"></p>
+<p align="center"><img src="docs/logo.png" width="112" alt="PSRelay's icon: a glowing blue S that runs from one white ring to another, on a dark rounded square"></p>
 
 <h1 align="center">PSRelay</h1>
 
@@ -217,19 +217,15 @@ If you share, each stream's logs are sent after the stream ends (never during on
 
 ## About the icon
 
-<p align="center"><img src="docs/icon.png" width="90%" alt="The three icon finishes side by side, Blueprint (blue, the default), Midnight (near black with cyan lines) and Paper (white with blue lines), and below them six frames of the Draw-on animation: the circuit drawing itself, the switch arm swinging shut and the contact lighting amber"></p>
+<p align="center"><img src="docs/icon.png" width="90%" alt="The three icon finishes side by side, Night (dark with a glowing blue S, the default), Black (black with a white S) and Paper (white with a blue S), and below them six frames of the Draw-on animation: the first ring appears, the light runs along the S and the second ring lands"></p>
 
-PSRelay's icon is the **relay**: the symbol electricians draw for a switch that one circuit closes for another. It reads as the name:
+PSRelay's icon is an **S that runs from one point to another**: from your PS5 to the screen you play on. The line between the two ends is lit, like the lights in the menus.
 
-- **The coil** (the box with the diagonal, on the left) is the PS side: your console.
-- **The switch arm** (on the right) is the R side: PSRelay. The dashed line between them is the link that throws it.
-- **The contact** lights amber when the arm closes, which is the moment you're connected.
+It comes in three finishes. **Night** is the default; **Black** and **Paper** are in Settings › Appearance › App icon. The choice changes the mark in the top bar, in Settings and on the launch screen, and on Windows the window and taskbar icon too. The PSRelay.exe file icon and the Android TV launcher icon stay Night, because Windows and Android read those from the app itself.
 
-It comes in three finishes. **Blueprint** is the default; **Midnight** and **Paper** are in Settings › Appearance › App icon. The choice changes the mark in the top bar, in Settings and on the launch screen, and on Windows the window and taskbar icon too. The PSRelay.exe file icon and the Android TV launcher icon stay Blueprint, because Windows and Android read those from the app itself.
+At 16 to 48 px the same mark is drawn with a heavier line and solid ends, so it stays readable on a taskbar.
 
-At 16 to 48 px the whole symbol is still drawn, with thicker lines and solid terminals instead of the grid, so it stays readable on a taskbar.
-
-**Draw-on** is its animation: the circuit draws itself, the arm snaps shut and the contact lights, in 1.4 s. It plays once on the top-bar mark when PSRelay starts and on the launch screen when a connection starts, never while you stream. With Reduce motion on (in PSRelay or in your system), the finished mark shows instead.
+**Draw-on** is its animation: the first end appears, the light runs along the S and the far end lands, in 1.4 s. It plays once on the top-bar mark when PSRelay starts and on the launch screen when a connection starts, never while you stream. With Reduce motion on (in PSRelay or in your system), the finished mark shows instead.
 
 ## How releases are checked
 

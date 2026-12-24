@@ -1,4 +1,4 @@
-"""v2.5: the relay-switch icon, Settings > Appearance > App icon and the
+"""v2.5: the app icon (the S mark since v2.36), Settings > Appearance > App icon and the
 Draw-on animation."""
 
 import json
@@ -42,7 +42,7 @@ def test_blueprint_is_the_default_and_bad_values_fall_back(tmp_path):
 
 
 def test_setting_row_and_live_swap():
-    assert '"app_icon"' in APP and '["blueprint", "Blueprint"]' in APP
+    assert '"app_icon"' in APP and '["blueprint", "Night"], ["midnight", "Black"], ["paper", "Paper"]' in APP
     assert "img.mark" in THEMES and 'id="brand-mark"' in HTML
 
 

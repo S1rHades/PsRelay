@@ -57,12 +57,13 @@
     const n = $("#notify");
     if (n.classList.contains("show") && notifyLast) { n.classList.remove("show"); clearTimeout(notifyTimer); notify(...notifyLast); }
   }
-  function notify(title, sub, icon) {
+  // off: the controller drawing without its light (it disconnected).
+  function notify(title, sub, icon, off) {
     if (document.body.classList.contains("streaming")) return;
-    notifyLast = [title, sub, icon];
+    notifyLast = [title, sub, icon, off];
     if (fullPageUp()) {
       const first = !notifyLater;
-      notifyLater = [title, sub, icon];
+      notifyLater = [title, sub, icon, off];
       if (first) {
         const wait = setInterval(() => {
           if (document.body.classList.contains("streaming")) { clearInterval(wait); notifyLater = null; return; }
@@ -74,7 +75,8 @@
     }
     const n = $("#notify");
     // Controller notifications show the controller drawing on its own (no tile).
-    n.innerHTML = `<div class="n-ico${icon ? "" : " pad"}">${icon || '<img src="pad.svg" alt="">'}</div><div><div class="n-title">${esc(title)}</div>${sub ? `<div class="n-sub">${esc(sub)}</div>` : ""}</div>`;
+    n.innerHTML = `<div class="n-ico${icon ? "" : " pad"}">${icon || `<img src="pad${off ? "-off" : ""}.svg" alt="">`}</div><div><div class="n-title">${esc(title)}</div>${sub ? `<div class="n-sub">${esc(sub)}</div>` : ""}</div>`;
+    n.classList.toggle("off", !!off);
     n.classList.remove("show"); void n.offsetWidth; n.classList.add("show");
     clearTimeout(notifyTimer); notifyTimer = setTimeout(() => n.classList.remove("show"), 4000);
   }
@@ -89,7 +91,7 @@
     const key = info.connected ? info.name || fam : null;
     if (key !== lastPad) {
       if (info.connected) notify(`${FAMILY_LABEL[fam]} connected`, info.pct != null ? `Battery ${info.pct}%` : info.name && FAMILY_LABEL[fam] === "Controller" ? info.name : "Ready to play");
-      else if (lastPad) notify("Controller disconnected", "Use the mouse or keyboard, or connect a controller.");
+      else if (lastPad) notify("Controller disconnected", "Use the mouse or keyboard, or connect a controller.", null, true);
     }
     lastPad = key;
     NAV.renderPrompts();
@@ -174,6 +176,9 @@
   // The user's glass-dashboard redesign (11 Dec): one dot ring for a verdict,
   // a filled line for "how has it been", a strip with one cell a minute, and
   // the last three streams on Home with every stream behind See all.
+  // Four bars beside a grade: Excellent fills them, Poor lights one.
+  const GRADE_BARS = { Excellent: 4, Good: 3, Fair: 2, Poor: 1 };
+  const gradeBars = (g) => (GRADE_BARS[g] ? `<span class="g-bars ${gradeCls(g)}" aria-hidden="true">${[1, 2, 3, 4].map((i) => `<i${i <= GRADE_BARS[g] ? ' class="on"' : ""}></i>`).join("")}</span>` : "");
   const gradeCls = (g) => `g-${String(g || "none").toLowerCase()}`;
   function startedAt(sm) {
     const d = sm && sm.started ? new Date(sm.started.replace(" ", "T")) : null;
@@ -252,7 +257,8 @@
 
   // The one number box used after a stream and in the history, with the names
   // the Control Center uses. A number that isn't good also says so in a word.
-  const nTile = (label, value, unit, w) => `<div class="n-tile"><div class="k"><span>${label}</span>${w ? `<b class="${w[0]}">${w[1]}</b>` : ""}</div><div class="n ${w ? w[0] : ""}">${value ?? '<span class="na">Not measured</span>'}${value != null && unit ? ` <small>${unit}</small>` : ""}</div></div>`;
+  const N_SYM = { "Frame rate": "fps", Delay: "handshake_timeout_s", Bitrate: "bitrate_mbps", Reconnects: "max_recoveries" }; // the four main numbers
+  const nTile = (label, value, unit, w) => `<div class="n-tile"><div class="k"><span>${label}</span>${w ? `<b class="${w[0]}">${w[1]}</b>` : ""}${N_SYM[label] ? SYM(N_SYM[label]) : ""}</div><div class="n ${w ? w[0] : ""}">${value ?? '<span class="na">Not measured</span>'}${value != null && unit ? ` <small>${unit}</small>` : ""}</div></div>`;
   const band = (v, good, ok, words) => (v == null || good(v) ? null : ok(v) ? ["warn", words[0]] : ["bad", words[1]]);
   function mainTiles(sm) {
     const tgt = sm.fps_target || 60;
@@ -294,7 +300,7 @@
       if (sm) $("#h-again", m).addEventListener("confirm", () => { closeModal(m); playAgain(sm); });
     };
     const item = (x, i) => {
-      return `<div class="row s-row" data-focus data-stream="${i}" data-right="#h-again" role="button" aria-label="${esc(`${x.grade || ""} stream, ${whenText(x)}, ${fmtMin(x.played_s)}`)}"><div><div class="label">${esc(whenText(x))}</div><div class="help">${fmtMin(x.played_s)}</div></div><div class="value"><b class="${gradeCls(x.grade)}">${esc(x.grade || "")}</b></div></div>`;
+      return `<div class="row s-row" data-focus data-stream="${i}" data-right="#h-again" role="button" aria-label="${esc(`${x.grade || ""} stream, ${whenText(x)}, ${fmtMin(x.played_s)}`)}"><div><div class="label">${esc(whenText(x))}</div><div class="help">${fmtMin(x.played_s)}</div></div><div class="value"><b class="${gradeCls(x.grade)}">${esc(x.grade || "")}</b>${gradeBars(x.grade)}</div></div>`;
     };
     const draw = () => {
       const every = played(), month = every.filter((x) => { const d = startedAt(x); return d && Date.now() - d.getTime() < 30 * 864e5; });
@@ -508,7 +514,7 @@
     { pc: true, group: "root", key: "fullscreen", label: "Full screen", help: "Fill the whole screen with PSRelay, like a console. F11 switches it on a keyboard. Streams are always full screen.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
     { group: "root", key: "accent", label: "Colour", help: "Highlights, buttons and the animated background's light.", kind: "swatch", options: Object.keys(THEME.ACCENTS).map((k) => [k, THEME.ACCENTS[k].name]) },
     { group: "root", key: "background", label: "Background", help: "", kind: "link" },
-    { group: "root", key: "app_icon", label: "App icon", help: "The relay-switch mark in PSRelay's top bar, Settings and launch screen, and on Windows the window and taskbar icon. The PSRelay.exe file icon and the TV launcher icon stay Blueprint.", kind: "seg", options: [["blueprint", "Blueprint"], ["midnight", "Midnight"], ["paper", "Paper"]] },
+    { group: "root", key: "app_icon", label: "App icon", help: "The S mark in PSRelay's top bar, Settings and launch screen, and on Windows the window and taskbar icon. The PSRelay.exe file icon and the TV launcher icon stay Night.", kind: "seg", options: [["blueprint", "Night"], ["midnight", "Black"], ["paper", "Paper"]] },
     { group: "root", key: "reduce_motion", label: "Reduce motion", help: "On swaps slides and zooms for plain fades and keeps the background still. Off follows your system's setting.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
     { group: "root", key: "menu_sounds", label: "Menu sounds", help: "A soft click when you move or choose in menus. Never during a stream.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
     { group: "update", key: "software_update", label: "Software update", help: "", kind: "update" },
@@ -577,7 +583,7 @@
     if (row.kind === "range") {
       const txt = row.fmt(v);
       const pct = row.values ? row.values.indexOf(v) / (row.values.length - 1) : (v - row.min) / (row.max - row.min);
-      value = `<span class="chev">‹</span>${row.key === "bitrate_mbps" ? `<span class="meter"><i style="transform:scaleX(${Math.max(0.02, pct)})"></i></span>` : ""}<span style="min-width:74px;text-align:right">${esc(txt)}</span><span class="chev">›</span>`;
+      value = `<span class="chev">‹</span>${row.key === "bitrate_mbps" ? `<span class="meter" style="--v:${Math.max(0.02, pct)}"><i></i><b></b></span>` : ""}<span style="min-width:74px;text-align:right">${esc(txt)}</span><span class="chev">›</span>`;
     } else if (row.kind === "swatch") {
       value = `<span class="chev">‹</span><span class="swatches">${row.options.map(([k, name]) => `<span class="swatch ${k === v ? "on" : ""}" title="${name}" style="background:${THEME.ACCENTS[k].accent}"></span>`).join("")}</span><span style="min-width:62px;text-align:right">${esc(THEME.ACCENTS[v].name)}</span><span class="chev">›</span>`;
     } else if (row.cards) {

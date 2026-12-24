@@ -306,10 +306,14 @@ static void cc_hit(CcList *l, int item, int part, float x, float y, float w, flo
 #define CC_TEXT2 0xA3A9B8FFu // captions
 #define CC_TEXT3 0xEEF0F5FFu // labels
 #define CC_CTRL 0x1A1E28C7u  // ink-3 at 78%
-#define CC_BLUE 0x1670D6FFu  // = --accent in psrelay/ui/web/style.css (v1.92: one token list, docs/ux-laws.md)
 #define CC_RED 0xE5484DD9u
+#define CC_END_BG 0xE5484D48u   // End stream: a red tint over CC_CTRL
+#define CC_END_EDGE 0xFF8A8DFFu // = --bad
 #define CC_WARN 0xF0954BFFu // orange: something worth noticing (= --warn)
 #define CC_ACCENT 0x6EA8F2FFu // light blue: a chart line, a next step to take (= --accent-2)
+#define CC_LIT 0x8CC2FFFFu    // = --lit: the focus ring, a filled meter
+#define CC_LIT_GLOW 0x2F7BFF2Eu // = --lit-glow, one of the four rings of light
+#define CC_ON 0x1670D650u     // a control that is on: a tint of --accent in psrelay/ui/web/style.css over CC_CTRL
 #define CC_GOOD 0x4CC38AFFu   // = --good
 #define CC_DIM 0xFFFFFF2Eu    // an empty meter step
 #define CC_INK 0x07080C00u    // = --ink-0, the shade's colour (its strength is added)
@@ -320,12 +324,20 @@ static void cc_hit(CcList *l, int item, int part, float x, float y, float w, flo
 #define CC_CAPTION 24 // captions, values and round-button labels (design px: 24 on a 1080p screen)
 #define CC_STATE 22   // a toggle's state under its label
 
+// Light round a shape (v2.36): four rings, each reaching less far than the
+// last, so it fades outwards without a blur pass.
+static void cc_glow(CcList *l, float x, float y, float w, float h, float r, float reach)
+{
+	for(int k = 4; k > 0; k--)
+		cc_ring(l, x, y, w, h, r, reach * k / 4, CC_LIT_GLOW);
+}
+
+// Focus is the blue light the menus use. `blue`: the control is being changed,
+// and the light reaches further.
 static void cc_focus_ring(CcList *l, float x, float y, float w, float h, float r, bool blue)
 {
-	uint32_t c = blue ? CC_ACCENT : CC_WHITE;
-	// A soft glow, then the ring itself.
-	cc_ring(l, x - 2, y - 2, w + 4, h + 4, r + 2, 8, (c & 0xFFFFFF00u) | 0x26);
-	cc_ring(l, x, y, w, h, r, 4, c);
+	cc_glow(l, x - 4, y - 4, w + 8, h + 8, r + 4, blue ? 22 : 16);
+	cc_ring(l, x, y, w, h, r, 4, CC_LIT);
 }
 
 // A rough width for text, to put something after it (Segoe UI).
@@ -435,7 +447,7 @@ static void cc_steps(CcList *l, float x, float y, float w, int n, int on)
 {
 	float gap = 6, sw = (w - gap * (n - 1)) / n;
 	for(int k = 0; k < n; k++)
-		cc_fill(l, x + k * (sw + gap), y, sw, 17, 8.5f, k < on ? CC_WHITE : CC_DIM);
+		cc_fill(l, x + k * (sw + gap), y, sw, 17, 8.5f, k < on ? CC_LIT : CC_DIM);
 }
 
 static void cc_adjust_tiles(CcList *l, const CcState *s)
@@ -457,7 +469,7 @@ static void cc_adjust_tiles(CcList *l, const CcState *s)
 				swprintf(b, CC_TEXT_MAX, L"%d%%", s->volume);
 				cc_fill(l, mx, my, mw, 17, 8.5f, CC_DIM);
 				if(s->volume > 0)
-					cc_fill(l, mx, my, 17 + (mw - 17) * s->volume / 100.0f, 17, 8.5f, CC_WHITE);
+					cc_fill(l, mx, my, 17 + (mw - 17) * s->volume / 100.0f, 17, 8.5f, CC_LIT);
 				break;
 			case CC_FSR:
 				cap = L"Sharpness";
@@ -530,7 +542,7 @@ static void cc_build(const CcState *s, int W, int H, CcList *l)
 		bool sel = s->focus == item;
 		float d = sel ? CC_CTRL_D * 1.08f : CC_CTRL_D;
 		float cx = cc_ctrl_cx[k], cy = CC_CTRL_Y + CC_CTRL_D / 2;
-		uint32_t bg = CC_CTRL;
+		uint32_t tint = 0, edge = CC_EDGE;
 		const wchar_t *icon = L"", *label = L"", *state = NULL;
 		bool on = false;
 		switch(item)
@@ -538,16 +550,24 @@ static void cc_build(const CcState *s, int W, int H, CcList *l)
 			case CC_RESUME: icon = L"play"; label = L"Resume"; break;
 			// v1.88 (UX laws: Von Restorff, feedback loops): a waiting Bitrate or
 			// Picture change makes Reconnect stand out as the way to apply it.
-			case CC_RECONNECT: icon = L"refresh"; label = s->apply_pending ? L"Apply now" : L"Reconnect"; if(s->apply_pending) bg = CC_BLUE; break;
+			case CC_RECONNECT: icon = L"refresh"; label = s->apply_pending ? L"Apply now" : L"Reconnect"; if(s->apply_pending) { tint = CC_ON; edge = CC_ACCENT; } break;
 			case CC_STATS: icon = L"stats"; label = L"Overlay"; state = stats_states[s->stats % 3]; on = s->stats != 0; break;
 			case CC_WIFI: icon = L"wifi"; label = L"Wi-Fi mode"; state = s->wifi ? L"On" : L"Off"; on = s->wifi; break;
 			case CC_RECOVERY: icon = L"shield"; label = L"Recovery"; state = rec_states[s->recovery % 3]; on = s->recovery != 0; break;
 			case CC_FULLSCREEN: icon = L"fullscreen"; label = L"Full screen"; state = s->fullscreen ? L"On" : L"Off"; on = s->fullscreen; break;
 			case CC_MIC: icon = L"mic"; label = L"Microphone"; state = mic_states[s->mic & 3]; on = s->mic == 1; break;
-			case CC_END: icon = L"power"; label = s->end_armed ? L"Press again" : L"End stream"; bg = CC_RED; break;
+			case CC_END: icon = L"power"; label = s->end_armed ? L"Press again" : L"End stream"; tint = CC_END_BG; edge = CC_END_EDGE; break;
 		}
-		cc_fill(l, cx - d / 2, cy - d / 2, d, d, d / 2, on ? CC_BLUE : bg);
-		cc_ring(l, cx - d / 2, cy - d / 2, d, d, d / 2, 1, CC_EDGE);
+		if(on)
+		{
+			tint = CC_ON;
+			edge = CC_ACCENT;
+		}
+		cc_fill(l, cx - d / 2, cy - d / 2, d, d, d / 2, CC_CTRL);
+		if(tint)
+			cc_fill(l, cx - d / 2, cy - d / 2, d, d, d / 2, tint);
+		float st = edge == CC_EDGE ? 1 : 2; // a coloured outline sits inside, clear of the focus ring
+		cc_ring(l, cx - d / 2 + st - 1, cy - d / 2 + st - 1, d - 2 * st + 2, d - 2 * st + 2, d / 2 - st + 1, st, edge);
 		if(sel)
 			cc_focus_ring(l, cx - d / 2, cy - d / 2, d, d, d / 2, false);
 		cc_icon(l, cx, cy, sel ? 34 : 30, CC_WHITE, icon);

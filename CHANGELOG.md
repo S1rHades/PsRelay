@@ -19,6 +19,11 @@
 - **A symbol for every setting**, new symbols for the Settings pages, the battery, full screen and Settings, and signal bars on the Quality choices.
 - **Button hints** show L1, R1, L2, R2 and Options in their real shapes.
 - The connecting steps, the stream graph and On / Rest mode are thin lights, and pop-ups have a lit edge.
+- **A new app icon:** an S that runs from one point to another, with a lit line. The three finishes are now Night, Black and Paper. If you had Blueprint you get Night, and Midnight becomes Black.
+- **The Control Center and the Android TV stream menu** have the new look too: a light blue ring on what you're on, lit meters, and a tint instead of solid blue or red.
+- **The Bitrate setting** is a lit slider with a round knob, and a light marks the Settings page you're on.
+- **Your streams** show bars beside each result, and symbols on the four main numbers.
+- **When a controller disconnects**, its picture in the notice goes dark.
 - **Fixed:** some choices in Settings were cut off in a window about 1280 wide.
 - **A full screen button** sits beside the Settings gear on Windows, and the button hints now say that Options does the same.
 - **The controller battery shows only on Bluetooth.** On a cable, or with no controller, that space stays empty. Controllers that Windows runs as Xbox pads don't say how they're connected, so theirs stays hidden; on a TV it needs Android 12.
