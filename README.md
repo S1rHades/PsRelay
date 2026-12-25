@@ -184,9 +184,9 @@ On a keyboard, the arrow keys move, Enter confirms, and Esc or Backspace goes ba
 
 ## Settings
 
-Settings opens on five tiles, each with what it's set to. Inside one, the categories are on the left and their contents on the right:
+Settings opens on the setting you left, or on the list of categories the first time. The categories are on the left and their contents on the right:
 
-<p align="center"><img src="docs/screenshots/settings.jpg" width="80%" alt="Settings: five tiles, Picture, Smoothness, Controller and sound, Look and PSRelay, each with what it's set to"></p>
+<p align="center"><img src="docs/screenshots/settings.jpg" width="80%" alt="Settings: Picture, Smoothness, Controller and sound, Look and PSRelay on the left, the Picture settings on the right"></p>
 
 | Category | What's there |
 |---|---|

@@ -23,14 +23,14 @@ async function toRow(k, page, key) {
 }
 // Settings, PSRelay, down to a row, then one thing on the page it opens.
 async function helpPage(k, page, row, then) {
-  await k("t"); await k("Enter"); await k("ArrowDown", 2); await k("Enter");
+  await k("t"); await k("Enter"); await k("ArrowDown", 4); await k("Enter");
   await toRow(k, page, row);
   await k("Enter");
   if (then) { await page.evaluate((id) => NAV.setFocus(document.querySelector(id)), then); await k("Enter"); }
 }
 // Settings, Smoothness, down to a row and into it.
 async function smoothPage(k, page, row) {
-  await k("t"); await k("Enter"); await k("ArrowRight"); await k("Enter");
+  await k("t"); await k("Enter"); await k("ArrowDown"); await k("Enter");
   await toRow(k, page, row);
   await k("Enter");
 }
@@ -46,13 +46,12 @@ const SCREENS = {
   "PS5 options": { go: async (k) => { await k("ArrowUp"); await k("s"); } },
   pairing: { go: async (k) => { await k("ArrowUp"); await k("ArrowDown", 2); await k("Enter"); } },
   settings: { go: async (k) => { await k("t"); await k("Enter"); } },
-  "settings, a page left": { go: async (k) => { await k("t"); await k("Enter", 2); await k("Escape"); } },
   "settings, picture, last row": { go: async (k) => { await k("t"); await k("Enter", 2); await k("ArrowDown", 12); } },
-  "settings, smoothness": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowRight"); await k("Enter"); } },
-  "settings, controller": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown"); await k("Enter"); } },
-  "controller test": { nofocus: true /* every press lights the drawing instead */, go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown"); await k("Enter"); await sleep(300); await k("ArrowDown"); await k("Enter"); await sleep(900); } },
-  "your controllers": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown"); await k("Enter"); await sleep(300); await k("ArrowDown", 2); await k("Enter"); } },
-  "settings, controller, last row": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown"); await k("Enter"); await sleep(300); await k("ArrowDown", 16); } },
+  "settings, smoothness": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown"); await k("Enter"); } },
+  "settings, controller": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown", 2); await k("Enter"); } },
+  "controller test": { nofocus: true /* every press lights the drawing instead */, go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown", 2); await k("Enter"); await sleep(300); await k("ArrowDown"); await k("Enter"); await sleep(900); } },
+  "your controllers": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown", 2); await k("Enter"); await sleep(300); await k("ArrowDown", 2); await k("Enter"); } },
+  "settings, controller, last row": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown", 2); await k("Enter"); await sleep(300); await k("ArrowDown", 16); } },
   "help": { go: async (k, page) => { await helpPage(k, page, "help"); } },
   "help, blurry": { go: async (k, page) => { await helpPage(k, page, "help", "#gh-blurry"); } },
   "help, won't connect": { go: async (k, page) => { await helpPage(k, page, "help", "#gh-link"); } },
@@ -64,12 +63,12 @@ const SCREENS = {
   "control center buttons, choose": { pc: true, go: async (k, page) => { await smoothPage(k, page, "cc_buttons"); await k("Enter"); } },
   "about": { go: async (k, page) => { await helpPage(k, page, "about"); } },
   "what's new": { go: async (k, page) => { await helpPage(k, page, "about", "#gb-news"); } },
-  "button mapping": { go: async (k, page) => { await k("t"); await k("Enter"); await k("ArrowDown"); await k("Enter"); await toRow(k, page, "mapping"); await k("Enter"); await sleep(300); await page.evaluate(() => PSR.onEvent({ type: "remap_found", button: "l2" })); await sleep(300); } },
-  "settings, PSRelay, last row": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown", 2); await k("Enter"); await k("ArrowDown", 22); } },
-  "background picker, last": { go: async (k, page) => { await k("t"); await k("Enter"); await k("ArrowDown"); await k("ArrowRight"); await k("Enter"); await toRow(k, page, "background"); await k("Enter"); await k("ArrowDown"); await k("ArrowRight", 4); if (!(await page.evaluate(() => document.querySelector(".focused").dataset.bg === "black"))) throw new Error("the picker did not open on its last tile"); } },
-  "settings, look": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown"); await k("ArrowRight"); await k("Enter"); await k("ArrowDown", 6); } },
-  "settings, look, last row": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown"); await k("ArrowRight"); await k("Enter"); await k("ArrowDown", 14); } },
-  "settings, last tile": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown", 2); } },
+  "button mapping": { go: async (k, page) => { await k("t"); await k("Enter"); await k("ArrowDown", 2); await k("Enter"); await toRow(k, page, "mapping"); await k("Enter"); await sleep(300); await page.evaluate(() => PSR.onEvent({ type: "remap_found", button: "l2" })); await sleep(300); } },
+  "settings, PSRelay, last row": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown", 4); await k("Enter"); await k("ArrowDown", 22); } },
+  "background picker, last": { go: async (k, page) => { await k("t"); await k("Enter"); await k("ArrowDown", 3); await k("Enter"); await toRow(k, page, "background"); await k("Enter"); await k("ArrowDown"); await k("ArrowRight", 4); if (!(await page.evaluate(() => document.querySelector(".focused").dataset.bg === "black"))) throw new Error("the picker did not open on its last tile"); } },
+  "settings, look": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown", 3); await k("Enter"); await k("ArrowDown", 6); } },
+  "settings, look, last row": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown", 3); await k("Enter"); await k("ArrowDown", 14); } },
+  "settings, last page in the list": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown", 4); } },
   "bitrate it learned": { q: "&learned", go: async (k, page) => { await smoothPage(k, page, "learned"); } },
   "HDR off in Windows": { pc: true, q: "&hdr=off", go: async (k, page) => { await k("t"); await k("Enter", 2); await toRow(k, page, "hdr_mode"); await k("ArrowRight"); } },
   "report saved": { pc: true, go: async (k, page) => { await helpPage(k, page, "diagnostics"); await sleep(2500); } },
@@ -142,7 +141,7 @@ async function check(page, tv) {
       }
     }
     const spill = new Set();
-    for (const row of document.querySelectorAll(".row, .set-tile, .ps5-card, .bg-tile, .next-tile")) {
+    for (const row of document.querySelectorAll(".row, .ps5-card, .bg-tile, .next-tile")) {
       const q = row.getBoundingClientRect(); if (!q.width || !row.offsetParent) continue;
       for (const e of row.querySelectorAll("*")) {
         const r = e.getBoundingClientRect(); if (!r.width || e.closest("svg svg, .sr") || getComputedStyle(e).visibility === "hidden") continue;
@@ -162,7 +161,7 @@ async function check(page, tv) {
       }
     }
     // v2.40: nothing sticks out of its own box, and no words end in "…".
-    for (const card of document.querySelectorAll(".row, .btn, .n-tile, .seg, .ps5-card, .rec, .vs, .g-tile, .g-ctrl, .set-cat, .set-tile, .ctl")) {
+    for (const card of document.querySelectorAll(".row, .btn, .n-tile, .seg, .ps5-card, .rec, .vs, .g-tile, .g-ctrl, .set-cat, .ctl")) {
       if (!card.offsetParent || card.closest(".hero-next")) continue;
       const c = box(card), words = card.textContent.trim().slice(0, 30);
       if (c.r < 0 || c.l > vw || c.t > vh || c.b < 0) continue;
@@ -233,6 +232,8 @@ async function check(page, tv) {
     ["Circle there returns to Connect", ["ArrowUp", "Escape"], "btn-connect"],
     ["Picking another PS5 lands on Connect", ["ArrowUp", "ArrowRight", "Enter"], "btn-connect"],
     ["Down and Up go to the last stream and back", ["ArrowDown", "ArrowUp"], "btn-connect"],
+    ["Settings opens on the setting you left", ["t", "Enter", "ArrowDown", "Enter", "ArrowDown", "Escape", "Escape", "Enter"], "smooth-1"],
+    ["Circle in Settings goes to the list, then home", ["t", "Enter", "Enter", "Escape", "Escape"], "gear-icon"],
   ];
   for (const tv of [false, true]) {
     for (const [name, keys, want] of WALKS) {
@@ -273,6 +274,13 @@ async function check(page, tv) {
     await page.evaluate(() => { const s = window.__mockSessions()[0]; s.console = "Old name"; s.ending = { kind: "normal" }; PSR.onEvent({ type: "debrief", summary: s }); });
     await sleep(500); await page.keyboard.press(SWAP.ArrowRight || "ArrowRight"); await sleep(250); await page.keyboard.press("Enter"); await sleep(700);
     return !(await shown(page, "#modal-debrief")) && !(await shown(page, "#modal-connect"));
+  });
+  // v2.44: the light on the gear goes on to the page where the update waits.
+  await check1("pc: a waiting update lights the gear and PSRelay in the list", false, async (page) => {
+    const lit = () => page.evaluate(() => ["#gear-icon", '.set-cat[data-cat="system"]'].map((s) => document.querySelector(s).classList.contains("lit")).join());
+    const before = await lit();
+    await page.evaluate(async () => (await API).check_update()); await sleep(300);
+    return before === "false,false" && await lit() === "true,true";
   });
   // v2.43: each press on these pages is saved, also the ones after the first.
   const saved = (page) => page.evaluate(async () => (await (await API).get_state()).config.stream);
