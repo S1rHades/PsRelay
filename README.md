@@ -103,6 +103,7 @@ It has two parts: a native **streaming engine** that receives, decodes and draws
 ### Controller-first
 
 - A PS5-style home screen and a full-page Settings, with D-pad and stick navigation and an on-screen keyboard.
+- With a mouse (Windows) the menus turn into ordinary PC menus: one click chooses, with a Back arrow, lists and sliders. Right-click in a stream opens the Control Center.
 - Button prompts follow the controller in your hand: DualSense, DualShock 4, Xbox, Switch Pro or a generic pad.
 - Button remapping, rumble, and the touchpad.
 - **DualSense features (Windows):** haptics, adaptive triggers and the light bar (haptics play best over USB).

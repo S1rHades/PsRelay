@@ -1,5 +1,30 @@
 # Changelog
 
+## v2.48
+
+**The menus work with a mouse** (Windows)
+
+- **One click chooses.** Clicking a page in Settings, a day or a stream opens it. Before, some clicks did nothing until you went to the button at the bottom of the screen, and crossing the list on the way changed the page.
+- **Move the mouse and the menus become ordinary PC menus.** The focus ring and the controller's button hints leave. A Back arrow, a cross on each window, and buttons for what only had a hint come in: Undo, Every number, Compare, Save report, the months.
+- **The controller or an arrow key brings the ring and the hints back.** That first press does nothing else. Circle still goes back at once, and Options still switches full screen.
+- **Lists and sliders.** Values open as a list, and volume and bitrate are sliders you drag. Names and addresses are typed in a plain text field.
+- **A right-click on a PS5 opens its menu.** Elsewhere in the menus a right-click no longer goes back; the arrow, Esc and the mouse's Back button do.
+- **Control Center:** drag the sliders, and close it with the cross at the top right.
+
+**Fixed**
+
+- **Messages no longer catch clicks** meant for what's under them, even while hidden.
+- **With the mouse, PSN is one click away in "Your PS5s".** A click two choices along only moved one.
+- **Button mapping:** a controller press that comes in late no longer closes the choice you just clicked.
+
+Checked with a real pointer in the built-in test pages; not tried on a PC yet.
+
+## v2.47
+
+- **Switching full screen no longer plays the four corners.** The window just changes size. (Windows)
+
+Checked in the built-in test pages; not tried on a PC yet.
+
 ## v2.46
 
 **Fixed**

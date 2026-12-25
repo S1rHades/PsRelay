@@ -13,6 +13,9 @@ CHANGELOG, comments, tests): say "another Remote Play app".
 
 ## UI rules (PS5 system-menu conventions)
 - Everything is controller-navigable; never require a mouse or keyboard.
+- With the mouse in hand (`body.mouse`, `mouse.js`) the ring and the hints go: one
+  click chooses, pointing changes nothing, and every button hint needs something to
+  click (`tests/ui/screens.js` checks it). The TV never switches.
 - Cross = confirm, Circle = back. On the home screen Start (Options) switches
   full screen and Square opens the focused console's own menu (the user's choice,
   over the PS5 convention of Options = options for the focused item).

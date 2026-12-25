@@ -1302,6 +1302,7 @@ body.mouse #modal-map.show .pf-svg [data-k] { cursor: pointer; pointer-events: a
 @media (max-width: 1180px) {
   body.mouse .h-head > div:first-child { padding-inline-start: 48px; } body.mouse .h-head > div > .m-back { inset-inline-start: 0; }
   body.mouse .hero-next:not([hidden]) { display: block; height: 48px; } body.mouse .hero-next img { display: none; } /* only its name fits */
+  body.mouse .set-head > .m-back { inset-inline-start: 29px; } body.mouse #pair > .set-head { padding-inline-start: 56px; }
 }
 
 /* Values: a list under its button, or a slider. */
