@@ -107,7 +107,8 @@ app on a PC or a TV.
   beside a setting plays once for three seconds and a background's tile for
   four, only while you are on them. The wake signal, the rings on the network
   question and the microphone's bars last up to 1.6 s: they show something
-  travelling or sounding, and block nothing.
+  travelling or sounding, and block nothing. The symbol on a setting's row
+  takes 1.6 s too (v2.45): under half a second was too quick to follow.
 - **Perceived speed.** A press answers within 100 ms; progress after a
   second; past ten seconds, a way to cancel.
 - **10-foot UI.** One unmistakable focus, Back always goes up one level and
