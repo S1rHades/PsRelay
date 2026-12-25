@@ -282,8 +282,93 @@ async function check(page, tv) {
     await page.evaluate(async () => (await API).check_update()); await sleep(300);
     return before === "false,false" && await lit() === "true,true";
   });
-  // v2.43: each press on these pages is saved, also the ones after the first.
   const saved = (page) => page.evaluate(async () => (await (await API).get_state()).config.stream);
+  // v2.48: the mouse. A click chooses, pointing doesn't, and every button hint has something to click.
+  const mouse = async (page, sel, o) => { const b = page.locator(sel).first(); await b.scrollIntoViewIfNeeded(); await b.click({ timeout: 3000, ...o }); await sleep(450); };
+  const wake = async (page) => { await page.mouse.move(500, 300); await page.mouse.move(560, 340, { steps: 4 }); await sleep(250); };
+  const top = (page) => page.evaluate(() => NAV.top().root.id);
+  const cat = (page, c) => mouse(page, `.set-cat[data-cat="${c}"]`);
+  const rowOf = (page, key) => page.evaluate((k) => "#" + [...document.querySelectorAll("#settings .row, #eng-list .row")].find((r) => r.offsetParent && r._row && r._row.key === k).id, key);
+  // The hints that have no visible, reachable button of their own.
+  const lost = (page) => page.evaluate(() => {
+    const l = NAV.top(); if (l.root.id === "osk") return l.root.querySelector(".m-text") === document.activeElement || l.root.querySelector('[data-ok="1"]').offsetParent ? [] : ["the text field"];
+    const p = typeof l.prompts === "function" ? l.prompts(l.focused) : l.prompts || [], out = [];
+    const seen = (e) => { if (!e || !e.getClientRects().length) return false; e.scrollIntoView({ block: "nearest" }); const r = e.getBoundingClientRect(), at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!at && (e.contains(at) || at.contains(e)); };
+    for (const [g, label] of p) {
+      if (["cross", "dpad"].includes(g) || (g === "circle" && l.root.id === "") || label === "Top / Bottom") continue;
+      const own = { triangle: "#gear-icon", options: "#full-icon", l1: "#hero-next span, .h-filter .seg, #gw-next" }[g];
+      const words = [...l.root.querySelectorAll(".btn, .m-tool")].find((b) => b.textContent.trim() === label || (g === "circle" && /^(Cancel|Not now|Done|Close|Stay on home)$/.test(b.textContent.trim())));
+      if (![...l.root.querySelectorAll(g === "l2r2" ? '[data-act="l2"]' : `[data-act="${g}"]`), ...(own ? l.root.querySelectorAll(own) : []), words].some(seen)) out.push(`${g} ${label}`);
+    }
+    return out;
+  });
+  for (const small of [false, true]) for (const [name, s] of Object.entries(SCREENS)) {
+    if (s.answer === false || UI_LANG) continue;
+    const page = await browser.newPage({ viewport: small ? { width: 960, height: 570 } : { width: 1536, height: 960 } });
+    await page.goto(URL + "?pc" + (s.q || "") + "#mock"); await sleep(1300);
+    const k = async (key, n = 1) => { for (let i = 0; i < n; i++) { await page.keyboard.press(key); await sleep(220); } };
+    await k("Enter"); await sleep(500); await s.go(k, page); await sleep(400); await wake(page);
+    const said = await lost(page), ring = await page.locator(".focused").count();
+    const off = await page.evaluate(() => [...NAV.top().root.querySelectorAll(".m-round, .m-tool")].filter((e) => { const r = e.getBoundingClientRect(); return r.width && (r.left < 0 || r.right > innerWidth + 1); }).map((e) => e.title || e.textContent));
+    const bad = [...said.map((x) => `nothing to click for ${x}`), ...(ring ? ["the ring is still there"] : []), ...off.map((x) => `${x} is off screen`)];
+    const id = `${small ? "small" : "pc"}:mouse: ${name}`;
+    console.log(`${bad.length ? "FAIL " : "ok   "} ${id}${bad.length ? " - " + bad.join("; ") : ""}`);
+    if (bad.length) fails.push(`${id}: ${bad.join("; ")}`);
+    await page.close();
+  }
+  if (!UI_LANG) {
+    await check1("mouse: one click opens a page, and crossing the list leaves it open", false, async (page) => {
+      await wake(page); await mouse(page, "#gear-icon"); await cat(page, "smooth");
+      const shown = () => page.evaluate(() => document.querySelector(".set-panel:not([hidden])").dataset.panel), first = await shown();
+      for (const c of ["picture", "controls", "look", "system"]) { await page.hover(`.set-cat[data-cat="${c}"]`); await sleep(150); }
+      return first === "smooth" && await shown() === "smooth";
+    });
+    await check1("mouse: Back leaves Settings in one click, a cross and a click outside close a window", false, async (page) => {
+      await wake(page); await mouse(page, "#gear-icon"); await cat(page, "system"); await mouse(page, await rowOf(page, "about"));
+      const a = await top(page); await mouse(page, "#modal-guide .m-x"); const b = await top(page);
+      await mouse(page, await rowOf(page, "about")); await page.mouse.click(8, 500); await sleep(450); const c = await top(page);
+      await mouse(page, "#settings .m-back");
+      return a === "modal-guide" && b === "settings" && c === "settings" && !(await shown(page, "#settings"));
+    });
+    await check1("mouse: a stream or a day opens with one click, pointing changes nothing", false, async (page) => {
+      await wake(page); await mouse(page, "#last-stream"); await mouse(page, '[data-stream="2"]');
+      const say = () => page.evaluate(() => document.querySelector("#h-one").textContent), was = await say();
+      await page.hover('[data-stream="1"]'); await sleep(200); const same = await say() === was;
+      await mouse(page, ".h-filter .seg > span:nth-child(4)"); await mouse(page, ".day.ok, .day.rough");
+      return same && await page.locator(".h-filter .on").textContent() === "All" && await page.locator("[data-stream]").count() > 0;
+    });
+    await check1("mouse: choices, a list and a slider save what was clicked, and Undo puts it back", false, async (page) => {
+      await wake(page); await mouse(page, "#gear-icon"); await cat(page, "picture");
+      const first = (await saved(page)).preset, q = await rowOf(page, "preset"), get = async (key) => { await sleep(500); return (await saved(page))[key]; };
+      const mbps = await get("bitrate_mbps"); await mouse(page, `${q} .seg > span:nth-child(1)`); const low = await get("bitrate_mbps");
+      await mouse(page, '.m-tool[data-act="square"]'); const back = await get("bitrate_mbps");
+      await cat(page, "controls"); const v = await rowOf(page, "volume"), l = page.locator(`${v} .m-slide`); await l.scrollIntoViewIfNeeded();
+      const b = await l.boundingBox(); await page.mouse.move(b.x + b.width * 0.9, b.y + 10); await page.mouse.down(); await page.mouse.move(b.x + b.width * 0.3, b.y + 90, { steps: 4 }); await page.mouse.up();
+      const vol = await get("volume");
+      await cat(page, "picture"); const f = await rowOf(page, "fsr_sharpness"), old = await get("fsr_sharpness"); await mouse(page, `${f} .m-drop`); await mouse(page, ".m-menu > div:first-child"); const now = await get("fsr_sharpness");
+      console.log(`      ${[first, mbps, low, back, vol, old, now]}`);
+      return low !== mbps && back === mbps && vol === 30 && now !== old && !(await page.locator(".m-menu").count());
+    });
+    await check1("mouse: a PS5's own menu, and a name typed in a text field", false, async (page) => {
+      await wake(page); await mouse(page, "#ps5-pill"); await mouse(page, "#ps5-1", { button: "right" });
+      const which = await page.locator("#modal-options h2").textContent(); await mouse(page, "#opt-rename");
+      await page.keyboard.type("Quest room"); const open = await top(page) === "osk"; await page.keyboard.press("Enter"); await sleep(500);
+      return which === "Bedroom PS5" && open && await page.evaluate(async () => (await (await API).get_state()).config.consoles[1].name) === "Quest room";
+    });
+    await check1("mouse: right-click elsewhere does nothing, and Remove is never the filled button", false, async (page) => {
+      await wake(page); await mouse(page, "#gear-icon"); await page.mouse.click(700, 500, { button: "right" }); await sleep(300); const stay = await top(page) === "settings";
+      await mouse(page, "#settings .m-back"); await mouse(page, "#ps5-pill"); await mouse(page, "#ps5-0 .m-round.more"); await mouse(page, "#opt-remove"); await page.mouse.move(5, 5); await sleep(300);
+      const [yes, no] = await page.evaluate(() => ["#cf-yes", "#cf-no"].map((x) => getComputedStyle(document.querySelector(x)).backgroundColor));
+      return stay && yes === no;
+    });
+    await check1("mouse: the first press brings the ring back and does nothing else", false, async (page) => {
+      await wake(page); const off = await page.locator(".focused").count(); await page.keyboard.press("Enter"); await sleep(400);
+      const on = await page.locator(".focused").count(), still = !(await shown(page, "#modal-connect")); await page.keyboard.press("Enter"); await sleep(400);
+      return off === 0 && on === 1 && still && await shown(page, "#modal-connect");
+    });
+    await check1("tv: a pointer never switches the menus to the mouse", true, async (page) => { await wake(page); return !(await page.evaluate(() => MOUSE.on)) && await page.locator(".focused").count() === 1; });
+  }
+  // v2.43: each press on these pages is saved, also the ones after the first.
   const press = async (page, sel) => { await HIT(page, sel); return saved(page); };
   await check1("pc: every choice on the Overlay page is saved", false, async (page) => {
     const k = async (key, n = 1) => { for (let i = 0; i < n; i++) { await page.keyboard.press(SWAP[key] || key); await sleep(220); } };

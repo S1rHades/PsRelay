@@ -161,7 +161,7 @@ window.GUIDES = function (U) {
   function openNews(back, at = 0) {
     const p = NEWS.pages(), [t, x, pic] = p[at], last = at === p.length - 1, turn = (i) => i >= 0 && i < p.length && openNews(back, i);
     const next = () => (last ? (back ? back() : closeModal(M())) : turn(at + 1));
-    page("news", `New in version ${NEWS.version}`, `<div class="g-news">${pic}</div><h2>${t}</h2><p>${x}</p><div class="g-foot"><span class="g-dots" role="img" aria-label="Page ${at + 1} of ${p.length}">${p.map((_, i) => `<i class="${i === at ? "on" : ""}"></i>`).join("")}</span><span class="btn primary" data-focus id="gw-next">${last ? "Done" : "Next"}</span></div>`,
+    page("news", `New in version ${NEWS.version}`, `<div class="g-news">${pic}</div><h2>${t}</h2><p>${x}</p><div class="g-foot">${at ? MOUSE.round("back", "l1", "Page before") : ""}<span class="g-dots" role="img" aria-label="Page ${at + 1} of ${p.length}">${p.map((_, i) => `<i class="${i === at ? "on" : ""}"></i>`).join("")}</span><span class="btn primary" data-focus id="gw-next">${last ? "Done" : "Next"}</span></div>`,
       { back, prompts: [["cross", last ? "Done" : "Next"], ["l1", "Page"], ["circle", "Close"]],
         onAction: (a) => { if (a === "l1" || a === "left") { turn(at - 1); return true; } if (a === "r1" || a === "right") { turn(at + 1); return true; } return false; } });
     on("#gw-next", next);

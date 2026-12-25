@@ -1193,4 +1193,17 @@ PSRelay finishes by itself once the PS5 is paired. Keep this screen open.|PSRela
 1400 bytes|1400 octets|1400 Byte|1400 بايت
 1400 bytes; may be split|1400 octets, peuvent être coupés|1400 Byte, werden evtl. geteilt|1400 بايت، قد تُقسم
 8 s|8 s|8 s|8 ث
+Save|Enregistrer|Speichern|حفظ
+Name|Nom|Name|الاسم
+Your PS5's address|L'adresse de votre PS5|Die Adresse deiner PS5|عنوان PS5
+The code your PS5 shows|Le code affiché par votre PS5|Der Code auf deiner PS5|الرمز الظاهر على PS5
+Month before|Mois précédent|Voriger Monat|الشهر السابق
+Month after|Mois suivant|Nächster Monat|الشهر التالي
+Page before|Page précédente|Vorige Seite|الصفحة السابقة
+Click to choose what it sends.|Cliquez pour choisir ce qu'il envoie.|Klicke, um zu wählen, was sie sendet.|انقر لاختيار ما يرسله.
+Click one in the list or on the drawing.|Cliquez sur un bouton de la liste ou du dessin.|Klicke eine in der Liste oder in der Zeichnung an.|انقر زرًا في القائمة أو على الرسم.
+Or click it in the list or on the drawing.|Ou cliquez dessus dans la liste ou sur le dessin.|Oder klicke sie in der Liste oder in der Zeichnung an.|أو انقره في القائمة أو على الرسم.
+Or click it in the list.|Ou cliquez dessus dans la liste.|Oder klicke sie in der Liste an.|أو انقره في القائمة.
+Default settings restored. Undo puts yours back.|Paramètres d'origine rétablis. Annuler remet les vôtres.|Standardeinstellungen wiederhergestellt. Rückgängig holt deine zurück.|تمت استعادة الإعدادات الافتراضية. تراجع يعيد إعداداتك.
+During the stream, right-click for the Control Center.|Pendant le stream, clic droit pour le centre de contrôle.|Während des Streams öffnet ein Rechtsklick das Kontrollzentrum.|أثناء البث، انقر بالزر الأيمن لفتح مركز التحكم.
 `;

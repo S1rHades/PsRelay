@@ -848,6 +848,7 @@ static bool cursor_hidden; // window thread only
 static bool cc_is_open(void);
 static void cc_key_input(const char *key);
 static void cc_mouse_input(int what, float x, float y, int wheel);
+static atomic_bool cc_by_mouse; // the right button opens it: no ring, no hints
 static void cc_set_open(bool open);
 #define WM_STRIP_MODE (WM_APP + 3)
 static atomic_int strip_mode; // performance overlay: 0 off, 1 top, 2 side
@@ -991,10 +992,18 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 		case WM_LBUTTONDOWN:
 			if(cc_is_open())
 			{
+				SetCapture(h); // a slider keeps following outside the window
 				cc_mouse_input(1, (float)(short)LOWORD(lp), (float)(short)HIWORD(lp), 0);
 				return 0;
 			}
 			break;
+		case WM_LBUTTONUP:
+			if(GetCapture() == h)
+				ReleaseCapture(); // WM_CAPTURECHANGED lets go of the slider
+			break;
+		case WM_CAPTURECHANGED:
+			cc_mouse_input(3, 0, 0, 0);
+			return 0;
 		// Right-click: the Control Center for the mouse, as Esc is for the
 		// keyboard and holding Options for the controller (the PS5 gets no
 		// mouse input, so nothing in the game is lost). Right-click again, or
@@ -1005,6 +1014,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 			else
 			{
 				fprintf(stderr, "[psrelay] right-click: Control Center\n");
+				cc_by_mouse = true;
 				menu_requested();
 			}
 			return 0;
@@ -2412,6 +2422,7 @@ static void cc_set_open(bool open)
 	if(open && !was)
 	{
 		cc_open(&cc);
+		cc.mouse = atomic_exchange(&cc_by_mouse, false);
 		cc_end_was_armed = false;
 		BOOL anim = TRUE;
 		cc_animate = !SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &anim, 0) || anim;
@@ -2683,14 +2694,21 @@ static void cc_key_input(const char *key)
 	cc_do(a);
 }
 
-// Mouse (window thread): 0 move, 1 click, 2 wheel.
+// Mouse (window thread): 0 move, 1 click, 2 wheel, 3 the button let go.
 static void cc_mouse_input(int what, float x, float y, int wheel)
 {
 	if(!cc_is_open())
 		return;
 	AcquireSRWLockExclusive(&cc_lock);
 	CcAction a = {CC_DO_NOTHING, cc.focus};
-	if(what == 0)
+	if(what == 0 && cc.drag)
+	{
+		a = cc_drag(&cc, &cc_list, x);
+		audio_gain_pct = cc.volume; // heard while it moves; saved on letting go
+	}
+	else if(what == 3)
+		a = cc_drop(&cc);
+	else if(what == 0)
 	{
 		if(cc_hover(&cc, &cc_list, x, y))
 			a.what = CC_DO_REDRAW;

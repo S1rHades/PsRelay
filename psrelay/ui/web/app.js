@@ -238,7 +238,7 @@
     if (was === `${c.name}/${!lit}`) MOTION.way($("svg", way), lit); else if (was === way.dataset.lit) MOTION.tally($("small", way), ms);
     const cons = S.cfg.consoles, next = cons.length > 1 ? cons[(S.focusIndex + 1) % cons.length] : null, el = $("#hero-next");
     el.hidden = !next;
-    if (next) el.innerHTML = `<img src="${picOf(next)}" alt=""><span>${GLYPH.r1}${esc(next.name)}</span>`;
+    if (next) el.innerHTML = `<img src="${picOf(next)}" alt=""><span>${GLYPH.r1}${esc(next.name)}${MOUSE.icons.next}</span>`;
   }
 
   // No PS5 yet: adding one is the first thing on screen, three ways.
@@ -254,7 +254,7 @@
     // Choosing to look is the permission to look; nothing is sent before.
     $("#wl-lan").addEventListener("confirm", async () => { S.cfg = await api.set_lan_search(true); openAdd("find"); });
     $("#wl-ip").addEventListener("confirm", async () => {
-      const v = await OSK.open({ layout: "ip", placeholder: "192.168.1.20", max: 39 });
+      const v = await OSK.open({ label: "Your PS5's address", layout: "ip", placeholder: "192.168.1.20", max: 39 });
       if (v === null) return;
       const r = await api.validate_host(v);
       if (r.error) return toast(r.error, "warn", 5000);
@@ -269,6 +269,7 @@
     const name = { ps5: "Options", ps4: "Options", xbox: "Menu" }[GLYPH.family] || "Start";
     return GLYPH.family === "remote" ? "During the stream, press <b>Back</b> for the stream menu."
       : S.platform === "androidtv" ? `During the stream, hold ${GLYPH.options} <b>${name}</b> or press <b>Back</b> for the stream menu.`
+      : MOUSE.on ? "During the stream, right-click for the Control Center."
       : GLYPH.family === "keyboard" ? "During the stream, press <b>Esc</b> for the Control Center."
       : `During the stream, hold ${GLYPH.options} <b>${name}</b> for the Control Center.`;
   }
@@ -446,6 +447,7 @@
     const on = (sm, a, el) => {
       if (!el || el.id !== "s-graph") return false;
       const r = ST.minutes(sm); if (!r) return false;
+      if (a === "cross" && MOUSE.on) return true; // the pointer is on its minute already
       if (a === "left" || a === "right") at = Math.min(r.n - 1, Math.max(0, at + (a === "right" ? 1 : -1)));
       else if (a === "cross") at = at === r.worst ? r.best : r.worst;
       else if (a === "circle") { NAV.setFocus($(back(), m)); return true; } else return false;
@@ -458,15 +460,22 @@
       if (of !== sm || at == null) { at = r.worst; of = sm; }
       ST.showMinute(g, sm, at);
     };
+    // The mouse: the minute under the pointer.
+    const point = (sm) => { m.onmousemove = (e) => {
+      const g = $("#s-graph", m), one = sm(), r = MOUSE.on && g && one && ST.minutes(one); if (!r) return;
+      if (!g.contains(e.target)) { if (g.dataset.on) { delete g.dataset.on; ST.showMinute(g, one, null); } return; }
+      const b = g.getBoundingClientRect(), i = Math.round(Math.max(0, Math.min(1, (e.clientX - b.left) / b.width)) * (r.n - 1));
+      if (g.dataset.on !== String(i)) { g.dataset.on = i; ST.showMinute(g, one, i); }
+    }; };
     const prompts = (sm) => { const r = ST.minutes(sm); return [["dpad", "Minute"], ["cross", r && at === r.worst ? "Best minute" : "Worst minute"], ["circle", "Back"]]; };
-    return { on, focus, prompts };
+    return { on, focus, prompts, point };
   }
   function openWeek(wk) {
     const m = $("#modal-options"), close = () => { closeModal(m); lastStreamLine(); };
     store("psr-week", wk.id);
     m.innerHTML = `<h2>Your week</h2><div class="week-card">${ST.weekBars(wk)}<div class="n">${fmtMin(wk.total)}<small>in ${wk.count} stream${wk.count === 1 ? "" : "s"}</small></div></div>
       <p><b>Best:</b> ${esc(whenText(wk.best))}, ${esc(wk.best.grade || "")} for ${fmtMin(wk.best.played_s)}.</p>${wk.tip ? `<p><b>One tip:</b> ${esc(wk.tip.tip)}</p>` : ""}
-      <div class="actions"><span class="btn" data-focus id="wk-ok">OK</span><span class="btn" data-focus id="wk-all">All streams</span></div>`;
+      <div class="actions"><span class="btn main" data-focus id="wk-ok">OK</span><span class="btn" data-focus id="wk-all">All streams</span></div>`;
     $("#wk-ok", m).addEventListener("confirm", close);
     $("#wk-all", m).addEventListener("confirm", () => { close(); openHistory(); });
     openModal(m, { prompts: [["cross", "Select"], ["circle", "Back"]], onBack: close });
@@ -488,10 +497,10 @@
     const m = $("#modal-history"), TABS = [["", "All"], ["home", "Home network"], ["away", "PSN"], ["month", "Month"], ["sum", "Totals"]];
     let f = 0, all = false, list = [], at = 0, day = "", back = 0, cmp = null, mon = null;
     const every = () => played(), lists = () => f < 3;
-    const G = graphKeys(m, () => "#h-again");
+    const G = graphKeys(m, () => "#h-again"); G.point(() => list[at]);
     const detail = () => {
       const sm = list[at], two = cmp && sm && cmp !== sm;
-      $("#h-one", m).innerHTML = !sm ? "" : `${two ? ST.pair(sm, cmp) : streamPage(sm, 120, all)}${cmp && !two ? '<p class="say tip">Pick another stream to put over this one.</p>' : ""}<div class="actions"><span class="btn" data-focus id="h-again" data-left="[data-stream='${at}']">Play again</span></div>`;
+      $("#h-one", m).innerHTML = !sm ? "" : `${two ? ST.pair(sm, cmp) : streamPage(sm, 120, all)}${cmp && !two ? '<p class="say tip">Pick another stream to put over this one.</p>' : ""}<div class="actions"><span class="btn main" data-focus id="h-again" data-left="[data-stream='${at}']">Play again</span></div>`;
       if (sm) $("#h-again", m).addEventListener("confirm", () => { closeModal(m); playAgain(sm); });
     };
     const item = (x, i) => {
@@ -499,7 +508,7 @@
     };
     const body = () => {
       if (f === 4) return every().length ? `<div class="h-sum">${ST.totals(every())}</div>` : "<p>No streams yet.</p>";
-      if (f === 3) { mon = ST.month(every(), back); return `<div class="h-body h-month"><div><h3>${esc(mon.title)}</h3>${mon.html}</div><div class="h-one" id="h-one"></div></div>`; }
+      if (f === 3) { mon = ST.month(every(), back); return `<div class="h-body h-month"><div><h3>${esc(mon.title)}${MOUSE.round("back", "l2", "Month before")}${MOUSE.round("next", "r2", "Month after")}</h3>${mon.html}</div><div class="h-one" id="h-one"></div></div>`; }
       return `<div class="h-body"><div class="h-list" data-scroll-col data-nav-group>${list.map(item).join("") || `<p>No streams ${f === 2 ? "through PSN" : f ? "on the home network" : ""} yet.</p>`}</div><div class="h-one" id="h-one"></div></div>`;
     };
     const draw = (open) => {
@@ -509,6 +518,7 @@
       at = Math.max(0, open ? list.indexOf(open) : 0);
       m.innerHTML = `<div class="h-head"><div><h2>Your streams</h2><p>${day ? esc(whenText(list[0], false)) + " only" : `${in30.length} stream${in30.length === 1 ? "" : "s"}, ${fmtMin(in30.reduce((t, x) => t + x.played_s, 0))} in 30 days`}</p></div>
           ${lists() ? twoWeeks(a) : ""}<div class="h-filter">${GLYPH.l1}<span class="seg">${TABS.map(([, t], k) => `<span class="${k === f ? "on" : ""}">${t}</span>`).join("")}</span>${GLYPH.r1}</div></div>${body()}`;
+      $$(".h-filter .seg > span", m).forEach((s, k) => s.addEventListener("click", () => { f = k; day = ""; draw(); }));
       MOTION.slide(m, lamps);
       if (lists()) { detail(); MOTION.draw($("#h-one", m)); sift($(".h-list", m)); if (opened) MOTION.result(m); }
       NAV.setFocus(m.querySelector(`[data-stream="${at}"]`) || m.querySelector(".day.today") || m.querySelector(".day[data-focus].ok, .day[data-focus].rough, [data-focus]") || m, { instant: true });
@@ -612,7 +622,7 @@
     const cons = S.cfg.consoles, states = new Map($$(".ps5-card[data-st]", box).map((el) => [el.dataset.name, el.dataset.st]));
     const ps5 = (c, i) => {
       const st = consoleStatus(c);
-      return `<div class="ps5-card" data-focus data-ps5="${i}" data-name="${esc(c.name)}" data-st="${st[0]}" id="ps5-${i}" role="button"><img src="${picOf(c)}" alt=""><b>${esc(c.name)}</b><span>${statusDot(st[0])}${esc(st[1])}</span></div>`;
+      return `<div class="ps5-card" data-focus data-ps5="${i}" data-name="${esc(c.name)}" data-st="${st[0]}" id="ps5-${i}" role="button"><img src="${picOf(c)}" alt=""><b>${esc(c.name)}</b><span>${statusDot(st[0])}${esc(st[1])}</span>${MOUSE.round("more", "square", "Rename or remove")}</div>`;
     };
     // How the PS5 you were last on connects: one row under the pictures.
     routeAt = Math.min(routeAt, cons.length - 1);
@@ -888,6 +898,11 @@
       const txt = row.fmt(v);
       const pct = row.values ? row.values.indexOf(v) / (row.values.length - 1) : (v - row.min) / (row.max - row.min);
       value = `<span class="chev">‹</span>${row.key === "bitrate_mbps" ? `<span class="meter" style="--v:${Math.max(0.02, pct)}"><i></i><b></b></span>` : ""}<span class="said" data-key="${row.key}">${esc(txt)}</span><span class="chev">›</span>`;
+      // With the mouse: a slider for an amount, a list for a few values.
+      const n = row.values ? row.values.length - 1 : Math.round((row.max - row.min) / row.step), at = Math.round(pct * n);
+      if (S.platform !== "androidtv") value += row.key === "bitrate_mbps" || (!row.values && n > 6)
+        ? `<span class="m-only m-slide" data-n="${n}" data-at="${at}" style="--v:${pct}"><i></i><b></b></span>`
+        : `<span class="m-only m-drop" data-n="${n}" data-at="${at}"><span>${esc(txt)}</span>${MOUSE.icons.down}</span>`;
     } else if (row.kind === "swatch") {
       value = `<span class="chev">‹</span><span class="swatches">${row.options.map(([k, name]) => `<span class="swatch ${k === v ? "on" : ""}" title="${name}">${SYM.console(THEME.ACCENTS[k].light)}</span>`).join("")}</span><span style="min-width:62px;text-align:right">${esc(THEME.ACCENTS[v].name)}</span><span class="chev">›</span>`;
     } else if (row.cards) {
@@ -975,7 +990,7 @@
       el.addEventListener("step", (e) => { if (!step(row, e.detail)) return; rerender(prefix); if (row.kind === "swatch") MOTION.spread($(`#${el.id} .swatch.on`)); });
       el.addEventListener("confirm", async () => {
         if (row.kind === "text") {
-          const v = await OSK.open({ layout: "text", value: getVal(row) || "", placeholder: "C:\\Program Files\\chiaki-ng" });
+          const v = await OSK.open({ label: row.label, layout: "text", value: getVal(row) || "", placeholder: "C:\\Program Files\\chiaki-ng" });
           if (v !== null) { setVal(row, v.trim()); rerender(prefix); }
         } else if (row.key === "background") {
           openBackgrounds();
@@ -1002,7 +1017,7 @@
         } else if (row.kind === "token") {
           openToken();
         } else if (row.key === "mtu") {
-          const v = await OSK.open({ layout: "pin", value: getVal(row) || "", placeholder: "Auto (leave empty)", max: 4 });
+          const v = await OSK.open({ label: row.label, layout: "pin", value: getVal(row) || "", placeholder: "Auto (leave empty)", max: 4 });
           if (v !== null) { const n = v === "" ? null : Math.max(576, Math.min(1500, +v)); setVal(row, n); rerender(prefix); }
         } else if (picks(row)) {
           // v2.11: Cross enters a row of choices (as on PS5) instead of
@@ -1099,7 +1114,7 @@
     S.wentBack = all.map((row) => ({ label: row.label, was: said({ row }, old), now: said({ row }, r.config) })).filter((x) => x.was !== x.now);
     S.cfg = r.config; rerender(curCat);
     MOTION.back([...document.querySelectorAll("#set-side .back li")]);
-    NAV.renderPrompts(); toast("Default settings restored. Square puts yours back.");
+    NAV.renderPrompts(); toast(MOUSE.on ? "Default settings restored. Undo puts yours back." : "Default settings restored. Square puts yours back.");
   }
 
   // Asks before anything that can't be undone, on top of whatever dialog is
@@ -1212,9 +1227,10 @@
         else if (el._row) { lastRow = el._row.key; paintSide(el._row); }
         if (S.picking && S.picking.id !== el.id) endPick(false); // moved away: keep the choice
       },
+      onPoint: (el) => { if (el._row) paintSide(el._row); },
       onBack: () => {
         if (endPick(true)) return; // Circle while choosing: put the old value back
-        if (NAV.top().focused.classList.contains("set-cat")) closeSettings(); else NAV.setFocus(catEl(curCat));
+        if (MOUSE.on || NAV.top().focused.classList.contains("set-cat")) closeSettings(); else NAV.setFocus(catEl(curCat));
       },
       onAction: (a, el) => {
         if (!el) return false;
@@ -1365,7 +1381,7 @@
       <div class="models" role="radiogroup" aria-label="Which PS5 it is">${MODELS.map(([k, n]) => `<div class="model${(c.model || "") === k ? " on" : ""}" data-focus data-model="${k}" role="radio" aria-checked="${(c.model || "") === k}"><img src="${picOf({ model: k })}" alt=""><span>${n}</span></div>`).join("")}</div>
       <div class="actions"><span class="btn" data-focus id="opt-rename">Rename</span><span class="btn" data-focus id="opt-cancel">Cancel</span><span class="btn danger" data-focus id="opt-remove">Remove</span></div>`;
     $("#opt-rename", m).addEventListener("confirm", async () => {
-      const v = await OSK.open({ layout: "text", value: c.name, placeholder: "Living Room PS5", max: 40 });
+      const v = await OSK.open({ label: "Name", layout: "text", value: c.name, placeholder: "Living Room PS5", max: 40 });
       if (v === null || v.trim() === c.name) return;
       const r = await api.rename_console(index, v);
       if (!r.ok) return toast(r.error, "warn");
@@ -1411,7 +1427,7 @@
     MAP.found = null; MAP.note = ""; MAP.last = null;
     MAP.listening = !!(MAP.info && MAP.info.connected);  // it listens as it opens
     renderMapping();
-    openModal(m, { prompts: () => mapPrompts(), onBack: () => closeMapping(), onFocus: (el) => mapFocus(el),
+    openModal(m, { prompts: () => mapPrompts(), onBack: () => closeMapping(), onFocus: (el) => mapFocus(el), onPoint: (el) => mapFocus(el),
       onAction: (a) => { if (a === "square" && MAP.info && MAP.info.connected) { mapListen(); return true; } return false; } });
     if (MAP.listening) renderMapping();  // opening focused the first row: listening shows none
     if (MAP.listening) mapListen();
@@ -1444,6 +1460,7 @@
     }).join("");
   }
   const ARROW_SVG = `<svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h16M14 7l5 5-5 5" fill="none" stroke="currentColor" stroke-opacity=".5" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  const MAP_SAY = `<small class="p-say">Cross chooses what it sends. Square finds another button.</small><small class="m-say">Click to choose what it sends.</small>`;
   function mapCall(k) {
     const r = MAP.info.rows.find((x) => x.key === k);
     if (!r) return [];
@@ -1469,15 +1486,17 @@
     const draws = mapDraws();
     m.classList.toggle("nodraw", !draws);
     const changedN = I.rows.filter((r) => r.custom).length;
-    const ask = MAP.listening ? `Press the button you want to change<small>${draws ? "Any button counts, the D-pad and shoulders too." : "No drawing for this controller yet, so the list does the pointing."}${document.body.classList.contains("androidtv") ? " The remote's Back button leaves." : ""}</small>`
-      : MAP.found ? `${esc(mapLabel(MAP.found))}<small>Cross chooses what it sends. Square finds another button.</small>`
-      : `Pick a button<small>Square, then press the button you want to change.</small>`;
+    const ask = MAP.listening ? `Press the button you want to change<small class="m-say">Or click it in the list${draws ? " or on the drawing" : ""}.</small><small>${draws ? "Any button counts, the D-pad and shoulders too." : "No drawing for this controller yet, so the list does the pointing."}${document.body.classList.contains("androidtv") ? " The remote's Back button leaves." : ""}</small>`
+      : MAP.found ? `${esc(mapLabel(MAP.found))}${MAP_SAY}`
+      : `Pick a button<small class="p-say">Square, then press the button you want to change.</small><small class="m-say">Click one in the list or on the drawing.</small>`;
     const note = MAP.note ? `<div class="mp-note">${MAP.note}</div>` : "";
     m.innerHTML = `<div class="mp-head"><h2>Button mapping</h2><span class="mp-count">${esc(I.name)}${changedN ? `, ${changedN} changed` : ", default layout"}</span></div>
       ${draws ? `<div class="mp-stage"><div class="mp-ask">${ask}${note}</div>${mapDrawing(MAP.found)}</div>` : ""}
       <div class="mp-side">${draws ? "" : `<div class="mp-ask" style="margin-top:0">${ask}${note}</div>`}<div class="mp-listhead"><span>Button</span><span></span><span>Sends</span><span></span></div>
       <div class="mp-rows" data-scroll-col>${mapRows()}</div>
       ${I.customised ? `<span class="btn" data-focus id="mp-reset">Restore default layout</span>` : ""}</div>`;
+    const stage = $(".mp-stage", m); // the mouse: a button on the drawing is its row
+    if (stage) stage.addEventListener("click", (e) => { const k = MOUSE.on && e.target.closest("[data-k]"), el = k && $(`#mp-${k.dataset.k}[data-focus]`, m); if (el) el.click(); });
     I.rows.forEach((r) => { const el = $(`#mp-${r.key}`, m); if (el && !r.locked) el.addEventListener("confirm", () => mapPick(r.key)); });
     const reset = $("#mp-reset", m);
     if (reset) reset.addEventListener("confirm", async () => {
@@ -1503,9 +1522,10 @@
     if (!k || MAP.listening || k === MAP.found || !mapDraws()) return;
     MAP.found = k;
     const stage = $("#modal-map .mp-stage");
-    if (stage) { stage.querySelector(".pf").outerHTML = mapDrawing(k); MOTION.wire(stage); const a = stage.querySelector(".mp-ask"); if (a && !MAP.listening) a.innerHTML = `${esc(mapLabel(k))}<small>Cross chooses what it sends. Square finds another button.</small>`; }
+    if (stage) { stage.querySelector(".pf").outerHTML = mapDrawing(k); MOTION.wire(stage); const a = stage.querySelector(".mp-ask"); if (a && !MAP.listening) a.innerHTML = `${esc(mapLabel(k))}${MAP_SAY}`; }
   }
   async function mapFound(e) {
+    if (!MAP.listening) return; // a button was clicked on the page before this one came in
     MAP.listening = false;
     if (!$("#modal-map").classList.contains("show")) return;
     // The press may come from another controller than the one shown: show the one pressed.
@@ -1549,7 +1569,7 @@
       const now = MAP.info.rows.find((x) => x.key === key);
       toast(now && now.custom ? `${now.label} now sends ${now.sends_label}` : `${row.label} is back to its own job`);
     }));
-    NAV.push({ root: pick, prompts: [["dpad", "Move"], ["cross", "Choose"], ["circle", "Cancel"]], onBack: () => { NAV.pop(); renderMapping(); }, onFocus: (el) => preview(el.dataset.send) });
+    NAV.push({ root: pick, prompts: [["dpad", "Move"], ["cross", "Choose"], ["circle", "Cancel"]], onBack: () => { NAV.pop(); renderMapping(); }, onFocus: (el) => preview(el.dataset.send), onPoint: (el) => preview(el.dataset.send) });
     NAV.setFocus($(`#mpc-${row.sends || key}`, pick) || pick.querySelector("[data-focus]"), { instant: true });
   }
 
@@ -1813,14 +1833,14 @@
       ? addThroughPsn(c)
       : toast(`Turn on Remote Play on ${c.name}: Settings → System → Remote Play.`, "info", 7000)));
     on("#pf-ip", async () => {
-      const v = await OSK.open({ layout: "ip", value: P.host, placeholder: "192.168.1.20", max: 39 });
+      const v = await OSK.open({ label: "Your PS5's address", layout: "ip", value: P.host, placeholder: "192.168.1.20", max: 39 });
       if (v === null) return;
       const r = await api.validate_host(v);
       if (r.error) { P.msg = r.error; renderPair(); return MOTION.wrong($("#pf-ip")); }
       P.host = r.value; P.name = P.name || "PS5"; go("link");
     });
     on("#pl-code", async () => {
-      const v = await OSK.open({ layout: "pin", value: P.pin, placeholder: "12345678", max: 8, boxes: 8 });
+      const v = await OSK.open({ label: "The code your PS5 shows", layout: "pin", value: P.pin, placeholder: "12345678", max: 8, boxes: 8 });
       if (v === null) return;
       const r = await api.validate_pin(v);
       P.pin = r.value || ""; P.msg = r.error || ""; renderPair(); if (r.error) MOTION.wrong($("#pl-code"));
@@ -2064,7 +2084,7 @@
       cut ? `${line.map((d) => `<path class="w-line" d="${d}"/>`).join("")}<path class="w-dots" d="M372 232H416"/><path class="w-x" d="M379 218L407 246M407 218L379 246"/>` : lit ? `<path class="w-glow" d="${screen}M326 232H460"/><path class="w-line" d="M326 232H460"/>` : `<path class="w-dots" d="M330 232H466"/>`}<image href="${ps5}" x="486" y="8" width="312" height="417"/></svg>`;
   }
   function connActions(list) {
-    $("#conn-actions").innerHTML = list.map(([id, label]) => `<span class="btn" data-focus id="${id}">${label}</span>`).join("");
+    $("#conn-actions").innerHTML = list.map(([id, label]) => `<span class="btn${id === "conn-retry" ? " main" : ""}" data-focus id="${id}">${label}</span>`).join("");
     list.forEach(([id, , go]) => $(`#${id}`).addEventListener("confirm", go));
   }
   // via: "psn" goes through PSN this once, whatever the PS5 is set to.
@@ -2219,7 +2239,7 @@
       const tips = (sm.tips || []).slice(0, all ? 3 : sm.fix ? 1 : 0);
       m.innerHTML = `<div class="sh-head">${pageHead(sm.console)}</div>
         <div class="s-page">${streamPage(sm, 150, all)}${tips.map((t) => `<p class="say tip">${esc(t)}</p>`).join("")}
-        <div class="actions"><span class="btn" data-focus id="db-done">Done</span><span class="btn" data-focus id="db-again">Play again</span>${
+        <div class="actions"><span class="btn main" data-focus id="db-done">Done</span><span class="btn" data-focus id="db-again">Play again</span>${
           fixed ? `<span class="btn done-note" role="status">${esc(fixed)}</span>` : sm.fix ? `<span class="btn" data-focus id="db-fix">${esc(sm.fix.label)}</span>` : ""}${all && canReport ? `<span class="btn" data-focus id="db-report">Save report</span>` : ""}</div></div>`;
       $("#db-done", m).addEventListener("confirm", close);
       $("#db-again", m).addEventListener("confirm", () => { closeModal(m); playAgain(sm); });
@@ -2239,7 +2259,7 @@
     if (conn.el.classList.contains("show")) closeModal(conn.el);
     S.playedThis = false;
     draw();
-    const G = graphKeys(m, () => "#db-done");
+    const G = graphKeys(m, () => "#db-done"); G.point(() => sm);
     // Focus on Done, not Play again: a stray Cross never starts a stream.
     openModal(m, { onFocus: (el) => G.focus(sm, el), prompts: (el) => el && el.id === "s-graph" ? G.prompts(sm) : [["cross", "Select"], ["square", all ? "Fewer numbers" : "Every number"], ["circle", "Home"]], onBack: close, initial: "#db-done",
       onAction: (a, el) => { if (G.on(sm, a, el)) return true; if (a !== "square") return false; all = !all; const id = el && el.id; draw(); if (all) MOTION.unpack(m); NAV.setFocus((id && $(`#${id}`, m)) || $("#db-done", m), { instant: true }); NAV.renderPrompts(); return true; } });
@@ -2263,7 +2283,7 @@
     openModal(m, { prompts: [["cross", "Choose"], ["circle", "Back"]], onBack: () => closeModal(m), initial: `[data-bg="${cur}"]`,
       onFocus: (el) => { if (!el.dataset.bg) return; AMBIENT.play($("canvas", el), el.dataset.bg); THEME.apply({ ...S.cfg, background: el.dataset.bg }); } });
     // Leaving without choosing puts the current one back.
-    const layer = NAV.top(); const back = layer.onBack;
+    const layer = NAV.top(); const back = layer.onBack; layer.onPoint = layer.onFocus;
     layer.onBack = () => { THEME.apply(S.cfg); back(); };
   }
 

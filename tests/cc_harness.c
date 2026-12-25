@@ -6,6 +6,7 @@
 //   cc_harness open [lossy]                     -> what the menu opens on, and Cross
 //   cc_harness keys "down right cross ..."      -> state after each key
 //   cc_harness click W H x y                    -> the action a click gives
+//   cc_harness mouse W H "move x y down x y up x y key cross 0 ..." -> state after each
 #include "../engine/cc_layout.h"
 #include <stdlib.h>
 
@@ -75,6 +76,8 @@ int main(int argc, char **argv)
 		if(argc > 8) s.pad_family = atoi(argv[8]);
 		if(argc > 9) s.end_pick = s.quality_pick = atoi(argv[9]);
 		s.quality_open = getenv("CC_QUALITY_OPEN") != NULL;
+		s.mouse = getenv("CC_MOUSE") != NULL;
+		s.hot = s.mouse && atoi(getenv("CC_MOUSE"));
 		cc_build(&s, atoi(argv[2]), atoi(argv[3]), &l);
 		}
 		for(int i = 0; i < l.n; i++)
@@ -124,6 +127,24 @@ int main(int argc, char **argv)
 		if(argc > 6 && !strcmp(argv[6], "twice"))
 			a = cc_click(&s, &l, (float)atof(argv[4]), (float)atof(argv[5]));
 		printf("what=%d item=%d focus=%d volume=%d bitrate=%d end_armed=%d\n", a.what, a.item, s.focus, s.volume, s.bitrate, s.end_armed);
+		return 0;
+	}
+	if(argc >= 5 && !strcmp(argv[1], "mouse"))
+	{
+		int W = atoi(argv[2]), H = atoi(argv[3]);
+		for(char *k = strtok(argv[4], " "); k; k = strtok(NULL, " "))
+		{
+			char *x = strtok(NULL, " "), *y = strtok(NULL, " ");
+			cc_build(&s, W, H, &l);
+			CcAction a = {CC_DO_NOTHING, s.focus};
+			if(!strcmp(k, "move") && s.drag) a = cc_drag(&s, &l, (float)atof(x));
+			else if(!strcmp(k, "move")) a.what = cc_hover(&s, &l, (float)atof(x), (float)atof(y)) ? CC_DO_REDRAW : CC_DO_NOTHING;
+			else if(!strcmp(k, "down")) a = cc_click(&s, &l, (float)atof(x), (float)atof(y));
+			else if(!strcmp(k, "up")) a = cc_drop(&s);
+			else a = cc_key(&s, x);
+			printf("%s what=%d item=%d focus=%d mouse=%d hot=%d volume=%d bitrate=%d end_armed=%d quality_open=%d\n",
+					k, a.what, a.item, s.focus, s.mouse, s.hot, s.volume, s.bitrate, s.end_armed, s.quality_open);
+		}
 		return 0;
 	}
 	return 2;

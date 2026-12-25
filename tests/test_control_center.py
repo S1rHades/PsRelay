@@ -300,3 +300,58 @@ def test_bitrate_between_choices_steps_to_the_next_one(harness):
     assert [x["bitrate"] for x in keys(harness, "up right right cross left", 95)][-1:] == ["80"]
     assert [x["bitrate"] for x in keys(harness, "up right right cross right", 95)][-1:] == ["100"]
     assert [x["bitrate"] for x in keys(harness, "up right right cross left", 15)][-1:] == ["15"]
+
+
+def mouse(h, seq, **env):
+    out = subprocess.run([h, "mouse", "1920", "1080", seq], capture_output=True, text=True, check=True, env=env or None).stdout.splitlines()
+    return [dict(kv.split("=") for kv in line.split()[1:]) for line in out]
+
+
+def test_mouse_takes_the_menu_and_a_key_gives_it_back(harness):
+    # v2.48: Volume is at (300, 720). A nudge isn't the mouse; a real move is, and lights what it's on.
+    s = mouse(harness, "move 300 720 move 305 720 move 330 720 move 900 250 key cross 0 key cross 0")
+    assert [x["mouse"] for x in s] == ["0", "0", "1", "1", "0", "0"]
+    assert s[1]["focus"] != "0" and s[2]["focus"] == "0" and s[2]["hot"] == "1"
+    assert s[3]["hot"] == "0"                                    # over the game nothing is lit
+    assert s[4]["what"] == "1"                                   # the first press only shows the ring
+    # Circle still goes back at once.
+    assert mouse(harness, "move 300 720 move 330 720 key circle 0")[-1]["what"] == "2"
+
+
+def test_mouse_drags_a_slider_and_tells_the_engine_once(harness):
+    at = lambda f: 126 + 358 * f
+    s = mouse(harness, f"down {at(.2)} 766 move {at(.5)} 900 move {at(.9)} 100 up 0 0 move {at(.1)} 766 up 0 0")
+    assert [x["volume"] for x in s] == ["20", "50", "90", "90", "90", "90"]
+    assert [x["what"] for x in s][:4] == ["5", "1", "1", "5"]    # set on the click, drawn on the way, set on letting go
+    assert s[-1]["what"] == "0"
+    s = mouse(harness, f"down {at(.2)} 766 up 0 0")
+    assert s[-1]["what"] == "0"                                  # a plain click isn't told twice
+
+
+def test_mouse_cross_closes_without_choosing(harness):
+    import os
+    assert mouse(harness, "move 10 10 move 1000 400 down 1800 78")[-1]["what"] == "2"
+    s = mouse(harness, "move 10 10 move 1000 400 down 1745 862 down 1800 78")
+    assert s[-2]["end_armed"] == "1" and s[-1]["end_armed"] == "0" and s[-1]["what"] == "1"  # keeps playing
+    env = dict(os.environ, CC_SLOTS="quality,wifi,recovery,fullscreen,mic")
+    x = next(d["x"] + d["w"] / 2 for d in _hits(harness, env) if d["hit"] == 15)
+    s = mouse(harness, f"move 10 10 move 1000 400 down {x} 862 down 1800 78", **env)
+    assert s[-2]["quality_open"] == "1" and s[-1]["quality_open"] == "0" and s[-1]["what"] == "1"
+
+
+def _hits(h, env):
+    out = subprocess.run([h, "layout", "1920", "1080", "4"], capture_output=True, text=True, check=True, env=env).stdout
+    return [d for d in map(json.loads, out.splitlines()) if "hit" in d]
+
+
+@pytest.mark.parametrize("extra", [{}, {"CC_QUALITY_OPEN": "1"}, {"armed": 1}])
+def test_mouse_has_no_hints_and_no_ring(harness, extra):
+    import os
+    env = {k: v for k, v in extra.items() if k != "armed"}
+    args = [harness, "layout", "1920", "1080", "0", "0", str(extra.get("armed", 0))]
+    run = lambda **e: [json.loads(x) for x in subprocess.run(args, capture_output=True, text=True, check=True, env={**os.environ, **env, **e}).stdout.splitlines()]
+    pad, mouse_ = run(), run(CC_MOUSE="1")
+    hints = {"Select", "Back to the game", "Keep playing", "Back", "Keep", "Change and reconnect"}
+    low = lambda items: {d["text"] for d in items if d.get("text") in hints and d["y"] > 1000}
+    assert low(pad) and not low(mouse_)
+    assert any(d.get("part") == 9 for d in mouse_) and not any(d.get("part") == 9 for d in pad)

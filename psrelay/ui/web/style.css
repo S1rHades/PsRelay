@@ -1256,3 +1256,81 @@ h1, h2, .toast, .lead { text-wrap: balance; }
 .learned .ln b { text-align: end; font-weight: 500; color: var(--text); }
 .learned .ln i { height: 6px; border-radius: 3px; background: var(--w2); overflow: hidden; } .learned .ln u { display: block; height: 100%; border-radius: 3px; background: var(--accent-2); }
 .row .said[data-key="mic_device"] { max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- The mouse (mouse.js) ---------- */
+/* .m-only and .m-say show with the mouse, .p-say without it. Nothing here
+   applies with a controller, or on a TV, which never gets body.mouse. */
+.toast, .notify { pointer-events: none; } /* also when it isn't showing: it caught the clicks meant for what's under it */
+.m-only, .m-say { display: none; }
+body.mouse .m-say { display: block; } body.mouse .p-say { display: none; }
+@keyframes m-in { from { opacity: 0; } }
+body.mouse .m-only { animation: m-in 160ms var(--ease-out); cursor: pointer; user-select: none; }
+body.mouse [data-focus] { cursor: pointer; }
+body.mouse [data-focus]::before { transition-duration: 160ms; }
+.prompts { transition: transform 160ms var(--ease-out), opacity 160ms; }
+body.mouse .prompts { transform: translateY(100%); opacity: 0; pointer-events: none; }
+
+/* One hover signal: a lighter ground. */
+body.mouse :is(.row, .set-cat, .key, .icon-btn, .ps5-pill, .ps5-card, .pcard, .model, .mp-row, .mp-chip, .bg-tile, .day, .last, .g-tile, .g-ctrl)[data-focus]:hover { background-color: var(--ink-4); }
+body.mouse :is(.btn, .row, .set-cat, .key, .icon-btn, .ps5-pill, .ps5-card, .bg-tile, .mp-row, .mp-chip, .m-round, .m-tool) { transition: background-color 140ms var(--ease-out), opacity 140ms, transform 100ms var(--ease-out); }
+body.mouse :is(.btn[data-focus], .btn[data-ok], .set-cat, .ps5-card, .icon-btn, .m-round, .m-tool):active { transform: scale(.98); }
+body.mouse .btn:is([data-focus], [data-ok]):hover { background-color: var(--ink-4); }
+/* The one thing to do here. Marked by hand: never Remove, never the two equal answers. */
+body.mouse :is(#btn-connect, .btn.primary, .btn.main) { background-color: var(--accent); border-color: var(--accent); color: var(--white); }
+body.mouse :is(#btn-connect, .btn.primary, .btn.main):hover { background-color: color-mix(in srgb, var(--accent) 88%, var(--white)); }
+body.mouse .modal:not(.launch):not(.side):not(.page) { border-color: var(--w3); box-shadow: 0 24px 80px var(--k4); }
+
+/* Back, close, more: 40 px to look at, 44 to hit. */
+body.mouse .m-round { position: relative; display: inline-grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 50%; color: var(--text); }
+.m-round::after { content: ""; position: absolute; inset: -2px; border-radius: 50%; }
+.m-round svg { width: 22px; height: 22px; } .m-round.more svg { stroke-width: 3.6; }
+.m-round:hover { background-color: var(--w4); } [dir="rtl"] .m-round:is(.back, .next) svg { transform: scaleX(-1); }
+.set-head, .h-head > div { position: relative; }
+body.mouse .m-round.m-back { position: absolute; z-index: 2; }
+body.mouse .set-head > .m-back { inset-inline-start: 53px; top: 29px; } .set-logo { transition: opacity 160ms; } body.mouse .set-logo { opacity: 0; pointer-events: none; }
+body.mouse #pair > .set-head > .m-back { inset-inline-start: 8px; top: 30px; }
+body.mouse .h-head > div > .m-back { inset-inline-start: -52px; top: -2px; }
+body.mouse .modal > .m-x { position: absolute; inset-inline-end: 16px; top: 16px; } body.mouse .modal.side > .m-x { top: 44px; inset-inline-end: 24px; }
+body.mouse .ps5-card .m-round.more { position: absolute; inset-inline-end: 8px; top: 8px; }
+.h-month h3 { display: flex; align-items: center; gap: 4px; } .h-month h3 .m-round.back { margin-inline-start: 8px; }
+
+/* What only had a button hint. */
+body.mouse .m-tool { display: inline-flex; align-items: center; height: 44px; padding: 0 20px; border-radius: 999px; font-size: var(--fs-3); font-weight: 500; color: var(--text-2); }
+.m-tool:hover { background-color: var(--w3); color: var(--text); } .actions > .m-tool { align-self: center; }
+.set-head > .m-tool { margin-inline-start: auto; align-self: center; margin-block: -8px; }
+.hero-next svg { display: none; }
+body.mouse .hero-next { cursor: pointer; z-index: 3; } body.mouse .hero-next :is(.glyph, .glyph-pill) { display: none; }
+body.mouse .hero-next span svg { display: block; width: 18px; height: 18px; } body.mouse .hero-next:hover img { opacity: .6; } body.mouse .hero-next:hover span { color: var(--text); }
+body.mouse .h-filter :is(.glyph, .glyph-pill) { visibility: hidden; } body.mouse .h-filter .seg > span { cursor: pointer; }
+body.mouse #modal-map.show .pf-svg [data-k] { cursor: pointer; pointer-events: all; }
+
+@media (max-width: 1180px) {
+  body.mouse .h-head > div:first-child { padding-inline-start: 48px; } body.mouse .h-head > div > .m-back { inset-inline-start: 0; }
+  body.mouse .hero-next:not([hidden]) { display: block; height: 48px; } body.mouse .hero-next img { display: none; } /* only its name fits */
+}
+
+/* Values: a list under its button, or a slider. */
+body.mouse .row[data-stepper] .chev, body.mouse .row .meter, body.mouse .row:has(.m-drop) .said { display: none; }
+body.mouse .row .chev { opacity: .8; }
+body.mouse .seg > span:not(.on):hover { background-color: var(--w4); color: var(--text); }
+body.mouse .m-drop { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px 0 16px; border-radius: 10px; background-color: var(--w3); color: var(--text); font-size: var(--fs-2); }
+.m-drop:hover { background-color: var(--w4); } .m-drop svg { width: 18px; height: 18px; flex: none; }
+.m-drop > span { max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.m-menu { position: fixed; z-index: 400; max-height: 60vh; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--w5) transparent; padding: 4px; border-radius: 14px; background: var(--ink-3); border: 1px solid var(--w4); box-shadow: 0 16px 48px var(--k4); font-size: var(--fs-2); }
+.m-menu.show { animation: m-in 120ms var(--ease-out); }
+.m-menu > div { padding: 12px 16px; border-radius: 10px; cursor: pointer; white-space: nowrap; } .m-menu .at { background: var(--w4); }
+.m-menu [aria-selected="true"] { font-weight: 600; box-shadow: inset 0 0 0 1.5px var(--accent-2); }
+body.mouse .m-slide { position: relative; display: block; width: 220px; height: 44px; margin: -8px 0; touch-action: none; }
+.m-slide::before, .m-slide i { content: ""; position: absolute; inset-inline-start: 0; top: 20px; height: 4px; border-radius: 2px; } .m-slide::before { width: 100%; background: var(--w4); } .m-slide i { width: calc(var(--v) * 100%); background: var(--accent-2); }
+.m-slide b { position: absolute; inset-inline-start: calc(var(--v) * 100%); top: 13px; width: 18px; height: 18px; margin-inline-start: -9px; border-radius: 50%; background: var(--text); transition: box-shadow 140ms; }
+.m-slide:hover b { box-shadow: 0 0 0 6px var(--w4); } .m-slide.held b { box-shadow: 0 0 0 9px var(--w4); }
+body.mouse .row:has(.m-slide) .said { min-width: 80px; text-align: end; order: -1; }
+
+/* Typing: a text field where the big letters are for a controller. */
+body.mouse .osk { width: min(520px, 92vw); bottom: auto; top: 32%; padding: 24px; } body.mouse .osk :is(.krow, .preview) { display: none; }
+body.mouse .m-field { display: grid; gap: 8px; font-size: var(--fs-2); color: var(--text-2); cursor: default; }
+.m-text { height: 48px; padding: 0 16px; border-radius: 12px; border: 1px solid var(--w7); background: var(--ink-0); color: var(--text); font: 500 18px var(--font); outline: none; user-select: text; } .m-text:focus { border-color: var(--accent-2); box-shadow: 0 0 0 1px var(--accent-2); }
+body.mouse .m-field-btns { display: flex; justify-content: flex-end; gap: 12px; margin-top: 16px; } .m-field-btns .btn { height: 48px; }
+
+/* Something to hold on to where a page scrolls. */
+body.mouse :is(.set-panels, .h-list, .mp-rows, .mp-pick, #ps5-list, .pair-body) { scrollbar-width: thin; scrollbar-color: var(--w5) transparent; }
