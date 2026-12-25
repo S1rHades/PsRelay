@@ -466,7 +466,12 @@ $log = {_ps_quote(log)}
 # Never stand inside the folder being renamed: a process's current folder
 # can't be renamed on Windows (the v1.2 -> v1.3 "in use" failure).
 Set-Location -LiteralPath (Split-Path -Parent $log)
-function Log($m) {{ Add-Content -Path $log -Value ("{{0:u}} {{1}}" -f (Get-Date).ToUniversalTime(), $m) }}
+# A log that something else holds (antivirus, a reader) must never stop the
+# swap half way: try again for a second, then go on without the line.
+function Log($m) {{
+  $line = "{{0:u}} {{1}}" -f (Get-Date).ToUniversalTime(), $m
+  for ($k = 0; $k -lt 10; $k++) {{ try {{ Add-Content -Path $log -Value $line; return }} catch {{ Start-Sleep -Milliseconds 100 }} }}
+}}
 try {{
   Log "waiting for PSRelay (pid {pid}) to exit"
   $p = Get-Process -Id {pid} -ErrorAction SilentlyContinue
