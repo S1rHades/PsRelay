@@ -1460,7 +1460,7 @@ __attribute__((unused)) static void cc_open(CcState *s)
 }
 
 // What the slider `t` stands at with the pointer at x.
-static CcAction cc_slide(CcState *s, const CcHit *t, float x)
+static CcAction cc_set_slider(CcState *s, const CcHit *t, float x)
 {
 	float f = (x - t->x) / t->w;
 	f = cc_lang == CC_AR ? 1 - f : f; // it fills from the right
@@ -1518,7 +1518,7 @@ __attribute__((unused)) static CcAction cc_drag(CcState *s, const CcList *l, flo
 		if(l->hit[i].item == s->drag - 1 && l->hit[i].part == 2)
 		{
 			int was = cc_value(s, s->drag - 1);
-			cc_slide(s, &l->hit[i], x);
+			cc_set_slider(s, &l->hit[i], x);
 			return (CcAction){cc_value(s, s->drag - 1) != was ? CC_DO_REDRAW : CC_DO_NOTHING, s->focus};
 		}
 	return (CcAction){CC_DO_NOTHING, s->focus};
@@ -1571,7 +1571,7 @@ static CcAction cc_click(CcState *s, const CcList *l, float x, float y)
 	}
 	if(t->part == 2)
 	{
-		CcAction a = cc_slide(s, t, x);
+		CcAction a = cc_set_slider(s, t, x);
 		s->drag = t->item + 1;
 		s->drag_was = cc_value(s, t->item);
 		return a;
