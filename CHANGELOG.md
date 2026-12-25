@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.45
+
+**Changed**
+
+- **The icons beside the settings move slowly enough to follow.** Each takes 1.6 seconds and starts gently; it was under half a second. Moving through the list is as quick as before.
+
+Not tried on a PC or a TV yet.
+
 ## v2.44
 
 **Changed**
@@ -378,6 +386,7 @@ Each movement shows what changed or where something came from. All of it is shor
 - **Auto bitrate asks for exactly the rate it chose,** also between the menu's choices (95 after a drop at 100), and the Control Center steps from there to the next choice up or down. The summary's "Set bitrate" button offers one of the menu's choices, so it saves what it says.
 - **Android TV** takes the same steps.
 - Untested on hardware: needs a PS5 stream at 60 to 100 Mbps, at home and through PSN, checking the PS5 target in the log and that the line carries it.
+
 ## v2.24
 
 **Button mapping on Android TV, and drawings for DualShock 4 and Xbox pads**
@@ -709,6 +718,7 @@ Checked against `docs/ux-laws.md`: aesthetic-usability, feedback loops (the Save
 No change to the picture, the stream's bitrate or how frames are decoded and shown.
 
 **Not tried on real hardware.** The STUN change was tested against fake STUN servers in CI.
+
 ## v1.99
 
 **Menu fixes from a full pass through every screen (Windows and Android TV)**
