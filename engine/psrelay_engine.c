@@ -2697,7 +2697,7 @@ static void cc_key_input(const char *key)
 // Mouse (window thread): 0 move, 1 click, 2 wheel, 3 the button let go.
 static void cc_mouse_input(int what, float x, float y, int wheel)
 {
-	if(!cc_is_open())
+	if(!cc_is_open() && what != 3) // a slider let go after the menu closed is still saved
 		return;
 	AcquireSRWLockExclusive(&cc_lock);
 	CcAction a = {CC_DO_NOTHING, cc.focus};

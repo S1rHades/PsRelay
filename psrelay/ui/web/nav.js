@@ -278,17 +278,7 @@
       if (!el || !layer) return;
       const p = typeof layer.prompts === "function" ? layer.prompts(layer.focused) : layer.prompts || [];
       MOUSE.paint(layer, p);
-      // Each prompt is also a button: with a mouse (or no controller at all)
-      // clicking it does exactly what pressing that button would.
-      // Without a controller the bar is for the mouse: plain buttons, no
-      // key hints. "Select" and D-pad hints are left out (click the item
-      // itself), and Back comes first, on the left, where people look for it.
-      if (document.body.classList.contains("no-pad")) {
-        const shown = p.filter(([g]) => g !== "cross" && g !== "dpad");
-        shown.sort((a, b) => (b[0] === "circle") - (a[0] === "circle"));
-        el.innerHTML = shown.map(([g, label]) => `<span class="prompt mouse${g === "circle" ? " back" : ""}" role="button" data-act="${g}">${g === "circle" ? '<span class="back-arrow">‹</span>' : ""}<span>${label}</span></span>`).join("");
-        return;
-      }
+      // Each prompt is also a button: clicking it does what pressing it would.
       // (A TV's remote has no key for some: those prompts are left out.)
       el.innerHTML = p.filter(([g]) => GLYPH[g] !== "").map(([g, label]) => `<span class="prompt" role="button" data-act="${g}">${GLYPH[g] || ""}${GLYPH.family === "remote" && label === "Back" ? "" : `<span>${label}</span>`}</span>`).join("");
     },

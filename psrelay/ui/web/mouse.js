@@ -16,16 +16,15 @@
   M.round = (look, act, name, cls = "") => `<span class="m-only m-round ${look} ${cls}" role="button" data-act="${act}" title="${name}" aria-label="${name}">${ICONS[look]}</span>`;
 
   // ---- On and off
-  let far = 0, x = null, y = 0;
+  let x = null, y = 0; // where it was when the controller was last used
   document.addEventListener("mousemove", (e) => {
     if (M.on) return;
-    if (x !== null) far += Math.abs(e.clientX - x) + Math.abs(e.clientY - y);
-    x = e.clientX; y = e.clientY;
-    if (far > 12) M.set(true); // a nudged table isn't the mouse
+    if (x === null) { x = e.clientX; y = e.clientY; }
+    else if (Math.abs(e.clientX - x) + Math.abs(e.clientY - y) > 12) M.set(true); // a nudged table isn't the mouse
   });
   M.set = (on) => {
     if (M.on === on || body.classList.contains("androidtv")) return;
-    M.on = on; far = 0; x = null;
+    M.on = on; x = null;
     body.classList.toggle("mouse", on);
     const l = NAV.top(); shut();
     if (!l) return;
@@ -47,6 +46,7 @@
     MOTION.wake(el);
   };
 
+  const textAt = (row, i) => row.fmt(row.values ? row.values[i] : row.min + i * row.step);
   // ---- A click on a setting. True: nothing more to do.
   const jump = (el, n) => { if (n) el.dispatchEvent(new CustomEvent("step", { detail: n })); };
   M.value = (ev, el) => {
@@ -59,7 +59,7 @@
   let menu = null, eaten = false;
   function drop(el) {
     const at = $(".m-drop", el), row = el._row, now = +at.dataset.at;
-    const all = Array.from({ length: +at.dataset.n + 1 }, (_, i) => row.fmt(row.values ? row.values[i] : row.min + i * row.step));
+    const all = Array.from({ length: +at.dataset.n + 1 }, (_, i) => textAt(row, i));
     const z = parseFloat(getComputedStyle(body).zoom) || 1, r = at.getBoundingClientRect(), m = document.createElement("div");
     m.className = "m-menu"; m.setAttribute("role", "listbox");
     all.forEach((t, i) => { const d = document.createElement("div"); d.textContent = t; d.setAttribute("role", "option"); d.setAttribute("aria-selected", i === now); m.append(d); });
@@ -76,8 +76,8 @@
     c.forEach((o, i) => o.classList.toggle("at", i === menu.i)); if (!still) c[menu.i].scrollIntoView({ block: "nearest" });
   }
   function shut() { if (!menu) return false; const { m } = menu; menu = null; m.remove(); return true; }
-  // A click beside an open list only closes it.
-  document.addEventListener("pointerdown", (e) => { eaten = !!menu && !menu.m.contains(e.target) && shut(); }, true);
+  // A click beside an open list only closes it. (The side button is Back: M.press closes it.)
+  document.addEventListener("pointerdown", (e) => { if (e.button !== 3) eaten = !!menu && !menu.m.contains(e.target) && shut(); }, true);
   document.addEventListener("click", (e) => { if (eaten) e.stopImmediatePropagation(); eaten = false; }, true);
   document.addEventListener("wheel", (e) => { if (menu && !menu.m.contains(e.target)) shut(); }, { passive: true });
 
@@ -89,6 +89,7 @@
       else if (name === "cross") menu.pick(menu.i); else shut();
       return true;
     }
+    if (!M.on) x = null;
     if (!M.on || name === "circle" || name === "options") return false;
     M.set(false); return true;
   };
@@ -100,7 +101,7 @@
     const at = (ev) => {
       const r = s.getBoundingClientRect(), k = (ev.clientX - r.left) / r.width;
       i = Math.round(Math.max(0, Math.min(1, LANG.rtl() ? 1 - k : k)) * n);
-      s.style.setProperty("--v", i / n); $(".said", el).textContent = row.fmt(row.values ? row.values[i] : row.min + i * row.step);
+      s.style.setProperty("--v", i / n); $(".said", el).textContent = textAt(row, i);
     };
     const end = (ev) => {
       removeEventListener("pointermove", at); removeEventListener("pointerup", end); removeEventListener("pointercancel", end); s.classList.remove("held");

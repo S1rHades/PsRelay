@@ -366,6 +366,21 @@ async function check(page, tv) {
       const on = await page.locator(".focused").count(), still = !(await shown(page, "#modal-connect")); await page.keyboard.press("Enter"); await sleep(400);
       return off === 0 && on === 1 && still && await shown(page, "#modal-connect");
     });
+    await check1("mouse: a shaken table isn't the mouse, a real move is", false, async (page) => {
+      await page.mouse.move(500, 300); for (let i = 0; i < 20; i++) await page.mouse.move(500 + (i % 2), 300);
+      const calm = await page.evaluate(() => MOUSE.on); await wake(page); return !calm && await page.evaluate(() => MOUSE.on);
+    });
+    await check1("mouse: the side button closes an open list and stays in Settings", false, async (page) => {
+      await wake(page); await mouse(page, "#gear-icon"); await cat(page, "picture"); await mouse(page, `${await rowOf(page, "fsr_sharpness")} .m-drop`);
+      const open = await page.locator(".m-menu").count();
+      await page.evaluate(() => { const o = { button: 3, bubbles: true, cancelable: true }; document.body.dispatchEvent(new PointerEvent("pointerdown", o)); document.body.dispatchEvent(new MouseEvent("mouseup", o)); });
+      await sleep(450); return open === 1 && await page.locator(".m-menu").count() === 0 && await top(page) === "settings";
+    });
+    await check1("mouse: a letter that can't be in a PIN leaves the cursor where it was", false, async (page) => {
+      await wake(page); await page.evaluate(() => { OSK.open({ layout: "pin", value: "1234", max: 8 }); });
+      const f = page.locator(".m-text"); await f.click(); await f.evaluate((e) => e.setSelectionRange(2, 2)); await page.keyboard.type("x9");
+      return await f.inputValue() === "12934";
+    });
     await check1("tv: a pointer never switches the menus to the mouse", true, async (page) => { await wake(page); return !(await page.evaluate(() => MOUSE.on)) && await page.locator(".focused").count() === 1; });
   }
   // v2.43: each press on these pages is saved, also the ones after the first.

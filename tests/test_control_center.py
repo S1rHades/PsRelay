@@ -326,6 +326,8 @@ def test_mouse_drags_a_slider_and_tells_the_engine_once(harness):
     assert s[-1]["what"] == "0"
     s = mouse(harness, f"down {at(.2)} 766 up 0 0")
     assert s[-1]["what"] == "0"                                  # a plain click isn't told twice
+    s = mouse(harness, f"down {at(.2)} 766 move {at(.5)} 766 key up 0 up 0 0")
+    assert (s[-1]["what"], s[-1]["volume"]) == ("5", "50")       # a key on the way doesn't lose it
 
 
 def test_mouse_cross_closes_without_choosing(harness):

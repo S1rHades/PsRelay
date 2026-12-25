@@ -137,12 +137,11 @@
     S.pad = info;
     if ($(".g-three")) $(".g-three").outerHTML = GUIDE.three();
     const fam = info.family || "generic";
-    // No controller: the prompt bar turns into mouse buttons (Back on the left).
-    // On a TV there is no mouse: its remote's OK and Back.
+    // No controller: the keyboard's keys, or on a TV its remote's OK and Back.
     const tv = S.platform === "androidtv";
     GLYPH.setFamily(info.connected ? fam : tv ? "remote" : "keyboard");
     document.body.classList.toggle("no-pad", !info.connected && !tv);
-    NAV.renderPrompts(); // mouse buttons without a controller, button hints with one
+    NAV.renderPrompts();
     const key = info.connected ? info.name || fam : null;
     if (key !== lastPad) {
       if (info.connected) {

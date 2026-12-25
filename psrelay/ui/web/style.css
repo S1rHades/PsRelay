@@ -362,16 +362,10 @@ body:has(.modal.show:not(.launch)) .modal.launch.show { filter: brightness(0.35)
 .toast.show { opacity: 1; transform: none; }
 .toast.warn { border-color: var(--warn-a2); }
 
-/* ---- Prompts double as buttons (mouse, or no controller) ---------------- */
+/* ---- Prompts double as buttons ---------------- */
 .prompt { cursor: pointer; padding: 8px 12px; margin: 0 -12px; border-radius: 999px; transition: background var(--t), color var(--t); user-select: none; }
 .prompt:hover { background: var(--w3); color: var(--text); }
 .prompt:active { background: var(--w4); }
-body.no-pad .prompt { background: var(--w2); border: 1px solid var(--w3); margin: 0; }
-body.no-pad .prompt:hover { background: var(--w4); }
-body.no-pad .prompts { gap: 12px; }
-.prompt.mouse { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 20px; font-weight: 500; color: var(--text); }
-.prompt.mouse.back { margin-inline-end: auto; padding-inline-start: 12px; }
-.prompt.mouse .back-arrow { font-size: var(--fs-4); line-height: 1; margin-top: -2px; }
 .glyph-pill.key { border-width: 1px; border-color: var(--w6); border-bottom-width: 2.5px; border-radius: 5px; background: var(--w2); font-weight: 500; font-size: var(--fs-1); min-width: 26px; }
 [data-focus], .icon-btn, .modal-scrim { cursor: pointer; }
 body.hide-cursor, body.hide-cursor * { cursor: none !important; }

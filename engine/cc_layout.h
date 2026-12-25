@@ -1087,7 +1087,6 @@ static CcAction cc_key(CcState *s, const char *key)
 	if(s->mouse && strcmp(key, "circle") && strcmp(key, "options"))
 	{
 		s->mouse = s->from_set = false; // the first press only shows where the ring is
-		s->drag = 0;
 		return (CcAction){CC_DO_REDRAW, s->focus};
 	}
 	if(cc_lang == CC_AR) // the menu is mirrored (cc_mirror)

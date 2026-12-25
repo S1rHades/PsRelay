@@ -65,7 +65,10 @@
 
   // The mouse's field: what can't be in a PIN or an address is dropped as it's typed.
   const NOT = { pin: /\D/g, ip: /[^\da-z.:-]/gi };
-  el.addEventListener("input", (ev) => { state.value = ev.target.value.replace(NOT[state.layout] || "", "").slice(0, state.max); paint(); });
+  el.addEventListener("input", (ev) => {
+    const f = ev.target, clean = (s) => s.replace(NOT[state.layout] || "", ""), at = clean(f.value.slice(0, f.selectionStart)).length;
+    state.value = clean(f.value).slice(0, state.max); paint(); f.setSelectionRange(at, at); // the cursor stays where it was
+  });
   el.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); finish(ev.key === "Enter"); } });
   el.addEventListener("click", (ev) => { const b = ev.target.closest("[data-ok]"); if (b) { ev.stopPropagation(); finish(b.dataset.ok === "1"); } });
   scrim.addEventListener("click", () => { if (state) finish(false); });
