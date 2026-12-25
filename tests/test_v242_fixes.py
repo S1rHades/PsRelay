@@ -56,7 +56,7 @@ def test_a_file_that_is_busy_is_never_replaced(folder, monkeypatch):
     remembered.keep("psr-week", "a")
     with monkeypatch.context() as m:
         m.setattr(Path, "read_bytes", lambda self: (_ for _ in ()).throw(PermissionError()))
-        assert remembered.load() == {}
+        assert remembered.load() is None  # not {}: the page would save over it later
         remembered.keep("psr-tip", "1")
     assert remembered.load() == {"psr-week": "a"}
 
@@ -98,7 +98,7 @@ def test_a_double_press_opens_one_mic_check():
       let checks = 0, pages = 0; const el = { setAttribute() {}, addEventListener() {} };
       const T = window.TRYOUT({ $: () => el, esc: (x) => x, S: {}, toast() {}, closeModal() {}, openModal: () => pages++,
         api: { mic_check: async () => { checks++; await new Promise((r) => setTimeout(r, 20)); return { ok: true, name: "Mic" }; } } });
-      (async () => { await Promise.all([T.openMic(), T.openMic()]); const first = [checks, pages]; await T.openMic(); console.log(JSON.stringify([first, [checks, pages]])); process.exit(); })();""")
+      (async () => { await Promise.all([T.openMic(), T.openMic(), T.openTest(), T.openPads()]); const first = [checks, pages]; await T.openMic(); console.log(JSON.stringify([first, [checks, pages]])); process.exit(); })();""")
     assert got == [[1, 1], [2, 2]]
 
 

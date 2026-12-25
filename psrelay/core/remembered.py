@@ -24,12 +24,13 @@ def _read() -> dict[str, str]:
     return {k: v for k, v in d.items() if isinstance(v, str)} if isinstance(d, dict) else {}
 
 
-def load() -> dict[str, str]:
+def load() -> dict[str, str] | None:
+    """None: the file is busy. The page then saves nothing until the next start, so it can't replace the old messages."""
     try:
         with _LOCK:
             return _read()
     except OSError:
-        return {}
+        return None
 
 
 def keep(key: str, value: str) -> None:
