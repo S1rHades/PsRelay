@@ -748,7 +748,6 @@
     { group: "root", key: "on_start", label: "When PSRelay starts", help: "Connect: wakes the PS5 you played last from rest mode and starts the stream, like pressing Connect yourself. You get 5 seconds to cancel with Circle.", kind: "seg", options: [["home", "Stay on home"], ["connect", "Connect"]] },
     { pc: true, group: "root", key: "fullscreen", label: "Full screen", help: "Fill the whole screen with PSRelay, like a console. F11 switches it on a keyboard. Streams are always full screen.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
     { group: "root", key: "settings_view", label: "Settings shown", help: "Simple keeps the ten that matter most. Full shows every setting. Hidden ones keep the values they have.", kind: "seg", options: [["simple", "Simple"], ["full", "Full"]] },
-    { group: "action", key: "changed", label: "What you changed", help: "Every setting that isn't how PSRelay came, marked with a small light in the pages. Open the list to put any of them back.", kind: "changed" },
     { kind: "header", label: "Help and updates" },
     { group: "action", key: "help", label: "Help", help: "Blurry, stutters, feels late or won't connect: pick the picture that matches. Also what your PS5 needs, playing away from home, and recent messages.", kind: "try", open: () => GUIDE.openHelp() },
     { group: "update", key: "software_update", label: "Software update", help: "", kind: "update" },
@@ -823,7 +822,7 @@
     if (el) NAV.setFocus(el, { instant: true });
   }
 
-  // ---- what you changed, and undoing the last change (v2.40)
+  // ---- which settings aren't the defaults (the setup check leaves those alone), and undoing the last change
   const EVERY_ROW = () => [...PIC_ROWS, ...SMOOTH_ROWS, ...CTRL_ROWS, ...LOOK_ROWS, ...SYS_ROWS];
   // A row's value in a new install: read the same way, from the defaults.
   function defaultOf(row) {
@@ -836,24 +835,10 @@
     && !(["preset", "lag_mode"].includes(row.key) && getVal(row) === "custom") && getVal(row) !== defaultOf(row);
   const changedRows = () => EVERY_ROW().filter((r) => r.kind !== "header" && onThisDevice(r) && (!r.when || r.when()) && isChanged(r));
   const valueText = (row, v) => { if (row.key === "background") return THEME.BACKGROUNDS[v].name; if (row.fmt) return row.fmt(v); const o = (row.options || []).find(([k]) => k === v); return o ? o[1] : String(v); };
-  function openChanged() {
-    const m = $("#modal-changed"), close = () => { closeModal(m); rerender(curCat); };
-    const draw = (at) => {
-      const list = changedRows();
-      m.innerHTML = `<h2>What you changed</h2><p>${list.length ? "Cross puts a setting back to how PSRelay came." : "Nothing. Every setting is how PSRelay came."}</p>
-        <div class="list" data-scroll-col>${list.map((r, i) => `<div class="row" data-focus role="button" data-ch="${i}">${SYM(r.key)}<div class="r-say"><div class="label">${esc(r.label)}</div></div><div class="value"><span>${esc(valueText(r, getVal(r)))}</span><small>was ${esc(valueText(r, defaultOf(r)))}</small></div></div>`).join("")}</div>
-        <div class="actions"><span class="btn" data-focus id="ch-ok">Done</span></div>`;
-      m.querySelectorAll("[data-ch]").forEach((el) => el.addEventListener("confirm", () => { const r = list[+el.dataset.ch]; setVal(r, defaultOf(r)); toast(`${r.label} is back to ${valueText(r, getVal(r))}`); draw(+el.dataset.ch); }));
-      $("#ch-ok", m).addEventListener("confirm", close);
-      if (at !== undefined) NAV.setFocus(m.querySelector(`[data-ch="${Math.min(at, list.length - 1)}"]`) || $("#ch-ok", m), { instant: true });
-    };
-    draw();
-    openModal(m, { prompts: (el) => [["cross", el && el.dataset.ch ? "Put back" : "Select"], ["circle", "Back"]], onBack: close });
-  }
   // The bitrates auto bitrate settled on (v2.41): [at home, through PSN], 0 = not yet.
   const learnedOf = (c) => (c ? [c.auto_home_mbps || 0, c.auto_away_mbps || 0] : [0, 0]);
   function openLearned() {
-    const m = $("#modal-changed"), any = S.cfg.consoles.some((c) => learnedOf(c).some(Boolean)), close = () => { closeModal(m); rerender(curCat); };
+    const m = $("#modal-learned"), any = S.cfg.consoles.some((c) => learnedOf(c).some(Boolean)), close = () => { closeModal(m); rerender(curCat); };
     const top = Math.max(S.cfg.stream.bitrate_mbps, 1);
     const bar = (name, v) => `<div class="ln"><span>${name}</span><i><u style="width:${Math.min(100, (v / top) * 100)}%"></u></i><b>${v ? `${v} Mbps` : "Not yet"}</b></div>`;
     m.innerHTML = `<h2>Bitrate it learned</h2><p>${any ? "What your connection has held so far. Each stream starts from here." : "Nothing yet. PSRelay learns it while you play."}</p>
@@ -921,9 +906,6 @@
       value = `<span>${esc(updateLabel())}</span><span class="chev" style="opacity:.8">›</span>`;
     } else if (row.kind === "token") {
       value = `<span>${S.update.has_token ? "Token saved" : "Not set"}</span><span class="chev" style="opacity:.8">›</span>`;
-    } else if (row.kind === "changed") {
-      const n = changedRows().length;
-      value = `<span>${n || "Nothing"}</span><span class="chev" style="opacity:.8">›</span>`;
     } else if (row.kind === "learned") {
       const [h, a] = learnedOf(S.cfg.consoles[S.cfg.last_console] || S.cfg.consoles[0]);
       value = `<span>${h || a ? [h && `Home ${h}`, a && `PSN ${a}`].filter(Boolean).join(", ") + " Mbps" : "Nothing yet"}</span><span class="chev" style="opacity:.8">›</span>`;
@@ -938,7 +920,7 @@
         const helpHtml = !help ? "" : short === help ? `<div class="help">${esc(help)}</div>`
       : `<div class="help"><span class="hs">${esc(short)}</span><span class="hf">${esc(help)}</span></div>`;
     return `<div class="row${row.cards ? " wide" : ""}${S.picking && S.picking.id === `${prefix}-${i}` ? " picking" : ""}" data-focus ${row.kind === "range" || row.kind === "seg" || row.kind === "swatch" ? "data-stepper" : ""} id="${prefix}-${i}">
-      ${SYM(row.key)}<div class="r-say"><div class="label${prefix !== "eng" && isChanged(row) ? " changed" : ""}">${row.label}</div>${helpHtml}</div>
+      ${SYM(row.key)}<div class="r-say"><div class="label">${row.label}</div>${helpHtml}</div>
       <div class="value">${value}</div></div>`;
   }
 
@@ -997,8 +979,6 @@
           if (v !== null) { setVal(row, v.trim()); rerender(prefix); }
         } else if (row.key === "background") {
           openBackgrounds();
-        } else if (row.kind === "changed") {
-          openChanged();
         } else if (row.kind === "learned") {
           openLearned();
         } else if (row.kind === "try") {

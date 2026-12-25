@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.46
+
+**Changed**
+
+- **Settings no longer lists what you changed.** The "What you changed" page is gone from Settings, PSRelay, and so is the small light beside changed settings. Your settings stay as they are, Square still undoes the last change for 8 seconds, and Restore defaults still puts everything back.
+
+Checked in the built-in test pages; not tried on a PC or TV yet.
+
 ## v2.43
 
 **Fixed**
