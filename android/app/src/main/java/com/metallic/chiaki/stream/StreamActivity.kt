@@ -915,7 +915,7 @@ class StreamActivity : AppCompatActivity()
 		val asking = menuPanel(header, rows, 0.44) { dialog, position ->
 			when(rows.rows[position].id)
 			{
-				StreamMenu.End.KEEP -> dialog.dismiss()
+				StreamMenu.End.KEEP -> { if(sleep) setSleep(0); dialog.dismiss() }
 				StreamMenu.End.END -> { dialog.dismiss(); endBy = by; finish() }
 				StreamMenu.End.REST -> { dialog.dismiss(); endBy = "$by, End and rest"; endAndRest() }
 			}
@@ -939,10 +939,11 @@ class StreamActivity : AppCompatActivity()
 			}
 		}
 		uiVisibilityHandler.postDelayed(count, 1000L)
+		// Only an answer turns the timer off, Keep playing or Back. A reconnect closes the question too, and it asks again after.
+		asking.setOnCancelListener { setSleep(0) }
 		asking.setOnDismissListener {
 			uiVisibilityHandler.removeCallbacks(count)
 			if(streamMenu === asking) streamMenu = null
-			setSleep(0) // answered: Keep playing (or Back) turns the timer off
 		}
 	}
 

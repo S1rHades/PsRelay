@@ -95,5 +95,7 @@ window.TRYOUT = function (U) {
     if (M.top >= 45) $("#mc-say").textContent = "PSRelay hears you.";
   }
 
-  return { openTest, openPads, openMic, pad, micLevel };
+  // Each asks PSRelay first: a second press meanwhile would open it twice.
+  const once = (open) => { let busy = false; return async () => { if (busy) return; busy = true; try { await open(); } finally { busy = false; } }; };
+  return { openTest: once(openTest), openPads: once(openPads), openMic: once(openMic), pad, micLevel };
 };

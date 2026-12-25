@@ -30,7 +30,7 @@ except Exception as _e:  # pragma: no cover - surfaced to the user in run()
     _WEBVIEW_ERROR = _e
 
 from .. import __version__
-from ..core import chiaki, desktop
+from ..core import chiaki, desktop, remembered
 from ..core.config import AppConfig, Console, StreamSettings, WatchdogSettings, snap_bitrate
 from ..core.network import discover
 from ..core.runner import StreamSession
@@ -64,7 +64,11 @@ class Api:
             "recent_sessions": self._recent_sessions(),
             "connect_times": self._connect_times(),
             "clock24": desktop.clock24(),
+            "remembered": remembered.load(),
         }
+
+    def remember(self, key, value):
+        remembered.keep(key, value)
 
     def screen_and_mics(self):
         """For Settings: is Windows' HDR on, and which microphones are there."""
@@ -633,21 +637,22 @@ class Api:
         from ..input.miccheck import MicCheck
 
         sh = self._shell
-        if sh.mic_check:
-            sh.mic_check.stop()
-            sh.mic_check = None
-        if not on:
-            return {"ok": True}
-        if sh.session and sh.session.active:
-            return {"ok": False, "error": "Finish your stream first."}
-        m = MicCheck(lambda v: sh._nav_q.put({"type": "mic_level", "v": v}))
-        try:
-            name = m.start(sh.cfg.stream.mic_device)
-        except Exception:
-            m.stop()
-            return {"ok": False, "error": "Windows found no microphone PSRelay can use. Check Windows' Settings, Privacy, Microphone."}
-        sh.mic_check = m
-        return {"ok": True, "name": name}
+        with sh.mic_lock:  # one at a time, or a check could be left open
+            if sh.mic_check:
+                sh.mic_check.stop()
+                sh.mic_check = None
+            if not on:
+                return {"ok": True}
+            if sh.session and sh.session.active:
+                return {"ok": False, "error": "Finish your stream first."}
+            m = MicCheck(lambda v: sh._nav_q.put({"type": "mic_level", "v": v}))
+            try:
+                name = m.start(sh.cfg.stream.mic_device)
+            except Exception:
+                m.stop()
+                return {"ok": False, "error": "Windows found no microphone PSRelay can use. Check Windows' Settings, Privacy, Microphone."}
+            sh.mic_check = m
+            return {"ok": True, "name": name}
 
     def cancel_remap(self):
         if self._shell.gamepad:
@@ -797,6 +802,7 @@ class Shell:
         self.session: StreamSession | None = None
         self.gamepad = None
         self.mic_check = None
+        self.mic_lock = threading.Lock()
         self.chiaki_exe = None
         self.registered: list[str] = []
         self.api = Api(self)

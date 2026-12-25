@@ -157,7 +157,7 @@
       }
     }
     // On the Button mapping page that waits for one: it plugs into the drawing, then the page opens on it.
-    if (info.connected && lastPad === null && NAV.top().root === $("#modal-map") && !(MAP.info && MAP.info.connected)) { MOTION.plug($(".mp-empty .pf", $("#modal-map"))); setTimeout(() => { if (NAV.top().root === $("#modal-map")) { closeMapping(); openMapping(); } }, MOTION.still() ? 0 : 560); }
+    if (info.connected && lastPad === null && NAV.top().root === $("#modal-map") && !(MAP.info && MAP.info.connected)) { MOTION.plug($(".mp-empty .pf", $("#modal-map"))); setTimeout(() => { if (NAV.top().root === $("#modal-map")) { closeMapping(); openMapping(); } }, MOTION.kit.still() ? 0 : 560); }
     lastPad = key; if (info.connected) lastFam = fam;
     NAV.renderPrompts();
     const m = $("#modal-check"); if (m.classList.contains("show")) NAV.renderPrompts();
@@ -281,7 +281,7 @@
     else if (G.family !== "keyboard") tips.push(`On home, ${G.triangle} then ${G.cross} opens Settings.`, `On home, press Up for <b>Your PS5s</b>.`,
       `In Settings, ${G.l2} and ${G.r2} jump to the top and bottom.`, ...(many ? [`On home, ${G.l1} and ${G.r1} switch between your PS5s.`] : []),
       ...(S.platform === "androidtv" ? [] : [`After a stream, ${G.square} shows every number.`]));
-    let n = 0; try { n = +localStorage.getItem("psr-tip") || 0; localStorage.setItem("psr-tip", n + 1); } catch {}
+    let n = 0; try { n = +localStorage.getItem("psr-tip") || 0; store("psr-tip", n + 1); } catch {}
     return tips[n % tips.length];
   }
 
@@ -430,7 +430,12 @@
     const r = [...PIC_ROWS, ...SMOOTH_ROWS].find((x) => x.key === key), say = (v) => { const o = r && (r.options || []).find((x) => x[0] === v || String(x[0]) === String(v)); return o ? o[1] : v === true ? "On" : v === false ? "Off" : String(v); };
     return `${r ? r.label : key === "bitrate_mbps" ? "Bitrate" : key.replace(/_/g, " ")} ${say(was)} to ${say(now)}`;
   }
-  const GUIDE = GUIDES({ $, save: () => save(), toast: (...a) => toast(...a), esc: (x) => esc(x), S, api: new Proxy({}, { get: (_, k) => (...a) => api[k](...a) }), openModal: (...a) => openModal(...a), closeModal: (m) => closeModal(m), goTo: (...a) => goTo(...a), openPs5s: () => { if (settingsOpen()) closeSettings(); openPs5s(); },
+  // What the pages remember. The Windows window forgets its storage when it closes,
+  // so there a file keeps it too (core/remembered.py), written one at a time, in order.
+  let keepIn = null;
+  function recall(all) { Object.entries(all).forEach(([k, v]) => localStorage.setItem(k, v)); keepIn = Promise.resolve(); }
+  function store(k, v) { localStorage.setItem(k, v); if (keepIn) keepIn = keepIn.then(() => api.remember(k, String(v))).catch(() => {}); }
+  const GUIDE = GUIDES({ $, store, save: () => save(), toast: (...a) => toast(...a), esc: (x) => esc(x), S, api: new Proxy({}, { get: (_, k) => (...a) => api[k](...a) }), openModal: (...a) => openModal(...a), closeModal: (m) => closeModal(m), goTo: (...a) => goTo(...a), openPs5s: () => { if (settingsOpen()) closeSettings(); openPs5s(); },
     word: (key) => { const row = EVERY_ROW().find((r) => r.key === key); return valueText(row, getVal(row)); }, padName: () => FAMILY_LABEL[S.pad.family || "generic"] });
   const TRY = TRYOUT({ $, esc: (x) => esc(x), S, api: new Proxy({}, { get: (_, k) => (...a) => api[k](...a) }), openModal: (...a) => openModal(...a), closeModal: (m) => closeModal(m), toast: (...a) => toast(...a) });
   const ST = STREAMS({ esc: (x) => esc(x), startedAt, whenText, fmtMin, gradeCls, gradeBars, minuteCells, nTile, dial });
@@ -458,7 +463,7 @@
   }
   function openWeek(wk) {
     const m = $("#modal-options"), close = () => { closeModal(m); lastStreamLine(); };
-    localStorage.setItem("psr-week", wk.id);
+    store("psr-week", wk.id);
     m.innerHTML = `<h2>Your week</h2><div class="week-card">${ST.weekBars(wk)}<div class="n">${fmtMin(wk.total)}<small>in ${wk.count} stream${wk.count === 1 ? "" : "s"}</small></div></div>
       <p><b>Best:</b> ${esc(whenText(wk.best))}, ${esc(wk.best.grade || "")} for ${fmtMin(wk.best.played_s)}.</p>${wk.tip ? `<p><b>One tip:</b> ${esc(wk.tip.tip)}</p>` : ""}
       <div class="actions"><span class="btn" data-focus id="wk-ok">OK</span><span class="btn" data-focus id="wk-all">All streams</span></div>`;
@@ -2461,6 +2466,7 @@
   API.then(async (a) => {
     api = a;
     const st = await api.get_state();
+    if (st.remembered) recall(st.remembered);
     S.lastSession = st.last_session || null;
     S.recent = st.recent_sessions || []; S.defaults = st.defaults;
     S.connectTimes = st.connect_times || {};

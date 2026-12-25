@@ -277,7 +277,7 @@ def _get(api_url: str, dest: Path, token: str, size: int, sha: str, progress: Ca
         have = part.stat().st_size if part.exists() else 0
         if size and have > size:
             part.unlink()
-            have = 0
+            raise UpdateError("The download is bigger than the release says, so it wasn't installed. Try again later.")
         if have > seen:
             progress(have - seen)
             seen = have
