@@ -180,7 +180,8 @@ window.GUIDES = function (U) {
       <div class="g-one"><div class="g-scene" data-place="${st.overlay_place || "usual"}" data-kind="${st.overlay || "off"}" data-size="${st.overlay_size || "normal"}"><svg viewBox="0 0 160 90" preserveAspectRatio="none" aria-hidden="true"><path d="M0 90V66L34 34L62 62L88 44L128 70L160 52V90Z"/></svg><div>${NUMS.filter((_, i) => bits >> i & 1).map(([, v]) => `<span>${v}</span>`).join("")}</div></div></div>
       <div class="g-nums" data-nav-group>${NUMS.map(([t], i) => `<div class="g-tile" data-focus id="go-${i}" role="checkbox" aria-checked="${!!(bits >> i & 1)}">${TICK(bits >> i & 1)}<b>${t}</b></div>`).join("")}</div>`,
     { initial: `#${at}`, prompts: [["cross", "Change"], ["circle", "Close"]], onAction: (a, el) => { const k = el && el.id.slice(3); if (!turns[k] || !["left", "right"].includes(a)) return false; turn(k, a === "right" ? 1 : -1); return true; } });
-    const set = (v, id) => { Object.assign(st, v); U.save(); openOverlay(id); };
+    // Not into st: each save brings a new copy of the settings, and st is still the old one.
+    const set = (v, id) => { Object.assign(S.cfg.stream, v); U.save(); openOverlay(id); };
     const turn = (k, d) => { const o = turns[k]; set({ [k]: o[(o.indexOf(st[k] || (k === "overlay_place" ? "usual" : "normal")) + d + o.length) % o.length] }, `go-${k}`); };
     Object.keys(turns).forEach((k) => on(`#go-${k}`, () => turn(k, 1)));
     NUMS.forEach((_, i) => on(`#go-${i}`, () => { if (bits !== 1 << i) set({ overlay_show: bits ^ (1 << i) }, `go-${i}`); else U.toast("Leave at least one number.", "info"); }));

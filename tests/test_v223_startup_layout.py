@@ -29,6 +29,7 @@ def test_reader_starts_with_the_window_not_after_the_page():
 
 def _shell():
     sh = Shell.__new__(Shell)
+    sh._t0 = 0.0
     sh.session = None
     sh._page_ready = threading.Event()
     sh._nav_q = queue.SimpleQueue()

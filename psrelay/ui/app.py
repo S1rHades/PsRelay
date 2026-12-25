@@ -798,6 +798,7 @@ def _config_for_ui(cfg: AppConfig) -> dict:
 
 class Shell:
     def __init__(self):
+        self._t0 = time.monotonic()
         self.cfg = AppConfig.load()
         self.session: StreamSession | None = None
         self.gamepad = None
@@ -897,6 +898,10 @@ class Shell:
             self._push(self.main, payload)
 
     def _after_load(self):
+        from ..core.applog import log
+
+        if not self._page_ready.is_set():
+            log.info("Page ready %d ms after start", (time.monotonic() - self._t0) * 1000)
         self._page_ready.set()
         if self.gamepad and self.gamepad.battery.get("connected"):
             self._nav_q.put({"type": "controller", **self.gamepad.battery})

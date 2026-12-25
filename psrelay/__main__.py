@@ -55,7 +55,7 @@ def self_test() -> int:
 
             lines.append("WinForms backend: ok")
         from .input import gamepad  # noqa: F401
-        import pygame  # noqa: F401
+        from pygame._sdl2 import controller  # noqa: F401  (loads pygame and SDL, as the controller reader does)
 
         lines.append("pygame/SDL2: ok")
         code = 0

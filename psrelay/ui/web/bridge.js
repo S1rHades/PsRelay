@@ -112,7 +112,7 @@
         if (psnState.signed_in && !useWindow) return pin === "11111111" ? { ok: false, error: "Pairing failed, most likely a wrong or expired code. Get a new code on the PS5 (Link Device) and try again.", can_use_window: true } : { ok: true, nickname: "PS5-NEW" };
         setTimeout(() => (mockRegistered = [...mockRegistered, "PS5-NEW"]), 1500); return { ok: false, handoff: true };
       },
-      save_settings: async (d) => { Object.assign(cfg.stream, d.stream || {}); Object.assign(cfg.watchdog, d.watchdog || {}); if (d.controls) cfg.controls = { ...cfg.controls, ...d.controls }; return { ok: true, config: cfg }; },
+      save_settings: async ({ stream, watchdog, controls, ...root }) => { Object.assign(cfg.stream, stream); Object.assign(cfg.watchdog, watchdog); Object.assign(cfg.controls, controls); Object.assign(cfg, root); return { ok: true, config: cfg }; },
       connect: async () => {
         timers.forEach(clearTimeout); timers = [];
         const steps = ["Starting the streaming engine", "Loading your settings", "Checking your network", "Waking your PS5", "Connecting to PS5", "Streaming"];
@@ -160,9 +160,13 @@
     });
   }
 
+  // Every answer is a copy, as from Python or the TV: a page that keeps editing
+  // an old one loses its changes here too.
+  const copies = (api) => Object.fromEntries(Object.entries(api).map(([k, f]) => [k, async (...a) => structuredClone(await f(...structuredClone(a)))]));
+
   // The mock is opt-in (index.html#mock) so the real app can never show fake consoles.
   window.API = new Promise((resolve) => {
-    if (location.hash === "#mock") return resolve(mock());
+    if (location.hash === "#mock") return resolve(copies(mock()));
     if (window.PSRelayNative) return resolve(android());
     if (window.pywebview && window.pywebview.api && window.pywebview.api.get_state) return resolve(window.pywebview.api);
     window.addEventListener("pywebviewready", () => resolve(window.pywebview.api));
