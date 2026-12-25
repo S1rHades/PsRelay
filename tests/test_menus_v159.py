@@ -66,8 +66,8 @@ def test_switch_pads_get_their_own_hints():
 def test_l1_r1_and_settings_memory():
     h = _handler("function openSettings(", 2700)
     assert 'a === "l1" || a === "r1"' in h
-    # v2.36: Settings opens on its four tiles; a tile goes back to the row left there.
-    assert "lastRow = el.id" in h and "#${lastRow}" in _handler("function openTile(", 300)
+    # v2.44: straight on the pages, back on the row left there; no page of tiles first.
+    assert "lastRow = el.id" in h and "#${lastRow}" in h and "tile-" not in h
 
 
 def test_motion():
