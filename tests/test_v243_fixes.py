@@ -1,6 +1,9 @@
 """v2.43: the Overlay page lost choices (tests/ui/screens.js presses them), and Windows' check of a new version's files."""
 import subprocess
+import sys
 from pathlib import Path
+
+import pytest
 
 from psrelay.core import updater
 
@@ -31,3 +34,20 @@ def test_a_first_run_that_fails_never_stops_the_update(tmp_path, monkeypatch):
     for err in (OSError("blocked"), subprocess.TimeoutExpired("PSRelay.exe", 60)):
         monkeypatch.setattr(updater.subprocess, "run", lambda *a, _e=err, **k: (_ for _ in ()).throw(_e))
         updater.first_run(tmp_path, tmp_path)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows PowerShell")
+def test_a_busy_log_never_stops_the_swap(tmp_path):
+    # The script stops at any error, so a log that something else holds must not be one (v2.46).
+    s = updater.build_swap_script(1, tmp_path / "PSRelay", tmp_path / "new", tmp_path / "update.log")
+    head = s[:s.index("try {\n  Log ")]  # its settings and Log itself, before it touches anything
+    ps = tmp_path / "t.ps1"
+    ps.write_text(head + """
+$held = [IO.File]::Open($log, 'OpenOrCreate', 'ReadWrite', 'None')
+Log 'busy'
+$held.Close()
+Log 'free'
+""", encoding="utf-8-sig")
+    out = subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ps)], capture_output=True, text=True, timeout=60)
+    log = (tmp_path / "update.log").read_text()
+    assert out.returncode == 0 and "free" in log and "busy" not in log, out.stderr

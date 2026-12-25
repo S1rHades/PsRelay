@@ -63,7 +63,6 @@ const SCREENS = {
   "control center buttons, choose": { pc: true, go: async (k, page) => { await smoothPage(k, page, "cc_buttons"); await k("Enter"); } },
   "about": { go: async (k, page) => { await helpPage(k, page, "about"); } },
   "what's new": { go: async (k, page) => { await helpPage(k, page, "about", "#gb-news"); } },
-  "what you changed": { go: async (k, page) => { await k("t"); await k("Enter"); await k("ArrowDown", 4); await k("Enter"); await toRow(k, page, "changed"); await k("Enter"); } },
   "button mapping": { go: async (k, page) => { await k("t"); await k("Enter"); await k("ArrowDown", 2); await k("Enter"); await toRow(k, page, "mapping"); await k("Enter"); await sleep(300); await page.evaluate(() => PSR.onEvent({ type: "remap_found", button: "l2" })); await sleep(300); } },
   "settings, PSRelay, last row": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown", 4); await k("Enter"); await k("ArrowDown", 22); } },
   "background picker, last": { go: async (k, page) => { await k("t"); await k("Enter"); await k("ArrowDown", 3); await k("Enter"); await toRow(k, page, "background"); await k("Enter"); await k("ArrowDown"); await k("ArrowRight", 4); if (!(await page.evaluate(() => document.querySelector(".focused").dataset.bg === "black"))) throw new Error("the picker did not open on its last tile"); } },

@@ -72,7 +72,6 @@
     density: ['<path d="M9 5h12M9 12h12M9 19h12"/>', '<path d="M4 9V4.500M2.5 6L4 4.5 5.5 6M4 15v4.500M2.5 18L4 19.5 5.5 18"/>'],
     high_contrast: ['<circle cx="12" cy="12" r="9"/>', '<path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/>'],
     settings_view: ['<path d="M4 6h16M4 18h16" opacity=".5"/>', '<path d="M4 12h9"/><circle cx="16" cy="12" r="2.5"/>'],
-    changed: ['<path d="M4 6h11M4 12h7M4 18h11"/>', '<circle cx="18.5" cy="12" r="2.5"/>'],
     dim_from: ['<path d="M20 14.2A8.3 8.3 0 0 1 9.8 4a8.3 8.3 0 1 0 10.2 10.2z"/>', '<path d="M16.5 4v4M14.5 6h4"/>'],
     language: ['<circle cx="12" cy="12" r="9"/>', '<path d="M3 12h18M12 3c3 2.6 4 5.6 4 9s-1 6.400-4 9c-3-2.600-4-5.600-4-9s1-6.400 4-9Z"/>'],
     reduce_motion: ['<path d="M3 8h9M3 12h6M3 16h9" opacity=".5"/>', '<circle cx="17" cy="12" r="4"/>'],
