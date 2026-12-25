@@ -184,9 +184,9 @@ On a keyboard, the arrow keys move, Enter confirms, and Esc or Backspace goes ba
 
 ## Settings
 
-Settings opens on five tiles, each with what it's set to. Inside one, the categories are on the left and their contents on the right:
+Settings opens on the setting you left, or on the list of categories the first time. The categories are on the left and their contents on the right:
 
-<p align="center"><img src="docs/screenshots/settings.jpg" width="80%" alt="Settings: five tiles, Picture, Smoothness, Controller and sound, Look and PSRelay, each with what it's set to"></p>
+<p align="center"><img src="docs/screenshots/settings.jpg" width="80%" alt="Settings: Picture, Smoothness, Controller and sound, Look and PSRelay on the left, the Picture settings on the right"></p>
 
 | Category | What's there |
 |---|---|
@@ -194,7 +194,7 @@ Settings opens on five tiles, each with what it's set to. Inside one, the catego
 | **Smoothness** | Feel (shooters, most games or slower games), frame rate, lowering the bitrate by itself and the bitrate it learned, pausing Wi-Fi scans, reconnecting. *While you play* holds the overlay and the Control Center's buttons. *More connection settings* holds lowest lag, recovery, frame generation, timeouts and packet size |
 | **Controller and sound** | Button mapping, controller test, vibration, triggers and light bar, motion controls, volume, which microphone and a mic check |
 | **Look** | Colour, background, app icon, glow, dim at night, language, text size, high contrast, reduce motion, menu sounds |
-| **PSRelay** | When PSRelay starts, full screen, what you changed, help, software update, sharing stream logs, diagnostics report, restore defaults |
+| **PSRelay** | When PSRelay starts, full screen, help, software update, sharing stream logs, diagnostics report, restore defaults |
 
 The defaults are 1080p, 60 fps, HEVC, 40 Mbps with auto bitrate, Most games and FSR 1.0 on Windows. The Android TV app shows only the settings that apply there.
 

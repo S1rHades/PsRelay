@@ -1,4 +1,4 @@
-"""v2.40: Settings that say what you changed, undo, and the look and reading choices."""
+"""v2.40: undo, and the look and reading choices."""
 import json
 import re
 from pathlib import Path

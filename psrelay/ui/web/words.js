@@ -141,8 +141,6 @@ Settings shown|Paramètres affichés|Gezeigte Einstellungen|الإعدادات �
 Simple|Simple|Einfach|بسيطة
 Full|Complets|Alle|كاملة
 Simple keeps the ten that matter most. Full shows every setting. Hidden ones keep the values they have.|Simple garde les dix plus importants. Complets montre tout. Les paramètres cachés gardent leur valeur.|Einfach behält die zehn wichtigsten. Alle zeigt jede Einstellung. Verborgene behalten ihren Wert.|«بسيطة» تبقي أهم عشرة. «كاملة» تعرض كل الإعدادات. المخفية تحتفظ بقيمها.
-What you changed|Ce que vous avez changé|Was du geändert hast|ما الذي غيّرته
-Every setting that isn't how PSRelay came, marked with a small light in the pages. Open the list to put any of them back.|Tous les paramètres qui ne sont plus ceux d'origine, marqués d'une petite lumière dans les pages. Ouvrez la liste pour les remettre.|Jede Einstellung, die nicht mehr wie am Anfang ist, mit einem kleinen Licht auf den Seiten. Öffne die Liste, um sie zurückzusetzen.|كل إعداد لم يعد كما جاء مع PSRelay، وبجانبه ضوء صغير في الصفحات. افتح القائمة لإعادة أي منها.
 Look|Apparence|Aussehen|المظهر
 Buttons, charts, the animated backgrounds' light and a tint over the dark page.|Les boutons, les graphiques, la lumière des fonds animés et une teinte sur la page sombre.|Tasten, Diagramme, das Licht der bewegten Hintergründe und ein Ton über der dunklen Seite.|الأزرار والرسوم البيانية وضوء الخلفيات المتحركة ولمسة لون على الصفحة الداكنة.
 Blue|Bleu|Blau|أزرق
@@ -220,7 +218,6 @@ Show|Afficher|Anzeigen|إظهار
 From your next stream|Dès votre prochain stream|Ab deinem nächsten Stream|من البث القادم
 Changes at once, also in the Control Center while you play|Change tout de suite, aussi dans le Control Center pendant le jeu|Ändert sich sofort, auch im Control Center beim Spielen|يتغير فورًا، وأيضًا من Control Center أثناء اللعب
 Undo|Annuler|Rückgängig|تراجع
-Put back|Remettre|Zurücksetzen|إعادة
 Changed|Modifié|Geändert|تم التغيير
 Saved|Enregistré|Gespeichert|حُفظ
 Language|Langue|Sprache|اللغة
@@ -675,7 +672,6 @@ Built with|Construit avec|Gebaut mit|بُني باستخدام
 chiaki-ng and Chiaki|chiaki-ng et Chiaki|chiaki-ng und Chiaki|chiaki-ng وChiaki
 LGPL and GPL|LGPL et GPL|LGPL und GPL|LGPL وGPL
 Open the project page|Ouvrir la page du projet|Projektseite öffnen|فتح صفحة المشروع
-Updates, help and logs|Mises à jour, aide et journaux|Updates, Hilfe und Protokolle|التحديثات والمساعدة والسجلات
 Look, updates and help|Apparence, mises à jour et aide|Aussehen, Updates und Hilfe|المظهر والتحديثات والمساعدة
 {}, Settings|{}, Paramètres|{}, Einstellungen|{}، الإعدادات
 Any button counts, the D-pad and shoulders too.|Tous les boutons comptent, la croix et les gâchettes aussi.|Jede Taste zählt, auch Steuerkreuz und Schultertasten.|كل زر يُحسب، ومنها الأسهم والأزرار العلوية.
@@ -700,7 +696,6 @@ Very quiet. Move closer, or raise the level in Windows' sound settings.|Très fa
 PSRelay hears you.|PSRelay vous entend.|PSRelay hört dich.|PSRelay يسمعك.
 Windows' default microphone|Micro par défaut de Windows|Standardmikrofon von Windows|ميكروفون Windows الافتراضي
 Windows found no microphone PSRelay can use. Check Windows' Settings, Privacy, Microphone.|Windows n'a trouvé aucun micro utilisable. Voyez Paramètres de Windows, Confidentialité, Microphone.|Windows fand kein nutzbares Mikrofon. Prüfe in Windows Einstellungen, Datenschutz, Mikrofon.|لم يجد Windows ميكروفونًا يمكن استخدامه. راجع إعدادات Windows، الخصوصية، الميكروفون.
-No controller|Aucune manette|Kein Controller|لا توجد وحدة تحكم
 Cross|Croix|Kreuz|إكس
 Circle|Rond|Kreis|الدائرة
 Square|Carré|Quadrat|المربع
@@ -1160,7 +1155,6 @@ On your PSN account|Sur votre compte PSN|In deinem PSN-Konto|في حساب PSN �
 Search again|Chercher encore|Erneut suchen|بحث مجددًا
 Searching|Recherche|Suche läuft|جارٍ البحث
 Nothing|Rien|Nichts|لا شيء
-Nothing. Every setting is how PSRelay came.|Rien. Tous les paramètres sont ceux d'origine.|Nichts. Alle Einstellungen sind wie am Anfang.|لا شيء. كل الإعدادات كما جاءت مع PSRelay.
 On, {}|Allumée, {}|An, {}|يعمل، {}
 Rest mode, {}|Mode repos, {}|Ruhemodus, {}|وضع السكون، {}
 {}, paired as “{}”|{}, associée sous « {} »|{}, gekoppelt als „{}“|{}، مقترن باسم «{}»

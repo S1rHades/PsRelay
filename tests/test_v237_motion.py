@@ -17,6 +17,12 @@ def test_every_hook_exists():
     assert HTML.index("motion.js") < HTML.index("nav.js")
 
 
+def test_a_setting_symbol_is_slow_enough_to_follow():
+    wake = MOTION[MOTION.index("function wake("):MOTION.index("// 4. A settings page")]
+    assert "const SLOW = 1600, GENTLE = " in MOTION
+    assert wake.count("SLOW, GENTLE)") == 3 and not re.search(r"\], \d+", wake)
+
+
 def test_nothing_moves_with_reduce_motion_or_while_streaming():
     guard = MOTION[MOTION.index("const on = "):].split("\n")[0]
     for part in ('"reduce-motion"', '"streaming"', "document.hidden"):

@@ -6,6 +6,35 @@
 
 Checked in the built-in test pages; not tried on a PC yet.
 
+## v2.46
+
+**Fixed**
+
+- **A busy log file can't stop an update half way.** The step that swaps in the new version gave up if something held its log for a moment.
+
+**Changed**
+
+- **Settings no longer lists what you changed.** The "What you changed" page is gone from Settings, PSRelay, and so is the small light beside changed settings. Your settings stay as they are, Square still undoes the last change for 8 seconds, and Restore defaults still puts everything back.
+
+Checked in the built-in test pages; not tried on a PC or TV yet.
+
+## v2.45
+
+**Changed**
+
+- **The icons beside the settings move slowly enough to follow.** Each takes 1.6 seconds and starts gently; it was under half a second. Moving through the list is as quick as before.
+
+Not tried on a PC or a TV yet.
+
+## v2.44
+
+**Changed**
+
+- **Settings opens straight on its pages.** The full-screen menu of five big tiles that came first is gone, because the list on the left already does its job. Coming back lands on the setting you left. Circle goes from a setting to the list, then home. (Windows and Android TV)
+- **When an update is ready, the light on the Settings gear is also on PSRelay in the list,** so you can see where to go.
+
+Checked in the built-in test pages; not tried on a PC or TV yet.
+
 ## v2.43
 
 **Fixed**

@@ -100,6 +100,10 @@ def update_swap_test(install_root: Path | None = None) -> bool:
         if "update installed" in text or "update failed" in text:
             break
         time.sleep(0.5)
+    else:  # no outcome: is the helper still at it, and how far did it get?
+        helper = subprocess.run(["tasklist", "/FI", "IMAGENAME eq powershell.exe"], capture_output=True, text=True).stdout
+        there = [str(p.relative_to(install.parent)) for f in (install, install.with_name("PSRelay.old")) for p in (f, f / "chiaki-ng", f / "engine") if p.exists()]
+        log(f"no outcome in update.log. Folders there: {there}\n{helper}")
     subprocess.run(["taskkill", "/F", "/T", "/IM", "PSRelay.exe"], capture_output=True)  # the relaunched app
     print(text, flush=True)
     ok = "update installed" in text and (install / "NEW-BUILD.txt").exists() and (install.parent / "PSRelay.old").exists()

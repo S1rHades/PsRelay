@@ -748,7 +748,6 @@
     { group: "root", key: "on_start", label: "When PSRelay starts", help: "Connect: wakes the PS5 you played last from rest mode and starts the stream, like pressing Connect yourself. You get 5 seconds to cancel with Circle.", kind: "seg", options: [["home", "Stay on home"], ["connect", "Connect"]] },
     { pc: true, group: "root", key: "fullscreen", label: "Full screen", help: "Fill the whole screen with PSRelay, like a console. F11 switches it on a keyboard. Streams are always full screen.", kind: "seg", options: [[false, "Off"], [true, "On"]] },
     { group: "root", key: "settings_view", label: "Settings shown", help: "Simple keeps the ten that matter most. Full shows every setting. Hidden ones keep the values they have.", kind: "seg", options: [["simple", "Simple"], ["full", "Full"]] },
-    { group: "action", key: "changed", label: "What you changed", help: "Every setting that isn't how PSRelay came, marked with a small light in the pages. Open the list to put any of them back.", kind: "changed" },
     { kind: "header", label: "Help and updates" },
     { group: "action", key: "help", label: "Help", help: "Blurry, stutters, feels late or won't connect: pick the picture that matches. Also what your PS5 needs, playing away from home, and recent messages.", kind: "try", open: () => GUIDE.openHelp() },
     { group: "update", key: "software_update", label: "Software update", help: "", kind: "update" },
@@ -818,12 +817,12 @@
 
   // From a help page straight to one setting.
   function goTo(cat, key) {
-    if (!settingsOpen()) openSettings(cat); else { $("#settings").classList.remove("tiles"); showCat(cat); }
+    if (!settingsOpen()) openSettings(cat); else showCat(cat);
     const el = $$(`.set-panel[data-panel="${cat}"] [data-focus]`).find((x) => x._row && x._row.key === key) || $(`.set-panel[data-panel="${cat}"] [data-focus]`);
     if (el) NAV.setFocus(el, { instant: true });
   }
 
-  // ---- what you changed, and undoing the last change (v2.40)
+  // ---- which settings aren't the defaults (the setup check leaves those alone), and undoing the last change
   const EVERY_ROW = () => [...PIC_ROWS, ...SMOOTH_ROWS, ...CTRL_ROWS, ...LOOK_ROWS, ...SYS_ROWS];
   // A row's value in a new install: read the same way, from the defaults.
   function defaultOf(row) {
@@ -831,29 +830,15 @@
     try { return getVal(row); } finally { S.cfg = now; }
   }
   // Quality and Feel stand for several settings: those count only when theirs is Custom.
-  const isChanged = (row) => !!S.defaults && ["seg", "range", "swatch", "link"].includes(row.kind) && !["action", "update"].includes(row.group) && !["logs_consent", "fullscreen", "settings_view"].includes(row.key)
-    && !(MIX_KEYS.includes(row.key) && presetOf() !== "custom") && !(LAG_MIX.includes(row.key) && lagOf() !== "custom" && S.platform !== "androidtv")
+  const isChanged = (row) => !!S.defaults && ["seg", "range"].includes(row.kind)
+    && !(MIX_KEYS.includes(row.key) && presetOf() !== "custom") && !(LAG_MIX.includes(row.key) && lagOf() !== "custom")
     && !(["preset", "lag_mode"].includes(row.key) && getVal(row) === "custom") && getVal(row) !== defaultOf(row);
-  const changedRows = () => EVERY_ROW().filter((r) => r.kind !== "header" && onThisDevice(r) && (!r.when || r.when()) && isChanged(r));
-  const valueText = (row, v) => { if (row.key === "background") return THEME.BACKGROUNDS[v].name; if (row.fmt) return row.fmt(v); const o = (row.options || []).find(([k]) => k === v); return o ? o[1] : String(v); };
-  function openChanged() {
-    const m = $("#modal-changed"), close = () => { closeModal(m); rerender(curCat); };
-    const draw = (at) => {
-      const list = changedRows();
-      m.innerHTML = `<h2>What you changed</h2><p>${list.length ? "Cross puts a setting back to how PSRelay came." : "Nothing. Every setting is how PSRelay came."}</p>
-        <div class="list" data-scroll-col>${list.map((r, i) => `<div class="row" data-focus role="button" data-ch="${i}">${SYM(r.key)}<div class="r-say"><div class="label">${esc(r.label)}</div></div><div class="value"><span>${esc(valueText(r, getVal(r)))}</span><small>was ${esc(valueText(r, defaultOf(r)))}</small></div></div>`).join("")}</div>
-        <div class="actions"><span class="btn" data-focus id="ch-ok">Done</span></div>`;
-      m.querySelectorAll("[data-ch]").forEach((el) => el.addEventListener("confirm", () => { const r = list[+el.dataset.ch]; setVal(r, defaultOf(r)); toast(`${r.label} is back to ${valueText(r, getVal(r))}`); draw(+el.dataset.ch); }));
-      $("#ch-ok", m).addEventListener("confirm", close);
-      if (at !== undefined) NAV.setFocus(m.querySelector(`[data-ch="${Math.min(at, list.length - 1)}"]`) || $("#ch-ok", m), { instant: true });
-    };
-    draw();
-    openModal(m, { prompts: (el) => [["cross", el && el.dataset.ch ? "Put back" : "Select"], ["circle", "Back"]], onBack: close });
-  }
+  const changedRows = () => [...PIC_ROWS, ...SMOOTH_ROWS].filter((r) => onThisDevice(r) && (!r.when || r.when()) && isChanged(r));
+  const valueText = (row, v) => { if (row.fmt) return row.fmt(v); const o = (row.options || []).find(([k]) => k === v); return o ? o[1] : String(v); };
   // The bitrates auto bitrate settled on (v2.41): [at home, through PSN], 0 = not yet.
   const learnedOf = (c) => (c ? [c.auto_home_mbps || 0, c.auto_away_mbps || 0] : [0, 0]);
   function openLearned() {
-    const m = $("#modal-changed"), any = S.cfg.consoles.some((c) => learnedOf(c).some(Boolean)), close = () => { closeModal(m); rerender(curCat); };
+    const m = $("#modal-learned"), any = S.cfg.consoles.some((c) => learnedOf(c).some(Boolean)), close = () => { closeModal(m); rerender(curCat); };
     const top = Math.max(S.cfg.stream.bitrate_mbps, 1);
     const bar = (name, v) => `<div class="ln"><span>${name}</span><i><u style="width:${Math.min(100, (v / top) * 100)}%"></u></i><b>${v ? `${v} Mbps` : "Not yet"}</b></div>`;
     m.innerHTML = `<h2>Bitrate it learned</h2><p>${any ? "What your connection has held so far. Each stream starts from here." : "Nothing yet. PSRelay learns it while you play."}</p>
@@ -921,9 +906,6 @@
       value = `<span>${esc(updateLabel())}</span><span class="chev" style="opacity:.8">›</span>`;
     } else if (row.kind === "token") {
       value = `<span>${S.update.has_token ? "Token saved" : "Not set"}</span><span class="chev" style="opacity:.8">›</span>`;
-    } else if (row.kind === "changed") {
-      const n = changedRows().length;
-      value = `<span>${n || "Nothing"}</span><span class="chev" style="opacity:.8">›</span>`;
     } else if (row.kind === "learned") {
       const [h, a] = learnedOf(S.cfg.consoles[S.cfg.last_console] || S.cfg.consoles[0]);
       value = `<span>${h || a ? [h && `Home ${h}`, a && `PSN ${a}`].filter(Boolean).join(", ") + " Mbps" : "Nothing yet"}</span><span class="chev" style="opacity:.8">›</span>`;
@@ -938,7 +920,7 @@
         const helpHtml = !help ? "" : short === help ? `<div class="help">${esc(help)}</div>`
       : `<div class="help"><span class="hs">${esc(short)}</span><span class="hf">${esc(help)}</span></div>`;
     return `<div class="row${row.cards ? " wide" : ""}${S.picking && S.picking.id === `${prefix}-${i}` ? " picking" : ""}" data-focus ${row.kind === "range" || row.kind === "seg" || row.kind === "swatch" ? "data-stepper" : ""} id="${prefix}-${i}">
-      ${SYM(row.key)}<div class="r-say"><div class="label${prefix !== "eng" && isChanged(row) ? " changed" : ""}">${row.label}</div>${helpHtml}</div>
+      ${SYM(row.key)}<div class="r-say"><div class="label">${row.label}</div>${helpHtml}</div>
       <div class="value">${value}</div></div>`;
   }
 
@@ -997,8 +979,6 @@
           if (v !== null) { setVal(row, v.trim()); rerender(prefix); }
         } else if (row.key === "background") {
           openBackgrounds();
-        } else if (row.kind === "changed") {
-          openChanged();
         } else if (row.kind === "learned") {
           openLearned();
         } else if (row.kind === "try") {
@@ -1143,7 +1123,7 @@
   // v2.26: four pages by goal. A row is a name and its value; the panel at
   // the side says what the focused one does and when a change takes effect.
   let curCat = "picture";
-  let lastRow = null; // the setting last focused, so Settings reopens on it
+  let lastRow = null; // the key of the setting last focused, so Settings reopens on it
   const catEl = (c) => $(`.set-cat[data-cat="${c}"]`);
   function showCat(cat) {
     const order = [...document.querySelectorAll(".set-cat")].map((c) => c.dataset.cat), dir = Math.sign(order.indexOf(cat) - order.indexOf(curCat)), from = catEl(curCat);
@@ -1210,41 +1190,18 @@
     if (changed && row) { MOTION.show($("#set-side"), row.key); PICTURES.show($("#set-side .picture"), row.key, getVal(row), was); }
   }
 
-  // Settings opens on four tiles, one a page, each saying how it's set.
-  function tilesHtml() {
-    const st = S.cfg.stream, pad = S.pad && S.pad.connected;
-    const say = { picture: `${PRESET_NAMES[presetOf()]}, ${st.resolution}p`, smooth: `${LAG_NAMES[lagOf()]}, ${st.fps} fps`,
-      controls: pad ? `${FAMILY_LABEL[S.pad.family || "generic"]} connected` : "No controller", look: [THEME.ACCENTS[THEME.accentOf(S.cfg)], THEME.BACKGROUNDS[THEME.backgroundOf(S.cfg)]].map((x) => LANG.tr(x.name)).join(LANG.rtl() ? "، " : ", "), system: S.update.status === "idle" || !S.update.status ? "Updates, help and logs" : updateLabel() };
-    return [...document.querySelectorAll(".set-cat")].map((c) => `<div class="set-tile" data-focus role="button" id="tile-${c.dataset.cat}" data-tile="${c.dataset.cat}">${SYM(c.dataset.cat)}<div><b>${c.textContent.trim()}</b><span>${esc(say[c.dataset.cat])}</span></div></div>`).join("");
-  }
-  function showTiles() {
-    const page = MOTION.box($(".set-panels"));
-    paintSide(null);
-    $("#set-tiles").innerHTML = tilesHtml();
-    $("#settings").classList.add("tiles");
-    NAV.setFocus($(`#tile-${curCat}`), { instant: true });
-    MOTION.tile(page, $(`#tile-${curCat}`));
-  }
-  // Into a page: back on the row you left there (this session), or its first.
-  function openTile(cat) {
-    const from = MOTION.box($(`#tile-${cat}`));
-    $("#settings").classList.remove("tiles");
-    showCat(cat);
-    NAV.setFocus((lastRow && $(`.set-panel[data-panel="${cat}"] #${lastRow}`)) || firstInPanel(), { instant: true });
-    MOTION.bloom($(".set-body"), from);
-  }
+  // Settings opens on its pages: on the setting you left (this session), or on the list at the left.
   function openSettings(cat) {
     if (!S.cfg || NAV.top().root === $("#settings")) return; // (config not loaded yet: ignore)
     showCat(cat || curCat); paintSide(null);
-    $("#set-tiles").innerHTML = tilesHtml();
     if (S.platform !== "androidtv") api.screen_and_mics().then((r) => { S.hdr = r.hdr; S.mics = r.mics; if (settingsOpen() && !S.picking) rerender(curCat); }).catch(() => {});
-    $("#settings").classList.toggle("tiles", !cat);
     $("#settings").classList.add("show");
+    const left = !cat && lastRow && $$(`.set-panel[data-panel="${curCat}"] [data-focus]`).find((x) => x._row && x._row.key === lastRow);
     NAV.push({
       root: $("#settings"),
-      initial: cat ? `.set-cat[data-cat="${curCat}"]` : `#tile-${curCat}`,
-      prompts: (el) => el && el.dataset.tile ? [["cross", "Open"], ["circle", "Home"]] : el && el.classList.contains("set-cat")
-        ? [["cross", "Open"], ["circle", "Back"]]
+      initial: left ? `#${left.id}` : `.set-cat[data-cat="${curCat}"]`,
+      prompts: (el) => el && el.classList.contains("set-cat")
+        ? [["cross", "Open"], ["circle", "Home"]]
         // Left / Right change only a row with choices; a row that opens
         // something says so instead of offering a D-pad that does nothing.
         : el && S.picking && S.picking.id === el.id ? [["dpad", "Choose"], ["cross", "Done"], ["circle", "Cancel"]]
@@ -1252,16 +1209,15 @@
         : [["cross", "Open"], undo ? ["square", "Undo"] : ["l2r2", "Top / Bottom"], ["circle", "Back"]],
       onFocus: (el) => {
         if (el.classList.contains("set-cat")) { if (el.dataset.cat !== curCat) showCat(el.dataset.cat); paintSide(null); }
-        else if (el.id) { lastRow = el.id; paintSide(el._row); }
+        else if (el._row) { lastRow = el._row.key; paintSide(el._row); }
         if (S.picking && S.picking.id !== el.id) endPick(false); // moved away: keep the choice
       },
       onBack: () => {
         if (endPick(true)) return; // Circle while choosing: put the old value back
-        if ($("#settings").classList.contains("tiles")) closeSettings(); else showTiles();
+        if (NAV.top().focused.classList.contains("set-cat")) closeSettings(); else NAV.setFocus(catEl(curCat));
       },
       onAction: (a, el) => {
         if (!el) return false;
-        if (el.dataset.tile) { if (a !== "cross") return false; openTile(el.dataset.tile); return true; }
         const inNav = el.classList.contains("set-cat");
         if (a === "square" && !S.picking) return putBack();
         // L2 / R2 (v1.88, UX laws: Fitts's law): the first / last row of the page.
@@ -1732,7 +1688,7 @@
   // unless you already chose settings of your own.
   async function fitQuality() {
     P.fit = "";
-    if (S.platform === "androidtv" || S.cfg.consoles.length !== 1 || changedRows().some((r) => PIC_ROWS.includes(r) || SMOOTH_ROWS.includes(r))) return;
+    if (S.platform === "androidtv" || S.cfg.consoles.length !== 1 || changedRows().length) return;
     const say = (x) => { P.fit = x; const el = $("#pd-fit"); if (el) el.textContent = x; };
     say("Checking this PC and its connection for the quality that fits…");
     try {
@@ -2074,6 +2030,7 @@
   function paintGear() {
     const on = S.update.status === "available";
     $("#gear-icon").classList.toggle("lit", on); $("#gear-icon").title = on ? "Settings, update ready" : "Settings";
+    catEl("system").classList.toggle("lit", on); // where the update waits
     $("#gear-icon").setAttribute("aria-label", $("#gear-icon").title);
   }
 
