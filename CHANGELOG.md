@@ -8,6 +8,25 @@
 
 Not tried on a PC or a TV yet.
 
+## v2.44
+
+**Changed**
+
+- **Settings opens straight on its pages.** The full-screen menu of five big tiles that came first is gone, because the list on the left already does its job. Coming back lands on the setting you left. Circle goes from a setting to the list, then home. (Windows and Android TV)
+- **When an update is ready, the light on the Settings gear is also on PSRelay in the list,** so you can see where to go.
+
+Checked in the built-in test pages; not tried on a PC or TV yet.
+
+## v2.43
+
+**Fixed**
+
+- **Settings, Smoothness, Overlay saves every choice.** Only the first one after opening the page was kept, so most of the numbers you ticked were lost. (Windows)
+- **The light at the bottom of a settings page is softer.** It says there is more below, but looked like a bright blue strip under the last row.
+- **After an update, the controller should answer sooner.** Windows checks new files the first time they run, which left PSRelay open for 22 to 36 seconds before the controller worked. That check now happens while PSRelay still says it's checking the update. It starts with the update after this one.
+
+Checked in the built-in test pages; not tried on a PC or TV yet.
+
 ## v2.42
 
 **Fixed**

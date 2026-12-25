@@ -171,6 +171,7 @@ def test_apply_starts_helper_outside_install_folder(tmp_path, monkeypatch):
     monkeypatch.setattr(updater, "install_dir", lambda: install)
     monkeypatch.setattr(updater.sys, "platform", "win32")
     monkeypatch.setattr(updater.subprocess, "Popen", lambda *a, **k: calls.update(k) or None)
+    monkeypatch.setattr(updater, "first_run", lambda *a: None)
     updater.apply(tmp_path / "staging", upd)
     assert calls["cwd"] == str(upd)
     assert not calls["cwd"].startswith(str(install))

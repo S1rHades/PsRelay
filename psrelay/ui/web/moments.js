@@ -201,8 +201,6 @@
     const a = on() && from && from !== to && box(from), b = a && box(to); if (!b) return;
     play(to, [{ transform: `translateY(${(a.top - b.top) / zoomOf(to)}px)` }, { transform: "none" }], 220, { pseudoElement: "::after" });
   }
-  // 118. Back to the tiles: the page folds into its own.
-  function tile(from, el) { const to = on() && from && box(el); if (to) travel(from, to, "card", 320); }
   // 122. Cancel: the value springs back to what it was.
   function recoil(el) { if (on() && el) play(el, [14, -8, 4, 0].map((x) => ({ transform: `translateX(${x}px)` })), 260, { easing: "ease-out" }); }
   // 135. Recommended settings: each value that changed turns over to its new one.
@@ -264,5 +262,5 @@
   const older = (n) => { const g = on() && n.classList.contains("show") && ghost(n); if (g) g.remove(); return g || null; };
   function warn(el) { if (on()) play(el, [{ boxShadow: "0 0 0 0 var(--warn-a2)" }, { boxShadow: "0 0 0 14px transparent" }], 480, { delay: 120 }); }
 
-  Object.assign(MOTION, { bloom, furl, first, way, strand, tally, sheen, sketch, icon, level, rouse, lift, deal, turn, state, across, along, wrong, next, LINK, apart, rings, ticked, signal, enter, words, sink, fell, unwind, joined, result, unpack, sift, mark, tile, recoil, flip, pad, key, jobs, plug, seek, lines, unlock, notice, older, warn });
+  Object.assign(MOTION, { bloom, furl, first, way, strand, tally, sheen, sketch, icon, level, rouse, lift, deal, turn, state, across, along, wrong, next, LINK, apart, rings, ticked, signal, enter, words, sink, fell, unwind, joined, result, unpack, sift, mark, recoil, flip, pad, key, jobs, plug, seek, lines, unlock, notice, older, warn });
 })();

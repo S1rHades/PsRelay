@@ -89,7 +89,7 @@ def update_swap_test(install_root: Path | None = None) -> bool:
     log(f"update test: starting {install / 'PSRelay.exe'} with its own folder as the current directory")
     subprocess.run([str(install / "PSRelay.exe"), "--apply-staged", str(staged), "--updates-dir", str(updates),
                     "--carry", ",".join(carry)],
-                   cwd=str(install), timeout=TIMEOUT)
+                   cwd=str(install), timeout=2 * TIMEOUT)  # it runs the new build once first
     ok = False
     text = ""
     for _ in range(80):  # up to 40 s for the helper to finish
