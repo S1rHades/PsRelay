@@ -1107,7 +1107,7 @@ body.high-contrast .row { border-color: var(--w6); } body.high-contrast #ambient
 .sp.data { position: relative; } .sp.data b { position: absolute; left: 12px; bottom: 12px; padding: 8px 12px; border-radius: 12px; background: var(--k5); font-size: var(--fs-2); }
 .feel-line { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; color: var(--text-2); } .feel-line span + span { text-align: end; } .sp.lanes .feel-line i { grid-column: 1 / -1; height: 4px; margin: 12px 8px 4px; background: var(--w5); border-radius: 2px; }
 .sp.lanes .feel-line b { top: -6px; bottom: auto; width: 16px; height: 16px; margin-inline-start: -8px; border-radius: 50%; background: var(--lit); box-shadow: 0 0 10px var(--glow); }
-#modal-learned { width: min(720px, 92vw); max-width: none; } #modal-learned .list { max-height: 46vh; overflow-y: auto; scrollbar-width: none; padding: 8px; margin: 0 -8px 20px; }
+#modal-learned { width: min(720px, 92vw); max-width: none; }
 /* Good, fair and poor differ in shape too: a disc, a triangle, a square. */
 b.g-excellent::before, b.g-good::before, b.g-fair::before, b.g-poor::before, .day.ok::after, .day.rough::after { content: ""; display: inline-block; width: 10px; height: 10px; margin-inline-end: 8px; border-radius: 50%; background: currentColor; }
 b.g-fair::before, .day.rough::after { border-radius: 0; clip-path: polygon(50% 4%, 100% 96%, 0 96%); } b.g-poor::before { border-radius: 2px; }

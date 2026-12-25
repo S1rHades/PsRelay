@@ -830,11 +830,11 @@
     try { return getVal(row); } finally { S.cfg = now; }
   }
   // Quality and Feel stand for several settings: those count only when theirs is Custom.
-  const isChanged = (row) => !!S.defaults && ["seg", "range", "swatch", "link"].includes(row.kind) && !["action", "update"].includes(row.group) && !["logs_consent", "fullscreen", "settings_view"].includes(row.key)
-    && !(MIX_KEYS.includes(row.key) && presetOf() !== "custom") && !(LAG_MIX.includes(row.key) && lagOf() !== "custom" && S.platform !== "androidtv")
+  const isChanged = (row) => !!S.defaults && ["seg", "range"].includes(row.kind)
+    && !(MIX_KEYS.includes(row.key) && presetOf() !== "custom") && !(LAG_MIX.includes(row.key) && lagOf() !== "custom")
     && !(["preset", "lag_mode"].includes(row.key) && getVal(row) === "custom") && getVal(row) !== defaultOf(row);
-  const changedRows = () => EVERY_ROW().filter((r) => r.kind !== "header" && onThisDevice(r) && (!r.when || r.when()) && isChanged(r));
-  const valueText = (row, v) => { if (row.key === "background") return THEME.BACKGROUNDS[v].name; if (row.fmt) return row.fmt(v); const o = (row.options || []).find(([k]) => k === v); return o ? o[1] : String(v); };
+  const changedRows = () => [...PIC_ROWS, ...SMOOTH_ROWS].filter((r) => onThisDevice(r) && (!r.when || r.when()) && isChanged(r));
+  const valueText = (row, v) => { if (row.fmt) return row.fmt(v); const o = (row.options || []).find(([k]) => k === v); return o ? o[1] : String(v); };
   // The bitrates auto bitrate settled on (v2.41): [at home, through PSN], 0 = not yet.
   const learnedOf = (c) => (c ? [c.auto_home_mbps || 0, c.auto_away_mbps || 0] : [0, 0]);
   function openLearned() {
@@ -1712,7 +1712,7 @@
   // unless you already chose settings of your own.
   async function fitQuality() {
     P.fit = "";
-    if (S.platform === "androidtv" || S.cfg.consoles.length !== 1 || changedRows().some((r) => PIC_ROWS.includes(r) || SMOOTH_ROWS.includes(r))) return;
+    if (S.platform === "androidtv" || S.cfg.consoles.length !== 1 || changedRows().length) return;
     const say = (x) => { P.fit = x; const el = $("#pd-fit"); if (el) el.textContent = x; };
     say("Checking this PC and its connection for the quality that fits…");
     try {

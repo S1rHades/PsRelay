@@ -1156,6 +1156,7 @@ Already paired|Déjà associée|Schon gekoppelt|مقترن بالفعل
 On your PSN account|Sur votre compte PSN|In deinem PSN-Konto|في حساب PSN لديك
 Search again|Chercher encore|Erneut suchen|بحث مجددًا
 Searching|Recherche|Suche läuft|جارٍ البحث
+Nothing|Rien|Nichts|لا شيء
 On, {}|Allumée, {}|An, {}|يعمل، {}
 Rest mode, {}|Mode repos, {}|Ruhemodus, {}|وضع السكون، {}
 {}, paired as “{}”|{}, associée sous « {} »|{}, gekoppelt als „{}“|{}، مقترن باسم «{}»
