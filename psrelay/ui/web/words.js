@@ -675,7 +675,6 @@ Built with|Construit avec|Gebaut mit|بُني باستخدام
 chiaki-ng and Chiaki|chiaki-ng et Chiaki|chiaki-ng und Chiaki|chiaki-ng وChiaki
 LGPL and GPL|LGPL et GPL|LGPL und GPL|LGPL وGPL
 Open the project page|Ouvrir la page du projet|Projektseite öffnen|فتح صفحة المشروع
-Updates, help and logs|Mises à jour, aide et journaux|Updates, Hilfe und Protokolle|التحديثات والمساعدة والسجلات
 Look, updates and help|Apparence, mises à jour et aide|Aussehen, Updates und Hilfe|المظهر والتحديثات والمساعدة
 {}, Settings|{}, Paramètres|{}, Einstellungen|{}، الإعدادات
 Any button counts, the D-pad and shoulders too.|Tous les boutons comptent, la croix et les gâchettes aussi.|Jede Taste zählt, auch Steuerkreuz und Schultertasten.|كل زر يُحسب، ومنها الأسهم والأزرار العلوية.
@@ -700,7 +699,6 @@ Very quiet. Move closer, or raise the level in Windows' sound settings.|Très fa
 PSRelay hears you.|PSRelay vous entend.|PSRelay hört dich.|PSRelay يسمعك.
 Windows' default microphone|Micro par défaut de Windows|Standardmikrofon von Windows|ميكروفون Windows الافتراضي
 Windows found no microphone PSRelay can use. Check Windows' Settings, Privacy, Microphone.|Windows n'a trouvé aucun micro utilisable. Voyez Paramètres de Windows, Confidentialité, Microphone.|Windows fand kein nutzbares Mikrofon. Prüfe in Windows Einstellungen, Datenschutz, Mikrofon.|لم يجد Windows ميكروفونًا يمكن استخدامه. راجع إعدادات Windows، الخصوصية، الميكروفون.
-No controller|Aucune manette|Kein Controller|لا توجد وحدة تحكم
 Cross|Croix|Kreuz|إكس
 Circle|Rond|Kreis|الدائرة
 Square|Carré|Quadrat|المربع

@@ -818,7 +818,7 @@
 
   // From a help page straight to one setting.
   function goTo(cat, key) {
-    if (!settingsOpen()) openSettings(cat); else { $("#settings").classList.remove("tiles"); showCat(cat); }
+    if (!settingsOpen()) openSettings(cat); else showCat(cat);
     const el = $$(`.set-panel[data-panel="${cat}"] [data-focus]`).find((x) => x._row && x._row.key === key) || $(`.set-panel[data-panel="${cat}"] [data-focus]`);
     if (el) NAV.setFocus(el, { instant: true });
   }
@@ -1143,7 +1143,7 @@
   // v2.26: four pages by goal. A row is a name and its value; the panel at
   // the side says what the focused one does and when a change takes effect.
   let curCat = "picture";
-  let lastRow = null; // the setting last focused, so Settings reopens on it
+  let lastRow = null; // the key of the setting last focused, so Settings reopens on it
   const catEl = (c) => $(`.set-cat[data-cat="${c}"]`);
   function showCat(cat) {
     const order = [...document.querySelectorAll(".set-cat")].map((c) => c.dataset.cat), dir = Math.sign(order.indexOf(cat) - order.indexOf(curCat)), from = catEl(curCat);
@@ -1210,41 +1210,18 @@
     if (changed && row) { MOTION.show($("#set-side"), row.key); PICTURES.show($("#set-side .picture"), row.key, getVal(row), was); }
   }
 
-  // Settings opens on four tiles, one a page, each saying how it's set.
-  function tilesHtml() {
-    const st = S.cfg.stream, pad = S.pad && S.pad.connected;
-    const say = { picture: `${PRESET_NAMES[presetOf()]}, ${st.resolution}p`, smooth: `${LAG_NAMES[lagOf()]}, ${st.fps} fps`,
-      controls: pad ? `${FAMILY_LABEL[S.pad.family || "generic"]} connected` : "No controller", look: [THEME.ACCENTS[THEME.accentOf(S.cfg)], THEME.BACKGROUNDS[THEME.backgroundOf(S.cfg)]].map((x) => LANG.tr(x.name)).join(LANG.rtl() ? "، " : ", "), system: S.update.status === "idle" || !S.update.status ? "Updates, help and logs" : updateLabel() };
-    return [...document.querySelectorAll(".set-cat")].map((c) => `<div class="set-tile" data-focus role="button" id="tile-${c.dataset.cat}" data-tile="${c.dataset.cat}">${SYM(c.dataset.cat)}<div><b>${c.textContent.trim()}</b><span>${esc(say[c.dataset.cat])}</span></div></div>`).join("");
-  }
-  function showTiles() {
-    const page = MOTION.box($(".set-panels"));
-    paintSide(null);
-    $("#set-tiles").innerHTML = tilesHtml();
-    $("#settings").classList.add("tiles");
-    NAV.setFocus($(`#tile-${curCat}`), { instant: true });
-    MOTION.tile(page, $(`#tile-${curCat}`));
-  }
-  // Into a page: back on the row you left there (this session), or its first.
-  function openTile(cat) {
-    const from = MOTION.box($(`#tile-${cat}`));
-    $("#settings").classList.remove("tiles");
-    showCat(cat);
-    NAV.setFocus((lastRow && $(`.set-panel[data-panel="${cat}"] #${lastRow}`)) || firstInPanel(), { instant: true });
-    MOTION.bloom($(".set-body"), from);
-  }
+  // Settings opens on its pages: on the setting you left (this session), or on the list at the left.
   function openSettings(cat) {
     if (!S.cfg || NAV.top().root === $("#settings")) return; // (config not loaded yet: ignore)
     showCat(cat || curCat); paintSide(null);
-    $("#set-tiles").innerHTML = tilesHtml();
     if (S.platform !== "androidtv") api.screen_and_mics().then((r) => { S.hdr = r.hdr; S.mics = r.mics; if (settingsOpen() && !S.picking) rerender(curCat); }).catch(() => {});
-    $("#settings").classList.toggle("tiles", !cat);
     $("#settings").classList.add("show");
+    const left = !cat && lastRow && $$(`.set-panel[data-panel="${curCat}"] [data-focus]`).find((x) => x._row && x._row.key === lastRow);
     NAV.push({
       root: $("#settings"),
-      initial: cat ? `.set-cat[data-cat="${curCat}"]` : `#tile-${curCat}`,
-      prompts: (el) => el && el.dataset.tile ? [["cross", "Open"], ["circle", "Home"]] : el && el.classList.contains("set-cat")
-        ? [["cross", "Open"], ["circle", "Back"]]
+      initial: left ? `#${left.id}` : `.set-cat[data-cat="${curCat}"]`,
+      prompts: (el) => el && el.classList.contains("set-cat")
+        ? [["cross", "Open"], ["circle", "Home"]]
         // Left / Right change only a row with choices; a row that opens
         // something says so instead of offering a D-pad that does nothing.
         : el && S.picking && S.picking.id === el.id ? [["dpad", "Choose"], ["cross", "Done"], ["circle", "Cancel"]]
@@ -1252,16 +1229,15 @@
         : [["cross", "Open"], undo ? ["square", "Undo"] : ["l2r2", "Top / Bottom"], ["circle", "Back"]],
       onFocus: (el) => {
         if (el.classList.contains("set-cat")) { if (el.dataset.cat !== curCat) showCat(el.dataset.cat); paintSide(null); }
-        else if (el.id) { lastRow = el.id; paintSide(el._row); }
+        else if (el._row) { lastRow = el._row.key; paintSide(el._row); }
         if (S.picking && S.picking.id !== el.id) endPick(false); // moved away: keep the choice
       },
       onBack: () => {
         if (endPick(true)) return; // Circle while choosing: put the old value back
-        if ($("#settings").classList.contains("tiles")) closeSettings(); else showTiles();
+        if (NAV.top().focused.classList.contains("set-cat")) closeSettings(); else NAV.setFocus(catEl(curCat));
       },
       onAction: (a, el) => {
         if (!el) return false;
-        if (el.dataset.tile) { if (a !== "cross") return false; openTile(el.dataset.tile); return true; }
         const inNav = el.classList.contains("set-cat");
         if (a === "square" && !S.picking) return putBack();
         // L2 / R2 (v1.88, UX laws: Fitts's law): the first / last row of the page.
@@ -2074,6 +2050,7 @@
   function paintGear() {
     const on = S.update.status === "available";
     $("#gear-icon").classList.toggle("lit", on); $("#gear-icon").title = on ? "Settings, update ready" : "Settings";
+    catEl("system").classList.toggle("lit", on); // where the update waits
     $("#gear-icon").setAttribute("aria-label", $("#gear-icon").title);
   }
 
