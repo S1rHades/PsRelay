@@ -1,5 +1,18 @@
 # Changelog
 
+## v2.42
+
+**Fixed**
+
+- **PSRelay remembers again after you close it:** Messages, the "Ready for away from home?" ticks and the "Your week" card started over each time. (Windows)
+- **The sleep timer keeps going through a reconnect.** If the connection dropped while it asked "Still playing?", the timer turned itself off. (Android TV)
+- **Mic check closes the microphone every time.** A quick double press could open it twice and leave one on. The controller test and Your controllers no longer open twice either.
+- **Button mapping opens when you connect a controller** while it waits for one. It stayed on "Connect the controller".
+- **Pictures beside the settings draw 30 times a second at most,** like the backgrounds. On a fast screen they drew up to 144.
+- **An update that's bigger than it should be stops with a message** instead of downloading over and over.
+
+The sleep timer hasn't been tried on a TV yet, nor the rest on a PC.
+
 ## v2.41
 
 **Small things that were rough**

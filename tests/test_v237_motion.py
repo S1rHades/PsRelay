@@ -9,7 +9,8 @@ MORE = (WEB / "moments.js").read_text(encoding="utf-8")  # v2.38: tests/test_v23
 
 
 def test_every_hook_exists():
-    offered = set(re.findall(r"(\w+)(?=[,:}\s])", MOTION[MOTION.index("window.MOTION = {"):].split("};")[0]))
+    own = re.sub(r"kit: \{.*?\},", "", MOTION[MOTION.index("window.MOTION = {"):].split("};")[0])  # kit's are MOTION.kit.still and so on
+    offered = {x.split(":")[0].strip() for x in own.split("{", 1)[1].split(",")}
     offered |= set(re.findall(r"\w+", MORE[MORE.rindex("Object.assign(MOTION, {"):]))
     used = set(re.findall(r"MOTION\.(\w+)\(", APP + NAV))
     assert used and used <= offered, used - offered

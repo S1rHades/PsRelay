@@ -2,7 +2,7 @@
 // settings drawn, playing away from home, the Wi-Fi where you sit, recent
 // messages, what's new and About. app.js opens them; all share one pop-up.
 window.GUIDES = function (U) {
-  const { $, esc, S, api, openModal, closeModal, goTo } = U;
+  const { $, esc, S, api, openModal, closeModal, goTo, store } = U;
   const tv = () => S.platform === "androidtv";
   const M = () => $("#modal-guide");
   const TICK = (on) => `<svg class="tk${on ? " on" : ""}" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/>${on ? '<path d="M7 12.5l3.5 3.5L17 9"/>' : ""}</svg>`;
@@ -78,7 +78,7 @@ window.GUIDES = function (U) {
 
   // ---- Ready for away from home? Three things, ticked when PSRelay has seen them.
   const seen = (what, c) => localStorage.getItem(`psr-${what}`) === "1" || !!(c && localStorage.getItem(`psr-${what}-${c.name}`) === "1");
-  const mark = (what, c) => { if (c) localStorage.setItem(`psr-${what}-${c.name}`, "1"); };
+  const mark = (what, c) => { if (c) store(`psr-${what}-${c.name}`, "1"); };
   function openAway(back) {
     const c = S.cfg.consoles[S.focusIndex], name = c ? esc(c.name) : "your PS5";
     const list = [
@@ -127,7 +127,7 @@ window.GUIDES = function (U) {
   const messages = () => { try { return JSON.parse(localStorage.getItem("psr-msgs") || "[]").filter((x) => Date.now() - x[0] < 7 * DAY); } catch { return []; } };
   function log(text, sub, level) {
     const a = messages(); if (a[0] && a[0][1] === text && Date.now() - a[0][0] < 6e4) return;
-    localStorage.setItem("psr-msgs", JSON.stringify([[Date.now(), text, sub || "", level || "info"], ...a].slice(0, KEEP)));
+    store("psr-msgs", JSON.stringify([[Date.now(), text, sub || "", level || "info"], ...a].slice(0, KEEP)));
   }
   function when(t) {
     const d = new Date(t), hm = LANG.time(d);

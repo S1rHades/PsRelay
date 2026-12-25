@@ -236,10 +236,12 @@
     };
     // The drawings of the PS5 and the evening may still be loading the first time.
     if (still()) { draw(1); return void Promise.allSettled([lit, unlit, scene].map((i) => i.decode())).then(() => canvas.isConnected && still() && draw(1)); }
+    let last = 0;
     (function step(now) {
       const k = clamp((now - t0) / MS);
       if (!canvas.isConnected || document.body.classList.contains("streaming")) return;
-      draw(k); if (k < 1) run = requestAnimationFrame(step);
+      if (k === 1 || now - last >= 33) { last = now; draw(k); } // 30 fps, as the backgrounds, and always the last frame
+      if (k < 1) run = requestAnimationFrame(step);
     })(t0);
   }
   window.PICTURES = { has: (key) => key in PICTURES, show, html: (key) => `<canvas class="sp picture" data-picture="${key}" width="640" height="360" aria-hidden="true"></canvas>` };
