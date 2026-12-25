@@ -5,6 +5,7 @@
 **Changed**
 
 - **Settings opens straight on its pages.** The full-screen menu of five big tiles that came first is gone, because the list on the left already does its job. Coming back lands on the setting you left. Circle goes from a setting to the list, then home. (Windows and Android TV)
+- **When an update is ready, the light on the Settings gear is also on PSRelay in the list,** so you can see where to go.
 
 Checked in the built-in test pages; not tried on a PC or TV yet.
 

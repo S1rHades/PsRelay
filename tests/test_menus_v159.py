@@ -67,7 +67,7 @@ def test_l1_r1_and_settings_memory():
     h = _handler("function openSettings(", 2700)
     assert 'a === "l1" || a === "r1"' in h
     # v2.44: straight on the pages, back on the row left there; no page of tiles first.
-    assert "lastRow = el.id" in h and "#${lastRow}" in h and "tile-" not in h
+    assert "lastRow = el._row.key" in h and "x._row.key === lastRow" in h and "tile-" not in h
 
 
 def test_motion():

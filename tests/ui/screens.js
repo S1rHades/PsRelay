@@ -46,7 +46,6 @@ const SCREENS = {
   "PS5 options": { go: async (k) => { await k("ArrowUp"); await k("s"); } },
   pairing: { go: async (k) => { await k("ArrowUp"); await k("ArrowDown", 2); await k("Enter"); } },
   settings: { go: async (k) => { await k("t"); await k("Enter"); } },
-  "settings, a page left": { go: async (k) => { await k("t"); await k("Enter", 2); await k("Escape"); } },
   "settings, picture, last row": { go: async (k) => { await k("t"); await k("Enter", 2); await k("ArrowDown", 12); } },
   "settings, smoothness": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown"); await k("Enter"); } },
   "settings, controller": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown", 2); await k("Enter"); } },
@@ -276,6 +275,13 @@ async function check(page, tv) {
     await page.evaluate(() => { const s = window.__mockSessions()[0]; s.console = "Old name"; s.ending = { kind: "normal" }; PSR.onEvent({ type: "debrief", summary: s }); });
     await sleep(500); await page.keyboard.press(SWAP.ArrowRight || "ArrowRight"); await sleep(250); await page.keyboard.press("Enter"); await sleep(700);
     return !(await shown(page, "#modal-debrief")) && !(await shown(page, "#modal-connect"));
+  });
+  // v2.44: the light on the gear goes on to the page where the update waits.
+  await check1("pc: a waiting update lights the gear and PSRelay in the list", false, async (page) => {
+    const lit = () => page.evaluate(() => ["#gear-icon", '.set-cat[data-cat="system"]'].map((s) => document.querySelector(s).classList.contains("lit")).join());
+    const before = await lit();
+    await page.evaluate(async () => (await API).check_update()); await sleep(300);
+    return before === "false,false" && await lit() === "true,true";
   });
   // v2.43: each press on these pages is saved, also the ones after the first.
   const saved = (page) => page.evaluate(async () => (await (await API).get_state()).config.stream);

@@ -1143,7 +1143,7 @@
   // v2.26: four pages by goal. A row is a name and its value; the panel at
   // the side says what the focused one does and when a change takes effect.
   let curCat = "picture";
-  let lastRow = null; // the setting last focused, so Settings reopens on it
+  let lastRow = null; // the key of the setting last focused, so Settings reopens on it
   const catEl = (c) => $(`.set-cat[data-cat="${c}"]`);
   function showCat(cat) {
     const order = [...document.querySelectorAll(".set-cat")].map((c) => c.dataset.cat), dir = Math.sign(order.indexOf(cat) - order.indexOf(curCat)), from = catEl(curCat);
@@ -1216,9 +1216,10 @@
     showCat(cat || curCat); paintSide(null);
     if (S.platform !== "androidtv") api.screen_and_mics().then((r) => { S.hdr = r.hdr; S.mics = r.mics; if (settingsOpen() && !S.picking) rerender(curCat); }).catch(() => {});
     $("#settings").classList.add("show");
+    const left = !cat && lastRow && $$(`.set-panel[data-panel="${curCat}"] [data-focus]`).find((x) => x._row && x._row.key === lastRow);
     NAV.push({
       root: $("#settings"),
-      initial: !cat && lastRow && $(`.set-panel[data-panel="${curCat}"] #${lastRow}`) ? `#${lastRow}` : `.set-cat[data-cat="${curCat}"]`,
+      initial: left ? `#${left.id}` : `.set-cat[data-cat="${curCat}"]`,
       prompts: (el) => el && el.classList.contains("set-cat")
         ? [["cross", "Open"], ["circle", "Home"]]
         // Left / Right change only a row with choices; a row that opens
@@ -1228,7 +1229,7 @@
         : [["cross", "Open"], undo ? ["square", "Undo"] : ["l2r2", "Top / Bottom"], ["circle", "Back"]],
       onFocus: (el) => {
         if (el.classList.contains("set-cat")) { if (el.dataset.cat !== curCat) showCat(el.dataset.cat); paintSide(null); }
-        else if (el.id) { lastRow = el.id; paintSide(el._row); }
+        else if (el._row) { lastRow = el._row.key; paintSide(el._row); }
         if (S.picking && S.picking.id !== el.id) endPick(false); // moved away: keep the choice
       },
       onBack: () => {
@@ -2049,6 +2050,7 @@
   function paintGear() {
     const on = S.update.status === "available";
     $("#gear-icon").classList.toggle("lit", on); $("#gear-icon").title = on ? "Settings, update ready" : "Settings";
+    catEl("system").classList.toggle("lit", on); // where the update waits
     $("#gear-icon").setAttribute("aria-label", $("#gear-icon").title);
   }
 

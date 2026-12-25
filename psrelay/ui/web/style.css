@@ -1052,6 +1052,7 @@ ol.steps { list-style: none; margin: 12px 0; padding: 0; } .steps li { display: 
 /* ---- v2.40: home and connecting */
 .wifi-link { display: inline-flex; align-items: center; gap: 8px; } .wifi-link:empty { display: none; } .wifi-link .g-bars { margin: 0; align-items: flex-end; color: var(--accent-2); } .wifi-link .g-bars.g-fair, .wifi-link .g-fair { color: var(--warn); }
 .wifi-link .g-bars i:nth-child(1) { height: 7px; } .wifi-link .g-bars i:nth-child(2) { height: 10px; } .wifi-link .g-bars i:nth-child(3) { height: 13px; }
+.set-cat.lit .set-ico { position: relative; } .set-cat.lit .set-ico::after { content: ""; position: absolute; right: -4px; top: -4px; width: 10px; height: 10px; border-radius: 50%; background: var(--good); box-shadow: 0 0 10px var(--good); }
 .icon-btn.lit { position: relative; } .icon-btn.lit::after { content: ""; position: absolute; right: 1px; top: 1px; width: 10px; height: 10px; border-radius: 50%; background: var(--good); box-shadow: 0 0 10px var(--good); }
 body.night:not(.streaming)::after { content: ""; position: fixed; inset: 0; z-index: 500; pointer-events: none; background: var(--night); }
 body.night:not(.streaming) .app, body.night:not(.streaming) .settings-page, body.night:not(.streaming) .modal { --lit: var(--night-lit); }
