@@ -34,7 +34,7 @@
     if (!opts.instant && !opts.mouse) MOTION.focus(from, el);
     if (from && from !== el) from.classList.remove("focused");
     layer.focused = el;
-    el.classList.add("focused");
+    if (!MOUSE.on) el.classList.add("focused");
     // v1.92 (field guide: WCAG 4.1.2, screen readers): the focused item also
     // gets the browser's focus, with a role, a name and its value, so Narrator
     // or TalkBack reads what the ring is on. preventScroll: the code below
@@ -48,7 +48,7 @@
     if (!opts.mouse && el.closest("[data-scroll-col]")) el.scrollIntoView({ block: "nearest", behavior: opts.instant ? "auto" : "smooth" });
     if (!opts.silent) { listeners.change.forEach((f) => f(el, layer)); if (!opts.instant) click("move"); }
     if (layer.onFocus) layer.onFocus(el);
-    if (typeof layer.prompts === "function") NAV.renderPrompts();
+    if (typeof layer.prompts === "function" || MOUSE.on) NAV.renderPrompts();
   }
 
   // Role, name and value for the item in focus (and again after a step).
@@ -186,8 +186,9 @@
   function action(name) {
     const layer = top();
     if (!layer) return;
-    document.body.classList.add("hide-cursor");
+    if (!MOUSE.on) document.body.classList.add("hide-cursor");
     if (NAV.woke && NAV.woke()) return; // the home screen was resting: the press only brings it back
+    if (MOUSE.press(name)) return;
     MOTION.press();
     const pressedHint = MOTION.hint(name);
     act(layer, name);
@@ -198,7 +199,8 @@
   const SWAP = { left: "right", right: "left" };
   const reading = (dir, el) => (SWAP[dir] && LANG.rtl() && !(el && el.closest('[dir="ltr"]')) ? SWAP[dir] : dir);
   function act(layer, name) {
-    if (layer.onAction && layer.onAction(reading(name, layer.focused), layer.focused) === true) return;
+    // With the mouse Back leaves the page, whatever was clicked on it last.
+    if (!(MOUSE.on && name === "circle") && layer.onAction && layer.onAction(reading(name, layer.focused), layer.focused) === true) return;
     switch (name) {
       case "up": case "down": case "left": case "right": move(name); break;
       case "cross":
@@ -217,6 +219,7 @@
     q: "l1", e: "r1", t: "triangle", s: "square", Tab: "options", PageUp: "l2", PageDown: "r2",
   };
   document.addEventListener("keydown", (ev) => {
+    if (ev.target.tagName === "INPUT") return; // typing in the mouse's text field (osk.js)
     if (NAV.keyHook && NAV.keyHook(ev) === true) { ev.preventDefault(); return; }
     const a = KEYS[ev.key];
     if (a) { ev.preventDefault(); action(a); }
@@ -225,6 +228,8 @@
   document.addEventListener("mouseover", (ev) => {
     const el = ev.target.closest && ev.target.closest("[data-focus]");
     const layer = top();
+    if (MOUSE.on) return MOUSE.over(el, layer);
+    if (!document.body.classList.contains("androidtv")) return; // a PC: the pointer chooses nothing by being there
     if (el && layer && layer.root.contains(el) && el !== layer.focused) setFocus(el, { silent: false, mouse: true });
   });
   // A click or a tap that brings the resting home screen back does nothing else either.
@@ -235,6 +240,7 @@
     const el = ev.target.closest && ev.target.closest("[data-focus]");
     const layer = top();
     if (el && layer && layer.root.contains(el)) {
+      MOUSE.set(true);
       setFocus(el, { mouse: true });
       // Settings with a value (data-stepper): the mouse does what Left/Right
       // does on the controller. ‹ goes back, › forward, and clicking one of
@@ -247,21 +253,15 @@
           el.dispatchEvent(new CustomEvent("step", { detail: chevs.indexOf(chev) === 0 && chevs.length > 1 ? -1 : 1 }));
           return;
         }
-        const opt = ev.target.closest(".seg > span, .swatches > .swatch");
+        const opt = ev.target.closest(".seg > span, .swatches > .swatch, .app-icons > span, .lamps > i");
         if (opt && el.contains(opt)) {
-          const all = [...opt.parentElement.children];
-          const from = all.findIndex((x) => x.classList.contains("on"));
-          const to = all.indexOf(opt);
-          if (from >= 0 && to !== from) {
-            // One step at a time, so each row's own rules (and saving) apply.
-            for (let i = 0; i < Math.abs(to - from); i++) el.dispatchEvent(new CustomEvent("step", { detail: to > from ? 1 : -1 }));
-          } else if (from < 0) {
-            el.dispatchEvent(new CustomEvent("step", { detail: 1 }));
-          }
+          const all = [...opt.parentElement.children], n = all.indexOf(opt) - all.findIndex((x) => x.classList.contains("on"));
+          if (n) el.dispatchEvent(new CustomEvent("step", { detail: n })); // straight there: one change, one save, one Undo
           return;
         }
+        if (MOUSE.on && MOUSE.value(ev, el)) return;
       }
-      el.dispatchEvent(new CustomEvent("confirm", { bubbles: true }));
+      act(layer, "cross"); // all that Cross does, also what a page does with it itself
     }
   });
 
@@ -277,26 +277,24 @@
       const layer = top();
       if (!el || !layer) return;
       const p = typeof layer.prompts === "function" ? layer.prompts(layer.focused) : layer.prompts || [];
-      // Each prompt is also a button: with a mouse (or no controller at all)
-      // clicking it does exactly what pressing that button would.
-      // Without a controller the bar is for the mouse: plain buttons, no
-      // key hints. "Select" and D-pad hints are left out (click the item
-      // itself), and Back comes first, on the left, where people look for it.
-      if (document.body.classList.contains("no-pad")) {
-        const shown = p.filter(([g]) => g !== "cross" && g !== "dpad");
-        shown.sort((a, b) => (b[0] === "circle") - (a[0] === "circle"));
-        el.innerHTML = shown.map(([g, label]) => `<span class="prompt mouse${g === "circle" ? " back" : ""}" role="button" data-act="${g}">${g === "circle" ? '<span class="back-arrow">‹</span>' : ""}<span>${label}</span></span>`).join("");
-        return;
-      }
+      MOUSE.paint(layer, p);
+      // Each prompt is also a button: clicking it does what pressing it would.
       // (A TV's remote has no key for some: those prompts are left out.)
       el.innerHTML = p.filter(([g]) => GLYPH[g] !== "").map(([g, label]) => `<span class="prompt" role="button" data-act="${g}">${GLYPH[g] || ""}${GLYPH.family === "remote" && label === "Back" ? "" : `<span>${label}</span>`}</span>`).join("");
     },
   };
   document.addEventListener("click", (ev) => {
-    const p = ev.target.closest && ev.target.closest(".prompt[data-act]");
-    if (p) { ev.stopPropagation(); action(p.dataset.act); document.body.classList.remove("hide-cursor"); }
+    const p = ev.target.closest && ev.target.closest("[data-act]");
+    if (!p) return;
+    ev.stopPropagation(); MOUSE.set(true);
+    const on = p.closest("[data-focus]"); if (on) setFocus(on, { mouse: true, silent: true }); // the one it belongs to
+    if (top()) act(top(), p.dataset.act); document.body.classList.remove("hide-cursor");
   }, true);
-  // The mouse's Back side button and a right-click work as Circle (Back).
+  // The mouse's Back side button works as Circle. A right-click opens the menu
+  // of what it's on, where there is one, and does nothing elsewhere (on a TV it's Back).
   document.addEventListener("mouseup", (ev) => { if (ev.button === 3) { ev.preventDefault(); action("circle"); } });
-  document.addEventListener("contextmenu", (ev) => { ev.preventDefault(); if (top() && top().onBack) top().onBack(); });
+  document.addEventListener("contextmenu", (ev) => { ev.preventDefault();
+    if (document.body.classList.contains("androidtv")) { if (top() && top().onBack) top().onBack(); return; }
+    const own = ev.target.closest("[data-focus]"), more = own && own.querySelector(".m-round.more"); if (more) more.click();
+  });
 })();

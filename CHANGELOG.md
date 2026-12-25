@@ -1,5 +1,24 @@
 # Changelog
 
+## v2.48
+
+**The menus work with a mouse** (Windows)
+
+- **One click chooses.** Clicking a page in Settings, a day or a stream opens it. Before, some clicks did nothing until you went to the button at the bottom of the screen, and crossing the list on the way changed the page.
+- **Move the mouse and the menus become ordinary PC menus.** The focus ring and the controller's button hints leave. A Back arrow, a cross on each window, and buttons for what only had a hint come in: Undo, Every number, Compare, Save report, the months.
+- **The controller or an arrow key brings the ring and the hints back.** That first press does nothing else. Circle still goes back at once, and Options still switches full screen.
+- **Lists and sliders.** Values open as a list, and volume and bitrate are sliders you drag. Names and addresses are typed in a plain text field.
+- **A right-click on a PS5 opens its menu.** Elsewhere in the menus a right-click no longer goes back; the arrow, Esc and the mouse's Back button do.
+- **Control Center:** drag the sliders, and close it with the cross at the top right.
+
+**Fixed**
+
+- **Messages no longer catch clicks** meant for what's under them, even while hidden.
+- **With the mouse, PSN is one click away in "Your PS5s".** A click two choices along only moved one.
+- **Button mapping:** a controller press that comes in late no longer closes the choice you just clicked.
+
+Checked with a real pointer in the built-in test pages; not tried on a PC yet.
+
 ## v2.47
 
 - **Switching full screen no longer plays the four corners.** The window just changes size. (Windows)
@@ -404,6 +423,7 @@ Each movement shows what changed or where something came from. All of it is shor
 - **Auto bitrate asks for exactly the rate it chose,** also between the menu's choices (95 after a drop at 100), and the Control Center steps from there to the next choice up or down. The summary's "Set bitrate" button offers one of the menu's choices, so it saves what it says.
 - **Android TV** takes the same steps.
 - Untested on hardware: needs a PS5 stream at 60 to 100 Mbps, at home and through PSN, checking the PS5 target in the log and that the line carries it.
+
 ## v2.24
 
 **Button mapping on Android TV, and drawings for DualShock 4 and Xbox pads**
@@ -735,6 +755,7 @@ Checked against `docs/ux-laws.md`: aesthetic-usability, feedback loops (the Save
 No change to the picture, the stream's bitrate or how frames are decoded and shown.
 
 **Not tried on real hardware.** The STUN change was tested against fake STUN servers in CI.
+
 ## v1.99
 
 **Menu fixes from a full pass through every screen (Windows and Android TV)**

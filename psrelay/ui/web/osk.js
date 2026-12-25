@@ -1,4 +1,6 @@
 // On-screen keyboard, so text entry never needs a mouse or physical keyboard.
+// With the mouse it is a plain text field instead (.m-field): the same value,
+// so picking the controller up half way loses nothing.
 // Square = backspace, Triangle = space, Options = done, Circle = cancel.
 (function () {
   const LAYOUTS = {
@@ -20,10 +22,12 @@
     const extra = state.layout === "text"
       ? `<span class="key wide" data-focus data-k="SHIFT">⇧ Shift</span><span class="key wide" data-focus data-k=" " style="min-width:240px">Space</span>`
       : "";
-    el.innerHTML = `<div class="preview" id="osk-preview"></div>${rows}<div class="krow">${extra}<span class="key wide" data-focus data-k="BS">⌫ <span>Delete</span></span><span class="key wide done" data-focus data-k="DONE">Done</span></div>`;
+    el.innerHTML = `<label class="m-only m-field"><span>${escapeHtml(state.label)}</span><input class="m-text" type="${state.mask ? "password" : "text"}" spellcheck="false" autocomplete="off" maxlength="${state.max}" placeholder="${escapeHtml(state.placeholder || "")}"${state.layout === "text" ? "" : ' dir="ltr"'}></label>
+      <div class="m-only m-field-btns"><span class="btn small" role="button" data-ok="0">Cancel</span><span class="btn small main" role="button" data-ok="1">Save</span></div><div class="preview" id="osk-preview"></div>${rows}<div class="krow">${extra}<span class="key wide" data-focus data-k="BS">⌫ <span>Delete</span></span><span class="key wide done" data-focus data-k="DONE">Done</span></div>`;
     paint();
   }
   function paint() {
+    const field = el.querySelector(".m-text"); if (field.value !== state.value) field.value = state.value;
     const p = el.querySelector("#osk-preview");
     const shown = state.mask ? state.value.replace(/./g, "•") : state.value;
     // A code of a known length has a box for each digit; an address lights each part that is right.
@@ -59,10 +63,20 @@
 
   el.addEventListener("confirm", (ev) => { const k = ev.target.closest(".key"); if (k) press(k.dataset.k); });
 
+  // The mouse's field: what can't be in a PIN or an address is dropped as it's typed.
+  const NOT = { pin: /\D/g, ip: /[^\da-z.:-]/gi };
+  el.addEventListener("input", (ev) => {
+    const f = ev.target, clean = (s) => s.replace(NOT[state.layout] || "", ""), at = clean(f.value.slice(0, f.selectionStart)).length;
+    state.value = clean(f.value).slice(0, state.max); paint(); f.setSelectionRange(at, at); // the cursor stays where it was
+  });
+  el.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); finish(ev.key === "Enter"); } });
+  el.addEventListener("click", (ev) => { const b = ev.target.closest("[data-ok]"); if (b) { ev.stopPropagation(); finish(b.dataset.ok === "1"); } });
+  scrim.addEventListener("click", () => { if (state) finish(false); });
+
   window.OSK = {
-    open({ layout = "text", value = "", placeholder = "", max = 64, mask = false, boxes = 0, onInput } = {}) {
+    open({ label = "", layout = "text", value = "", placeholder = "", max = 64, mask = false, boxes = 0, onInput } = {}) {
       return new Promise((resolve) => {
-        state = { layout, value: String(value || ""), placeholder, max, mask, boxes, onInput, resolve, shift: 0 };
+        state = { label, layout, value: String(value || ""), placeholder, max, mask, boxes, onInput, resolve, shift: 0 };
         render();
         el.classList.add("show"); scrim.classList.add("show");
         // Physical keyboard typing goes straight into the field.
@@ -84,6 +98,7 @@
             return false;
           },
         });
+        if (MOUSE.on) { const f = el.querySelector(".m-text"); f.focus(); f.select(); }
       });
     },
   };

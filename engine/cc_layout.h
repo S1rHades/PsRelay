@@ -144,6 +144,13 @@ typedef struct
 	int apply_pending;
 	// Opened while the stream breaks up: the lower bitrate Cross would apply (0: none).
 	int fix;
+	// The mouse has the menu (v2.48): no ring, no button hints and a cross to
+	// close. `hot`: what it points at is lit (the focus follows it). A key or a
+	// controller button brings the ring back first, and does its work after that.
+	bool mouse, hot, from_set;
+	float from_x, from_y; // where the pointer was when the controller had the menu
+	int drag;             // 1 + the slider being held; 0: none
+	int drag_was;         // its value when it was last told to the engine
 } CcState;
 #define CC_PENDING_BITRATE 1
 #define CC_PENDING_PICTURE 2
@@ -191,6 +198,7 @@ typedef struct
 #define CC_LEAVE 4
 #define CC_REST 5
 #define CC_CARD 6 // 6, 7, 8: a card of Quality
+#define CC_CLOSE 9 // the cross, with the mouse
 
 #define CC_MAX_DRAW 640
 #define CC_MAX_HITS 40
@@ -622,6 +630,12 @@ static void cc_live_tiles(CcList *l, const CcState *s)
 	}
 }
 
+// Lit: in focus, or under the pointer.
+static bool cc_lit(const CcState *s, bool here)
+{
+	return here && (!s->mouse || s->hot);
+}
+
 // A row of steps, `on` of them filled.
 static void cc_steps(CcList *l, float x, float y, float w, int n, int on)
 {
@@ -636,7 +650,7 @@ static void cc_adjust_tiles(CcList *l, const CcState *s)
 	for(int i = CC_VOLUME; i < CC_FIRST_CONTROL; i++)
 	{
 		float x = cc_col_x[i], w = CC_COL_W, y = CC_ADJ_Y, mx = x + 30, mw = w - 60, my = y + 73;
-		cc_fill(l, x, y, w, CC_ADJ_H, 24, s->focus == i ? CC_TILE_ON : CC_TILE);
+		cc_fill(l, x, y, w, CC_ADJ_H, 24, cc_lit(s, s->focus == i) ? CC_TILE_ON : CC_TILE);
 		cc_ring(l, x, y, w, CC_ADJ_H, 24, 1, CC_EDGE);
 		cc_hit(l, i, 0, x, y, w, CC_ADJ_H);
 		cc_hit(l, i, 2, mx, my - 16, mw, 49);
@@ -678,7 +692,7 @@ static void cc_adjust_tiles(CcList *l, const CcState *s)
 		}
 		cc_text(l, mx, y + 21, pending ? 20 : CC_CAPTION, pending, CC_LEFT, pending ? CC_ACCENT : CC_TEXT2, pending ? L"Reconnect to apply" : cap);
 		cc_text(l, x + w - 30, y + 21, CC_CAPTION, true, CC_RIGHT, CC_WHITE, b);
-		if(s->focus == i)
+		if(s->focus == i && !s->mouse)
 			cc_focus_ring(l, x, y, w, CC_ADJ_H, 24, s->adjusting);
 	}
 }
@@ -733,15 +747,16 @@ static void cc_end_dialog(CcList *l, const CcState *s)
 	{
 		float bw = (724 - words) / 3 + cc_text_w(btn[k].label, 28, true), by = y + 302, bh = 76;
 		cc_fill(l, bx, by, bw, bh, bh / 2, CC_TILE_ON);
-		if(s->end_pick == k)
-		{
+		if(cc_lit(s, s->end_pick == k))
 			cc_fill(l, bx, by, bw, bh, bh / 2, k ? CC_END_BG : CC_ON);
+		if(s->end_pick == k && !s->mouse)
 			cc_focus_ring(l, bx, by, bw, bh, bh / 2, false);
-		}
 		cc_text(l, bx + bw / 2, by + 20, 28, true, CC_CENTER, CC_WHITE, btn[k].label);
 		cc_hit(l, CC_END, btn[k].part, bx, by, bw, bh);
 		bx += bw + 22;
 	}
+	if(s->mouse)
+		return;
 	bool ps = s->pad_family == 0, sw = s->pad_family == 3;
 	float hx = cc_hint(l, 1824, ps ? L"circle" : sw ? L"A" : L"B", L"Keep playing", ps);
 	cc_hint(l, hx, ps ? L"cross" : sw ? L"B" : L"A", L"Select", ps);
@@ -763,11 +778,10 @@ static void cc_quality_cards(CcList *l, const CcState *s)
 		float cx = in + k * (cw + gap), cy = y + 162, ch = 204;
 		cc_fill(l, cx, cy, cw, ch, 24, CC_TILE_ON);
 		cc_ring(l, cx, cy, cw, ch, 24, 1, CC_EDGE);
-		if(s->quality_pick == k)
-		{
+		if(cc_lit(s, s->quality_pick == k))
 			cc_fill(l, cx, cy, cw, ch, 24, CC_ON);
+		if(s->quality_pick == k && !s->mouse)
 			cc_focus_ring(l, cx, cy, cw, ch, 24, false);
-		}
 		for(int i = 0; i < 4; i++)
 			cc_fill(l, cx + 28 + i * 20, cy + 58 - i * 9, 12, 14 + i * 9, 4, i < k + 2 ? CC_LIT : CC_DIM);
 		if(now == k)
@@ -778,6 +792,8 @@ static void cc_quality_cards(CcList *l, const CcState *s)
 		cc_text(l, cx + 28, cy + 160, CC_STATE, false, CC_LEFT, CC_TEXT2, cc_qualities[k].who);
 		cc_hit(l, CC_QUALITY, CC_CARD + k, cx, cy, cw, ch);
 	}
+	if(s->mouse)
+		return;
 	bool ps = s->pad_family == 0, sw = s->pad_family == 3;
 	float hx = cc_hint(l, 1824, ps ? L"circle" : sw ? L"A" : L"B", L"Back", ps);
 	cc_hint(l, hx, ps ? L"cross" : sw ? L"B" : L"A", now == s->quality_pick ? L"Keep" : L"Change and reconnect", ps);
@@ -824,8 +840,15 @@ static void cc_lay_out(const CcState *s, int W, int H, CcList *l)
 	if(first != route)
 		swprintf(route, CC_TEXT_MAX, L"%ls%ls", first, s->route + cut);
 	cc_text(l, 96, 88, CC_STATE, false, CC_LEFT, CC_TEXT3, first == route ? s->route : route);
-	cc_text(l, 1824, 62, 30, true, CC_RIGHT, CC_WHITE, s->clock);
-	float hx = 1806 - cc_text_w(s->clock, 30, true);
+	float right = s->mouse ? 1752 : 1824;
+	if(s->mouse)
+	{
+		cc_fill(l, 1776, 54, 48, 48, 24, CC_TILE_ON);
+		cc_icon(l, 1800, 78, 20, CC_WHITE, L"cross");
+		cc_hit(l, CC_RESUME, CC_CLOSE, 1770, 48, 60, 60);
+	}
+	cc_text(l, right, 62, 30, true, CC_RIGHT, CC_WHITE, s->clock);
+	float hx = right - 18 - cc_text_w(s->clock, 30, true);
 	cc_text(l, hx, 68, CC_STATE, false, CC_RIGHT, CC_TEXT3, s->band);
 	if(s->band[0])
 		hx -= cc_text_w(s->band, CC_STATE, false) + 44;
@@ -855,7 +878,7 @@ static void cc_lay_out(const CcState *s, int W, int H, CcList *l)
 	{
 		int item = s->slot[k], q = cc_quality(s);
 		wchar_t say[32];
-		bool sel = s->focus == item;
+		bool sel = cc_lit(s, s->focus == item);
 		float d = sel ? CC_CTRL_D * 1.08f : CC_CTRL_D;
 		float cx = cc_ctrl_cx[k], cy = CC_CTRL_Y + CC_CTRL_D / 2;
 		uint32_t tint = 0, edge = CC_EDGE;
@@ -895,7 +918,7 @@ static void cc_lay_out(const CcState *s, int W, int H, CcList *l)
 			cc_fill(l, cx - d / 2, cy - d / 2, d, d, d / 2, tint);
 		float st = edge == CC_EDGE ? 1 : 2; // a coloured outline sits inside, clear of the focus ring
 		cc_ring(l, cx - d / 2 + st - 1, cy - d / 2 + st - 1, d - 2 * st + 2, d - 2 * st + 2, d / 2 - st + 1, st, edge);
-		if(sel)
+		if(sel && !s->mouse)
 			cc_focus_ring(l, cx - d / 2, cy - d / 2, d, d, d / 2, false);
 		cc_icon(l, cx, cy, sel ? 34 : 30, CC_WHITE, icon);
 		cc_text(l, cx, CC_CTRL_Y + CC_CTRL_D + 10, CC_CAPTION, sel, CC_CENTER, sel ? CC_WHITE : CC_TEXT3, label);
@@ -903,6 +926,11 @@ static void cc_lay_out(const CcState *s, int W, int H, CcList *l)
 			cc_text(l, cx, CC_CTRL_Y + CC_CTRL_D + 41, CC_STATE, false, CC_CENTER, CC_TEXT2, state);
 		cc_hit(l, item, 0, cx - 100, CC_CTRL_Y - 6, 200, CC_CTRL_D + 76);
 	}
+
+	if(s->mouse || !s->pad[0]) // controller players have the button hints
+		cc_text(l, 96, CC_HINT_Y + 1, CC_CAPTION, false, CC_LEFT, CC_TEXT2, L"Click the game to close this");
+	if(s->mouse)
+		return;
 
 	// Button hints from the right, matching the controller in use. A Switch
 	// pad's confirm button is B and its back button A (by position, like the
@@ -920,8 +948,6 @@ static void cc_lay_out(const CcState *s, int W, int H, CcList *l)
 		x = cc_hint(l, x, back, L"Back to the game", ps);
 		cc_hint(l, x, ok, s->fix ? L"Lower and reconnect" : L"Select", ps);
 	}
-	if(!s->pad[0]) // mouse and keyboard only: controller players have the button hints
-		cc_text(l, 96, CC_HINT_Y + 1, CC_CAPTION, false, CC_LEFT, CC_TEXT2, L"Click the game to close this");
 }
 
 static void cc_build(const CcState *s, int W, int H, CcList *l)
@@ -1058,6 +1084,11 @@ static CcAction cc_key(CcState *s, const char *key)
 {
 	CcAction a = {CC_DO_NOTHING, s->focus};
 	bool card = s->focus < CC_FIRST_CONTROL;
+	if(s->mouse && strcmp(key, "circle") && strcmp(key, "options"))
+	{
+		s->mouse = s->from_set = false; // the first press only shows where the ring is
+		return (CcAction){CC_DO_REDRAW, s->focus};
+	}
 	if(cc_lang == CC_AR) // the menu is mirrored (cc_mirror)
 		key = !strcmp(key, "left") ? "right" : !strcmp(key, "right") ? "left" : key;
 	if(s->end_armed)
@@ -1418,6 +1449,8 @@ __attribute__((unused)) static void cc_open(CcState *s)
 	s->end_armed = s->quality_open = false;
 	s->asking = 0;
 	s->fix = 0;
+	s->mouse = s->hot = s->from_set = false;
+	s->drag = 0;
 	if(!cc_breaking_up(s) || s->bitrate <= cc_bitrates[0])
 		return;
 	s->focus = CC_BITRATE;
@@ -1425,11 +1458,86 @@ __attribute__((unused)) static void cc_open(CcState *s)
 		s->fix = cc_bitrates[i];
 }
 
+// What the slider `t` stands at with the pointer at x.
+static CcAction cc_set_slider(CcState *s, const CcHit *t, float x)
+{
+	float f = (x - t->x) / t->w;
+	f = cc_lang == CC_AR ? 1 - f : f; // it fills from the right
+	f = f < 0 ? 0 : f > 1 ? 1 : f;
+	if(t->item == CC_VOLUME)
+	{
+		int v = (int)(f * 20.0f + 0.5f) * 5;
+		if(v != s->volume)
+		{
+			s->volume = v;
+			return (CcAction){CC_DO_SET, CC_VOLUME};
+		}
+	}
+	else if(t->item == CC_BITRATE || t->item == CC_PICTURE)
+	{
+		bool br = t->item == CC_BITRATE;
+		int n = br ? CC_BITRATES : CC_PICTURES, i = (int)(f * n);
+		i = i < 0 ? 0 : i > n - 1 ? n - 1 : i;
+		if(br && cc_bitrates[i] != s->bitrate)
+		{
+			s->bitrate = cc_bitrates[i];
+			s->apply_pending |= CC_PENDING_BITRATE;
+			return (CcAction){CC_DO_SET, CC_BITRATE};
+		}
+		if(!br && i != s->picture)
+		{
+			s->picture = i;
+			s->apply_pending |= CC_PENDING_PICTURE;
+			return (CcAction){CC_DO_SET, CC_PICTURE};
+		}
+	}
+	else if(t->item == CC_FSR)
+	{
+		int i = 6 - (int)(f * 6.0f + 0.5f);
+		i = i < 0 ? 0 : i > 5 ? 5 : i;
+		if(i != s->fsr)
+		{
+			s->fsr = i;
+			return (CcAction){CC_DO_SET, CC_FSR};
+		}
+	}
+	return (CcAction){CC_DO_REDRAW, t->item};
+}
+
+static int cc_value(const CcState *s, int item)
+{
+	return item == CC_VOLUME ? s->volume : item == CC_BITRATE ? s->bitrate : item == CC_PICTURE ? s->picture : s->fsr;
+}
+
+// The button is still down: the slider follows the pointer, also beside it.
+// Only the menu changes on the way; letting go (cc_drop) tells the engine.
+__attribute__((unused)) static CcAction cc_drag(CcState *s, const CcList *l, float x)
+{
+	for(int i = 0; s->drag && i < l->nhit; i++)
+		if(l->hit[i].item == s->drag - 1 && l->hit[i].part == 2)
+		{
+			int was = cc_value(s, s->drag - 1);
+			cc_set_slider(s, &l->hit[i], x);
+			return (CcAction){cc_value(s, s->drag - 1) != was ? CC_DO_REDRAW : CC_DO_NOTHING, s->focus};
+		}
+	return (CcAction){CC_DO_NOTHING, s->focus};
+}
+
+__attribute__((unused)) static CcAction cc_drop(CcState *s)
+{
+	int item = s->drag - 1;
+	s->drag = 0;
+	return (CcAction){item >= 0 && cc_value(s, item) != s->drag_was ? CC_DO_SET : CC_DO_NOTHING, item};
+}
+
 // The mouse: a click anywhere that isn't part of the menu closes it.
 static CcAction cc_click(CcState *s, const CcList *l, float x, float y)
 {
 	const CcHit *t = cc_hit_test(l, x, y);
 	s->fix = 0;
+	s->mouse = true;
+	s->hot = t && t->part != CC_CLOSE;
+	s->drag = 0;
 	if(s->end_armed)
 	{
 		// A click outside the dialog's buttons keeps playing.
@@ -1438,7 +1546,7 @@ static CcAction cc_click(CcState *s, const CcList *l, float x, float y)
 	}
 	if(s->quality_open)
 	{
-		if(t)
+		if(t && t->part != CC_CLOSE)
 			return cc_pick_quality(s, t->part - CC_CARD);
 		s->quality_open = false;
 		return (CcAction){CC_DO_REDRAW, CC_QUALITY};
@@ -1450,6 +1558,8 @@ static CcAction cc_click(CcState *s, const CcList *l, float x, float y)
 			return (CcAction){CC_DO_NOTHING, s->focus};
 		return (CcAction){CC_DO_CLOSE, s->focus};
 	}
+	if(t->part == CC_CLOSE)
+		return (CcAction){CC_DO_CLOSE, s->focus};
 	s->focus = t->item;
 	if(t->part == -1 || t->part == 1)
 	{
@@ -1460,47 +1570,10 @@ static CcAction cc_click(CcState *s, const CcList *l, float x, float y)
 	}
 	if(t->part == 2)
 	{
-		float f = (x - t->x) / t->w;
-		f = cc_lang == CC_AR ? 1 - f : f; // it fills from the right
-		f = f < 0 ? 0 : f > 1 ? 1 : f;
-		if(t->item == CC_VOLUME)
-		{
-			int v = (int)(f * 20.0f + 0.5f) * 5;
-			if(v != s->volume)
-			{
-				s->volume = v;
-				return (CcAction){CC_DO_SET, CC_VOLUME};
-			}
-		}
-		else if(t->item == CC_BITRATE || t->item == CC_PICTURE)
-		{
-			bool br = t->item == CC_BITRATE;
-			int n = br ? CC_BITRATES : CC_PICTURES, i = (int)(f * n);
-			i = i < 0 ? 0 : i > n - 1 ? n - 1 : i;
-			if(br && cc_bitrates[i] != s->bitrate)
-			{
-				s->bitrate = cc_bitrates[i];
-				s->apply_pending |= CC_PENDING_BITRATE;
-				return (CcAction){CC_DO_SET, CC_BITRATE};
-			}
-			if(!br && i != s->picture)
-			{
-				s->picture = i;
-				s->apply_pending |= CC_PENDING_PICTURE;
-				return (CcAction){CC_DO_SET, CC_PICTURE};
-			}
-		}
-		else if(t->item == CC_FSR)
-		{
-			int i = 6 - (int)(f * 6.0f + 0.5f);
-			i = i < 0 ? 0 : i > 5 ? 5 : i;
-			if(i != s->fsr)
-			{
-				s->fsr = i;
-				return (CcAction){CC_DO_SET, CC_FSR};
-			}
-		}
-		return (CcAction){CC_DO_REDRAW, t->item};
+		CcAction a = cc_set_slider(s, t, x);
+		s->drag = t->item + 1;
+		s->drag_was = cc_value(s, t->item);
+		return a;
 	}
 	if(t->item >= CC_FIRST_CONTROL)
 		return cc_activate(s, t->item);
@@ -1508,29 +1581,38 @@ static CcAction cc_click(CcState *s, const CcList *l, float x, float y)
 	return (CcAction){CC_DO_REDRAW, t->item};
 }
 
-// Mouse over an item focuses it (like the PS5 cursor); returns true if focus moved.
+// The pointer lights what it is on; returns true if anything changed. A
+// nudged table doesn't take the menu from the controller.
 __attribute__((unused)) static bool cc_hover(CcState *s, const CcList *l, float x, float y)
 {
+	if(!s->mouse)
+	{
+		if(!s->from_set)
+		{
+			s->from_set = true;
+			s->from_x = x;
+			s->from_y = y;
+		}
+		if(fabsf(x - s->from_x) + fabsf(y - s->from_y) < 12)
+			return false;
+		s->mouse = true;
+		s->hot = s->adjusting = false;
+		s->fix = 0;
+		cc_hover(s, l, x, y);
+		return true;
+	}
 	const CcHit *t = cc_hit_test(l, x, y);
-	if(s->end_armed)
-	{
-		if(!t || s->end_pick == t->part - CC_KEEP)
-			return false;
-		s->end_pick = t->part - CC_KEEP;
-		return true;
-	}
-	if(s->quality_open)
-	{
-		if(!t || s->quality_pick == t->part - CC_CARD)
-			return false;
-		s->quality_pick = t->part - CC_CARD;
-		return true;
-	}
-	if(!t || t->item == s->focus)
+	if(t && t->part == CC_CLOSE)
+		t = NULL;
+	bool was = s->hot;
+	s->hot = t != NULL;
+	if(!t)
+		return was;
+	int *at = s->end_armed ? &s->end_pick : s->quality_open ? &s->quality_pick : &s->focus;
+	int to = s->end_armed ? t->part - CC_KEEP : s->quality_open ? t->part - CC_CARD : t->item;
+	if(was && *at == to)
 		return false;
-	s->focus = t->item;
-	s->adjusting = false;
-	s->fix = 0;
+	*at = to;
 	return true;
 }
 
@@ -1541,6 +1623,7 @@ __attribute__((unused)) static CcAction cc_wheel(CcState *s, const CcList *l, fl
 		return (CcAction){CC_DO_NOTHING, s->focus};
 	s->focus = t->item;
 	s->fix = 0;
+	s->mouse = s->hot = true;
 	CcAction a = cc_adjust(s, t->item, dir);
 	if(a.what == CC_DO_NOTHING)
 		a.what = CC_DO_REDRAW;
