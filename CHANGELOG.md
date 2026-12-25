@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.47
+
+- **Switching full screen no longer plays the four corners.** The window just changes size. (Windows)
+
+Checked in the built-in test pages; not tried on a PC yet.
+
 ## v2.43
 
 **Fixed**
