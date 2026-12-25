@@ -899,9 +899,9 @@
       const pct = row.values ? row.values.indexOf(v) / (row.values.length - 1) : (v - row.min) / (row.max - row.min);
       value = `<span class="chev">‹</span>${row.key === "bitrate_mbps" ? `<span class="meter" style="--v:${Math.max(0.02, pct)}"><i></i><b></b></span>` : ""}<span class="said" data-key="${row.key}">${esc(txt)}</span><span class="chev">›</span>`;
       // With the mouse: a slider for an amount, a list for a few values.
-      const n = row.values ? row.values.length - 1 : Math.round((row.max - row.min) / row.step), at = Math.round(pct * n);
+      const n = row.values ? row.values.length - 1 : Math.round((row.max - row.min) / row.step), at = Math.max(0, Math.round(pct * n)); // an automatic value can sit between the choices
       if (S.platform !== "androidtv") value += row.key === "bitrate_mbps" || (!row.values && n > 6)
-        ? `<span class="m-only m-slide" data-n="${n}" data-at="${at}" style="--v:${pct}"><i></i><b></b></span>`
+        ? `<span class="m-only m-slide" data-n="${n}" data-at="${at}" style="--v:${Math.max(0, pct)}"><i></i><b></b></span>`
         : `<span class="m-only m-drop" data-n="${n}" data-at="${at}"><span>${esc(txt)}</span>${MOUSE.icons.down}</span>`;
     } else if (row.kind === "swatch") {
       value = `<span class="chev">‹</span><span class="swatches">${row.options.map(([k, name]) => `<span class="swatch ${k === v ? "on" : ""}" title="${name}">${SYM.console(THEME.ACCENTS[k].light)}</span>`).join("")}</span><span style="min-width:62px;text-align:right">${esc(THEME.ACCENTS[v].name)}</span><span class="chev">›</span>`;
