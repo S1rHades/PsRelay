@@ -509,15 +509,6 @@
   // 38. Each dial fills up to what was measured.
   const settle = (els) => { if (on()) els.forEach((el, i) => play(el, [{ strokeDasharray: "0 100" }, { strokeDasharray: getComputedStyle(el).strokeDasharray }], 420, { delay: i * 60, fill: "backwards" })); };
 
-  // 40. Full screen: four corners run out to the edges, or come back in.
-  function corners(out) {
-    if (!on()) return;
-    const el = document.createElement("div"); el.className = "corners"; el.setAttribute("aria-hidden", "true"); el.innerHTML = "<i></i><i></i><i></i><i></i>";
-    document.body.append(el);
-    const small = { transform: "scale(0.6)" }, big = { transform: "scale(0.98)" };
-    play(el, out ? [{ ...small, opacity: 0 }, { ...small, opacity: 1, offset: 0.15 }, { ...big, opacity: 1, offset: 0.8 }, { ...big, opacity: 0 }] : [{ ...big, opacity: 0 }, { ...big, opacity: 1, offset: 0.15 }, { ...small, opacity: 1, offset: 0.8 }, { ...small, opacity: 0 }], 500, { easing: "ease-in-out" }).finished.catch(() => {}).then(() => el.remove());
-  }
-
   // 41. The sign-in code builds up square by square, and folds into a tick
   // when the phone is done.
   function code(qr) {
@@ -550,5 +541,5 @@
     });
   }
 
-  window.MOTION = { kit: { on, still, play, box, zoomOf, trace, travel, digits: roll }, focus, lamps, slide, wake, page, draw, box: (el) => (on() ? box(el) : null), stretch, grow, fold, arrive, press, hint, leave, found, digits, tick, wire, spread, home, awake, snap, reach, act, shut, rest: doze, open, low, roll, show, heights, unfold, back, shape, bend, settle, corners, code, signed, coin, glide, depart, spent, route, opens, write, filed, close };
+  window.MOTION = { kit: { on, still, play, box, zoomOf, trace, travel, digits: roll }, focus, lamps, slide, wake, page, draw, box: (el) => (on() ? box(el) : null), stretch, grow, fold, arrive, press, hint, leave, found, digits, tick, wire, spread, home, awake, snap, reach, act, shut, rest: doze, open, low, roll, show, heights, unfold, back, shape, bend, settle, code, signed, coin, glide, depart, spent, route, opens, write, filed, close };
 })();

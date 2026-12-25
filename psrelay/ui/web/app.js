@@ -1055,7 +1055,7 @@
     const r = await api.set_fullscreen(!!on);
     if (!r.ok) { MOTION.wrong($(".row.focused .value")); return toast(r.error, "warn"); }
     S.cfg = r.config;
-    fullIcon(); NAV.renderPrompts(); MOTION.corners(S.cfg.fullscreen);
+    fullIcon(); NAV.renderPrompts();
   }
   document.addEventListener("keydown", (ev) => {
     if (ev.key === "F11") { ev.preventDefault(); if (S.cfg) setFullscreen(!S.cfg.fullscreen); }
