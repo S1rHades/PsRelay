@@ -41,7 +41,7 @@
     // decides scrolling, as before.
     aria(el);
     if (document.activeElement !== el) { try { el.focus({ preventScroll: true }); } catch {} }
-    if (!opts.instant && from !== el) MOTION.wake(el);
+    if (from !== el) MOTION.wake(el, opts.instant);
     MOTION.glide(el);
     // Focus that follows the mouse never scrolls: scrolling would slide the
     // next item under the pointer and the focus would chase it.

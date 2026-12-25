@@ -12,6 +12,14 @@
 
 Checked in the built-in test pages; not tried on a PC or TV yet.
 
+## v2.45
+
+**Changed**
+
+- **The icons beside the settings move slowly enough to follow.** Each takes 1.6 seconds and starts gently; it was under half a second. Moving through the list is as quick as before.
+
+Not tried on a PC or a TV yet.
+
 ## v2.44
 
 **Changed**

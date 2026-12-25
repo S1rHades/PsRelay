@@ -1,6 +1,6 @@
 // Menu motion (v2.37). Every movement here says something: where the focus
 // went, what changed, where a page or a pop-up came from. All of it is short
-// (500 ms at most), never waited for, and skipped with Reduce motion and while
+// (500 ms at most, but 1.6 s for a setting's symbol), never waited for, and skipped with Reduce motion and while
 // streaming. The page is complete without it: each call only animates from the
 // old state to what is already on screen.
 (function () {
@@ -84,20 +84,30 @@
 
   // 3. A setting's symbol moves once when you land on it: a needle swings, a
   // hand goes round, rays turn; the rest draw their lit part again.
+  // Slow enough to follow, and with a gentle start (the user's choice, v2.45).
+  const SLOW = 1600, GENTLE = { easing: "cubic-bezier(0.4, 0, 0.2, 1)" };
   const TURN = { hdr_mode: [-45, "12px 12px"], hwcheck: [-100, "12px 15px"], latency_test: [-360, "12px 13.5px"], handshake_timeout_s: [-360, "12px 12px"], max_recoveries: [-180, "12px 12px"], reset: [120, "12px 12px"], gear: [-60, "12px 12px"] };
   const WHOLE = ["max_recoveries", "reset", "gear"];
-  function wake(el) {
-    const svg = on() && el.querySelector(".sym"); if (!svg) return;
+  // The one you left hurries to its end. A list drawn again meanwhile (`again`:
+  // you changed the value) picks the move up where it was.
+  let woke = null;
+  function wake(el, again) {
+    const svg = on() && el.querySelector(".sym"), now = performance.now();
+    const kept = again && svg && woke && woke.svg !== svg && woke.svg.dataset.sym === svg.dataset.sym && now - woke.at < SLOW;
+    if (again && !kept) return;
+    if (woke) woke.svg.getAnimations({ subtree: true }).forEach((a) => a.updatePlaybackRate(5));
+    woke = svg ? { svg, at: kept ? woke.at : now } : null;
+    if (!svg) return;
     const part = svg.querySelector(".lit-part"), turn = TURN[svg.dataset.sym];
     if (turn) {
       const what = WHOLE.includes(svg.dataset.sym) ? svg : part;
       if (what === part) part.style.transformOrigin = turn[1];
-      return void play(what, [{ transform: `rotate(${turn[0]}deg)` }, { transform: "none" }], 480);
+      play(what, [{ transform: `rotate(${turn[0]}deg)` }, { transform: "none" }], SLOW, GENTLE);
+    } else for (const p of part.children) {
+      if (p.hasAttribute("stroke-dasharray") || !p.getTotalLength || p.getTotalLength() < 2) play(part, [{ opacity: 0.1 }, { opacity: 1 }], SLOW, GENTLE);
+      else trace(p, SLOW, GENTLE);
     }
-    for (const p of part.children) {
-      if (p.hasAttribute("stroke-dasharray") || !p.getTotalLength || p.getTotalLength() < 2) play(part, [{ opacity: 0.1 }, { opacity: 1 }], 360);
-      else trace(p, 460);
-    }
+    if (kept) svg.getAnimations({ subtree: true }).forEach((a) => { a.currentTime = now - woke.at; });
   }
 
   // 4. A settings page comes in from the side you're heading to (dir 1 = from
