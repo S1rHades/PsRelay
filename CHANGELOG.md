@@ -2,6 +2,10 @@
 
 ## v2.46
 
+**Fixed**
+
+- **A busy log file can't stop an update half way.** The step that swaps in the new version gave up if something held its log for a moment.
+
 **Changed**
 
 - **Settings no longer lists what you changed.** The "What you changed" page is gone from Settings, PSRelay, and so is the small light beside changed settings. Your settings stay as they are, Square still undoes the last change for 8 seconds, and Restore defaults still puts everything back.
