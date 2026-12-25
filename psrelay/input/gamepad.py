@@ -161,11 +161,12 @@ class Gamepad:
             from pygame._sdl2 import controller
         except Exception:
             return  # no controller support; keyboard still works
+        loaded = time.monotonic()
         pygame.display.init()  # event queue needs the video subsystem; no window is created
         controller.init()
         # v2.23: how long the reader took to come up, so a slow start shows
         # in the app log ("the controller did nothing for a few seconds").
-        _log("Controller reader ready in %d ms", (time.monotonic() - t0) * 1000)
+        _log("Controller reader ready in %d ms (loading SDL %d ms)", (time.monotonic() - t0) * 1000, (loaded - t0) * 1000)
         first_pad = True
         B = {
             pygame.CONTROLLER_BUTTON_A: "cross",

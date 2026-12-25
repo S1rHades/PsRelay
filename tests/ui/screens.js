@@ -275,6 +275,25 @@ async function check(page, tv) {
     await sleep(500); await page.keyboard.press(SWAP.ArrowRight || "ArrowRight"); await sleep(250); await page.keyboard.press("Enter"); await sleep(700);
     return !(await shown(page, "#modal-debrief")) && !(await shown(page, "#modal-connect"));
   });
+  // v2.43: each press on these pages is saved, also the ones after the first.
+  const saved = (page) => page.evaluate(async () => (await (await API).get_state()).config.stream);
+  const press = async (page, sel) => { await HIT(page, sel); return saved(page); };
+  await check1("pc: every choice on the Overlay page is saved", false, async (page) => {
+    const k = async (key, n = 1) => { for (let i = 0; i < n; i++) { await page.keyboard.press(SWAP[key] || key); await sleep(220); } };
+    await smoothPage(k, page, "overlay");
+    const got = [(await press(page, "#go-overlay")).overlay, (await press(page, "#go-overlay_place")).overlay_place, (await press(page, "#go-overlay_size")).overlay_size,
+      (await press(page, "#go-3")).overlay_show, (await press(page, "#go-0")).overlay_show, (await press(page, "#go-overlay")).overlay];
+    console.log(`      ${got}`);
+    return `${got}` === "top,tl,large,15,14,side";
+  });
+  await check1("pc: every Control Center button chosen is saved", false, async (page) => {
+    const k = async (key, n = 1) => { for (let i = 0; i < n; i++) { await page.keyboard.press(SWAP[key] || key); await sleep(220); } };
+    await smoothPage(k, page, "cc_buttons");
+    await HIT(page, "#gc-0"); await press(page, "#gk-wifi"); await HIT(page, "#gc-1");
+    const got = (await press(page, "#gk-output")).cc_buttons;
+    console.log(`      ${got}`);
+    return got === "wifi,output,mark,timer,mic";
+  });
   await browser.close();
   if (fails.length || fixed.length) { console.error("\n" + [...fails, ...fixed].join("\n")); process.exit(1); }
 })();

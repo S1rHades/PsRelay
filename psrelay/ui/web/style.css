@@ -1194,7 +1194,7 @@ body.streaming .ambient-old { display: none; }
 
 .row.picking { transform: scale(1.015); box-shadow: 0 10px 28px var(--k5); }
 .said { min-width: 74px; text-align: end; }
-.set-panels::after { content: ""; display: block; position: sticky; bottom: -40px; height: 24px; margin-top: -24px; pointer-events: none; opacity: 0; transition: opacity 0.2s; background: linear-gradient(transparent, var(--glow)); } .set-panels.more::after { opacity: 0.6; } /* more below */
+.set-panels::after { content: ""; display: block; position: sticky; bottom: -40px; height: 24px; margin-top: -24px; pointer-events: none; opacity: 0; transition: opacity 0.2s; background: radial-gradient(46% 100% at 50% 100%, var(--glow), transparent); } .set-panels.more::after { opacity: 0.3; } /* more below: a soft light at the edge, not a strip as bright as the focus ring */
 .settings-page.show .set-ver.fresh { animation: fresh 1.6s 0.9s ease-in-out both; } @keyframes fresh { 30%, 60% { color: var(--accent-2); text-shadow: 0 0 14px var(--glow); } }
 
 .as-ring { position: relative; } .as-ring svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); fill: none; stroke: var(--w3); stroke-width: 4; }

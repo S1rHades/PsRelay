@@ -466,7 +466,7 @@ $log = {_ps_quote(log)}
 # Never stand inside the folder being renamed: a process's current folder
 # can't be renamed on Windows (the v1.2 -> v1.3 "in use" failure).
 Set-Location -LiteralPath (Split-Path -Parent $log)
-function Log($m) {{ Add-Content -Path $log -Value ("{{0:u}} {{1}}" -f (Get-Date), $m) }}
+function Log($m) {{ Add-Content -Path $log -Value ("{{0:u}} {{1}}" -f (Get-Date).ToUniversalTime(), $m) }}
 try {{
   Log "waiting for PSRelay (pid {pid}) to exit"
   $p = Get-Process -Id {pid} -ErrorAction SilentlyContinue
@@ -578,6 +578,25 @@ def _result_from_log(updates_dir: Path, current: str) -> dict | None:
     return {"ok": "update installed" in last, "from": "?", "to": current, "log": str(log)}
 
 
+FIRST_RUN_S = 60
+
+
+def first_run(new_build: Path, cwd: Path) -> None:
+    """Start the new build once without a window, before the swap.
+
+    Windows Defender checks new files the first time they load: 22 s and 36 s
+    after two updates, with PSRelay open and the controller dead. Now it does so
+    while the page still says the update is being checked. Never stops an update."""
+    from .applog import log
+
+    t0 = time.monotonic()
+    try:
+        code = subprocess.run([str(new_build / "PSRelay.exe"), "--self-test"], cwd=str(cwd), timeout=FIRST_RUN_S).returncode
+        log.info("New version's first run: %d ms, exit code %s", (time.monotonic() - t0) * 1000, code)
+    except (OSError, subprocess.SubprocessError) as e:
+        log.warning("New version's first run didn't finish: %s", e)
+
+
 def apply(new_build: Path, updates_dir: Path, carry: list[str] | None = None) -> None:
     """Start the swap script and return; the caller must quit right after."""
     install = install_dir()
@@ -587,6 +606,7 @@ def apply(new_build: Path, updates_dir: Path, carry: list[str] | None = None) ->
         raise UpdateError("Self-update is only supported on Windows.")
     if not can_write(install):
         raise UpdateError(f"PSRelay can't write to {install.parent}. Move the PSRelay folder somewhere you own (e.g. Documents) and try again.")
+    first_run(new_build, updates_dir)
     script = updates_dir / "apply-update.ps1"
     script.write_text(build_swap_script(os.getpid(), install, new_build, updates_dir / "update.log", carry), encoding="utf-8-sig")
     subprocess.Popen(
