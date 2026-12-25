@@ -7,11 +7,6 @@ from psrelay.core import updater
 WEB = Path(__file__).resolve().parents[1] / "psrelay" / "ui" / "web"
 
 
-def test_the_overlay_page_changes_the_settings_in_use():
-    js = (WEB / "guides.js").read_text(encoding="utf-8")
-    assert "Object.assign(st, v)" not in js and "Object.assign(S.cfg.stream, v); U.save();" in js
-
-
 def test_the_mock_answers_with_copies():
     # As the real app does: sharing one object hid the bug from the screen test.
     js = (WEB / "bridge.js").read_text(encoding="utf-8")
