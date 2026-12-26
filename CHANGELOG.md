@@ -2,7 +2,7 @@
 
 ## v2.51
 
-**Sixteen small things, most of them found in stream logs**
+**Fifteen small things, most of them found in stream logs**
 
 **Connecting**
 

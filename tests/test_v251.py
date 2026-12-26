@@ -1,4 +1,4 @@
-"""v2.51: the 16 polish picks of 26 Dec 2026 (all but the sound's cushion)."""
+"""v2.51: 15 of the 16 polish picks of 26 Dec 2026 (all but the sound's cushion)."""
 import json
 import shutil
 import subprocess
