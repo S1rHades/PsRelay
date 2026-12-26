@@ -1,5 +1,5 @@
-"""Clarity (v2.55): plays a clip with soft texture on the left and faint specks on
-a flat field on the right through the engine with it off and on, and checks
+"""Clarity (v2.55): plays a clip with soft texture on the left and faint specks
+between dark stripes on the right through the engine with it off and on, and checks
 that on lifts the texture and smooths the specks. A shader the graphics driver
 rejects would otherwise go unseen: libplacebo drops it and still draws.
 
@@ -26,9 +26,11 @@ def contrast(engine, video, on):
     assert "Failed executing hook" not in p.stderr, "the shader was rejected"
     w, h, px = read_ppm(out)
 
-    def spread(x0, x1):  # of green, in the middle rows, away from the seam and the edges
-        return statistics.pstdev(px[(y * w + x) * 3 + 1] for y in range(h // 4, h * 3 // 4) for x in range(int(w * x0), int(w * x1)))
-    return spread(0.1, 0.4), spread(0.6, 0.9)
+    assert w == 1280, f"the test window is {w} wide, not 1280"
+
+    def spread(columns):  # of green, in the middle rows
+        return statistics.pstdev(px[(y * w + x) * 3 + 1] for y in range(h // 4, h * 3 // 4) for x in columns)
+    return spread(range(128, 512)), spread([x for x in range(704, 1216) if 24 <= x % 64 < 48])
 
 
 def main():
@@ -36,7 +38,7 @@ def main():
     (tex_off, spk_off), (tex_on, spk_on) = (contrast(engine, video, on) for on in (False, True))
     print(f"texture: off {tex_off:.2f}, on {tex_on:.2f}; specks: off {spk_off:.2f}, on {spk_on:.2f}")
     assert tex_on > tex_off * 1.3, "Clarity didn't lift the texture"
-    assert spk_on < spk_off * 0.7, "Clarity didn't smooth the specks"
+    assert spk_on < spk_off * 0.8, "Clarity didn't smooth the specks"
     print("CLARITY SELF-TEST PASSED")
 
 

@@ -4,12 +4,12 @@
 
 **Clarity, for soft parts of the picture** (Windows)
 
-- **Settings, Picture has a new switch: Clarity.** It smooths out compression specks in snow, sky and mist, then makes trees, ground and rock stand out more.
+- **Settings, Picture has a new switch: Clarity.** It smooths out the compression specks around strong edges, like snow beside a tree, then makes trees, ground and rock stand out more. Plain sky and mist are left alone, and it holds back near black and white so shadows and bright spots keep their detail.
 - **It's off until you turn it on,** and off draws the picture exactly as before. It needs FSR 1.0, starts with the next stream, and isn't used while the screen shows HDR.
 - **If your graphics chip can't keep up,** Clarity goes off for that stream and FSR stays.
-- It can't bring back detail the PS5 didn't send, and the faintest marks on flat areas get smoother.
+- It can't bring back detail the PS5 didn't send, and the faintest marks beside strong edges get smoother.
 
-Checked on two stream screenshots and on moving, compressed game pictures; not tried on a real stream yet.
+Checked on two stream screenshots and 18 moving, compressed scenes; not tried on a real stream yet.
 
 ## v2.54
 

@@ -2042,10 +2042,11 @@ static const char rcas_body[] =
 	"}\n";
 static const char rcas_end[] = "  return vec4(c, ee.a);\n}\n"; // how rcas_body ends
 // PSRelay's Clarity (v2.55). Not part of FSR, so AMD's text above stays as it is.
-// First passes: measure the picture in 8x8 blocks at a quarter of its size, fit a
-// smooth, edge-keeping base to it (a guided filter), and note where there is
-// next to no texture for its brightness (z = 1). There, compression specks are smoothed out at
-// full size, before RCAS can sharpen them.
+// Three passes at a quarter of the width and height: measure 8x8 blocks, then fit
+// a smooth, edge-keeping base (a guided filter; x and y), mark plain places next
+// to strong edges (z), where compression leaves specks, and tell how much there
+// is to lift (w: next to nothing in sky or mist). Then one at full size smooths
+// the specks before RCAS can sharpen them.
 static const char clarity_passes[] =
 	"//!HOOK OUTPUT\n"
 	"//!BIND HOOKED\n"
@@ -2068,35 +2069,36 @@ static const char clarity_passes[] =
 	"//!SAVE CFIT\n"
 	"//!WIDTH CSTAT.w\n"
 	"//!HEIGHT CSTAT.h\n"
-	"//!COMPONENTS 3\n"
+	"//!COMPONENTS 4\n"
 	"//!DESC Clarity fit\n"
 	"vec4 hook() {\n"
-	"  float s = 0.0, q = 0.0, act = 1.0;\n"
+	"  float s = 0.0, q = 0.0, act = 1.0, mx = 0.0;\n"
 	"  for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) {\n"
 	"    vec2 t = CSTAT_texOff(vec2(float(i), float(j)) * 2.0).xy;\n"
-	"    s += t.x; q += t.x * t.x + t.y * t.y;\n"
+	"    s += t.x; q += t.x * t.x + t.y * t.y; mx = max(mx, t.y);\n"
 	"  }\n"
 	"  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++)\n"
 	"    act = min(act, CSTAT_texOff(vec2(float(i), float(j))).y);\n"
 	"  s /= 25.0;\n"
+	"  float lo = 0.09 * mx + 0.004 * clamp(2.0 * s - 0.5, 0.0, 1.0);\n"
 	"  float v = max(q / 25.0 - s * s, 0.0), a = v / (v + 0.01);\n"
-	"  return vec4(a, s - a * s, 1.0 - clamp((act / clamp(2.0 * s, 0.25, 1.0) - 0.010) / 0.018, 0.0, 1.0), 0.0);\n"
+	"  return vec4(a, s - a * s, 1.0 - clamp((act - lo) / (lo + 1e-4), 0.0, 1.0), v / (v + 0.001));\n"
 	"}\n"
 	"//!HOOK OUTPUT\n"
 	"//!BIND CFIT\n"
 	"//!SAVE CBASE\n"
 	"//!WIDTH CFIT.w\n"
 	"//!HEIGHT CFIT.h\n"
-	"//!COMPONENTS 3\n"
+	"//!COMPONENTS 4\n"
 	"//!DESC Clarity smooth\n"
 	"vec4 hook() {\n"
-	"  vec3 s = vec3(0.0);\n"
+	"  vec4 s = vec4(0.0);\n"
 	"  for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++)\n"
-	"    s += CFIT_texOff(vec2(float(i), float(j)) * 2.0).xyz;\n"
+	"    s += CFIT_texOff(vec2(float(i), float(j)) * 2.0);\n"
 	"  float m = 0.0;\n"
 	"  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++)\n"
 	"    m += CFIT_texOff(vec2(float(i), float(j))).z;\n"
-	"  return vec4(s.xy / 25.0, m / 9.0, 0.0);\n"
+	"  return vec4(s.xy / 25.0, m / 9.0, s.w / 25.0);\n"
 	"}\n"
 	"//!HOOK OUTPUT\n"
 	"//!BIND HOOKED\n"
@@ -2110,20 +2112,20 @@ static const char clarity_passes[] =
 	"  for (int i = 0; i < 16; i++) {\n"
 	"    float a = float(i) * 2.39996, r = 0.9 * sqrt(float(i) + 1.0);\n"
 	"    vec3 c = HOOKED_texOff(vec2(cos(a), sin(a)) * r).rgb, d = c - e.rgb;\n"
-	"    float k = exp(-r * r / 13.5 - dot(d, d) / 0.0046);\n"
+	"    float k = exp(-r * r / 13.5 - dot(d, d) / 0.003);\n"
 	"    s += c * k; w += k;\n"
 	"  }\n"
 	"  return vec4(mix(e.rgb, s / w, m), e.a);\n"
 	"}\n";
 // Then, just before RCAS's return: soft texture (far trees, ground, rock) is
-// lifted against a ring of 8 pixels about 3 away, not where it's flat or at
-// strong outlines, and the step from the base is doubled (local contrast),
-// less so in the dark, where it would hide what is in the shadows.
-// Brightness only. SDR output only: HDR10 packs the same edge into a much
-// smaller step, so bright rims would show.
+// lifted against a ring of 8 pixels about 3 away, not at strong outlines, and the
+// step from the base is up to doubled (local contrast). That fades out near black
+// and near white, so it can't hide what's in the shadows or burn out bright spots.
+// Brightness only. SDR output only: HDR10 packs the same edge into a much smaller
+// step, so bright rims would show.
 static const char clarity_glsl[] =
 	"  const vec3 lum = vec3(0.2126, 0.7152, 0.0722);\n"
-	"  vec3 base = CBASE_tex(CBASE_pos).xyz;\n"
+	"  vec4 base = CBASE_tex(CBASE_pos);\n"
 	"  vec4 r1 = vec4(dot(HOOKED_texOff(vec2(3.0, 0.0)).rgb, lum), dot(HOOKED_texOff(vec2(-3.0, 0.0)).rgb, lum),\n"
 	"                 dot(HOOKED_texOff(vec2(0.0, 3.0)).rgb, lum), dot(HOOKED_texOff(vec2(0.0, -3.0)).rgb, lum));\n"
 	"  vec4 r2 = vec4(dot(HOOKED_texOff(vec2(2.0, 2.0)).rgb, lum), dot(HOOKED_texOff(vec2(-2.0, 2.0)).rgb, lum),\n"
@@ -2136,7 +2138,11 @@ static const char clarity_glsl[] =
 	"  c += (1.0 - base.z) * 1.2 * sign(diff) * max(abs(diff) - 0.004, 0.0) * clamp(1.0 - (hi - lo) / 0.35, 0.0, 1.0);\n"
 	"  float cy = dot(c, lum);\n"
 	"  float by = base.x * cy + base.y;\n"
-	"  c *= clamp(1.0 + clamp(4.0 * by, 0.3, 1.0) * (cy - by) / max(cy, 0.001), 0.3, 2.5);\n"
+	"  float peak = max(max(c.r, c.g), c.b);\n"
+	"  float g = base.w * clamp(4.0 * by, 0.3, 1.0) * (cy - by) / max(cy, 0.001);\n"
+	"  g = clamp(g, -0.7, 1.5);\n"
+	"  g *= g < 0.0 ? clamp(cy * 6.0, 0.0, 1.0) : 1.0 - pow(min(peak * (1.0 + g), 1.0), 8.0);\n"
+	"  c *= 1.0 + g;\n"
 	"  c = clamp(c, 0.0, 1.0);\n";
 static const struct pl_hook *rcas_hook;
 
