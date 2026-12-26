@@ -57,3 +57,4 @@ def test_the_parting_is_the_same_in_css_and_js():
     js, css = (WEB / "streams.js").read_text(encoding="utf-8"), (WEB / "style.css").read_text(encoding="utf-8")
     rise, gap = re.search(r"RISE = ([\d.]+), GAP = ([\d.]+)", js).groups()
     assert f"calc(var(--k) * (-{rise}px - {gap}px * var(--p, 0)))" in css
+    assert "height: calc(38vh / var(--z))" in css  # the page is zoomed on big screens; without this it covers the day's list
