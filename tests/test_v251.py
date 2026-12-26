@@ -11,7 +11,6 @@ import pytest
 from psrelay.core import report
 from psrelay.core.config import AppConfig, Console
 from psrelay.core.runner import StreamSession
-from tests.test_libchiaki_video import _patcher, _src
 
 ROOT = Path(__file__).resolve().parents[1]
 STATS = "STATS fps=60.0 mbps=12.0 loss=0.0200 lost=9 rtt_ms=60 decode=hw res=1920x1080"
@@ -177,29 +176,3 @@ def test_the_engine_gets_the_menu_ready_while_hidden():
     loop = src[src.index("StartGate start ="):]
     assert loop.index("start_gate(&start") < loop.index("start_busy(&start, now_ms() - t0)") < loop.index("SendMessageW(hwnd, WM_APP + 1")
     assert "SecureZeroMemory(pin" in src
-
-
-def test_the_ps5_gets_longer_while_it_still_talks(tmp_path):
-    src = _src()
-    if src is None:
-        pytest.skip("no chiaki-ng source")
-    shutil.copytree(src / "lib", tmp_path / "lib")
-    m = _patcher()
-    for name in ("patch_session", "patch_psn_connect", "patch_psn_punch", "patch_psn_answer", "patch_offer_wait"):
-        getattr(m, name)(tmp_path)
-    files = ["src/remote/holepunch.c", "src/ctrl.c", "src/session.c", "include/chiaki/remote/holepunch.h"]
-    text = {f: (tmp_path / "lib" / f).read_text(encoding="utf-8") for f in files}
-    m.patch_offer_wait(tmp_path)
-    assert text == {f: (tmp_path / "lib" / f).read_text(encoding="utf-8") for f in files}  # a second run changes nothing
-    hp = text["src/remote/holepunch.c"]
-    a = hp.index("PSRELAY_PUNCH_TIMEOUT_SEC * 1000", hp.index("PSRELAY_OFFER_MORE_SEC 15"))
-    block = hp[a:hp.index("Timed out waiting for OFFER", a)]
-    assert block.index("PSRELAY_PUNCH_TIMEOUT_SEC * 1000") < block.index("< PSRELAY_STILL_TALKING_MS") < block.index("PSRELAY_OFFER_MORE_SEC * 1000")
-    assert "psrelay_ctrl_heard = (uint32_t)chiaki_time_now_monotonic_ms()" in text["src/ctrl.c"] and "took too long to send its details" in text["src/session.c"]
-    if shutil.which("gcc"):
-        inc = [f"-I{tmp_path}/lib/include", f"-I{tmp_path}/lib/src", "-I/usr/include/json-c"]
-        for f in ("src/ctrl.c", "src/session.c"):
-            r = subprocess.run(["gcc", "-fsyntax-only", "-w", *inc, str(tmp_path / "lib" / f)], capture_output=True, text=True)
-            if "No such file" in r.stderr:
-                pytest.skip("libchiaki's own dependencies aren't here")
-            assert r.returncode == 0, r.stderr[-2000:]

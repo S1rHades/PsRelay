@@ -2054,36 +2054,20 @@ def patch_psn_answer(src: Path) -> None:
     print("libchiaki: PSN start gives up when the PS5 hasn't joined in the asked time; hole punch waits 30 s")
 
 
-# v2.51: the PS5's data offer usually comes within 2 s, but it took 11.6 to
-# 16.9 s in 5 of 48 logged connects, and on 25 Dec it came at 30.02 s, just
-# after the try had given up; starting over cost 38 s. While the PS5 still
-# talks on the control connection it gets PSRELAY_OFFER_MORE_SEC more. And a
-# wait that runs out says so, instead of blaming a router.
-HEARD_GLOBAL = """
-/* PSRelay: when the PS5 last sent something on the control connection (ms, set in
- * ctrl.c). Its heartbeat comes every 5 s. */
-volatile uint32_t psrelay_ctrl_heard = 0;
-volatile int psrelay_offer_timed_out = 0;
-#define PSRELAY_OFFER_MORE_SEC 15
-#define PSRELAY_STILL_TALKING_MS 11000 /* two heartbeats */
+# v2.51, shortened in v2.54: the PS5's data offer comes within 2 s or it's no
+# use. In 47 logged connects (9 to 26 Dec, no VPN) 39 of the 41 offers within
+# 2 s led to a picture, none of the 6 after 14 s or more did, and the next try
+# worked 5 times out of 6. So a try gives up after 10 s, not 30 to 45. A wait
+# that runs out says so, instead of blaming a router.
+OFFER_GLOBAL = """
+volatile int psrelay_offer_timed_out = 0; /* PSRelay: session.c gives the reason */
+#define PSRELAY_DATA_OFFER_SEC 10
 """
 OFFER_WAIT_OLD = "    err = " + HP_PUNCH_WAITS[0][1] + "\n"
-OFFER_WAIT_NEW = (OFFER_WAIT_OLD
-                  + """    if (err == CHIAKI_ERR_TIMEOUT && port_type == CHIAKI_HOLEPUNCH_PORT_TYPE_DATA
-        && psrelay_ctrl_heard && (uint32_t)chiaki_time_now_monotonic_ms() - psrelay_ctrl_heard < PSRELAY_STILL_TALKING_MS)
-    {
-        CHIAKI_LOGW(session->log, "PSRelay: no offer from the PS5 in %d s, but it's still talking: waiting up to %d s more", PSRELAY_PUNCH_TIMEOUT_SEC, PSRELAY_OFFER_MORE_SEC);
-        err = """ + HP_PUNCH_WAITS[0][1].replace("PSRELAY_PUNCH_TIMEOUT_SEC", "PSRELAY_OFFER_MORE_SEC") + """
-    }
-    psrelay_offer_timed_out = err == CHIAKI_ERR_TIMEOUT;
-""")
-HEARD_H_NEW = ("/** PSRelay: see patch_offer_wait. */\n"
-               "extern volatile uint32_t psrelay_ctrl_heard;\n"
+OFFER_WAIT_NEW = (OFFER_WAIT_OLD.replace("PSRELAY_PUNCH_TIMEOUT_SEC", "(port_type == CHIAKI_HOLEPUNCH_PORT_TYPE_DATA ? PSRELAY_DATA_OFFER_SEC : PSRELAY_PUNCH_TIMEOUT_SEC)")
+                  + "    psrelay_offer_timed_out = err == CHIAKI_ERR_TIMEOUT;\n")
+OFFER_H_NEW = ("/** PSRelay: see patch_offer_wait. */\n"
                "extern volatile int psrelay_offer_timed_out;\n\n" + HP_JOIN_H_OLD)
-CTRL_HEARD_OLD = """static void ctrl_message_received(ChiakiCtrl *ctrl, uint16_t msg_type, uint8_t *payload, size_t payload_size)
-{
-"""
-CTRL_HEARD_NEW = CTRL_HEARD_OLD + "\tpsrelay_ctrl_heard = (uint32_t)chiaki_time_now_monotonic_ms(); /* PSRelay */\n"
 DATA_REASON_OLD = """strdup("PSN found your PS5 but couldn't open a connection to it for the video. A router or firewall on one side is blocking it");"""
 DATA_REASON_NEW = """strdup(psrelay_offer_timed_out ? "Your PS5 took too long to send its details for the video"
 \t\t\t\t: "PSN found your PS5 but couldn't open a connection to it for the video. A router or firewall on one side is blocking it");"""
@@ -2092,15 +2076,14 @@ DATA_REASON_NEW = """strdup(psrelay_offer_timed_out ? "Your PS5 took too long to
 def patch_offer_wait(src: Path) -> None:
     lib = src / "lib"
     hp = lib / "src" / "remote" / "holepunch.c"
-    if "psrelay_ctrl_heard" in hp.read_text(encoding="utf-8"):
+    if "psrelay_offer_timed_out" in hp.read_text(encoding="utf-8"):
         print("offer wait already patched")
         return
     _replace_once(hp, OFFER_WAIT_OLD, OFFER_WAIT_NEW, "data offer wait")
-    _after_includes(hp, HEARD_GLOBAL, "data offer wait")
-    _replace_once(lib / "include" / "chiaki" / "remote" / "holepunch.h", HP_JOIN_H_OLD, HEARD_H_NEW, "holepunch header")
-    _replace_once(lib / "src" / "ctrl.c", CTRL_HEARD_OLD, CTRL_HEARD_NEW, "control messages")
+    _after_includes(hp, OFFER_GLOBAL, "data offer wait")
+    _replace_once(lib / "include" / "chiaki" / "remote" / "holepunch.h", HP_JOIN_H_OLD, OFFER_H_NEW, "holepunch header")
     _replace_once(lib / "src" / "session.c", DATA_REASON_OLD, DATA_REASON_NEW, "data offer reason")
-    print("libchiaki: a PS5 that's still talking gets longer to send its data offer")
+    print("libchiaki: a data offer that isn't here in 10 s ends the try")
 
 
 # v1.86: a reconnect whose switch-to-stream message the PS5 never acknowledged
@@ -2435,6 +2418,29 @@ def patch_known_link(src: Path) -> None:
     print("libchiaki: a reconnect can skip the connection test")
 
 
+# v2.54: the controller's state is repeated every 200 ms while nothing changes.
+# The engine shortens that when this PC's Wi-Fi dozes off between packets: the
+# small packets keep it awake. A repeat changes nothing on the PS5.
+STATE_EVERY = "FEEDBACK_STATE_TIMEOUT_MAX_MS"
+STATE_EVERY_LOOP_OLD = "\twhile(true)\n\t{\n\t\tif(feedback_sender->history_packet_len == 0)\n"
+STATE_EVERY_LOOP_NEW = ("\twhile(true)\n\t{\n\t\tconst uint64_t state_every_ms = psrelay_state_every_ms; /* PSRelay: once a round, it can change */\n"
+                        "\t\tif(feedback_sender->history_packet_len == 0)\n")
+
+
+def patch_state_every(src: Path) -> None:
+    p = src / "lib" / "src" / "feedbacksender.c"
+    text = p.read_text(encoding="utf-8")
+    if "psrelay_state_every_ms" in text:
+        print("state repeat already patched")
+        return
+    head, loop = text.split(STATE_EVERY_LOOP_OLD) if text.count(STATE_EVERY_LOOP_OLD) == 1 else ("", "")
+    if loop.count(STATE_EVERY) != 4:
+        sys.exit("patch_libchiaki: the controller state's repeat not found in feedbacksender.c")
+    p.write_text(head + STATE_EVERY_LOOP_NEW + loop.replace(STATE_EVERY, "state_every_ms"), encoding="utf-8")
+    _after_includes(p, "\nvolatile int psrelay_state_every_ms = 200; /* PSRelay: libchiaki's own */\n", "state repeat")
+    print("libchiaki: how often an unchanged controller state is repeated can be set")
+
+
 if __name__ == "__main__":
     patch_audio(Path(sys.argv[1]))
     patch_quality(Path(sys.argv[1]))
@@ -2472,3 +2478,4 @@ if __name__ == "__main__":
     patch_stun(Path(sys.argv[1]))
     patch_cant_display(Path(sys.argv[1]))
     patch_known_link(Path(sys.argv[1]))  # after patch_psn_connect (same place)
+    patch_state_every(Path(sys.argv[1]))
