@@ -48,11 +48,11 @@ window.STREAMS = function (U) {
       `<g data-stack="${x.key}" data-at="${x.i} ${x.j}" transform="translate(${spot(x).map((v) => v.toFixed(1)).join(" ")})">${count(x) ? Array.from({ length: count(x) }, (_, k) => `<g class="chip" style="--k:${k}"><g transform="translate(0 -8)">${CHIP}</g></g>`).join("") : '<ellipse cy="8.4" rx="2.6" ry="1.3"/>'}</g>`).join("")}</svg>
       <figcaption>Each chip is ${unit < 60 ? `${unit} minutes` : unit === 60 ? "1 hour" : `${unit / 60} hours`}.</figcaption></figure>`;
   }
-  // The day you're on is lit and its chips part; the stacks around it loosen, less the further they are.
+  // The day you're on is lit and its chips part; the stacks around it loosen, less the further they are, and those standing in front of it go faint.
   function light(root, key) {
     const on = root.querySelector(`[data-stack="${key}"]`); if (!on) return;
     const spot = (g) => g.dataset.at.split(" ").map(Number), [i, j] = spot(on);
-    root.querySelectorAll("[data-stack]").forEach((g) => { const [x, y] = spot(g); g.classList.toggle("on", g === on); g.style.setProperty("--p", Math.max(0, 1 - Math.hypot(x - i, y - j) / 2.2).toFixed(2)); });
+    root.querySelectorAll("[data-stack]").forEach((g) => { const [x, y] = spot(g); g.classList.toggle("on", g === on); g.classList.toggle("front", x + y > i + j && Math.abs(x - y - i + j) < 2); g.style.setProperty("--p", Math.max(0, 1 - Math.hypot(x - i, y - j) / 2.2).toFixed(2)); });
   }
   function dayPage(key, by) {
     const s = by[key] || [], [y, m, d] = key.split("-").map(Number);
