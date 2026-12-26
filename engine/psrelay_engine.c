@@ -2918,7 +2918,7 @@ static void cc_live(double fps, double mbps, double rtt, int net, int local, dou
 	// hundred bytes, once a second), so its tiles have history when it opens.
 	AcquireSRWLockExclusive(&cc_lock);
 	hud.pad_level = cc.pad_level;
-	cc_history_push(&cc, fps, mbps, rtt, net + local);
+	cc_history_push(&cc, fps, mbps, net + local);
 	cc.minutes = (int)((cfg.cc_played_s + (now_ms() - t0) / 1000.0) / 60.0);
 	cc.fps_target = cfg.fps > 0 ? cfg.fps : 60;
 	cc.fps = fps;
