@@ -51,6 +51,9 @@ def test_the_upscaling_comes_back_only_when_the_chip_is_fast_again(tmp_path):
         n++;
     assert(n == 60 * 60);               /* a minute of fast drawing */
     s = (StepUp){0};
+    for(n = 0; n < 60 * 600 && !step_up(&s, n < 90 ? 6.0 : 2.5, 60); n++) ;
+    assert(n < 60 * 63);                /* slow for only a second and a half: it still comes back */
+    s = (StepUp){0};
     for(int i = 0; i < 60 * 600; i++)   /* fast for 50 s at a time isn't enough */
         assert(!step_up(&s, i % 3000 ? 2.5 : 6.0, 60) || !"came back too soon");
     """)
@@ -59,6 +62,7 @@ def test_the_upscaling_comes_back_only_when_the_chip_is_fast_again(tmp_path):
 def test_the_engine_wires_them_in():
     assert "psrelay_state_every_ms = 25;" in SRC and SRC.count("wifi_dozes(&") == 1
     assert "step_ups < 2" in SRC and "set_upscale(cfg.upscale);" in SRC
+    assert "upscale_level == 3 && atomic_exchange(&fsr_rebuild, false)" in SRC  # a sharpness picked meanwhile isn't lost
     assert "GetSystemPowerStatus" in SRC and "[psrelay] power:" in SRC
 
 
@@ -137,7 +141,7 @@ def _stream(quiet_gap, busy_gap, kind="wifi"):
     r.feed_line("FIRST_FRAME 1920x1080 decode=hw")
     r.first_frame = time.time() - 1800
     for i in range(60):
-        for mbps, gap in ((2, quiet_gap if i % 2 else 20), (24, busy_gap)):
+        for mbps, gap in ((2, quiet_gap if i % 2 else 20), (21, busy_gap)):
             r.feed_line(f"STATS fps=30.0 mbps={mbps} loss=0.0100 lost=40 fec_fail=30 rtt_ms=60 decode=hw res=1920x1080 audio_gap_max_ms={gap}")
     return r.summary()
 
@@ -145,7 +149,10 @@ def _stream(quiet_gap, busy_gap, kind="wifi"):
 def test_pauses_only_in_quiet_scenes_are_the_wifis_not_the_bitrates():
     s = _stream(120, 30)
     assert s["cause"]["part"] == "wifi" and "quiet scenes" in s["cause"]["why"] and s["fix"] is None
-    assert not any("lower bitrate" in t for t in s["tips"])
+    assert not any("bitrate" in t for t in s["tips"])
+    tip = next(t for t in s["tips"] if "couldn't be repaired" in t)
+    words = (ROOT / "psrelay" / "ui" / "web" / "words.js").read_text(encoding="utf-8")
+    assert "\n1.4" + tip[tip.index(" frames a minute"):] + "|" in words  # the whole tip has its translations
 
 
 @pytest.mark.parametrize("args", [(120, 120), (20, 20), (120, 30, "wired")])

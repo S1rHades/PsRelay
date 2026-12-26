@@ -563,7 +563,7 @@ static int lower_upscale(int level)
 typedef struct { int frames, fast; double slow_ms; } StepUp;
 static bool step_up(StepUp *s, double draw_ms, int fps)
 {
-	if(s->frames < fps * 3) // the average settles first
+	if(s->frames < fps) // the average settles within a second
 	{
 		s->frames++;
 		s->slow_ms = draw_ms;
@@ -3620,7 +3620,7 @@ static bool present_ex(AVFrame *prev, uint64_t prev_sig, AVFrame *f, uint64_t si
 	// the last one on screen. (Before, a swapchain image was taken first and
 	// submitted undrawn, which showed as a black flash across the screen.)
 	// FSR sharpness changed in the Control Center: build its shader again.
-	if(atomic_exchange(&fsr_rebuild, false) && upscale_level == 3)
+	if(upscale_level == 3 && atomic_exchange(&fsr_rebuild, false)) // stepped down: kept until FSR is back
 	{
 		pl_mpv_user_shader_destroy(&rcas_hook);
 		set_upscale(3);
@@ -5105,7 +5105,7 @@ static void audio_frame_cb(int16_t *buf, size_t samples, void *user)
 		// only every 200 ms while nothing is pressed: about 40 small packets a
 		// second, as moving a stick does, so the Wi-Fi has no time to doze.
 		psrelay_state_every_ms = 25;
-		fprintf(stderr, "[psrelay] deliveries keep pausing (%.0f ms just now): sending the controller's state every 25 ms to keep the Wi-Fi awake\n", gap);
+		fprintf(stderr, "[psrelay] deliveries keep pausing (%.0f ms just now): sending the controller's state every 25 ms (keeps a Wi-Fi awake that dozes off)\n", gap);
 	}
 	if(!audio_filling)
 		audio_cushion_gap(&audio_cushion, gap, t_now);

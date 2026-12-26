@@ -921,7 +921,7 @@ def grade(s: dict) -> tuple[str, list[str]]:
         tips.append("The stream reconnected during play. A steadier connection (cable or 5 GHz) helps most.")
     p90, want = s.get("mbps_p90"), (s.get("settings") or {}).get("bitrate_mbps")
     lossy = (loss or 0) > 0.5 or (upm or 0) > 0.2
-    if p90 and want and want >= 20 and p90 < want * 0.6 and lossy:
+    if p90 and want and want >= 20 and p90 < want * 0.6 and lossy and not s.get("wifi_pauses"):
         tips.append(f"The PS5 sent at most about {p90:g} Mbps (bitrate set to {want} Mbps) and packets were lost. "
                     f"Setting the bitrate to about {snap_bitrate(p90)} Mbps makes its bursts smaller, "
                     "so fewer are lost, with no loss of picture.")
