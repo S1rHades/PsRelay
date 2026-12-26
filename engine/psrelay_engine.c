@@ -1733,7 +1733,7 @@ static void hdr_update(bool stream_hdr, const struct pl_color_space *pic)
 		hint.hdr.max_fall = pic->hdr.max_fall > 0 && pic->hdr.max_fall < p.max_nits ? pic->hdr.max_fall : 0;
 	}
 	pl_swapchain_colorspace_hint(swapchain, &hint);
-	if(p.hdr != hdr_plan.hdr)
+	if(cfg.clarity && p.hdr != hdr_plan.hdr)
 		fsr_rebuild = true; // Clarity is for SDR output only
 	hdr_plan = p;
 	hdr_hinted = true;
@@ -2109,8 +2109,8 @@ static const char clarity_passes[] =
 	"  float m = CBASE_tex(CBASE_pos).z;\n"
 	"  if (m < 0.01) return e;\n"
 	"  vec3 s = e.rgb; float w = 1.0;\n"
-	"  for (int i = 0; i < 16; i++) {\n"
-	"    float a = float(i) * 2.39996, r = 0.9 * sqrt(float(i) + 1.0);\n"
+	"  for (int i = 0; i < 8; i++) {\n"
+	"    float a = float(i) * 0.785398, r = (i & 1) == 0 ? 1.5 : 3.2;\n"
 	"    vec3 c = HOOKED_texOff(vec2(cos(a), sin(a)) * r).rgb, d = c - e.rgb;\n"
 	"    float k = exp(-r * r / 13.5 - dot(d, d) / 0.003);\n"
 	"    s += c * k; w += k;\n"
@@ -2119,10 +2119,18 @@ static const char clarity_passes[] =
 	"}\n";
 // Then, just before RCAS's return: soft texture (far trees, ground, rock) is
 // lifted against a ring of 8 pixels about 3 away, not at strong outlines, and the
-// step from the base is up to doubled (local contrast). That fades out near black
+// step from the base is up to doubled (local contrast). Both fade out near black
 // and near white, so it can't hide what's in the shadows or burn out bright spots.
 // Brightness only. SDR output only: HDR10 packs the same edge into a much smaller
 // step, so bright rims would show.
+static const char clarity_head[] =
+	"//!BIND CBASE\n"
+	"// a step up or down that only ever goes part of the way to white or black\n"
+	"float limited(float d, float down, float up) {\n"
+	"  float room = max(d < 0.0 ? down : up, 0.0);\n"
+	"  room *= min(room * 6.0, 1.0);\n"
+	"  return d * room / max(room + abs(d), 1e-5);\n"
+	"}\n";
 static const char clarity_glsl[] =
 	"  const vec3 lum = vec3(0.2126, 0.7152, 0.0722);\n"
 	"  vec4 base = CBASE_tex(CBASE_pos);\n"
@@ -2135,14 +2143,12 @@ static const char clarity_glsl[] =
 	"  float lo = min(y, min(min(lo4.x, lo4.y), min(lo4.z, lo4.w)));\n"
 	"  float hi = max(y, max(max(hi4.x, hi4.y), max(hi4.z, hi4.w)));\n"
 	"  float diff = y - dot(r1 + r2, vec4(0.125));\n"
-	"  c += (1.0 - base.z) * 1.2 * sign(diff) * max(abs(diff) - 0.004, 0.0) * clamp(1.0 - (hi - lo) / 0.35, 0.0, 1.0);\n"
+	"  diff = (1.0 - base.z) * 1.2 * sign(diff) * max(abs(diff) - 0.004, 0.0) * clamp(1.0 - (hi - lo) / 0.35, 0.0, 1.0);\n"
+	"  c += limited(diff, dot(c, lum), 1.0 - max(max(c.r, c.g), c.b));\n"
 	"  float cy = dot(c, lum);\n"
 	"  float by = base.x * cy + base.y;\n"
-	"  float peak = max(max(c.r, c.g), c.b);\n"
-	"  float g = base.w * clamp(4.0 * by, 0.3, 1.0) * (cy - by) / max(cy, 0.001);\n"
-	"  g = clamp(g, -0.7, 1.5);\n"
-	"  g *= g < 0.0 ? clamp(cy * 6.0, 0.0, 1.0) : 1.0 - pow(min(peak * (1.0 + g), 1.0), 8.0);\n"
-	"  c *= 1.0 + g;\n"
+	"  float g = base.w * clamp(4.0 * by, 0.3, 1.0) * (cy - by);\n"
+	"  c *= 1.0 + limited(g, cy, cy * (1.0 / max(max(max(c.r, c.g), c.b), 0.001) - 1.0)) / max(cy, 0.001);\n"
 	"  c = clamp(c, 0.0, 1.0);\n";
 static const struct pl_hook *rcas_hook;
 
@@ -2283,11 +2289,11 @@ static void set_upscale(int level)
 		if(!rcas_hook)
 		{
 			// AMD's sharpness in stops -> the linear factor (FsrRcasCon).
-			static char src[sizeof(rcas_head) + sizeof(rcas_body) + sizeof(clarity_passes) + sizeof(clarity_glsl) + 96];
+			static char src[sizeof(rcas_head) + sizeof(rcas_body) + sizeof(clarity_passes) + sizeof(clarity_head) + sizeof(clarity_glsl) + 256];
 			int body = (int)(sizeof(rcas_body) - sizeof(rcas_end));
 			bool clarity = cfg.clarity && !hdr_plan.hdr;
 			int n = snprintf(src, sizeof(src), "%s%s%s#define SHARPNESS %.6f\n#define DENOISE %d\n%.*s%s%s",
-					clarity ? clarity_passes : "", rcas_head, clarity ? "//!BIND CBASE\n" : "",
+					clarity ? clarity_passes : "", rcas_head, clarity ? clarity_head : "",
 					exp2(-(double)cfg.fsr_sharpness), cfg.fsr_denoise ? 1 : 0,
 					body, rcas_body, clarity ? clarity_glsl : "", rcas_end);
 			if(n > 0 && (size_t)n < sizeof(src))
@@ -3801,7 +3807,7 @@ static bool present_ex(AVFrame *prev, uint64_t prev_sig, AVFrame *f, uint64_t si
 		{
 			pl_fmt fmt = pl_find_named_fmt(gpu, "rgba8");
 			static uint8_t on[4 * 4 * 4], off[4 * 4 * 4];
-			for(int i = 0; i < 16; i++)
+			for(int i = 0; i < 8; i++)
 			{
 				memcpy(on + i * 4, (uint8_t[4]){255, 255, 255, 255}, 4);
 				memcpy(off + i * 4, (uint8_t[4]){12, 12, 16, 255}, 4);
