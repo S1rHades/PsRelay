@@ -50,7 +50,7 @@ def test_24ghz_gets_a_tip():
     import time as _t
 
     r = report.StreamReport("PS5", settings={"fps": 60})
-    r.first_frame = _t.time() - 60
+    r.first_frame = _t.time() - 600
     r.wifi_band = "2.4 GHz"
     r.feed_line("STATS fps=60.0 mbps=20.0 loss=0.0000 lost=0 rtt_ms=5.0 decode=hw res=1920x1080 jitter_ms=1.0 pacing_ms=1.0 fec_fail=0 hidden=0")
     assert any("5 GHz" in t for t in r.summary()["tips"])

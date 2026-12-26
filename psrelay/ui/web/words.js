@@ -967,7 +967,6 @@ Couldn't connect to your PS5 through PSN|Connexion à votre PS5 impossible via P
 PSN didn't complete the connection to your PS5.|PSN n'a pas terminé la connexion à votre PS5.|PSN hat die Verbindung zur PS5 nicht hergestellt.|لم يكمل PSN الاتصال بـ PS5.
 Try again. If it keeps failing, save a diagnostics report and share it.|Réessayez. Si cela échoue encore, enregistrez un rapport de diagnostic et partagez-le.|Versuche es nochmal. Klappt es nicht, speichere einen Diagnosebericht und teile ihn.|حاول مجددًا. إن استمر الفشل فاحفظ تقرير تشخيص وشاركه.
 This PS5 asks for a login PIN|Cette PS5 demande un code PIN|Diese PS5 verlangt eine PIN|يطلب PS5 هذا رمز PIN للدخول
-PSRelay's engine can't enter the PIN yet.|PSRelay ne sait pas encore saisir ce code.|PSRelay kann die PIN noch nicht eingeben.|لا يستطيع PSRelay إدخال الرمز بعد.
 Your graphics driver doesn't support Vulkan|Votre pilote graphique ne prend pas en charge Vulkan|Dein Grafiktreiber unterstützt Vulkan nicht|تعريف الرسوميات لا يدعم Vulkan
 Update the graphics driver.|Mettez à jour le pilote graphique.|Aktualisiere den Grafiktreiber.|حدّث تعريف الرسوميات.
 The connection failed while the stream was starting|La connexion a échoué au démarrage du stream|Die Verbindung scheiterte beim Start des Streams|فشل الاتصال أثناء بدء البث
@@ -1221,4 +1220,23 @@ Home or PSN|Local ou PSN|Heimnetz oder PSN|المنزل أو PSN
 New in v{}|Nouveau dans la v{}|Neu in v{}|الجديد في v{}
 {} tries left|{} essais restants|noch {} Versuche|بقيت {} محاولات
 1 try left|1 essai restant|noch 1 Versuch|بقيت محاولة واحدة
+Trying again|Nouvel essai|Neuer Versuch|محاولة أخرى
+try 2|essai 2|Versuch 2|المحاولة 2
+Still trying. Choose Cancel to stop.|Essai en cours. Choisissez Annuler pour arrêter.|Versuche es noch. Wähle Abbrechen, um aufzuhören.|ما زال يحاول. اختر «إلغاء» للتوقف.
+Your PS5 took too long to send its details|Votre PS5 a mis trop de temps à envoyer ses informations|Deine PS5 brauchte zu lange für ihre Angaben|استغرق PS5 وقتًا طويلًا لإرسال بياناته
+PSN found the PS5 and it answered, but the details the video needs didn't come in time.|PSN a trouvé la PS5 et elle a répondu, mais les informations nécessaires à la vidéo ne sont pas arrivées à temps.|PSN hat die PS5 gefunden und sie hat geantwortet, aber die Angaben für das Video kamen nicht rechtzeitig.|عثر PSN على PS5 وردّ، لكن البيانات اللازمة للفيديو لم تصل في الوقت المناسب.
+Try again: it usually works the next time.|Réessayez : cela marche en général la fois suivante.|Versuche es noch einmal: Beim nächsten Mal klappt es meistens.|حاول مجددًا: ينجح الأمر عادة في المرة التالية.
+The stream ended before the PIN was entered.|Le stream s'est terminé avant la saisie du code PIN.|Der Stream endete, bevor die PIN eingegeben war.|انتهى البث قبل إدخال رمز PIN.
+Connect again and type the PIN you use to log in on the PS5.|Reconnectez-vous et tapez le code PIN que vous utilisez sur la PS5.|Verbinde dich noch einmal und gib die PIN ein, mit der du dich an der PS5 anmeldest.|اتصل مجددًا واكتب رمز PIN الذي تستخدمه للدخول على PS5.
+Your PS5's login PIN|Code PIN de connexion de votre PS5|Anmelde-PIN deiner PS5|رمز PIN للدخول إلى PS5
+That wasn't the PIN. Try your PS5's login PIN again|Ce n'était pas le bon code. Retapez le code PIN de votre PS5|Das war nicht die PIN. Gib die Anmelde-PIN deiner PS5 noch einmal ein|لم يكن هذا الرمز صحيحًا. أعد كتابة رمز PIN للدخول إلى PS5
+4 minutes|4 minutes|4 Minuten|4 دقائق
+Too short to grade.|Trop court pour une note.|Zu kurz für eine Note.|أقصر من أن يُقيَّم.
+Short|Court|Kurz|قصير
+No drops|Aucune coupure|Keine Abbrüche|لا انقطاعات
+PS5 aimed for 39 Mbps, above this graph|La PS5 visait 39 Mbps, au-dessus de ce graphique|Ziel der PS5: 39 Mbps, über dieser Grafik|كان هدف PS5 39 Mbps، فوق هذا الرسم
+{}, against {}. Bitrate, minute by minute:|{}, contre {}. Débit, minute par minute :|{}, gegen {}. Bitrate, Minute für Minute:|{}، مقابل {}. معدل البت دقيقة بدقيقة:
+2.5% of packets were lost on average. That's the network: Wi-Fi interference, distance, or a busy connection.|2.5% des paquets ont été perdus en moyenne. C'est le réseau : interférences Wi-Fi, distance ou connexion chargée.|Im Schnitt gingen 2.5% der Pakete verloren. Das liegt am Netz: WLAN-Störungen, Entfernung oder eine volle Leitung.|ضاع 2.5% من الحزم في المتوسط. السبب هو الشبكة: تداخل Wi-Fi أو المسافة أو اتصال مزدحم.
+1.4 frames a minute couldn't be repaired and needed a fresh keyframe (a short freeze each). Away from home, a lower bitrate (20-25 Mbps) and HEVC make that rarer.|1.4 images par minute n'ont pas pu être réparées et ont demandé une nouvelle image clé (un court gel à chaque fois). Loin de chez vous, un débit plus bas (20-25 Mbps) et HEVC rendent cela plus rare.|1.4 Bilder pro Minute ließen sich nicht reparieren und brauchten ein neues Schlüsselbild (jedes Mal ein kurzes Stocken). Unterwegs machen eine niedrigere Bitrate (20-25 Mbps) und HEVC das seltener.|تعذر إصلاح 1.4 إطار في الدقيقة واحتاجت إلى إطار رئيسي جديد (تجمد قصير كل مرة). خارج المنزل يجعل معدل بت أقل (20-25 Mbps) وHEVC ذلك أندر.
+140 frames were dropped on this PC because drawing fell behind. Set Sharpening & scaling to Sharp or Off, and avoid opening other windows over the stream.|140 images ont été perdues sur ce PC car l'affichage a pris du retard. Réglez Netteté et échelle sur Net ou Non, et évitez d'ouvrir d'autres fenêtres par-dessus le stream.|140 Bilder gingen auf diesem PC verloren, weil das Zeichnen nicht nachkam. Stelle Schärfen und Skalieren auf Scharf oder Aus und öffne keine anderen Fenster über dem Stream.|سقط 140 إطارًا على هذا الكمبيوتر لأن الرسم تأخر. اضبط التوضيح والتكبير على حاد أو إيقاف، وتجنب فتح نوافذ أخرى فوق البث.
 `;

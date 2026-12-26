@@ -140,7 +140,8 @@ def test_every_call_the_page_makes_is_answered_or_declared_windows_only():
     block = api[api.index("fun call("):api.index("// ---- consoles")]
     flat = {n for names in re.findall(r'^\t\t((?:"\w+"(?:, )?)+) ->', block, re.M) for n in re.findall(r'"(\w+)"', names)}
     assert {"get_state", "connect", "pair_console", "psn_sign_in", "reconnect", "retry_now"} <= flat
-    windows_only = {"set_fullscreen", "run_hw_check", "diagnostics_save", "set_token_from_clipboard", "clear_token", "try_controller", "screen_and_mics", "show_report", "remember"}
+    windows_only = {"set_fullscreen", "run_hw_check", "diagnostics_save", "set_token_from_clipboard", "clear_token", "try_controller", "screen_and_mics", "show_report", "remember",
+                    "login_pin"}  # the TV asks in its own window
     missing = called - flat - windows_only
     assert not missing, missing
     # Windows-only calls are behind PC-only rows (pc: true), hidden on TV.

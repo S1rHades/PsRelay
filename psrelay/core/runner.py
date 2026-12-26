@@ -8,6 +8,7 @@ watchdog owns the process from then on (restarts, back-off, the report).
 from __future__ import annotations
 
 import queue
+import re
 import subprocess
 import sys
 import threading
@@ -314,6 +315,7 @@ class StreamSession:
         self._exe = None
         self._psn_no_answer = False  # the last PSN try: the PS5 never answered (v1.82)
         self._link = ""  # v2.41: what this stream's connection test measured (the engine's LINK line)
+        self._login_pin = ""  # v2.51: the PS5's, kept for this stream's reconnects only: never saved or logged
         self._link_skipped = False  # this try skipped the test, and no picture came yet
         from .report import StreamReport
 
@@ -821,7 +823,7 @@ class StreamSession:
         return {**extra, "pad_map": maps,
                 "sound_output": self.sound_output,
                 "cc_played_s": round(time.time() - ff) if ff else 0,  # "End the stream?" counts reconnects too
-                "menu_hold_ms": int(self.cfg.ps_long_press_ms or 600),
+                "menu_hold_ms": int(self.cfg.ps_long_press_ms or 450),
                 "overlay": OVERLAY_MODES.index(s.overlay),
                 # The in-stream Control Center's header and switches.
                 "cc_console": self.console.name,
@@ -924,6 +926,26 @@ class StreamSession:
         if h is not None and hasattr(h, "send"):
             h.send(command)
 
+    def _on_login_pin(self, wrong: bool) -> None:
+        """The PS5 asks for the PIN of the user it logs in as."""
+        h = self.watchdog.handle if self.watchdog else None
+        if h is not None:
+            h.waiting_pin = True
+        if wrong:
+            self._login_pin = ""
+        if self._login_pin:
+            self.enter_login_pin(self._login_pin)
+        else:
+            self.on_event({"type": "login_pin", "wrong": wrong})
+
+    def enter_login_pin(self, pin: str) -> None:
+        self._login_pin = pin
+        h = self.watchdog.handle if self.watchdog else None
+        if h is not None:
+            h.waiting_pin = False
+            self.watchdog._started_at = self.watchdog._clock()  # a full wait for the picture from here
+        self.send(f"PIN {pin}")
+
     def set_overlay(self, mode: str) -> None:
         """Show or hide the performance strip during the stream."""
         h = self.watchdog.handle if self.watchdog else None
@@ -942,6 +964,9 @@ class StreamSession:
             self.report.feed_line(line)
             self.report.stopped_by = self.report.stopped_by or "stream window closed (Alt+F4)"
             threading.Thread(target=self.stop, name="psrelay-user-close", daemon=True).start()
+            return
+        if line.startswith("LOGIN_PIN "):
+            self._on_login_pin(line.split()[1] == "1")
             return
         if line.startswith("NOTICE "):  # something the user should know (engine)
             self.report.feed_line(line)
@@ -1009,8 +1034,9 @@ class StreamSession:
             set_own_priority(background=False)
             self._stop_wifi()
             self._auto_after_stream()
-        evt = {"type": "watchdog", **st.as_dict()}
+        evt = {"type": "watchdog", **st.as_dict(), "played": self.report.played}  # played: a picture came at least once
         if st.state == State.RECOVERING:
+            evt["reason"] = self._plain_reason(st.reason)
             # v2.2: the reconnecting screen's "last minute before the drop"
             # (Mbps of the last 12 five-second samples, oldest first) and how
             # long the stream had been playing.
@@ -1027,6 +1053,18 @@ class StreamSession:
         if st.state in (State.STOPPED, State.FAILED):
             evt["ending"] = self.report.ending().as_dict()
         self.on_event(evt)
+
+    def _plain_reason(self, reason: str) -> str:
+        """v2.51: why it's trying again, for the player: the engine's own reason
+        in plain words where it gave one (it was "stopped unexpectedly (code 2)"),
+        without the seconds the screen counts down itself."""
+        from .report import NO_REASON, explain
+
+        r = self.report
+        if "stopped unexpectedly" in reason and r.quit_code not in (None, 0) and r.quit_text:
+            e = explain(r.quit_text)
+            return e.title if e.title != NO_REASON else r.quit_text
+        return re.sub(r"\. Reconnecting in [\d.]+s$", "", reason)
 
     def _fail(self, text: str) -> None:
         from .applog import log

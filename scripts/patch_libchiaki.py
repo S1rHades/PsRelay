@@ -2054,6 +2054,52 @@ def patch_psn_answer(src: Path) -> None:
     print("libchiaki: PSN start gives up when the PS5 hasn't joined in the asked time; hole punch waits 30 s")
 
 
+# v2.51: the PS5's data offer usually comes within 2 s, but it took 11.6 to
+# 16.9 s in 5 of 48 logged connects, and on 25 Dec it came at 30.02 s, just
+# after the try had given up; starting over cost 38 s. While the PS5 still
+# talks on the control connection it gets PSRELAY_OFFER_MORE_SEC more. And a
+# wait that runs out says so, instead of blaming a router.
+HEARD_GLOBAL = """
+/* PSRelay: messages the PS5 sent on the control connection (ctrl.c counts them). */
+volatile uint32_t psrelay_ctrl_heard = 0;
+volatile int psrelay_offer_timed_out = 0;
+#define PSRELAY_OFFER_MORE_SEC 15
+"""
+OFFER_WAIT_OLD = "    err = " + HP_PUNCH_WAITS[0][1] + "\n"
+OFFER_WAIT_NEW = ("    uint32_t psrelay_heard = psrelay_ctrl_heard;\n" + OFFER_WAIT_OLD
+                  + """    if (err == CHIAKI_ERR_TIMEOUT && port_type == CHIAKI_HOLEPUNCH_PORT_TYPE_DATA && psrelay_ctrl_heard != psrelay_heard)
+    {
+        CHIAKI_LOGW(session->log, "PSRelay: no offer from the PS5 in %d s, but it's still talking: waiting up to %d s more", PSRELAY_PUNCH_TIMEOUT_SEC, PSRELAY_OFFER_MORE_SEC);
+        err = """ + HP_PUNCH_WAITS[0][1].replace("PSRELAY_PUNCH_TIMEOUT_SEC", "PSRELAY_OFFER_MORE_SEC") + """
+    }
+    psrelay_offer_timed_out = err == CHIAKI_ERR_TIMEOUT;
+""")
+HEARD_H_NEW = ("/** PSRelay: see patch_offer_wait. */\n"
+               "extern volatile uint32_t psrelay_ctrl_heard;\n"
+               "extern volatile int psrelay_offer_timed_out;\n\n" + HP_JOIN_H_OLD)
+CTRL_HEARD_OLD = """static void ctrl_message_received(ChiakiCtrl *ctrl, uint16_t msg_type, uint8_t *payload, size_t payload_size)
+{
+"""
+CTRL_HEARD_NEW = CTRL_HEARD_OLD + "\tpsrelay_ctrl_heard++; /* PSRelay */\n"
+DATA_REASON_OLD = """strdup("PSN found your PS5 but couldn't open a connection to it for the video. A router or firewall on one side is blocking it");"""
+DATA_REASON_NEW = """strdup(psrelay_offer_timed_out ? "Your PS5 took too long to send its details for the video"
+\t\t\t\t: "PSN found your PS5 but couldn't open a connection to it for the video. A router or firewall on one side is blocking it");"""
+
+
+def patch_offer_wait(src: Path) -> None:
+    lib = src / "lib"
+    hp = lib / "src" / "remote" / "holepunch.c"
+    if "psrelay_ctrl_heard" in hp.read_text(encoding="utf-8"):
+        print("offer wait already patched")
+        return
+    _replace_once(hp, OFFER_WAIT_OLD, OFFER_WAIT_NEW, "data offer wait")
+    _after_includes(hp, HEARD_GLOBAL, "data offer wait")
+    _replace_once(lib / "include" / "chiaki" / "remote" / "holepunch.h", HP_JOIN_H_OLD, HEARD_H_NEW, "holepunch header")
+    _replace_once(lib / "src" / "ctrl.c", CTRL_HEARD_OLD, CTRL_HEARD_NEW, "control messages")
+    _replace_once(lib / "src" / "session.c", DATA_REASON_OLD, DATA_REASON_NEW, "data offer reason")
+    print("libchiaki: a PS5 that's still talking gets longer to send its data offer")
+
+
 # v1.86: a reconnect whose switch-to-stream message the PS5 never acknowledged
 # quit with no reason at all, so PSRelay said "Unknown" (7 Dec 20:00-20:15,
 # the user's internet losing 6-11% of its packets). It now says what failed,
@@ -2418,6 +2464,7 @@ if __name__ == "__main__":
     patch_link_watch(Path(sys.argv[1]))  # after patch_psn_connect (session start)
     patch_latency(Path(sys.argv[1]))  # after patch_video (same file)
     patch_psn_answer(Path(sys.argv[1]))
+    patch_offer_wait(Path(sys.argv[1]))  # after patch_psn_answer and patch_psn_punch
     patch_quit_reasons(Path(sys.argv[1]))
     patch_stun(Path(sys.argv[1]))
     patch_cant_display(Path(sys.argv[1]))

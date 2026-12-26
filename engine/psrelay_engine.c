@@ -78,6 +78,7 @@
 #include "framegen.h"
 #include "cc_redraw.h"
 #include "cc_blur.h"
+#include "start_gate.h"
 #include "crash.h"
 
 // Set in PSRelay's libchiaki patches (scripts/patch_libchiaki.py).
@@ -367,6 +368,7 @@ static AVBufferRef *vk_hw_dev;
 static pl_tex plane_tex[4];
 
 static atomic_int frames_rendered;
+static atomic_bool login_pin_wanted; // v2.51: the PS5 waits for its login PIN ("PIN 1234" on stdin)
 static atomic_bool hold_broken; // set by other threads after a loss: the render thread starts a hold
 static double hold_since;
 
@@ -2464,6 +2466,11 @@ static bool cc_blurs(void)
 	return cc_blur_wanted(cc_is_open(), fsr_on, changing, now_ms() - cc_sharp_ms);
 }
 
+// v2.51: the menu's first drawing builds its fonts, textures and shaders, which
+// froze the game for 25 to 524 ms (logs, December). It's done before the
+// stream is shown instead (cc_get_ready). 1: half blurred, as it fades; 2: open.
+static int cc_warm;
+
 static bool draw_picture(const struct pl_frame *img, struct pl_frame *target)
 {
 	static bool failed;
@@ -2472,8 +2479,8 @@ static bool draw_picture(const struct pl_frame *img, struct pl_frame *target)
 	double now = now_ms(), step = cc_animate ? fmin(now - last, 50) / 200 : 1;
 	bool on = cc_blurs();
 	last = now;
-	amount = !cc_visible ? 0 : (float)(on ? fmin(amount + step, 1) : fmax(amount - step, 0));
-	if(amount != (on ? 1 : 0))
+	amount = cc_warm ? cc_warm / 2.0f : !cc_visible ? 0 : (float)(on ? fmin(amount + step, 1) : fmax(amount - step, 0));
+	if(!cc_warm && amount != (on ? 1 : 0))
 	{
 		cc_dirty = true; // on a frozen picture too: draw the rest of the fade
 		if(frame_event)
@@ -3730,12 +3737,12 @@ static bool present_ex(AVFrame *prev, uint64_t prev_sig, AVFrame *f, uint64_t si
 	// The Control Center, over the picture, sliding in and out.
 	struct pl_overlay_part cc_part[2], cover_part[1];
 	struct pl_overlay cc_ov[2];
-	if(cc_visible && swf.fbo)
+	if((cc_visible || cc_warm) && swf.fbo)
 	{
 		int tw = swf.fbo->params.w, th = swf.fbo->params.h;
 		cc_refresh(gpu, tw, th);
 		float dy = 0;
-		if(cc_slide(&dy) && cc_tex && cc_tex->params.w == tw && cc_tex->params.h == th)
+		if((cc_warm || cc_slide(&dy)) && cc_tex && cc_tex->params.w == tw && cc_tex->params.h == th)
 		{
 			cc_part[0] = (struct pl_overlay_part) {
 				.src = {0, 0, (float)tw, (float)th},
@@ -3820,6 +3827,26 @@ static double now_ms(void)
 		QueryPerformanceFrequency(&f);
 	QueryPerformanceCounter(&c);
 	return (double)c.QuadPart * 1000.0 / (double)f.QuadPart;
+}
+
+// Render thread, while the stream's window is still hidden: draw the picture and
+// the Control Center once each, so neither is slow the first time it's seen.
+static void cc_get_ready(AVFrame *f)
+{
+	double t0 = now_ms();
+	AcquireSRWLockExclusive(&cc_lock);
+	bool busy = cc_visible;
+	if(!busy)
+	{
+		cc_open(&cc);
+		cc_relayout();
+	}
+	ReleaseSRWLockExclusive(&cc_lock);
+	bool ok = present_ex(NULL, 0, f, 0, 1.0f);
+	for(cc_warm = 1; ok && !busy && cc_warm <= 2; cc_warm++)
+		ok = present_ex(NULL, 0, f, 0, 1.0f);
+	cc_warm = 0;
+	fprintf(stderr, "[psrelay] Control Center %s before the stream is shown (%.0f ms)\n", ok && !busy ? "ready" : "not made ready", now_ms() - t0);
 }
 
 // Sub-millisecond waits for frame pacing (Sleep() alone rounds up to ~1-15 ms).
@@ -3972,6 +3999,9 @@ static DWORD WINAPI render_thread(LPVOID arg)
 	AVFrame *last_frame = NULL;
 	double cc_redraw_at = 0;
 	long cc_redraws = 0;
+	// v2.51: PSRelay's screen stays up until pictures come steadily (start_gate.h).
+	StartGate start = { .open = cfg.test_file != NULL };
+	ChiakiFfmpegFrame start_held = {0}; // the newest picture not shown yet
 	static LatWindow latw; // per-frame latency breakdown, 5 s at a time (latency.h)
 	while(running)
 	{
@@ -4074,6 +4104,11 @@ static DWORD WINAPI render_thread(LPVOID arg)
 			break;
 		}
 		ChiakiFfmpegFrame fr = take_latest();
+		if(!fr.frame && start_held.frame && start_late(&start, now_ms()))
+		{
+			fr = start_held; // nothing newer came: show the one there is
+			start_held.frame = NULL;
+		}
 		if(!fr.frame)
 		{
 			// No new picture. The Control Center is drawn over the picture, so
@@ -4154,6 +4189,23 @@ static DWORD WINAPI render_thread(LPVOID arg)
 				av_frame_free(&fr.frame);
 				continue;
 			}
+		}
+
+		if(cfg.test_cc && frames_rendered == 0)
+			cc_get_ready(fr.frame); // the self-test draws it too
+		if(!start.open)
+		{
+			bool first = start.since <= 0;
+			if(!start_gate(&start, net_arrival, now_ms(), frame_ms))
+			{
+				if(first)
+					cc_get_ready(fr.frame);
+				av_frame_free(&start_held.frame);
+				start_held = fr;
+				continue;
+			}
+			av_frame_free(&start_held.frame);
+			fprintf(stderr, "[psrelay] stream shown %.0f ms after its first picture\n", now_ms() - start.since);
 		}
 
 		// Adaptive pacing: show frames on a steady rhythm. The buffer is
@@ -4498,6 +4550,7 @@ static DWORD WINAPI render_thread(LPVOID arg)
 		}
 		av_frame_free(&fr.frame);
 	}
+	av_frame_free(&start_held.frame);
 	av_frame_free(&last_frame);
 	av_frame_free(&fg_prev);
 	return 0;
@@ -6087,7 +6140,8 @@ static void event_cb(ChiakiEvent *e, void *user)
 						: chiaki_quit_reason_string(e->quit.reason));
 			break;
 		case CHIAKI_EVENT_LOGIN_PIN_REQUEST:
-			engine_quit(2, "This console asks for a login PIN, which PSRelay's engine doesn't support yet");
+			atomic_store(&login_pin_wanted, true);
+			say("LOGIN_PIN %d", e->login_pin_request.pin_incorrect ? 1 : 0); // 1: the last one was wrong
 			break;
 		case CHIAKI_EVENT_VIDEO_FEC_FAILURE:
 			// (Only sent when waiting for keyframes, which is off: losses
@@ -6900,6 +6954,14 @@ static DWORD WINAPI test_feed_thread(LPVOID arg)
 // ---------------------------------------------------------------------------
 // Commands from PSRelay after the configuration (one per line on stdin).
 // stdin closing means PSRelay itself has gone: end the stream with it.
+static void login_pin_entered(char *pin)
+{
+	size_t n = strspn(pin, "0123456789");
+	if(n > 0 && !pin[n] && atomic_exchange(&login_pin_wanted, false))
+		chiaki_session_set_login_pin(&session, (const uint8_t *)pin, n);
+	SecureZeroMemory(pin, strlen(pin)); // never logged, never kept
+}
+
 static DWORD WINAPI command_thread(LPVOID arg)
 {
 	(void)arg;
@@ -6923,6 +6985,8 @@ static DWORD WINAPI command_thread(LPVOID arg)
 		}
 		// The Control Center: PSRelay's own controller reader saw the hold
 		// gesture, or a setting changed outside it.
+		else if(!strncmp(line, "PIN ", 4))
+			login_pin_entered(line + 4);
 		else if(!strncmp(line, "NOTE ", 5) && atomic_load(&ps5_blocked))
 			fprintf(stderr, "[psrelay] note not shown (the PS5 is blocking the picture): %s\n", line + 5);
 		else if(!strncmp(line, "NOTE ", 5))

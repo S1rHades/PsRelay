@@ -26,7 +26,7 @@
       ? `<span class="key wide" data-focus data-k="SHIFT">${SHIFT}<span>Shift</span></span><span class="key wide space" data-focus data-k=" ">Space</span>`
       : "";
     el.innerHTML = `<label class="m-only m-field"><span>${escapeHtml(state.label)}</span><input class="m-text" type="${state.mask ? "password" : "text"}" spellcheck="false" autocomplete="off" maxlength="${state.max}" placeholder="${escapeHtml(state.placeholder || "")}"${state.layout === "text" ? "" : ' dir="ltr"'}></label>
-      <div class="m-only m-field-btns"><span class="btn small" role="button" data-ok="0">Cancel</span><span class="btn small main" role="button" data-ok="1">Save</span></div><div class="preview" id="osk-preview"></div>${rows}<div class="krow">${extra}<span class="key wide" data-focus data-k="BS">${DEL}<span>Delete</span></span><span class="key wide done" data-focus data-k="DONE">Done</span></div>`;
+      <div class="m-only m-field-btns"><span class="btn small" role="button" data-ok="0">Cancel</span><span class="btn small main" role="button" data-ok="1">Save</span></div>${state.ask ? `<p class="osk-ask">${escapeHtml(state.label)}</p>` : ""}<div class="preview" id="osk-preview"></div>${rows}<div class="krow">${extra}<span class="key wide" data-focus data-k="BS">${DEL}<span>Delete</span></span><span class="key wide done" data-focus data-k="DONE">Done</span></div>`;
     paint();
   }
   function paint() {
@@ -72,14 +72,15 @@
     const f = ev.target, clean = (s) => s.replace(NOT[state.layout] || "", ""), at = clean(f.value.slice(0, f.selectionStart)).length;
     state.value = clean(f.value).slice(0, state.max); paint(); f.setSelectionRange(at, at); // the cursor stays where it was
   });
-  el.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); finish(ev.key === "Enter"); } });
+  el.addEventListener("keydown", (ev) => { if (ev.target.tagName === "INPUT" && (ev.key === "Enter" || ev.key === "Escape")) { ev.preventDefault(); ev.stopPropagation(); finish(ev.key === "Enter"); } });
   el.addEventListener("click", (ev) => { const b = ev.target.closest("[data-ok]"); if (b) { ev.stopPropagation(); finish(b.dataset.ok === "1"); } });
   scrim.addEventListener("click", () => { if (state) finish(false); });
 
   window.OSK = {
-    open({ label = "", layout = "text", value = "", placeholder = "", max = 64, mask = false, boxes = 0, onInput } = {}) {
+    close: () => { if (state) finish(false); },
+    open({ label = "", layout = "text", value = "", placeholder = "", max = 64, mask = false, boxes = 0, ask = false, onInput } = {}) {
       return new Promise((resolve) => {
-        state = { label, layout, value: String(value || ""), placeholder, max, mask, boxes, onInput, resolve, shift: 0 };
+        state = { label, layout, value: String(value || ""), placeholder, max, mask, boxes, ask, onInput, resolve, shift: 0 };
         render();
         el.classList.add("show"); scrim.classList.add("show");
         // Physical keyboard typing goes straight into the field.
@@ -92,7 +93,7 @@
         NAV.push({
           root: el,
           initial: `.key[data-k="${layout === "text" ? "q" : "1"}"]`,
-          prompts: [["cross", "Enter"], ["square", "Delete"], ["triangle", "Space"], ["options", "Done"], ["circle", "Cancel"]],
+          prompts: [["cross", "Enter"], ["square", "Delete"], ...(layout === "text" ? [["triangle", "Space"]] : []), ["options", "Done"], ["circle", "Cancel"]],
           onBack: () => finish(false),
           onAction: (a) => {
             if (a === "square") { press("BS"); return true; }

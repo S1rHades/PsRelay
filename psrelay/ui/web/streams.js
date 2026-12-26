@@ -6,6 +6,9 @@ window.STREAMS = function (U) {
   const sum = (a, f) => a.reduce((t, x) => t + (f(x) || 0), 0);
   const avg = (a, f) => { const v = a.map(f).filter((x) => x != null); return v.length ? v.reduce((t, x) => t + x, 0) / v.length : null; };
   const good = (x) => x.grade === "Excellent" || x.grade === "Good";
+  const SHORT = "Short"; // under 5 minutes: no grade (core/report.py)
+  const graded = (x) => x.grade && x.grade !== SHORT;
+  const rough = (x) => graded(x) && !good(x);
   const dayKey = (d) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
 
   // ---- a month of days; back: how many months ago
@@ -16,7 +19,7 @@ window.STREAMS = function (U) {
     const lead = (first.getDay() + 6) % 7, cells = [];
     for (let i = 1; i <= days; i++) {
       const d = new Date(first.getFullYear(), first.getMonth(), i), s = by[dayKey(d)] || [], ahead = d > now;
-      const cls = !s.length ? "" : s.filter(good).length * 2 >= s.length ? "ok" : "rough"; // most of the day's streams
+      const cls = !s.length ? "" : s.filter(rough).length * 2 <= s.length ? "ok" : "rough"; // most of the day's streams
       cells.push(`<div class="day ${cls}${dayKey(d) === dayKey(now) ? " today" : ""}${ahead ? " ahead" : ""}" ${ahead ? "" : "data-focus role=\"button\""} data-day="${dayKey(d)}" ${i === 1 ? `style="grid-column:${lead + 1}"` : ""} aria-label="${esc(d.toLocaleDateString(LANG.loc(), { day: "numeric", month: "long" }))}, ${s.length} stream${s.length === 1 ? "" : "s"}">${i}</div>`);
     }
     const names = Array.from({ length: 7 }, (_, i) => new Date(2024, 0, 1 + i).toLocaleDateString(LANG.loc(), { weekday: "short" }));
@@ -71,12 +74,12 @@ window.STREAMS = function (U) {
   }
   function totals(list) {
     const side = ([route, name]) => {
-      const s = list.filter((x) => (x.route === "away") === (route === "away")), ms = avg(s, (x) => x.rtt_ms), h = sum(s, (x) => x.played_s) / 3600, part = s.length ? s.filter(good).length / s.length : 0;
+      const s = list.filter((x) => (x.route === "away") === (route === "away")), ms = avg(s, (x) => x.rtt_ms), h = sum(s, (x) => x.played_s) / 3600, of = s.filter(graded).length, part = of ? s.filter(good).length / of : 0, drops = sum(s, (x) => x.reconnects);
       return `<div class="vs" data-focus role="button" data-route="${route}"><h3>${name}</h3>${!s.length ? "<p>No streams yet</p>" : `<div class="big">${ms == null ? "" : `${Math.round(ms)} <small>ms delay</small>`}</div>
-        <p>${(sum(s, (x) => x.reconnects) / Math.max(h, 0.1)).toFixed(1)} drops an hour</p><i class="lane ${part >= 0.5 ? "ok" : "rough"}"><b style="width:${Math.round(part * 100)}%"></b></i><p>Good or better in ${s.filter(good).length} of ${s.length}</p>`}</div>`;
+        <p>${drops ? `${Math.max(0.1, drops / Math.max(h, 0.1)).toFixed(1)} drops an hour` : "No drops"}</p>${of ? `<i class="lane ${part >= 0.5 ? "ok" : "rough"}"><b style="width:${Math.round(part * 100)}%"></b></i><p>Good or better in ${s.filter(good).length} of ${of}</p>` : ""}`}</div>`;
     };
     return `<div class="vs-row">${[["home", "Home network"], ["away", "PSN"]].map(side).join("")}</div><h3>Your records</h3><div class="rec-row">${records(list).map(([n, x, v, p]) =>
-      `<div class="rec" data-focus role="button" data-open="${list.indexOf(x)}">${dial(p, "", `<b>${v}</b>`)}<div>${n}<small>${esc(whenText(x, false))}</small></div></div>`).join("")}</div>`;
+      `<div class="rec" data-focus role="button" data-open="${list.indexOf(x)}">${dial(p, "", `<b dir="auto">${v}</b>`)}<div>${n}<small>${esc(whenText(x, false))}</small></div></div>`).join("")}</div>`;
   }
 
   // ---- last week, Monday to Sunday
@@ -126,7 +129,7 @@ window.STREAMS = function (U) {
     const val = (f, d = 0) => [a, b].map((x) => { const y = f(x); return y == null ? null : +(+y).toFixed(d); });
     // up: a bigger number is better. The better one is lit.
     const t = (label, [x, y], unit, up) => nTile(label, x == null ? null : `${x}<small> ${unit}</small> <em>${y == null ? "" : `was ${y}`}</em>`, "", x == null || y == null || x === y || up == null ? null : (x > y) === up ? ["good", "Better"] : ["warn", "Worse"]);
-    return `<h2 class="two"><span>${esc(whenText(a))}</span> <small>over ${esc(whenText(b))}, dashed</small></h2><p class="say">${esc(a.grade || "")} for ${fmtMin(a.played_s)}, against ${esc(b.grade || "")} for ${fmtMin(b.played_s)}. Bitrate, minute by minute:</p>${over(a, b, 120)}
+    return `<h2 class="two"><span>${esc(whenText(a))}</span> <small>over ${esc(whenText(b))}, dashed</small></h2><p class="say">${graded(a) && graded(b) ? `${a.grade} for ${fmtMin(a.played_s)}, against ${b.grade} for ${fmtMin(b.played_s)}.` : `${fmtMin(a.played_s)}, against ${fmtMin(b.played_s)}.`} Bitrate, minute by minute:</p>${over(a, b, 120)}
       <div class="n-tiles">${t("Frame rate", val((x) => x.fps_avg, 1), "fps", true)}${t("Delay", val((x) => x.rtt_ms), "ms", false)}${t("Bitrate", val((x) => x.mbps_avg, 1), "Mbps")}${t("Reconnects", val((x) => x.reconnects || 0), "", false)}</div>`;
   }
 

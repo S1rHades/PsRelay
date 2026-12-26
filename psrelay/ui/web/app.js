@@ -67,7 +67,7 @@
   // A list with more below it says so at its foot (style.css, ".more"): the settings
   // pages, your PS5s, your streams, the mapping lists and the messages.
   const LONG = ".set-panels, #ps5-list, .h-list, .mp-rows, .mp-pick, .g-msgs";
-  const more = (el) => el.classList.toggle("more", el.scrollHeight - el.scrollTop - el.clientHeight > 44);
+  const more = (el) => el.classList.toggle("more", el.scrollHeight - el.scrollTop - el.clientHeight > 12);
   const below = () => $$(LONG).forEach(more);
   document.addEventListener("scroll", (e) => { if (e.target.matches && e.target.matches(LONG)) more(e.target); }, { passive: true, capture: true });
   addEventListener("resize", below);
@@ -212,11 +212,13 @@
   }
   // v2.4: the PSN sign-in state arrives after home is drawn, so the words
   // repaint on their own.
+  // How long this PS5 usually takes, at home or through PSN: null until it has once.
+  const usualTime = (c, route) => ((S.connectTimes || {})[c.name] || {})[route];
   let homeLast = null;
   function paintStatuses() {
     const c = S.cfg && S.cfg.consoles[S.focusIndex]; if (!c) return;
     const st = consoleStatus(c);
-    const usual = S.connectTimes && S.connectTimes[c.name];
+    const usual = usualTime(c, st[0] === "away" ? "away" : "home");
     const same = homeLast && homeLast.c === c.name ? homeLast.st : null, cameOn = same === "warn" && st[0] === "good", slept = same === "good" && st[0] === "warn", found = same === "" && st[0];
     homeLast = { c: c.name, st: st[0] };
     $("#hero-name").textContent = c.name;
@@ -299,6 +301,7 @@
   // Four bars beside a grade: Excellent fills them, Poor lights one.
   const GRADE_BARS = { Excellent: 4, Good: 3, Fair: 2, Poor: 1 };
   const gradeBars = (g) => (GRADE_BARS[g] ? `<span class="g-bars ${gradeCls(g)}" aria-hidden="true">${[1, 2, 3, 4].map((i) => `<i${i <= GRADE_BARS[g] ? ' class="on"' : ""}></i>`).join("")}</span>` : "");
+  const isShort = (sm) => sm.grade === "Short"; // under 5 minutes: no grade (core/report.py)
   const gradeCls = (g) => `g-${String(g || "none").toLowerCase()}`;
   function startedAt(sm) {
     const d = sm && sm.started ? new Date(sm.started.replace(" ", "T")) : null;
@@ -323,19 +326,25 @@
       return (tl.lost[i] || 0) > 3 || (tl.fps[i] != null && tl.fps[i] < tgt * 0.9) ? "warn" : "good";
     });
   }
+  // The PS5 aimed for more than twice what came: drawn to that height the stream is
+  // a flat line at the foot, so the graph fits what came and its key says the aim.
+  function aimAbove(tl) {
+    const most = Math.max(...(tl.aim || []).map((x) => x || 0), 0);
+    return most > 2 * Math.max(5, ...tl.mbps.map((x) => x || 0)) ? Math.round(most) : 0;
+  }
   // The filled line (Mbps), the dashed PS5 aim, amber rough patches and red
   // reconnect marks. Drawn in a 1000 x H box stretched to the width.
   function sessionChart(sm, h, mini) {
     const tl = sm.timeline; if (!tl || !tl.mbps || tl.mbps.length < 2) return "";
     const v = tl.mbps.map((x) => x || 0), n = v.length, W = 1000;
-    const top = Math.max(5, ...v, ...(tl.aim || []).map((x) => x || 0)) * 1.2;
+    const top = Math.max(5, ...v, ...(aimAbove(tl) ? [] : tl.aim || []).map((x) => x || 0)) * 1.2;
     const X = (i) => (i / (n - 1)) * W, Y = (x) => h - (x / top) * h;
     const line = v.map((x, i) => `${X(i).toFixed(1)},${Y(x).toFixed(1)}`).join(" ");
     let o = `<svg class="chart" viewBox="0 0 ${W} ${h}" preserveAspectRatio="none" style="height:${h}px" aria-hidden="true"><defs><linearGradient id="chart-fade" x2="0" y2="1"><stop/><stop offset="1"/></linearGradient></defs>`;
     o += `<polygon points="0,${h} ${line} ${W},${h}" class="area"/>`;
     if (!mini) roughPatches(sm).forEach((p) => { o += `<rect x="${(X(p.from) - W / n / 2).toFixed(1)}" y="0" width="${((p.to - p.from) * W / (n - 1) + W / n).toFixed(1)}" height="${h}" class="rough"/>`; }); // one block, also across a reconnect
     o += `<polyline points="${line}" class="line" vector-effect="non-scaling-stroke"/>`;
-    const aim = (tl.aim || []).map((x, i) => (x ? `${X(i).toFixed(1)},${Y(x).toFixed(1)}` : null)).filter(Boolean);
+    const aim = (aimAbove(tl) ? [] : tl.aim || []).map((x, i) => (x ? `${X(i).toFixed(1)},${Y(x).toFixed(1)}` : null)).filter(Boolean);
     if (aim.length > 1) o += `<polyline points="${aim.join(" ")}" class="aim" vector-effect="non-scaling-stroke"/>`;
     const step = (tl.step_min || 1) * 60;
     (tl.drops || []).forEach((d) => { const x = X(Math.min(n - 1, d.at_s / step)).toFixed(1); o += `<line x1="${x}" x2="${x}" y1="0" y2="${h}" class="drop" vector-effect="non-scaling-stroke"/>`; });
@@ -345,7 +354,7 @@
 
   // What each line in that graph is, for the ones it has.
   function chartKey(sm) {
-    const tl = sm.timeline, on = [["aim", "What the PS5 aimed for", (tl.aim || []).filter(Boolean).length > 1], ["mark", "You marked this", (tl.marks || []).length], ["drop", "Reconnects", (tl.drops || []).length]].filter((x) => x[2]);
+    const tl = sm.timeline, on = [["aim", aimAbove(tl) ? `PS5 aimed for ${aimAbove(tl)} Mbps, above this graph` : "What the PS5 aimed for", (tl.aim || []).filter(Boolean).length > 1], ["mark", "You marked this", (tl.marks || []).length], ["drop", "Reconnects", (tl.drops || []).length]].filter((x) => x[2]);
     return on.length ? `<div class="chart-key" dir="auto">${on.map(([k, t]) => `<span><svg viewBox="0 0 18 12" aria-hidden="true"><path class="${k}" d="${k === "aim" ? "M0 6H18" : "M9 0V12"}"/></svg>${t}</span>`).join("")}</div>` : "";
   }
 
@@ -364,7 +373,7 @@
     }
     const n = sm ? sm.reconnects || 0 : 0;
     el.innerHTML = !sm ? S.platform === "androidtv" ? "" /* the TV keeps no history */ : `<div class="last none"><span><b>Your first stream goes here</b> How long you played and how smooth it was</span><svg viewBox="0 0 300 40" aria-hidden="true"><path d="M4 28C40 6 70 6 104 20S180 36 214 18S270 10 296 20"/></svg></div>`
-      : `<div class="last" data-focus id="last-stream" role="button"><b class="${gradeCls(sm.grade)}">${esc(sm.grade || "Stream")}</b><span>Last stream, ${fmtMin(sm.played_s)}${n ? ` with ${n === 1 ? "one reconnect" : `${n} reconnects`}` : ""}</span>${sessionChart(sm, 36, true)}<span class="all">All streams ${ICON.chev}</span></div>`;
+      : `<div class="last" data-focus id="last-stream" role="button"><b class="${gradeCls(sm.grade)}">${esc(isShort(sm) ? "Stream" : sm.grade || "Stream")}</b><span>Last stream, ${fmtMin(sm.played_s)}${n ? ` with ${n === 1 ? "one reconnect" : `${n} reconnects`}` : ""}</span>${sessionChart(sm, 36, true)}<span class="all">All streams ${ICON.chev}</span></div>`;
     if (!sm) { if (!S.sketched) { S.sketched = true; MOTION.sketch($(".last.none svg")); } return; }
     $("#last-stream").addEventListener("confirm", openHistory);
     if (had) { if (NAV.top() === base) NAV.setFocus($("#last-stream"), { instant: true, silent: true }); else base.focused = $("#last-stream"); }
@@ -427,14 +436,14 @@
   // One stream: the verdict, what happened, the chart and four numbers.
   // `all` swaps the chart for every number.
   function streamPage(sm, h, all) {
-    const e = sm.ending || {}, bad = !!e.title && !["user", "normal"].includes(e.kind), g = sm.grade && sm.grade !== "None" ? sm.grade : "";
+    const e = sm.ending || {}, bad = !!e.title && !["user", "normal"].includes(e.kind), g = sm.grade && sm.grade !== "None" && !isShort(sm) ? sm.grade : "";
     const top = longest(roughPatches(sm)), n = sm.timeline && sm.timeline.mbps ? sm.timeline.mbps.length : 0, chart = sessionChart(sm, h);
     const at = top && n > 1 ? Math.min(80, Math.max(18, ((top.from + top.to) / 2 / (n - 1)) * 100)) : 0;
     const say = [bad && sm.played_s ? `${e.title}.` : "", bad ? e.detail : "", bad ? e.tip : "", sm.played_s ? story(sm) : ""].filter(Boolean).join(" ");
     const graph = !sm.played_s ? "" : !chart ? `<p class="say">No minute by minute record for this stream.</p>`
       : `<div class="s-chart" dir="ltr" data-focus id="s-graph" role="slider" aria-label="Bitrate, minute by minute">${chartKey(sm)}${chart}<div class="axis"><span>0 min</span>${isBest(sm) ? `<b class="best">Your longest smooth stream yet</b>` : ""}${top ? `<b class="warn" style="left:${at.toFixed(1)}%">${patchText(top, sm).replace("m", "M")}</b>` : ""}<span>${fmtMin(sm.played_s)}</span></div></div>`;
     const head = `<h2>${!sm.played_s ? esc(e.title || "The stream ended") : `${g ? `<span class="${gradeCls(g)}">${g}</span>, ` : ""}${fmtMin(sm.played_s, true)}`}</h2>
-      <p class="say">${esc(say)}</p>`;
+      <p class="say">${sm.played_s && isShort(sm) ? "<span>Too short to grade.</span> " : ""}<span>${esc(say)}</span></p>`;
     return `${g && sm.played_s ? `<div class="s-top">${dial(GRADE_BARS[g] / 4, gradeCls(g), "")}<div>${head}</div>${feelBars(sm)}</div>` : head}${all ? "" : graph}${all ? "" : ST.helped(sm, changedText) || ST.why(sm)}
       ${sm.played_s || all ? `<div class="n-tiles">${mainTiles(sm)}</div>${all ? moreTiles(sm) : ""}` : ""}`;
   }
@@ -487,7 +496,7 @@
     const m = $("#modal-options"), close = () => { closeModal(m); lastStreamLine(); };
     store("psr-week", wk.id);
     m.innerHTML = `<h2>Your week</h2><div class="week-card">${ST.weekBars(wk)}<div class="n">${fmtMin(wk.total)}<small>in ${wk.count} stream${wk.count === 1 ? "" : "s"}</small></div></div>
-      <p><b>Best:</b> ${esc(whenText(wk.best))}, ${esc(wk.best.grade || "")} for ${fmtMin(wk.best.played_s)}.</p>${wk.tip ? `<p><b>One tip:</b> ${esc(wk.tip.tip)}</p>` : ""}
+      <p><b>Best:</b> ${esc(whenText(wk.best))}, ${isShort(wk.best) ? "" : `${esc(wk.best.grade || "")} for `}${fmtMin(wk.best.played_s)}.</p>${wk.tip ? `<p><b>One tip:</b> ${esc(wk.tip.tip)}</p>` : ""}
       <div class="actions"><span class="btn main" data-focus id="wk-ok">OK</span><span class="btn" data-focus id="wk-all">All streams</span></div>`;
     $("#wk-ok", m).addEventListener("confirm", close);
     $("#wk-all", m).addEventListener("confirm", () => { close(); openHistory(); });
@@ -540,9 +549,9 @@
       requestAnimationFrame(below);
     };
     const dayOf = (x) => { const d = startedAt(x); return d ? `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}` : ""; };
-    openModal(m, { prompts: (el) => (el && el.id === "s-graph" ? G.prompts(list[at]) : page === 1 ? [["cross", "This day's streams"], ["l2r2", "Other month"], ["l1", "Page"], ["circle", "Back"]]
-        : page === 2 ? [["cross", "Open"], ["l1", "Page"], ["circle", "Back"]]
-        : [["triangle", cmp ? "Stop comparing" : "Compare"], ["square", all ? "Fewer numbers" : "Every number"], ["l2r2", "Home or PSN"], ["l1", "Page"], ["circle", day ? "All days" : "Back"]]),
+    openModal(m, { prompts: (el) => (el && el.id === "s-graph" ? G.prompts(list[at]) : page === 1 ? [["cross", "This day's streams"], ["l2r2", "Other month"], ["l1r1", "Page"], ["circle", "Back"]]
+        : page === 2 ? [["cross", "Open"], ["l1r1", "Page"], ["circle", "Back"]]
+        : [["triangle", cmp ? "Stop comparing" : "Compare"], ["square", all ? "Fewer numbers" : "Every number"], ["l2r2", "Home or PSN"], ["l1r1", "Page"], ["circle", day ? "All days" : "Back"]]),
       onBack: () => { if (day) { day = ""; page = 1; draw(); } else closeModal(m); },
       onFocus: (el) => {
         if (el.dataset.day) { aboutRow(m, el); $("#h-one", m).innerHTML = ST.dayPage(el.dataset.day, mon.by); ST.light(m, el.dataset.day); return; }
@@ -551,7 +560,7 @@
       },
       onAction: (a, el) => {
         if (list[at] && G.on(list[at], a, el)) return true;
-        if (a === "l1" || a === "r1") { page = (page + (a === "r1" ? 1 : 2)) % 3; day = ""; draw(); return true; }
+        if (["l1", "r1", "l1r1"].includes(a)) { page = (page + (a === "l1" ? 2 : 1)) % 3; day = ""; draw(); return true; }
         if (lists() && (a === "l2" || a === "r2")) { way = (way + (a === "r2" ? 1 : 2)) % 3; day = ""; draw(); return true; }
         if (page === 1 && (a === "l2" || a === "r2")) { back = Math.max(0, Math.min(11, back + (a === "l2" ? 1 : -1))); draw(); return true; }
         if (a === "cross" && el && el.dataset.day) { if (!mon.by[el.dataset.day]) return toast("No streams that day."), true; day = el.dataset.day; page = way = 0; draw(); return true; }
@@ -2112,7 +2121,7 @@
     const again = conn.el.classList.contains("fail");
     S.connecting = true;
     S.playedThis = false; S.route = "";
-    const c = S.cfg.consoles[index], t0 = Date.now(), usual = S.connectTimes && S.connectTimes[c.name];
+    const c = S.cfg.consoles[index], t0 = Date.now(), way = via === "psn" || consoleStatus(c)[0] === "away" ? "away" : "home";
     Object.assign(conn, { index, via: via || "", step: 0, detail: "", t0 });
     conn.el.classList.remove("rc", "fail", "trying");
     paintLaunch(); paintStep();
@@ -2122,7 +2131,7 @@
     const tick = () => {
       if (!S.connecting && !conn.el.classList.contains("show")) return clearInterval(conn.timer);
       if (document.body.classList.contains("reconnecting")) return;
-      const s = Math.floor((Date.now() - t0) / 1000), more = conn.detail ? `. ${conn.detail}` : "";
+      const usual = usualTime(c, S.route || way), s = Math.floor((Date.now() - t0) / 1000), more = conn.detail ? `. ${conn.detail}` : "";
       $("#conn-ring").hidden = !usual; $("#conn-ring").classList.toggle("late", !!usual && s > usual);
       const n = Math.floor(s / 8) % TIPS().length; if (s && s % 8 === 0) { $("#conn-tip").innerHTML = TIPS()[n]; MOTION.words([$("#conn-tip")]); }
       if (usual) { $("#conn-ring b").textContent = s; $("#conn-ring .done").style.strokeDashoffset = 100 - Math.min(100, (s + 1) / usual * 100); }
@@ -2207,18 +2216,21 @@
     document.body.classList.add("reconnecting");
     if (first) conn.dropReason = "";
     if (e.reason) conn.dropReason = e.reason;
+    const early = e.played === false; // no picture yet: still the first connection, not a reconnect
     const wait = e.state === "recovering" && e.retry_in ? Math.ceil(e.retry_in) : 0, most = S.cfg.watchdog.max_recoveries;
-    $("#conn-title").textContent = S.route === "away" ? "Reconnecting through PSN" : "Reconnecting";
-    const n = e.recoveries || 0, left = n && most > 1 && most >= n ? most - n + 1 : 0;
+    $("#conn-title").textContent = early ? "Trying again" : S.route === "away" ? "Reconnecting through PSN" : "Reconnecting";
+    const n = e.recoveries || 0, left = !early && n && most > 1 && most >= n ? most - n + 1 : 0;
     // A dial counts down to the next try, over the break in the line.
     if (!wait || wait > (conn.wait || 0)) conn.wait = wait;
     const d = $("#conn-dial");
     d.innerHTML = wait ? `${dial(wait / conn.wait, "wait", `<b>${wait} s</b>`)}<span>Next try</span>${left ? `<span>${left} ${left === 1 ? "try" : "tries"} left</span>` : ""}` : "";
-    $("#conn-text").textContent = `${(conn.dropReason || "The connection dropped for a moment").replace(/\.$/, "")}. Your game is still running on the PS5.`;
+    const why = (conn.dropReason || (early ? "The PS5 didn't start sending video" : "The connection dropped for a moment")).replace(/\.$/, "");
+    if (early) $("#conn-text").innerHTML = `<span>${esc(why)}</span>.`;
+    else $("#conn-text").textContent = `${why}. Your game is still running on the PS5.`;
     const way = () => $("#conn-pic .way"), trying = !wait;
     if (!first && trying && !conn.el.classList.contains("trying")) MOTION.reach(way());
     conn.el.classList.toggle("trying", trying);
-    paintPhases(1, "now", e.recoveries ? `try ${e.recoveries}${most >= e.recoveries ? ` of ${most}` : ""}` : "");
+    paintPhases(1, "now", early ? `try ${n + 1}` : e.recoveries ? `try ${e.recoveries}${most >= e.recoveries ? ` of ${most}` : ""}` : "");
     // (Also when the first connection was still on screen: swap its Cancel
     // for the reconnect choices.)
     if (first || !conn.el.classList.contains("show")) {
@@ -2226,17 +2238,31 @@
       conn.el.classList.remove("fail"); conn.el.classList.add("rc");
       paintLaunch();
       if (S.playedThis) clearInterval(conn.timer);
-      const end = ["rc-end", "End stream", () => { api.disconnect("reconnecting screen: End"); endReconnecting(); }];
+      const end = ["rc-end", early ? "Cancel" : "End stream", () => { api.disconnect(`reconnecting screen: ${early ? "Cancel" : "End"}`); endReconnecting(); }];
       // A reconnect PSRelay or you started (v1.69) has no wait to skip.
       connActions(e.manual ? [end] : [["rc-now", "Try now", () => api.retry_now()], end]);
       $("#conn-tip").innerHTML = "";
       // Circle doesn't end the stream here: a Back press mid-reconnect is too
       // easy to make by accident. End stream is one press away.
-      openModal(conn.el, { prompts: [["cross", "Select"]], onBack: () => toast("Still reconnecting. Choose End stream to stop.") });
+      openModal(conn.el, { prompts: [["cross", "Select"]], onBack: () => toast(early ? "Still trying. Choose Cancel to stop." : "Still reconnecting. Choose End stream to stop.") });
       NAV.setFocus($("#rc-now") || $("#rc-end"), { instant: true });
       if (first) MOTION.snap(way());
     }
   }
+  // The PS5 wants the PIN of the user it logs in as (v2.51): asked here, with the
+  // controller, and kept only until this stream ends.
+  let pinAsked = 0;
+  async function askLoginPin(wrong) {
+    const mine = ++pinAsked;
+    OSK.close();
+    for (;;) {
+      const v = await OSK.open({ label: wrong ? "That wasn't the PIN. Try your PS5's login PIN again" : "Your PS5's login PIN", layout: "pin", max: 4, boxes: 4, mask: true, ask: true });
+      if (mine !== pinAsked) return; // the connection ended, or it asked again
+      if (v === null) { if (document.body.classList.contains("reconnecting")) { api.disconnect("login PIN: Cancel"); endReconnecting(); } else cancelConnect(); return; }
+      if (v.length === 4) { api.login_pin(v); return; }
+    }
+  }
+  function dropLoginPin() { if (pinAsked) { pinAsked++; OSK.close(); } }
   function endReconnecting() {
     if (!document.body.classList.contains("reconnecting")) return;
     document.body.classList.remove("reconnecting");
@@ -2329,11 +2355,13 @@
         break;
       case "progress":
         if (stale(e) || !conn.el.classList.contains("show")) break;
-        conn.step = e.step; conn.detail = e.detail || ""; paintStep();
+        conn.step = e.step; conn.detail = e.detail || "";
+        if (!document.body.classList.contains("reconnecting") || e.step === e.steps.length - 1) paintStep(); // another try keeps its own words
         if (e.step === e.steps.length - 1) { MOTION.enter($("#conn-pic .rise")); setTimeout(() => closeModal(conn.el), 500); }
         break;
       case "watchdog":
         if (stale(e)) break;
+        if (e.state !== "starting") dropLoginPin();
         if (e.state === "recovering" || (e.state === "starting" && e.recoveries)) showReconnecting(e);
         else if (e.state === "streaming" && document.body.classList.contains("reconnecting")) { MOTION.joined($("#conn-pic .way")); endReconnecting(); }
         if (e.state === "failed") {
@@ -2348,10 +2376,11 @@
         // The TV has no summary page, so the question about logs comes here.
         if (e.state === "stopped" && S.platform === "androidtv" && S.playedThis && !logsAnswered()) askLogsConsent();
         break;
+      case "login_pin": if (!stale(e)) askLoginPin(e.wrong); break;
       case "debrief": endReconnecting(); showDebrief(e.summary); S.lastSession = e.summary;
         if (e.summary && e.summary.played_s) S.recent = [e.summary, ...(S.recent || [])];
+        if (e.connect_times) { S.connectTimes = e.connect_times; paintStatuses(); }
         lastStreamLine();
-        if (e.summary && e.summary.connect_s > 0) { S.connectTimes = S.connectTimes || {}; const was = S.connectTimes[e.summary.console]; S.connectTimes[e.summary.console] = Math.max(1, Math.round(was ? (was * 2 + e.summary.connect_s) / 3 : e.summary.connect_s)); }
         break;
       case "stream_mode":
         if (e.on) S.playedThis = true;
