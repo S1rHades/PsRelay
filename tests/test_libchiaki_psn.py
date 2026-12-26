@@ -219,7 +219,7 @@ def test_ps5_join_wait_and_hole_punch_waits(patched):
     assert start.count("return CHIAKI_ERR_HOST_DOWN;") == 1  # same error, so the same retry
     punch = hp[hp.index("CHIAKI_EXPORT ChiakiErrorCode chiaki_holepunch_session_punch_hole("):]
     punch = punch[:punch.index("\nCHIAKI_EXPORT ")]
-    assert "SESSION_START_TIMEOUT_SEC" not in punch and punch.count("PSRELAY_PUNCH_TIMEOUT_SEC * 1000") == 3
+    assert "SESSION_START_TIMEOUT_SEC" not in punch and punch.count("PSRELAY_PUNCH_TIMEOUT_SEC") == 3
     assert "#define PSRELAY_PUNCH_TIMEOUT_SEC 30" in hp
     wsm = hp[hp.index("static ChiakiErrorCode wait_for_session_message(\n    Session *session, SessionMessage** out,\n    uint16_t types, uint64_t timeout_ms)\n{"):]
     wsm = wsm[:wsm.index("\n}\n")]

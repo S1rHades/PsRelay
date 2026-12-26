@@ -1,6 +1,7 @@
 """v2.54: what the logs of 24 to 26 Dec 2026 showed: Wi-Fi that dozes off in
 quiet scenes, a slow graphics chip that recovers, and a data offer that comes
 too late to be worth waiting for."""
+import os
 import re
 import shutil
 import subprocess
@@ -110,12 +111,12 @@ def test_the_controller_state_repeats_faster_only_when_asked(tmp_path):
     (tmp_path / "h.c").write_text(HARNESS, encoding="utf-8")
     files = [str(tmp_path / "lib" / "src" / f) for f in ("feedbacksender.c", "feedback.c", "controller.c", "thread.c", "time.c", "log.c")]
     r = subprocess.run(["gcc", "-w", "-ffunction-sections", "-Wl,--gc-sections", f"-I{tmp_path}/lib/include", "-o", str(tmp_path / "h"), str(tmp_path / "h.c"), *files,
-                        "-lpthread", "-lm"], capture_output=True, text=True)
+                        "-lpthread", "-lm", *(["-lws2_32"] if os.name == "nt" else [])], capture_output=True, text=True)
     if "No such file" in r.stderr:
         pytest.skip("libchiaki's own dependencies aren't here")
     assert r.returncode == 0, r.stderr[-2000:]
     slow, fast = map(int, subprocess.run([str(tmp_path / "h")], capture_output=True, text=True).stdout.split())
-    assert 3 <= slow <= 5 and 25 <= fast <= 41
+    assert 3 <= slow <= 5 and 20 <= fast <= 41  # Windows rounds a wait up to 15.6 ms steps
 
 
 def test_a_late_data_offer_is_given_up_after_ten_seconds(tmp_path):
