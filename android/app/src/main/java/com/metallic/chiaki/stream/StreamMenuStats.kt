@@ -33,7 +33,7 @@ class StreamHistory
 		const val KEEP = 12 // one minute at 5 s
 		const val GAP_MS = 9000L // longer since the last sample: you were away, nothing was shown
 
-		/** Enough of what the PS5 was asked for? Below this the tile turns orange, as on Windows. */
+		/** Enough of what the PS5 was asked for? Below this the tile can turn orange, as on Windows. */
 		const val LOW_TARGET = 0.55
 	}
 
@@ -119,7 +119,7 @@ object StreamMenuStats
 			descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
 		}
 		val s = { id: Int -> context.getString(id) }
-		fun tile(caption: Int, value: String?, unit: Int, warn: Boolean, v: List<Double>, top: Double, bottom: Double = 0.0)
+		fun tile(caption: Int, value: String?, unit: Int, warn: Boolean, v: List<Double>? = null)
 		{
 			val t = LinearLayout(context).apply {
 				orientation = LinearLayout.VERTICAL
@@ -133,16 +133,21 @@ object StreamMenuStats
 				append(" ").append(s(unit))
 			}
 			t.addView(TextView(context).apply { this.text = s(caption); setTextColor(TEXT2); setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f); maxLines = 1 })
-			t.addView(TextView(context).apply { this.text = text; setTextColor(TEXT2); setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f); maxLines = 1; minHeight = dp(30f).toInt(); gravity = Gravity.CENTER_VERTICAL })
-			t.addView(Spark(context, v, bottom, top, if(warn) WARN else BLUE), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(24f).toInt()).apply { topMargin = dp(4f).toInt() })
+			val number = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(30f).toInt() }
+			number.addView(TextView(context).apply { this.text = text; setTextColor(TEXT2); setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f); maxLines = 1 })
+			// The last minute, for the one number that tells how it felt, as on Windows.
+			if(v != null) number.addView(Spark(context, v, asked.first * 0.5, asked.first * 1.05, if(warn) WARN else BLUE), LinearLayout.LayoutParams(0, dp(20f).toInt(), 1f).apply { marginStart = dp(8f).toInt() })
+			t.addView(number)
 			row.addView(t, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { if(row.childCount > 0) marginStart = dp(8f).toInt() })
 		}
-		val top = { v: List<Double>, least: Double -> maxOf(least, v.maxOrNull() ?: 0.0) * 1.25 }
-		val fps = h.fps.lastOrNull(); val rtt = h.rttMs.lastOrNull(); val mbps = h.mbps.lastOrNull(); val lost = h.lostLastMinute
-		tile(R.string.psrelay_tile_fps, fps?.let { "%.0f".format(it) }, R.string.psrelay_unit_fps, fps != null && fps < asked.first * 0.9, h.fps, asked.first * 1.05, asked.first * 0.5)
-		tile(R.string.psrelay_tile_delay, rtt?.let { "%.0f".format(it) }, R.string.psrelay_unit_ms, rtt != null && rtt >= 80, h.rttMs, top(h.rttMs, 30.0))
-		tile(R.string.psrelay_tile_bitrate, mbps?.let { "%.1f".format(it) }, R.string.psrelay_unit_mbps, h.targetMbps > 0 && h.targetMbps < asked.second * StreamHistory.LOW_TARGET, h.mbps, top(h.mbps, 5.0))
-		tile(R.string.psrelay_tile_lost, lost?.toString(), R.string.psrelay_unit_minute, lost != null && lost > 0, h.lost, top(h.lost, 4.0))
+		val fps = h.fps.lastOrNull(); val slow = fps != null && fps < asked.first * 0.9
+		// Orange only while the stream breaks up, as in the Windows Control Center.
+		val bad = slow || h.weak
+		val rtt = h.rttMs.lastOrNull(); val mbps = h.mbps.lastOrNull(); val lost = h.lostLastMinute
+		tile(R.string.psrelay_tile_fps, fps?.let { "%.0f".format(it) }, R.string.psrelay_unit_fps, slow, h.fps)
+		tile(R.string.psrelay_tile_delay, rtt?.let { "%.0f".format(it) }, R.string.psrelay_unit_ms, bad && rtt != null && rtt >= 80)
+		tile(R.string.psrelay_tile_bitrate, mbps?.let { "%.1f".format(it) }, R.string.psrelay_unit_mbps, bad && h.targetMbps > 0 && h.targetMbps < asked.second * StreamHistory.LOW_TARGET)
+		tile(R.string.psrelay_tile_lost, lost?.toString(), R.string.psrelay_unit_minute, bad && lost != null && lost > 0)
 		return row
 	}
 

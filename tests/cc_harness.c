@@ -26,7 +26,7 @@ static void init(CcState *s)
 	// v2.2: a minute of history, with a short dip and one lossy second.
 	s->fps_target = 60;
 	for(int i = 0; i < 60; i++)
-		cc_history_push(s, i == 41 ? 51.0 : 59.6 + (i % 3) * 0.1, 9.0 + (i % 7) * 0.6 - (i > 38 && i < 42 ? 5.0 : 0.0), 94, i >= 47 ? 2 : 0);
+		cc_history_push(s, i == 41 ? 51.0 : 59.6 + (i % 3) * 0.1, 9.0 + (i % 7) * 0.6 - (i > 38 && i < 42 ? 5.0 : 0.0), i >= 47 ? 2 : 0);
 }
 
 static void json_text(const wchar_t *t)
@@ -95,7 +95,7 @@ int main(int argc, char **argv)
 	{
 		if(argc > 2) // frames lost in 5 more seconds
 			for(int i = 0; i < 5; i++)
-				cc_history_push(&s, 59, 9, 94, 4 + i * 2);
+				cc_history_push(&s, 59, 9, 4 + i * 2);
 		if(argc > 3) s.bitrate = atoi(argv[3]);
 		cc_open(&s);
 		int focus = s.focus, fix = s.fix;

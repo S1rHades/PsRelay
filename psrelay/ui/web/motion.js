@@ -257,7 +257,8 @@
     cards.slice(0, 5).forEach((el, i) => {
       play(el, [{ opacity: 0, transform: "scale(0.92)" }, { opacity: 1, transform: "none" }], 260, { delay: i * 60, fill: "backwards" });
       const pic = el.querySelector("img");
-      if (pic) play(pic, [{ filter: "drop-shadow(0 0 0 transparent)" }, { filter: "drop-shadow(0 0 14px var(--glow))" }, { filter: "drop-shadow(0 0 0 transparent)" }], 400, { delay: 100 + i * 60 });
+      const own = pic && getComputedStyle(pic).filter.replace("none", ""); // rest mode's orange stays under the light
+      if (pic) play(pic, ["0 transparent", "14px var(--glow)", "0 transparent"].map((x) => ({ filter: `${own} drop-shadow(0 0 ${x})` })), 400, { delay: 100 + i * 60 });
     });
   }
 
@@ -324,12 +325,6 @@
   function reach(way) {
     if (still() || !way) return;
     way.querySelectorAll(".w-line").forEach((p, i) => play(p, [{ transform: "none" }, { transform: `translateX(${i ? -14 : 14}px)`, offset: 0.5 }, { transform: "none" }], 500));
-  }
-
-  // 51. A try that failed: its light flares orange and goes out.
-  function spent(lamp) {
-    if (still() || !lamp) return;
-    play(lamp, [{ background: "var(--accent-2)", transform: "none", opacity: 1 }, { background: "var(--warn)", transform: "scale(1.15)", opacity: 1, offset: 0.4 }, { background: "var(--w3)", transform: "none", opacity: 1 }], 420);
   }
 
   // 43. Home or PSN: the way to that PS5 draws itself again.
@@ -541,5 +536,5 @@
     });
   }
 
-  window.MOTION = { kit: { on, still, play, box, zoomOf, trace, travel, digits: roll }, focus, lamps, slide, wake, page, draw, box: (el) => (on() ? box(el) : null), stretch, grow, fold, arrive, press, hint, leave, found, digits, tick, wire, spread, home, awake, snap, reach, act, shut, rest: doze, open, low, roll, show, heights, unfold, back, shape, bend, settle, code, signed, coin, glide, depart, spent, route, opens, write, filed, close };
+  window.MOTION = { kit: { on, still, play, box, zoomOf, trace, travel, digits: roll }, focus, lamps, slide, wake, page, draw, box: (el) => (on() ? box(el) : null), stretch, grow, fold, arrive, press, hint, leave, found, digits, tick, wire, spread, home, awake, snap, reach, act, shut, rest: doze, open, low, roll, show, heights, unfold, back, shape, bend, settle, code, signed, coin, glide, depart, route, opens, write, filed, close };
 })();

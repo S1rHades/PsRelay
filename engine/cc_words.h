@@ -80,7 +80,7 @@ static const wchar_t *const cc_words[][CC_LANGS] = {
 	{L"Best", L"Optimale", L"Beste", L"الأفضل"},
 	{L"Busy Wi-Fi", L"Wi-Fi chargé", L"Volles WLAN", L"شبكة مزدحمة"},
 	{L"Most homes", L"La plupart des maisons", L"Die meisten Wohnungen", L"معظم المنازل"},
-	{L"Strong links", L"Connexions solides", L"Starke Verbindungen", L"الاتصالات القوية"},
+	{L"Strong connection", L"Connexion solide", L"Starke Verbindung", L"اتصال قوي"},
 	{L"Now", L"Actuelle", L"Jetzt", L"الآن"},
 	{L"Up to %d Mbps", L"Jusqu'à %d Mbps", L"Bis zu %d Mbps", L"حتى \u200E%d Mbps"},
 	{L"Reconnects to change it. That takes a few seconds.", L"La reconnexion prend quelques secondes.", L"Verbindet dafür neu. Das dauert ein paar Sekunden.", L"يعيد الاتصال لتغييرها. يستغرق ذلك بضع ثوانٍ."},

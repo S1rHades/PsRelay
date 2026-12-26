@@ -61,7 +61,7 @@ def test_the_version_lights_up_once(tmp_path):
 
 def test_no_setting_picture_covers_a_small_window():
     """.sp.picture, .sp.sun and .sp.vol come later in the file: the narrow rule must outweigh them."""
-    assert "#set-side :is(h3, .sp, .pf) { display: none; }" in (WEB / "style.css").read_text(encoding="utf-8")
+    assert "#set-side :is(h3, .sp, .pf, .gb) { display: none; }" in (WEB / "style.css").read_text(encoding="utf-8")
 
 
 def test_a_disk_that_cant_be_written_never_stops_home(monkeypatch):
