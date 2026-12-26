@@ -5,6 +5,7 @@ package com.metallic.chiaki.session
 import android.view.InputDevice
 import android.view.MotionEvent
 import com.metallic.chiaki.lib.ControllerState
+import kotlin.math.roundToInt
 
 /**
  * PSRelay v2.52: the fingers on a controller's own touchpad (DualSense,
@@ -22,7 +23,7 @@ class PadTouchpad
 
 		/** `v` on an axis from `min` to `max`, on one from 0 to `top`. */
 		fun scale(v: Float, min: Float, max: Float, top: Int): UShort =
-			(if(max > min) (v - min) / (max - min) * top else v).toInt().coerceIn(0, top).toUShort()
+			(if(max > min) (v - min) / (max - min) * top else v).roundToInt().coerceIn(0, top).toUShort()
 	}
 
 	val state = ControllerState()
