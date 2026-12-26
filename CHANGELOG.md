@@ -15,7 +15,7 @@ Checked in the built-in test pages; not tried on a PC yet.
 
 - **Only two things glow:** the ring you're on, and the lights of the PS5 and the controller. Windows, buttons, bars and graphs are plain now, and the backgrounds behind the pages are flat.
 - **A PS5 in rest mode has orange lights,** as the real one does: on the home screen, in Your PS5s and when you add one.
-- **Your streams:** List, Month and Totals are the pages (L1 and R1), and All, Home and PSN sift the list (L2 and R2). The bars at the top say what they are: the last 14 days.
+- **Your streams:** List, Month and Totals are the pages (L1 and R1), and All, At home and PSN sift the list (L2 and R2). The bars at the top say what they are: the last 14 days.
 - **The graph of a stream names its lines,** and a rough patch is one block instead of stripes. The dial no longer has bars in it. Every number is a short list, and what wasn't measured is one line under it.
 - **Lists that go on say so** with a fade and an arrow at the foot, on every page.
 - **With the mouse, the setting the words are about stays marked,** and so do the stream, the day and the button.
@@ -28,7 +28,7 @@ Checked in the built-in test pages; not tried on a PC yet.
 
 **Control Center**
 
-- **Orange only when it matters.** A number turns orange only while the line above says the stream is breaking up, so "Smooth" never sits over a warning.
+- **Orange only when it matters.** A number turns orange only while the line above says the stream is breaking up, so "Smooth" never sits over a warning. The TV's stream menu does the same.
 - **Simpler numbers:** one small graph, for the frame rate, here and in the TV's stream menu. Columns, gaps and button hints line up.
 
 **Fixed**

@@ -60,9 +60,9 @@ It has two parts: a native **streaming engine** that receives, decodes and draws
 - **Your PS5, ready to play.** Home opens on the PS5 you used last: its name, whether it's on or in rest mode, how long it usually takes, and Connect already picked, so Cross plays it.
 - **Your PS5s, in one panel.** Up from Connect opens it: switch PS5, rename or remove one, or add another. L1 and R1 switch straight from the home screen.
 - **Your last stream** sits under it, in one line. Cross opens Your streams.
-- **Your streams** shows every stream from the last 30 days, with time played, grades and delay. L1 and R1 switch between all of them, home network, PSN, the month, and your totals and records.
+- **Your streams** shows every stream from the last 30 days, with time played, grades and delay. L1 and R1 switch between the list, the month, and your totals and records; L2 and R2 sift the list by home or PSN.
 
-<p align="center"><img src="docs/screenshots/stream-history.jpg" width="80%" alt="Your streams: the streams of the last 30 days by day, with tabs for home network, PSN, month and totals"></p>
+<p align="center"><img src="docs/screenshots/stream-history.jpg" width="80%" alt="Your streams: the streams of the last 30 days as a list beside one of them, with tabs for list, month and totals"></p>
 
 ### Connecting
 

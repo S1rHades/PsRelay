@@ -276,7 +276,6 @@ body.streaming #ambient, body.streaming #ambient-still { display: none; }
 .pcard-art { display: grid; place-items: center; margin-bottom: 8px; } .pcard-art img { height: 120px; }
 .pcard-name { font-size: var(--fs-3); font-weight: 500; } .pcard-sub { font-size: var(--fs-1); color: var(--text-3); display: flex; gap: 8px; align-items: center; }
 .pcard-tag { font-size: var(--fs-1); color: var(--text-2); } .pcard-tag.do { color: var(--accent-2); } /* blue: what a press does */
-.btn .ping { width: 20px; height: 20px; } .btn .ping i { border-width: 1.5px; }
 .plink { display: grid; grid-template-columns: minmax(280px, 420px) minmax(320px, 480px); gap: 48px; margin-top: 20px; align-items: start; }
 .pcode .cells { display: grid; grid-template-columns: repeat(4, 1fr) 8px repeat(4, 1fr); gap: 8px; margin-top: 8px; font-size: var(--fs-5); } .pcode .cell { display: grid; place-items: center; height: 56px; border-radius: 10px; background: var(--k3); border: 1px solid var(--w4); } .pcode .cell:nth-child(5) { grid-column: 6; } .pcode .cell.now { border-color: var(--accent-2); }
 
@@ -408,7 +407,7 @@ body.bg-still #ambient, body.bg-still #ambient-still { display: none; }
 .swatch { width: 24px; height: 24px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--w5); transition: transform var(--t-fast) var(--ease); }
 .swatch.on { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--white); transform: scale(1.08); }
 .bg-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-top: 20px; }
-.bg-tile { border-radius: 14px; border: 1px solid var(--glass-border); }
+.bg-tile { scroll-margin: 16px; border-radius: 14px; border: 1px solid var(--glass-border); }
 .bg-tile .bg-prev { border-radius: 13px 13px 0 0; display: block; width: 100%; aspect-ratio: 16 / 9; background: var(--ink-1); }
 @media (max-height: 640px) { .bg-tile .bg-prev { aspect-ratio: 16 / 7; } .bg-tile .bg-name { padding: 4px 12px; } .bg-grid { gap: 12px; margin-top: 12px; } }
 .bg-tile .bg-prev:not(.bgart-black) { filter: brightness(2.4); } /* a sample this small has to say which one it is */

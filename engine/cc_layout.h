@@ -128,7 +128,7 @@ typedef struct
 	int asked;        // Mbps this stream asked for
 	int fps_target;   // the stream's frame rate (30 or 60)
 	// v2.2: the last minute, one sample a second, oldest first (cc_history_push).
-	float h_fps[60], h_mbps[60], h_rtt[60], h_lost[60]; // h_lost: frames lost in that second
+	float h_fps[60], h_mbps[60], h_lost[60]; // h_lost: frames lost in that second
 	int hist_n;         // samples so far (up to 60)
 	int lost_prev;
 	// Header.
@@ -285,20 +285,18 @@ static int cc_quality(const CcState *s)
 
 // One second of live numbers into the last-minute history (oldest first).
 // `lost` is the stream's running total; the history keeps each second's share.
-__attribute__((unused)) static void cc_history_push(CcState *s, double fps, double mbps, double rtt, int lost)
+__attribute__((unused)) static void cc_history_push(CcState *s, double fps, double mbps, int lost)
 {
 	if(s->hist_n == CC_HIST)
 	{
 		memmove(s->h_fps, s->h_fps + 1, sizeof(float) * (CC_HIST - 1));
 		memmove(s->h_mbps, s->h_mbps + 1, sizeof(float) * (CC_HIST - 1));
-		memmove(s->h_rtt, s->h_rtt + 1, sizeof(float) * (CC_HIST - 1));
 		memmove(s->h_lost, s->h_lost + 1, sizeof(float) * (CC_HIST - 1));
 		s->hist_n--;
 	}
 	int d = s->hist_n || s->lost_prev ? lost - s->lost_prev : 0;
 	s->h_fps[s->hist_n] = (float)fps;
 	s->h_mbps[s->hist_n] = (float)mbps;
-	s->h_rtt[s->hist_n] = (float)rtt;
 	s->h_lost[s->hist_n] = (float)(d < 0 ? 0 : d);
 	s->hist_n++;
 	s->lost_prev = lost;

@@ -257,7 +257,8 @@
     cards.slice(0, 5).forEach((el, i) => {
       play(el, [{ opacity: 0, transform: "scale(0.92)" }, { opacity: 1, transform: "none" }], 260, { delay: i * 60, fill: "backwards" });
       const pic = el.querySelector("img");
-      if (pic) play(pic, [{ filter: "drop-shadow(0 0 0 transparent)" }, { filter: "drop-shadow(0 0 14px var(--glow))" }, { filter: "drop-shadow(0 0 0 transparent)" }], 400, { delay: 100 + i * 60 });
+      const own = pic && getComputedStyle(pic).filter.replace("none", ""); // rest mode's orange stays under the light
+      if (pic) play(pic, ["0 transparent", "14px var(--glow)", "0 transparent"].map((x) => ({ filter: `${own} drop-shadow(0 0 ${x})` })), 400, { delay: 100 + i * 60 });
     });
   }
 

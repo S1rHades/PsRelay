@@ -18,7 +18,7 @@
   let state = null;
   // Drawn, so an icon sits on the line of its word.
   const icon = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
-  const DEL = icon("M9 5.5h10a1.5 1.5 0 0 1 1.5 1.5v10a1.5 1.5 0 0 1-1.5 1.5H9L3 12zM11.5 9.5l5 5M16.5 9.5l-5 5"), SHIFT = icon("M12 4l8 8.5h-4V19H8v-6.5H4z"), CAPS = icon("M12 3l8 8.5h-4V16H8v-4.500H4zM8 20h8");
+  const DEL = icon("M9 5.5h10a1.5 1.5 0 0 1 1.5 1.5v10a1.5 1.5 0 0 1-1.5 1.5H9L3 12zM11.5 9.5l5 5M16.5 9.5l-5 5"), SHIFT = icon("M12 4l8 8.5h-4V19H8v-6.5H4z"), CAPS = icon("M12 3l8 8.5h-4V16H8v-4.5H4zM8 20h8");
 
   function render() {
     const rows = LAYOUTS[state.layout].map((r) => `<div class="krow">${r.map((k) => `<span class="key" data-focus data-k="${k}">${k}</span>`).join("")}</div>`).join("");

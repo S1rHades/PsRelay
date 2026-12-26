@@ -70,6 +70,7 @@
   const more = (el) => el.classList.toggle("more", el.scrollHeight - el.scrollTop - el.clientHeight > 44);
   const below = () => $$(LONG).forEach(more);
   document.addEventListener("scroll", (e) => { if (e.target.matches && e.target.matches(LONG)) more(e.target); }, { passive: true, capture: true });
+  addEventListener("resize", below);
   // The row that the words beside a list are about.
   const aboutRow = (root, el) => { $$(".here", root).forEach((x) => x !== el && x.classList.remove("here")); if (el) el.classList.add("here"); };
 
@@ -344,7 +345,7 @@
 
   // What each line in that graph is, for the ones it has.
   function chartKey(sm) {
-    const tl = sm.timeline, on = [["aim", "What the PS5 aimed for", (tl.aim || []).filter(Boolean).length > 1], ["mark", "You marked this", (tl.marks || []).length], ["drop", "Reconnect", (tl.drops || []).length]].filter((x) => x[2]);
+    const tl = sm.timeline, on = [["aim", "What the PS5 aimed for", (tl.aim || []).filter(Boolean).length > 1], ["mark", "You marked this", (tl.marks || []).length], ["drop", "Reconnects", (tl.drops || []).length]].filter((x) => x[2]);
     return on.length ? `<div class="chart-key" dir="auto">${on.map(([k, t]) => `<span><svg viewBox="0 0 18 12" aria-hidden="true"><path class="${k}" d="${k === "aim" ? "M0 6H18" : "M9 0V12"}"/></svg>${t}</span>`).join("")}</div>` : "";
   }
 
@@ -506,7 +507,7 @@
   // L1 / R1 change the page (the PS5's tab buttons): the list, a month of days,
   // and what it all adds up to (v2.40). L2 / R2 sift the list: home or PSN.
   function openHistory() {
-    const m = $("#modal-history"), PAGES = ["List", "Month", "Totals"], ROUTES = [["", "All"], ["home", "Home"], ["away", "PSN"]];
+    const m = $("#modal-history"), PAGES = ["List", "Month", "Totals"], ROUTES = [["", "All"], ["home", "At home"], ["away", "PSN"]];
     let page = 0, way = 0, all = false, list = [], at = 0, day = "", back = 0, cmp = null, mon = null;
     const every = () => played(), lists = () => page === 0;
     const G = graphKeys(m, () => "#h-again"); G.point(() => list[at]);
@@ -2289,7 +2290,7 @@
     const m = $("#modal-options");
     const cur = THEME.backgroundOf(S.cfg);
     m.innerHTML = `<h2>Background</h2><p>${S.cfg.reduce_motion ? "Reduce motion is on, so they all stand still. Turn it off in Settings, PSRelay to see them move." : "Drawn in your colour, and stopped while you stream. Black never moves."}</p>
-      <div class="bg-grid">${Object.entries(THEME.BACKGROUNDS).map(([k, b]) => `<div class="bg-tile ${k === cur ? "on" : ""}" data-focus data-bg="${k}"><canvas class="bg-prev bgart-${k}" width="400" height="225" aria-hidden="true"></canvas><div class="bg-name">${b.name}</div></div>`).join("")}</div>`;
+      <div class="bg-grid" data-scroll-col>${Object.entries(THEME.BACKGROUNDS).map(([k, b]) => `<div class="bg-tile ${k === cur ? "on" : ""}" data-focus data-bg="${k}"><canvas class="bg-prev bgart-${k}" width="400" height="225" aria-hidden="true"></canvas><div class="bg-name">${b.name}</div></div>`).join("")}</div>`;
     m.querySelectorAll(".bg-tile").forEach((t) => {
       AMBIENT.preview($("canvas", t), t.dataset.bg);
       t.addEventListener("confirm", () => { MOTION.opens($("canvas", t)); S.cfg.background = t.dataset.bg; THEME.apply(S.cfg); save({ background: t.dataset.bg }); closeModal(m); rerender("look"); });

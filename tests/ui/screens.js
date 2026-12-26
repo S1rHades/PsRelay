@@ -279,7 +279,12 @@ async function check(page, tv) {
     const press = async (x) => { await page.keyboard.press(x); await sleep(350); }, on = () => page.evaluate(() => [...document.querySelectorAll(".h-filter .on")].map((x) => x.textContent).join() + document.querySelectorAll("[data-stream]").length);
     await press("ArrowDown"); await press("Enter"); const all = await on(); await press("PageDown"); const home = await on(); await press("PageDown"); const psn = await on(); await press("e"); const month = await on();
     console.log(`      ${[all, home, psn, month]}`);
-    return /^List,All/.test(all) && /^List,Home/.test(home) && /^List,PSN/.test(psn) && +home.slice(9) + +psn.slice(8) === +all.slice(8) && month === "Month0";
+    return /^List,All/.test(all) && /^List,At home/.test(home) && /^List,PSN/.test(psn) && +home.slice(12) + +psn.slice(8) === +all.slice(8) && month === "Month0";
+  });
+  await check1("pc: Shift changes the letters and leaves the Space key its name", false, async (page) => {
+    const press = async (x) => { await page.keyboard.press(x); await sleep(300); }, keys = () => page.evaluate(() => ['[data-k="q"]', '[data-k=" "]'].map((x) => document.querySelector(`#osk ${x}`).textContent).join());
+    await press("ArrowUp"); await press("s"); await HIT(page, "#opt-rename"); const was = await keys(); await page.evaluate(() => document.querySelector('#osk [data-k="SHIFT"]').dispatchEvent(new CustomEvent("confirm", { bubbles: true })));
+    return was === "q,Space" && await keys() === "Q,Space";
   });
   // v2.44: the light on the gear goes on to the page where the update waits.
   await check1("pc: a waiting update lights the gear and PSRelay in the list", false, async (page) => {
