@@ -1172,6 +1172,15 @@ static double note_until;
 static wchar_t note_text[200];
 static SRWLOCK note_lock = SRWLOCK_INIT;
 static atomic_bool note_new;
+static atomic_int note_ms = 12000; // how long it stays
+static void note_say(const wchar_t *text, int ms)
+{
+	AcquireSRWLockExclusive(&note_lock);
+	wcscpy(note_text, cc_tr(text));
+	ReleaseSRWLockExclusive(&note_lock);
+	note_ms = ms;
+	note_new = true;
+}
 // Latency test (v1.71): a square in the bottom-right corner, white while any
 // controller button is held (drawn with the next frame), dark otherwise, and
 // above it the last button-to-picture result. Filmed in slow motion next to
@@ -2550,10 +2559,7 @@ static void cc_do(CcAction a)
 	{
 		cc_set_open(false);
 		say("MARK");
-		AcquireSRWLockExclusive(&note_lock);
-		wcscpy(note_text, cc_tr(L"Marked. You'll find it on this stream's graph."));
-		ReleaseSRWLockExclusive(&note_lock);
-		note_new = true;
+		note_say(L"Marked. You'll find it on this stream's graph.", 5000);
 		return;
 	}
 	AcquireSRWLockExclusive(&cc_lock);
@@ -3712,7 +3718,7 @@ static bool present_ex(AVFrame *prev, uint64_t prev_sig, AVFrame *f, uint64_t si
 		HFONT f = text[0] ? CreateFontW(-22, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
 				CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, L"Segoe UI") : NULL;
 		if(f && text_texture(gpu, text, f, 22, 10, 220, &note_tex, &note_w, &note_h))
-			note_until = now_ms() + 12000.0;
+			note_until = now_ms() + atomic_load(&note_ms);
 		if(f)
 			DeleteObject(f);
 	}
@@ -4776,6 +4782,28 @@ static SDL_AudioDeviceID audio_open(const char *name, uint32_t rate, uint32_t ch
 	return SDL_OpenAudioDevice(name && name[0] ? name : NULL, 0, &want, &have, 0);
 }
 
+// The output that was playing is gone (headphones unplugged or switched off):
+// on with Windows' own choice. SDL follows Windows by itself only when that was
+// the choice already. The setting is kept, for when the headphones are back.
+static bool sound_lost;
+static void sound_rescue(void)
+{
+	if(!sound_lost || atomic_load(&audio_dev_new))
+		return;
+	sound_lost = false;
+	SDL_AudioDeviceID dev = audio_open(NULL, audio_rate, audio_channels);
+	fprintf(stderr, "[psrelay] sound: %s is gone, %s\n", audio_on, dev ? "now on Windows' default output" : SDL_GetError());
+	if(!dev)
+		return;
+	audio_on[0] = 0;
+	atomic_store(&audio_dev_new, dev);
+	AcquireSRWLockExclusive(&cc_lock);
+	cc_output_name(audio_on);
+	cc_relayout();
+	ReleaseSRWLockExclusive(&cc_lock);
+	note_say(L"Sound moved to Windows' own output", 5000);
+}
+
 // Sound in the Control Center (input thread): the next output Windows has that
 // opens, and after the last one Windows' own choice again.
 static void sound_poll(void)
@@ -4783,6 +4811,7 @@ static void sound_poll(void)
 	SDL_AudioDeviceID old = atomic_exchange(&audio_dev_old, 0);
 	if(old)
 		SDL_CloseAudioDevice(old);
+	sound_rescue();
 	if(!atomic_load(&sound_next) || atomic_load(&audio_dev_new)) // the last press is still being taken
 		return;
 	sound_next = false;
@@ -5720,6 +5749,38 @@ static void pad_battery_poll(void)
 	}
 }
 
+// The last controller is gone in the middle of a stream (switched off, empty,
+// out of range): the PS5 can't tell, so nothing pauses. Said after 1.5 s, not
+// when it only moves from Bluetooth to a cable.
+static void pad_gone_poll(void)
+{
+	static bool had, told;
+	static double gone_at;
+	bool any = false;
+	for(int i = 0; i < MAX_PADS; i++)
+		any |= pads[i] != NULL;
+	if(any)
+	{
+		if(told)
+			note_say(L"Controller connected", 3000);
+		had = true;
+		told = false;
+		gone_at = 0;
+	}
+	else if(had && !told)
+	{
+		double now = input_now_ms();
+		if(!gone_at)
+			gone_at = now;
+		else if(now - gone_at > 1500 && frames_rendered > 0)
+		{
+			told = true;
+			note_say(L"Controller disconnected. The game is still running.", 12000);
+			fprintf(stderr, "[psrelay] the last controller is gone\n");
+		}
+	}
+}
+
 // This PC's own battery, every 30 s: told at 15% and again at 7%.
 static void pc_battery_poll(void)
 {
@@ -5804,6 +5865,10 @@ static bool handle_sdl_event(SDL_Event *e)
 {
 	switch(e->type)
 	{
+		case SDL_AUDIODEVICEREMOVED: // of an output that's open, `which` is its device id
+			if(!e->adevice.iscapture && audio_dev && e->adevice.which == audio_dev && audio_on[0])
+				sound_lost = true;
+			return false;
 		case SDL_CONTROLLERDEVICEADDED:
 			open_pad(e->cdevice.which);
 			return true;
@@ -5976,6 +6041,7 @@ static DWORD WINAPI input_thread(LPVOID arg)
 			while(SDL_PollEvent(&e));
 		}
 		pad_battery_poll();
+		pad_gone_poll();
 		pc_battery_poll();
 		sleep_timer_poll();
 		sound_poll();
@@ -6103,10 +6169,7 @@ static void cant_display_cb(void *user, bool cant)
 	if(atomic_exchange(&ps5_blocked, cant) == cant)
 		return; // it repeats itself
 	say("BLOCKED %d", cant);
-	AcquireSRWLockExclusive(&note_lock);
-	wcscpy(note_text, cant ? L"" : cc_tr(L"Your PS5 can be shown again.")); // blocked: cc_blocked_card says it
-	ReleaseSRWLockExclusive(&note_lock);
-	note_new = true;
+	note_say(cant ? L"" : L"Your PS5 can be shown again.", 12000); // blocked: cc_blocked_card says it
 }
 
 static void event_cb(ChiakiEvent *e, void *user)
@@ -7002,6 +7065,7 @@ static DWORD WINAPI command_thread(LPVOID arg)
 			if(mine != note_text)
 				wcscpy(note_text, mine);
 			ReleaseSRWLockExclusive(&note_lock);
+			note_ms = 12000;
 			note_new = true;
 			fprintf(stderr, "[psrelay] note shown: %s\n", line + 5);
 		}

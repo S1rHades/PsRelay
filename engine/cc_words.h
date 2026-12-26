@@ -93,6 +93,10 @@ static const wchar_t *const cc_words[][CC_LANGS] = {
 	{L"Cable", L"Câble", L"Kabel", L"كابل"},
 	{L"Streaming through PSN", L"Stream par PSN", L"Stream über PSN", L"البث عبر PSN"},
 	{L"Streaming on your home network", L"Stream sur votre réseau", L"Stream im Heimnetz", L"البث على شبكة المنزل"},
+	// Said over the game
+	{L"Controller connected", L"Manette connectée", L"Controller verbunden", L"تم توصيل وحدة التحكم"},
+	{L"Controller disconnected. The game is still running.", L"Manette déconnectée. Le jeu continue.", L"Controller getrennt. Das Spiel läuft weiter.", L"انقطعت وحدة التحكم. ما زالت اللعبة تعمل."},
+	{L"Sound moved to Windows' own output", L"Son basculé sur la sortie de Windows", L"Ton läuft jetzt über den Windows-Ausgang", L"انتقل الصوت إلى مخرج Windows"},
 	// End stream
 	{L"End the stream?", L"Terminer le stream ?", L"Stream beenden?", L"إنهاء البث؟"},
 	{L"Still playing?", L"Vous jouez encore ?", L"Spielst du noch?", L"هل ما زلت تلعب؟"},

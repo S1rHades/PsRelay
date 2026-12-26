@@ -209,10 +209,12 @@ async function check(page, tv) {
   const browser = await chromium.launch();
   const fails = [], fixed = [];
   // v2.23: a small laptop window that isn't maximised (960 x 600 less the title bar) too.
-  for (const [tv, small] of [[false, false], [false, true], [true, false]]) {
+  // v2.53: and full screen on a 1920 x 1200 laptop at 150%, where rows are at their narrowest.
+  for (const [tv, small, laptop] of [[false, false], [false, true], [true, false], [false, false, true]]) {
     for (const [name, s] of Object.entries(SCREENS)) {
       if (tv && s.pc) continue; // Windows only
-      const page = await browser.newPage({ viewport: tv ? { width: 1920, height: 1080 } : small ? { width: 960, height: 570 } : { width: 1536, height: 960 } });
+      if (laptop && !/^(settings|stream history|summary|background|your PS5s)/.test(name)) continue;
+      const page = await browser.newPage({ viewport: tv ? { width: 1920, height: 1080 } : small ? { width: 960, height: 570 } : laptop ? { width: 1280, height: 800 } : { width: 1536, height: 960 } });
       const errors = [];
       page.on("pageerror", (e) => errors.push(e.message));
       await page.goto(URL + (tv ? "?tv" : "?pc") + (UI_LANG ? `&lang=${UI_LANG}` : "") + (s.q || "") + "#mock");
@@ -224,7 +226,7 @@ async function check(page, tv) {
       // The ring glides to its item: measure it once it's there, however slow this computer is.
       await page.waitForFunction(() => { const f = document.querySelector(".focused"); return !f || !f.getAnimations({ subtree: true }).some((x) => x.effect.pseudoElement === "::before" && x.effect.getComputedTiming().iterations < 9 && x.playState === "running"); }, null, { timeout: 3000 }).catch(() => {});
       const probs = [...errors.map((e) => "script error: " + e), ...(await check(page, tv)).filter((x) => !(s.nofocus && x === "nothing is focused"))];
-      const id = (tv ? "tv:" : small ? "small:" : "pc:") + name;
+      const id = (tv ? "tv:" : small ? "small:" : laptop ? "laptop:" : "pc:") + name;
       if (KNOWN[id]) { if (!probs.length) fixed.push(`${id} now passes; remove it from KNOWN (${KNOWN[id]})`); }
       else if (probs.length) fails.push(`${id}: ${probs.join("; ")}`);
       console.log(`${probs.length ? (KNOWN[id] ? "known" : "FAIL ") : "ok   "} ${id}${probs.length ? " - " + probs.join("; ") : ""}`);
@@ -313,7 +315,7 @@ async function check(page, tv) {
     const seen = (e) => { if (!e || !e.getClientRects().length) return false; e.scrollIntoView({ block: "nearest" }); const r = e.getBoundingClientRect(), at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!at && (e.contains(at) || at.contains(e)); };
     for (const [g, label] of p) {
       if (["cross", "dpad"].includes(g) || (g === "circle" && l.root.id === "") || label === "Top / Bottom") continue;
-      const own = { triangle: "#gear-icon", options: "#full-icon", l1: "#hero-next span, #gw-next", l1r1: "#h-page", l2r2: "#h-way" }[g];
+      const own = { triangle: "#gear-icon", options: "#full-icon", l1r1: "#h-page, #hero-next span, #gw-next", l2r2: "#h-way" }[g];
       const words = [...l.root.querySelectorAll(".btn, .m-tool")].find((b) => b.textContent.trim() === label || (g === "circle" && /^(Cancel|Not now|Done|Close|Stay on home)$/.test(b.textContent.trim())));
       if (![...l.root.querySelectorAll(g === "l2r2" ? '[data-act="l2"]' : `[data-act="${g}"]`), ...(own ? l.root.querySelectorAll(own) : []), words].some(seen)) out.push(`${g} ${label}`);
     }
