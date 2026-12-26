@@ -804,7 +804,7 @@ class StreamActivity : AppCompatActivity()
 
 	private fun adjustStreamViewAspect() = adjustSurfaceViewAspect()
 
-	// PSRelay: the in-stream menu. Hold Options (0.6 s, as on Windows) or press
+	// PSRelay: the in-stream menu. Hold Options (0.6 s) or press
 	// Back on the Shield remote; a short Options press still reaches the PS5.
 	private val openMenuRunnable = Runnable {
 		// The PS5 shouldn't see Options held down while the menu is open.

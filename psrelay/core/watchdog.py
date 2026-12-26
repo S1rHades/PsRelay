@@ -312,6 +312,8 @@ class Watchdog:
                 # the console, so it's a reliable sign on its own.
                 self._low_since = None
                 self._set(State.STREAMING, "Streaming")
+            elif getattr(h, "waiting_pin", False):
+                self._started_at = now  # v2.51: the player is typing the PS5's login PIN
             elif now - self._started_at >= self.cfg.handshake_timeout_s:
                 if self.video_signal_only and not getattr(h, "saw_output", True):
                     # The engine shows no log at all, so it can't tell us: trust

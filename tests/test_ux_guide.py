@@ -128,7 +128,7 @@ def test_presets_keep_the_custom_mix():
 def test_connect_estimate():
     from psrelay.core import report
     t = report.connect_times([{"console": "A", "connect_s": 6.1}, {"console": "A", "connect_s": 12}, {"console": "A", "connect_s": 5}])
-    assert t == {"A": 6}
+    assert t == {"A": {"home": 6}}
     assert "usually about ${usual} s" in APP
 
 

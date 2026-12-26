@@ -63,6 +63,9 @@ REASONS: list[tuple[str, str, str, str, str]] = [
     (r"didn't answer through psn", "console", "Your PS5 didn't answer through PSN",
      "It isn't connected to the internet (check its cable or Wi-Fi), it's off, or it's in rest mode without Stay Connected to the Internet.",
      "Check the PS5's network cable or Wi-Fi first. Then PS5: Settings → System → Power Saving → Features Available in Rest Mode: turn on Stay Connected to the Internet and Enable Turning On PS5 from Network."),
+    (r"took too long to send its details", "network", "Your PS5 took too long to send its details",
+     "PSN found the PS5 and it answered, but the details the video needs didn't come in time.",
+     "Try again: it usually works the next time."),
     (r"couldn't open a connection to it|blocking it", "network", "PSN couldn't connect you to your PS5",
      "PSN found the PS5, but a router or firewall on one side blocked the connection.", "Try another network (a phone hotspot often works), or turn on UPnP on the router at home."),
     (r"psn servers didn't answer in time", "network", "Sony's PSN servers were too slow to answer",
@@ -70,7 +73,7 @@ REASONS: list[tuple[str, str, str, str, str]] = [
     (r"couldn't connect to your ps5 through psn", "network", "Couldn't connect to your PS5 through PSN",
      "PSN didn't complete the connection to your PS5.", "Try again. If it keeps failing, save a diagnostics report and share it."),
     (r"login pin", "error", "This PS5 asks for a login PIN",
-     "PSRelay's engine can't enter the PIN yet.", "turn off the PIN on the PS5."),
+     "The stream ended before the PIN was entered.", "Connect again and type the PIN you use to log in on the PS5."),
     (r"vulkan isn't available", "error", "Your graphics driver doesn't support Vulkan",
      "", "Update the graphics driver."),
     # v1.86: libchiaki quit with no reason ("Unknown") when the PS5 never
@@ -98,13 +101,16 @@ VPN_WHY = "This PC is on a VPN, and a VPN can block the direct connection to you
 BLOCKED_WHY = "Your PS5 won't let Remote Play show what's on its screen. Cloud games and some video apps are blocked"
 
 
+NO_REASON = "The stream ended with an error"
+
+
 def explain(text: str) -> Ending:
     t = (text or "").strip()
     low = t.lower()
     for pat, kind, title, detail, tip in REASONS:
         if re.search(pat, low):
             return Ending(kind, title, detail or t, tip)
-    return Ending("error", "The stream ended with an error", t, "Save a diagnostics report (Settings → PSRelay) and share it.")
+    return Ending("error", NO_REASON, t, "Save a diagnostics report (Settings → PSRelay) and share it.")
 
 
 class RateCeilingWatch:
@@ -410,7 +416,8 @@ class StreamReport:
     quit_text: str = ""
     auto_refreshes: int = 0  # v1.64: fresh sessions PSRelay started to restore the bitrate
     faults: list[str] = field(default_factory=list)
-    recoveries: int = 0
+    recoveries: int = 0  # every new try, also the ones before the first picture
+    dropped: int = 0  # v2.51: times a stream that was playing dropped (however many tries it took to come back)
     user_stopped: bool = False
     final_state: str = ""
     final_reason: str = ""
@@ -540,7 +547,8 @@ class StreamReport:
             del self.kbps[:-3600]
         if state == "recovering":
             self.faults.append(reason)
-            if not self.drops or self.drops[-1][1] is not None:
+            if self.first_frame and (not self.drops or self.drops[-1][1] is not None):
+                self.dropped += 1
                 self.drops.append([time.time(), None])
                 del self.drops[:-100]
         if state == "streaming" and self.drops and self.drops[-1][1] is None:
@@ -712,7 +720,7 @@ class StreamReport:
             "frames_hidden": int(last.get("hidden", 0)) if last else None,
             "decode": last.get("decode"),
             "resolution": last.get("res"),
-            "reconnects": self.recoveries,
+            "reconnects": self.dropped,
             "faults": self.faults[-10:],
             "audio": self.audio,
             # v1.71: where each frame's time went on this PC, and button-to-picture tests.
@@ -746,6 +754,17 @@ class StreamReport:
         return s
 
 
+def as_now(s: dict) -> dict:
+    """v2.51: a stream from the history, judged as streams are judged now. Up to
+    v2.50 a try that failed before the first picture counted as a reconnect,
+    and a stream of a minute got a grade."""
+    drops = (s.get("timeline") or {}).get("drops")
+    if s.get("played_s") and isinstance(drops, list) and len(drops) < min(100, s.get("reconnects") or 0):
+        s = {**s, "reconnects": len(drops)}
+        s["grade"] = grade(s)[0]
+    return {**s, "grade": TOO_SHORT} if too_short(s) else s
+
+
 def _worst(stats: list[dict]) -> dict | None:
     """v1.93: the slowest frame to decode and to draw, the longest wait between
     two pictures on screen, the longest gap with no video from the PS5 and the
@@ -759,11 +778,20 @@ def _worst(stats: list[dict]) -> dict | None:
     return out
 
 
+GRADE_MIN_S = 300  # v2.51: a shorter stream says too little for a grade or advice
+TOO_SHORT = "Short"
+
+
+def too_short(s: dict) -> bool:
+    t = s.get("played_s")
+    return bool(s.get("played", True)) and t is not None and 0 < t < GRADE_MIN_S
+
+
 def suggested_fix(s: dict) -> dict | None:
     """The one setting change the summary offers as a button (v1.42), matching
     its tips: {"label": ..., "stream": {setting: value}}, or None."""
     st = s.get("settings") or {}
-    if not s.get("played"):
+    if not s.get("played") or too_short(s):
         return None
     p90, want = s.get("mbps_p90"), st.get("bitrate_mbps")
     loss, upm = s.get("loss_avg_pct") or 0, s.get("unrepaired_per_min") or 0
@@ -783,7 +811,7 @@ def cause(s: dict) -> dict | None:
     """v2.40: where a stream that wasn't smooth most likely went wrong, for the
     summary's picture: {"part": "device" | "wifi" | "home" | "internet", "why",
     "tip"}. None when it was fine or nothing measured points at one place."""
-    if not s.get("played_s"):
+    if not s.get("played_s") or too_short(s):
         return None
     lost = max(s.get("loss_avg_pct") or 0, 0)
     upm, drops = s.get("unrepaired_per_min") or 0, s.get("reconnects") or 0
@@ -808,7 +836,6 @@ def cause(s: dict) -> dict | None:
 
 # Settings whose change the summary follows up on, one stream later.
 FOLLOWED = ("bitrate_mbps", "resolution", "fps", "codec", "upscale", "fsr_sharpness", "recovery", "present", "pacing", "frame_gen", "wifi_mode", "hw_decoder")
-COMPARE_MIN_S = 300
 
 
 def compared(s: dict, earlier: list[dict]) -> dict | None:
@@ -817,7 +844,7 @@ def compared(s: dict, earlier: list[dict]) -> dict | None:
     {"changed": [[key, was, now]], "lost": [was, now] frames a minute,
     "verdict": "better" | "worse" | "same"}. One stream each: a hint, not proof."""
     def ok(x):
-        return (x.get("played_s") or 0) >= COMPARE_MIN_S and x.get("frames_lost") is not None
+        return (x.get("played_s") or 0) >= GRADE_MIN_S and x.get("frames_lost") is not None
 
     if not ok(s):
         return None
@@ -837,6 +864,8 @@ def compared(s: dict, earlier: list[dict]) -> dict | None:
 
 def grade(s: dict) -> tuple[str, list[str]]:
     """Excellent / Good / Fair / Poor, with what to change if it wasn't great."""
+    if too_short(s):
+        return TOO_SHORT, []
     tips: list[str] = []
     score = 100.0
     fps, tgt = s.get("fps_avg"), s.get("fps_target") or 60
@@ -927,10 +956,14 @@ def recent(n: int = 5, path: Path | None = None) -> list[dict]:
 
 def connect_times(sessions: list[dict], last: int = 5) -> dict:
     """v1.92: console name -> median seconds to the first frame over its last
-    `last` connects that reached one (the connecting screen's estimate)."""
-    per: dict[str, list[float]] = {}
+    `last` connects that reached one (the connecting screen's estimate). v2.51:
+    {"home": s, "away": s}, as PSN takes several times longer than home."""
+    per: dict[tuple[str, str], list[float]] = {}
     for sm in sessions:
         c, t = sm.get("console"), sm.get("connect_s")
         if isinstance(c, str) and isinstance(t, (int, float)) and 0 < t < 300:
-            per.setdefault(c, []).append(float(t))
-    return {c: max(1, round(_median(v[-last:]))) for c, v in per.items() if v}
+            per.setdefault((c, "away" if sm.get("route") == "away" else "home"), []).append(float(t))
+    out: dict[str, dict[str, int]] = {}
+    for (c, route), v in per.items():
+        out.setdefault(c, {})[route] = max(1, round(_median(v[-last:])))
+    return out

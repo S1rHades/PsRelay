@@ -71,7 +71,7 @@ BACKGROUNDS = ("animated", "glow", "tide", "shapes", "ripples", "signal", "chip"
 RETIRED_ACCENTS = {"green": "teal", "orange": "bronze", "red": "rose", "purple": "violet", "pink": "rose"}
 DIM_HOURS = (0, 20, 21, 22, 23)  # Dim at night starts at one of these, 0 = off
 DECODERS = ("auto", "vulkan", "d3d11va", "cuda", "none")
-CONFIG_VERSION = 5  # 5: v1.84 bitrate 30 -> 40, learned rates relearned, Stretch -> Fit (1:1 on 16:10)
+CONFIG_VERSION = 6  # 6: v2.51 the menu's hold 600 -> 450 ms; 5: v1.84 bitrate 30 -> 40, learned rates relearned, Stretch -> Fit (1:1 on 16:10)
 # 4: Upscaling "Sharp" became "FSR 1.0" (v1.69 default, sharper at 1:1)
 # 3: 1440p/4K became "Upscale to" (the PS5 is asked for 1080p)
 
@@ -320,7 +320,7 @@ def clean_mix(raw, keys=MIX_KEYS) -> dict:
 @dataclass
 class AppConfig:
     chiaki_path: str = ""  # empty = auto-detect
-    ps_long_press_ms: int = 600
+    ps_long_press_ms: int = 450  # of 165 logged presses of Options none lasted 322 to 630 ms
     raise_stream_priority: bool = True
     fullscreen: bool = False  # PSRelay's own window (the stream is always full screen)
     window_place: list = field(default_factory=list)  # v2.41: its last size and place (core/desktop.py)
@@ -423,7 +423,7 @@ class AppConfig:
     def _from_raw(cls, raw: dict) -> "AppConfig":
         cfg = cls()
         cfg.chiaki_path = str(raw.get("chiaki_path", ""))
-        cfg.ps_long_press_ms = clamp(raw.get("ps_long_press_ms", 600), 300, 2000, 600)
+        cfg.ps_long_press_ms = clamp(raw.get("ps_long_press_ms", 450), 300, 2000, 450)
         cfg.raise_stream_priority = bool(raw.get("raise_stream_priority", True))
         cfg.fullscreen = bool(raw.get("fullscreen", False))
         acc = RETIRED_ACCENTS.get(raw.get("accent"), raw.get("accent"))
@@ -461,6 +461,8 @@ class AppConfig:
             # crispness people see in other apps. Switched once; "Sharp" can still
             # be picked again in Settings.
             cfg.stream.upscale = "fsr"
+        if version < 6 and cfg.ps_long_press_ms == 600:
+            cfg.ps_long_press_ms = 450  # the old default; there is no setting for it
         migrate_v5 = version < 5
         if migrate_v5:
             # v1.84 (7 Dec stream next to another app on the same line): the old
