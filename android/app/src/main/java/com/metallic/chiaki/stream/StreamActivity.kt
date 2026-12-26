@@ -610,7 +610,7 @@ class StreamActivity : AppCompatActivity()
 		if(hasFocus)
 			captureTouchpad.run()
 		else
-			viewModel.input.releaseTouchpad()
+			viewModel.input.releaseAll()
 	}
 
 	// PSRelay v2.52: Android makes a controller's touchpad a mouse and keeps the
@@ -623,13 +623,9 @@ class StreamActivity : AppCompatActivity()
 		{
 			val view = window.decorView
 			if(Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !view.hasWindowFocus() || view.hasPointerCapture())
-			{
-				captureTries = 0
 				return
-			}
 			if(captureTries++ >= CAPTURE_TRIES)
 			{
-				captureTries = 0
 				android.util.Log.w("PSRelay", "touchpad: Android didn't give the stream the touchpad, swipes won't reach the PS5")
 				return
 			}
@@ -641,9 +637,9 @@ class StreamActivity : AppCompatActivity()
 	override fun onPointerCaptureChanged(hasCapture: Boolean)
 	{
 		super.onPointerCaptureChanged(hasCapture)
-		if(!hasCapture || !keyLog.first(-1, -1, -1))
+		if(!hasCapture)
 			return
-		// Once per stream: whether this TV shows apps the controller's touchpad at all.
+		// Whether this TV shows apps the controller's touchpad at all.
 		val pads = InputDevice.getDeviceIds().toList().mapNotNull { InputDevice.getDevice(it) }
 			.filter { !it.isVirtual && (it.supportsSource(InputDevice.SOURCE_TOUCHPAD) || it.supportsSource(InputDevice.SOURCE_MOUSE)) }
 		android.util.Log.i("PSRelay", "touchpad: captured, pointer devices: " +

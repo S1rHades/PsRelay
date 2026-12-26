@@ -130,7 +130,7 @@ class StreamInput(val context: Context, val preferences: Preferences)
 			lifecycleOwner.lifecycle.addObserver(motionLifecycleObserver)
 	}
 
-	/** PSRelay v2.28: lets go of everything. Leaving the app with a button held, its release never arrives here. */
+	/** PSRelay v2.28: lets go of everything. Leaving the app, or opening the stream menu (v2.52), with a button held, its release never arrives here. */
 	fun releaseAll()
 	{
 		for(s in listOf(keyControllerState, motionControllerState))
@@ -145,13 +145,6 @@ class StreamInput(val context: Context, val preferences: Preferences)
 		}
 		padTouchpad.release()
 		touchControllerState = ControllerState() // its setter sends the new state
-	}
-
-	/** v2.52: lifts the fingers off the controller's touchpad (another window is on top, so their release never arrives here). */
-	fun releaseTouchpad()
-	{
-		padTouchpad.release()
-		controllerStateUpdated()
 	}
 
 	/** v2.52: a finger on the controller's touchpad. */

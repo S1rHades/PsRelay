@@ -17,9 +17,8 @@ class PadTouchpad
 {
 	companion object
 	{
-		// The PS5's touchpad, as on Windows (TOUCH_MAX_X/Y in engine/psrelay_engine.c).
-		const val MAX_X = 1919
-		const val MAX_Y = 1079
+		private val MAX_X = ControllerState.TOUCHPAD_WIDTH.toInt() - 1
+		private val MAX_Y = ControllerState.TOUCHPAD_HEIGHT.toInt() - 1
 
 		/** `v` on an axis from `min` to `max`, on one from 0 to `top`. */
 		fun scale(v: Float, min: Float, max: Float, top: Int): UShort =

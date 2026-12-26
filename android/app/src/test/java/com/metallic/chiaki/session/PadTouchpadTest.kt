@@ -4,6 +4,7 @@ package com.metallic.chiaki.session
 
 import android.view.InputDevice
 import android.view.MotionEvent
+import com.metallic.chiaki.common.Preferences
 import com.metallic.chiaki.lib.ControllerState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -11,6 +12,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 /** PSRelay v2.52: a swipe on the controller's touchpad reaches the PS5. */
@@ -69,6 +71,20 @@ class PadTouchpadTest
 	}
 
 	@Test
+	fun aFingerIsSentToThePs5AndLetGoWithEverythingElse()
+	{
+		val app = RuntimeEnvironment.getApplication()
+		val input = StreamInput(app, Preferences(app))
+		var sent: ControllerState? = null
+		input.controllerStateChangedCallback = { sent = it }
+		assertTrue(input.onTouchpadEvent(event(MotionEvent.ACTION_DOWN, Triple(0, 960f, 200f))))
+		assertEquals(listOf(960 to 200), down(sent!!))
+		sent = null
+		input.releaseAll() // the stream menu opened
+		assertEquals(emptyList<Any>(), down(sent!!))
+	}
+
+	@Test
 	fun onlyATouchpad()
 	{
 		val pad = PadTouchpad()
@@ -79,8 +95,8 @@ class PadTouchpadTest
 	@Test
 	fun aDualShock4sShorterTouchpadFillsThePs5s()
 	{
-		assertEquals(1079, PadTouchpad.scale(941f, 0f, 941f, PadTouchpad.MAX_Y).toInt())
-		assertEquals(0, PadTouchpad.scale(-3f, 0f, 941f, PadTouchpad.MAX_Y).toInt())
-		assertEquals(1919, PadTouchpad.scale(2000f, 0f, 1919f, PadTouchpad.MAX_X).toInt())
+		assertEquals(1079, PadTouchpad.scale(941f, 0f, 941f, 1079).toInt())
+		assertEquals(0, PadTouchpad.scale(-3f, 0f, 941f, 1079).toInt())
+		assertEquals(1919, PadTouchpad.scale(2000f, 0f, 1919f, 1919).toInt())
 	}
 }
