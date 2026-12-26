@@ -47,7 +47,7 @@
     let ways = "";
     for (let i = 1; i <= last; i++) {
       const a = nodes[i - 1][0] + nodes[i - 1][1] + 12, b = nodes[i][0] - nodes[i][1] - 12, m = (a + b) / 2;
-      if (cut === undefined || i < cut) ways += `<path class="w-glow" d="M${a} 232H${b}"/><path class="w-line" d="M${a} 232H${b}"/>`;
+      if (cut === undefined || i < cut) ways += `<path class="w-line" d="M${a} 232H${b}"/>`;
       else if (i === cut) ways += `${m - 26 > a ? `<path class="w-line" d="M${a} 232H${m - 26}"/>` : ""}${m + 26 < b ? `<path class="w-dots" d="M${m + 26} 232H${b}"/>` : ""}<path class="w-x" d="M${m - 12} 220l24 24M${m + 12} 220l-24 24"/>`;
       else ways += `<path class="w-dots" d="M${a} 232H${b}"/>`;
     }

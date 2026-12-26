@@ -56,7 +56,7 @@ def test_home_shows_the_last_stream():
 
 
 def test_new_screens_have_styles():
-    for cls in (".s-row", ".chart .aim", ".chart .drop"):
+    for cls in (".s-row", ".chart-key) .aim", ".chart-key) .drop"):
         assert cls in CSS, cls
 
 

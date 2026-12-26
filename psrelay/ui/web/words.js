@@ -27,7 +27,7 @@ Your own mix, set under More picture settings. Try a preset: Custom brings your 
 Your own mix, set under More connection settings. Try a mode: Custom brings your mix back.|Votre propre mélange, défini dans Plus de paramètres de connexion. Essayez un mode : Personnalisé ramène le vôtre.|Deine eigene Mischung aus Weitere Verbindungseinstellungen. Probiere einen Modus: Eigene bringt deine Mischung zurück.|مزيجك الخاص من «المزيد من إعدادات الاتصال». جرّب أي وضع، و«مخصص» يعيد مزيجك.
 Busy Wi-Fi|Wi-Fi chargé|Volles WLAN|شبكة مزدحمة
 Most homes|La plupart des maisons|Die meisten Wohnungen|معظم المنازل
-Strong links|Connexions solides|Starke Verbindungen|الاتصالات القوية
+Strong connection|Connexion solide|Starke Verbindung|اتصال قوي
 Up to 18 GB an hour|Jusqu'à 18 Go par heure|Bis zu 18 GB pro Stunde|حتى 18 GB في الساعة
 Up to 40 Mbps|Jusqu'à 40 Mbps|Bis zu 40 Mbps|حتى 40 Mbps
 Sharpness|Netteté|Schärfe|الحدة
@@ -88,7 +88,6 @@ Steady picture|Image stable|Ruhiges Bild|صورة ثابتة
 Smoothest|Le plus fluide|Am flüssigsten|الأكثر سلاسة
 Lowest lag|Latence minimale|Geringste Verzögerung|أقل تأخير
 Shooters|Tirs|Shooter|ألعاب التصويب
-and fighters|et combats|und Kampfspiele|والقتال
 Most games|La plupart des jeux|Die meisten Spiele|معظم الألعاب
 Slower games|Jeux plus lents|Ruhigere Spiele|الألعاب الأبطأ
 Each frame the moment it's ready: about 20 ms sooner than Most games, but fast motion can tear. For shooters and fighting games.|Chaque image dès qu'elle est prête : environ 20 ms plus tôt que La plupart des jeux, mais les mouvements rapides peuvent se déchirer. Pour les jeux de tir et de combat.|Jedes Bild, sobald es fertig ist: etwa 20 ms früher als „Die meisten Spiele“, aber schnelle Bewegung kann reißen. Für Shooter und Kampfspiele.|كل إطار لحظة جهوزه: أسرع بنحو 20 مللي ثانية من «معظم الألعاب»، لكن الحركة السريعة قد تتمزق. لألعاب التصويب والقتال.
@@ -131,7 +130,7 @@ Lower it (to 1450, say) if a router or VPN breaks up large packets. Windows asks
 Priority boost|Priorité renforcée|Höhere Priorität|رفع الأولوية
 Game priority for the stream's threads. Leave on unless another program misbehaves.|Priorité de jeu pour le stream. Laissez activé sauf si un autre programme se comporte mal.|Spiele-Priorität für den Stream. Anlassen, außer ein anderes Programm macht Probleme.|أولوية الألعاب لعمل البث. اتركه مفعّلًا إلا إذا تعثّر برنامج آخر.
 When PSRelay starts|Au démarrage de PSRelay|Wenn PSRelay startet|عند بدء PSRelay
-Connect: wakes the PS5 you played last from rest mode and starts the stream, like pressing Connect yourself. You get 5 seconds to cancel with Circle.|Connecter : réveille la dernière PS5 utilisée et lance le stream, comme si vous appuyiez sur Connecter. Vous avez 5 secondes pour annuler avec Rond.|Verbinden: weckt die zuletzt genutzte PS5 und startet den Stream, als hättest du selbst Verbinden gedrückt. Du hast 5 Sekunden, um mit Kreis abzubrechen.|«اتصال»: يوقظ آخر PS5 لعبت عليه ويبدأ البث كأنك ضغطت «اتصال» بنفسك. لديك 5 ثوانٍ للإلغاء بزر الدائرة.
+Connect: wakes the PS5 you played last from rest mode and starts the stream, like pressing Connect yourself. You get 5 seconds to cancel.|Connecter : réveille la dernière PS5 utilisée et lance le stream, comme si vous appuyiez sur Connecter. Vous avez 5 secondes pour annuler.|Verbinden: weckt die zuletzt genutzte PS5 und startet den Stream, als hättest du selbst Verbinden gedrückt. Du hast 5 Sekunden, um abzubrechen.|«اتصال»: يوقظ آخر PS5 لعبت عليه ويبدأ البث كأنك ضغطت «اتصال» بنفسك. لديك 5 ثوانٍ للإلغاء.
 Stay on home|Rester à l'accueil|Auf der Startseite bleiben|البقاء في الرئيسية
 Connect|Connecter|Verbinden|اتصال
 Full screen|Plein écran|Vollbild|ملء الشاشة
@@ -159,7 +158,7 @@ Reduce motion is on, so they all stand still. Turn it off in Settings, PSRelay t
 Waves|Vagues|Wellen|أمواج
 Glow|Lueur|Leuchten|التوهج
 Tide|Marée|Gezeiten|المد
-Big shapes|Grandes formes|Große Formen|أشكال كبيرة
+Shapes|Formes|Formen|أشكال
 Ripples|Ondes|Ringe|تموجات
 Signal|Signal|Signal|إشارة
 Chip|Puce|Chip|الشريحة
@@ -729,7 +728,6 @@ Pick a button|Choisissez un bouton|Wähle eine Taste|اختر زرًا
 Press the button you want to change|Appuyez sur le bouton à changer|Drücke die Taste, die du ändern willst|اضغط الزر الذي تريد تغييره
 Square, then press the button you want to change.|Carré, puis appuyez sur le bouton à changer.|Quadrat, dann drücke die Taste, die du ändern willst.|المربع، ثم اضغط الزر الذي تريد تغييره.
 Cross chooses what it sends. Square finds another button.|Croix choisit ce qu'il envoie. Carré trouve un autre bouton.|Kreuz wählt, was sie sendet. Quadrat findet eine andere Taste.|إكس يختار ما يرسله. المربع يجد زرًا آخر.
-Circle won't end the stream here|Rond ne termine pas le stream ici|Kreis beendet den Stream hier nicht|الدائرة لا تنهي البث هنا
 Connect the controller you want to set up|Connectez la manette à régler|Verbinde den Controller, den du einrichten willst|وصّل وحدة التحكم التي تريد ضبطها
 Plug it in or pair it with Bluetooth, then set it up here.|Branchez-la ou associez-la en Bluetooth, puis réglez-la ici.|Stecke ihn ein oder kopple ihn per Bluetooth und richte ihn hier ein.|صلها بالكابل أو أقرنها عبر Bluetooth ثم اضبطها هنا.
 Restore the default layout?|Rétablir l'attribution d'origine ?|Standardbelegung wiederherstellen?|هل تريد استعادة التوزيع الأصلي؟
@@ -769,7 +767,7 @@ Find your PS5|Trouver votre PS5|PS5 finden|إيجاد PS5
 Link code|Code d'association|Kopplungscode|رمز الإقران
 Pair|Associer|Koppeln|إقران
 Pair again|Associer à nouveau|Neu koppeln|إقران مجددًا
-Checking this PC and its connection for the quality that fits…|Analyse de ce PC et de sa connexion pour trouver la bonne qualité…|PC und Verbindung werden für die passende Qualität geprüft…|جارٍ فحص هذا الكمبيوتر واتصاله لاختيار الجودة المناسبة…
+Testing this PC and its connection for the quality that fits…|Test de ce PC et de sa connexion pour trouver la bonne qualité…|PC und Verbindung werden für die passende Qualität getestet…|جارٍ اختبار هذا الكمبيوتر واتصاله لاختيار الجودة المناسبة…
 Chosen for this PC: up to 40 Mbps at 1080p. Change it any time under Settings, Picture.|Choisi pour ce PC : jusqu'à 40 Mbps en 1080p. À changer à tout moment dans Paramètres, Image.|Für diesen PC gewählt: bis zu 40 Mbps bei 1080p. Jederzeit unter Einstellungen, Bild änderbar.|اختير لهذا الكمبيوتر: حتى 40 Mbps بدقة 1080p. غيّره في أي وقت من الإعدادات، الصورة.
 Pairing with a link code adds 2 steps|L'association par code ajoute 2 étapes|Koppeln mit Code braucht 2 Schritte mehr|الإقران بالرمز يضيف 2 من الخطوات
 Sign in to PlayStation Network|Se connecter au PlayStation Network|Beim PlayStation Network anmelden|تسجيل الدخول إلى PlayStation Network
@@ -847,13 +845,13 @@ PSRelay v2.40 is available. Open Settings, PSRelay, Software update.|PSRelay v2.
 Updated to PSRelay v2.40.|PSRelay est passé en v2.40.|Auf PSRelay v2.40 aktualisiert.|حُدّث PSRelay إلى 2.40.
 and 3 more|et 3 autres|und 3 weitere|و3 أخرى
 Recommended settings for this PC|Paramètres conseillés pour ce PC|Empfohlene Einstellungen für diesen PC|الإعدادات المقترحة لهذا الكمبيوتر
-Check this PC?|Analyser ce PC ?|Diesen PC prüfen?|هل تريد فحص هذا الكمبيوتر؟
-PSRelay will read your graphics card and processor models, which network adapter you're on (Wi-Fi band, signal and speed), and send 10 pings to {}. It takes a few seconds, changes nothing, and nothing is sent anywhere.|PSRelay lira le modèle de votre carte graphique et de votre processeur, votre adaptateur réseau (bande, signal et vitesse) et enverra 10 pings à {}. Quelques secondes suffisent, rien ne change et rien n'est envoyé ailleurs.|PSRelay liest Grafikkarte, Prozessor und Netzwerkadapter (WLAN-Band, Signal, Tempo) aus und sendet 10 Pings an {}. Das dauert Sekunden, ändert nichts, und nichts wird weitergegeben.|سيقرأ PSRelay طراز بطاقة الرسوميات والمعالج ومحوّل الشبكة (نطاق Wi-Fi والإشارة والسرعة) ويرسل 10 اختبارات إلى {}. يستغرق ثوانٍ ولا يغيّر شيئًا ولا يرسل شيئًا إلى أي جهة.
-Start check|Lancer l'analyse|Prüfung starten|بدء الفحص
+Test this PC and connection?|Tester ce PC et la connexion ?|PC und Verbindung testen?|هل تريد اختبار هذا الكمبيوتر والاتصال؟
+PSRelay will read your graphics card and processor models, which network adapter you're on (Wi-Fi band, signal and speed), and send 10 pings to {}. It takes a few seconds and changes no settings. The results stay on this PC.|PSRelay lira le modèle de votre carte graphique et de votre processeur, votre adaptateur réseau (bande, signal et vitesse) et enverra 10 pings à {}. Quelques secondes suffisent et aucun paramètre ne change. Les résultats restent sur ce PC.|PSRelay liest Grafikkarte, Prozessor und Netzwerkadapter (WLAN-Band, Signal, Tempo) aus und sendet 10 Pings an {}. Das dauert Sekunden und ändert keine Einstellungen. Die Ergebnisse bleiben auf diesem PC.|سيقرأ PSRelay طراز بطاقة الرسوميات والمعالج ومحوّل الشبكة (نطاق Wi-Fi والإشارة والسرعة) ويرسل 10 اختبارات إلى {}. يستغرق ثوانٍ ولا يغيّر أي إعداد. تبقى النتائج على هذا الكمبيوتر.
+Start test|Lancer le test|Test starten|بدء الاختبار
 Graphics chip and processor|Puce graphique et processeur|Grafikchip und Prozessor|شريحة الرسوميات والمعالج
 Network adapter, band and signal|Adaptateur réseau, bande et signal|Netzwerkadapter, Band und Signal|محوّل الشبكة والنطاق والإشارة
 10 pings to your PS5|10 pings vers votre PS5|10 Pings an deine PS5|10 اختبارات إلى PS5
-The check couldn't run.|L'analyse n'a pas pu se faire.|Die Prüfung ging nicht.|تعذر إجراء الفحص.
+The test couldn't run.|Le test n'a pas pu se faire.|Der Test ging nicht.|تعذر إجراء الاختبار.
 Couldn't read|Illisible|Nicht lesbar|تعذرت القراءة
 Graphics|Graphismes|Grafik|الرسوميات
 Processor|Processeur|Prozessor|المعالج
@@ -1192,8 +1190,8 @@ No PS5 answered. Make sure it's on and on this network, or sign in to PSN (Your 
 This PS5 is in rest mode. Turn it on first. Linking only works while it's on.|Cette PS5 est en veille. Allumez-la d'abord. L'association ne marche que si elle est allumée.|Diese PS5 ist im Ruhemodus. Schalte sie zuerst ein. Koppeln geht nur, wenn sie an ist.|هذا الـ PS5 في وضع السكون. شغّله أولًا. لا يعمل الربط إلا وهو يعمل.
 Sign in to PSN first and PSRelay pairs the PS5 by itself. Without it, chiaki-ng's pairing window opens for the last step.|Connectez-vous d'abord au PSN et PSRelay associe la PS5 tout seul. Sinon, la fenêtre d'association de chiaki-ng s'ouvre pour la dernière étape.|Melde dich zuerst bei PSN an, dann koppelt PSRelay die PS5 selbst. Sonst öffnet sich für den letzten Schritt das Kopplungsfenster von chiaki-ng.|سجّل الدخول إلى PSN أولًا فيقرن PSRelay جهاز PS5 بنفسه. وإلا فستفتح نافذة الإقران في chiaki-ng للخطوة الأخيرة.
 PSRelay finishes by itself once the PS5 is paired. Keep this screen open.|PSRelay termine tout seul une fois la PS5 associée. Gardez cet écran ouvert.|PSRelay macht den Rest, sobald die PS5 gekoppelt ist. Lass diesen Bildschirm offen.|يكمل PSRelay وحده بعد إقران PS5. أبقِ هذه الشاشة مفتوحة.
-⇧ Shift|⇧ Maj|⇧ Umschalt|⇧ Shift
-⇪ Capitals|⇪ Majuscules|⇪ Großbuchstaben|⇪ أحرف كبيرة
+Shift|Maj|Umschalt|Shift
+Capitals|Majuscules|Großbuchstaben|أحرف كبيرة
 1400 bytes|1400 octets|1400 Byte|1400 بايت
 1400 bytes; may be split|1400 octets, peuvent être coupés|1400 Byte, werden evtl. geteilt|1400 بايت، قد تُقسم
 8 s|8 s|8 s|8 ث
@@ -1210,4 +1208,17 @@ Or click it in the list or on the drawing.|Ou cliquez dessus dans la liste ou su
 Or click it in the list.|Ou cliquez dessus dans la liste.|Oder klicke sie in der Liste an.|أو انقره في القائمة.
 Default settings restored. Undo puts yours back.|Paramètres d'origine rétablis. Annuler remet les vôtres.|Standardeinstellungen wiederhergestellt. Rückgängig holt deine zurück.|تمت استعادة الإعدادات الافتراضية. تراجع يعيد إعداداتك.
 During the stream, right-click for the Control Center.|Pendant le stream, clic droit pour le centre de contrôle.|Während des Streams öffnet ein Rechtsklick das Kontrollzentrum.|أثناء البث، انقر بالزر الأيمن لفتح مركز التحكم.
+Testing…|Test en cours…|Test läuft…|جارٍ الاختبار…
+Quickest, can tear|Le plus rapide, déchirures possibles|Am schnellsten, kann reißen|الأسرع، قد تتمزق الصورة
+Steady, no tearing|Stable, sans déchirure|Gleichmäßig, ohne Risse|ثابت دون تمزق
+Smoothest, a little later|Le plus fluide, un peu plus tard|Am flüssigsten, etwas später|الأكثر سلاسة مع تأخر بسيط
+What the PS5 aimed for|Ce que visait la PS5|Ziel der PS5|ما استهدفه PS5
+You marked this|Votre repère|Von dir markiert|علامتك
+Not measured this time:|Non mesuré cette fois :|Diesmal nicht gemessen:|لم يُقس هذه المرة:
+Last 14 days|14 derniers jours|Letzte 14 Tage|آخر 14 يومًا
+List|Liste|Liste|القائمة
+Home or PSN|Local ou PSN|Heimnetz oder PSN|المنزل أو PSN
+New in v{}|Nouveau dans la v{}|Neu in v{}|الجديد في v{}
+{} tries left|{} essais restants|noch {} Versuche|بقيت {} محاولات
+1 try left|1 essai restant|noch 1 Versuch|بقيت محاولة واحدة
 `;

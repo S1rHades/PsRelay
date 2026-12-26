@@ -96,7 +96,7 @@ static const struct { const char *name; int item; } cc_choices[] = {
 
 // Quality in one press: Settings' presets (a test keeps them in step).
 static const struct { const char *name; const wchar_t *label, *who; int mbps; } cc_qualities[3] = {
-	{"balanced", L"Balanced", L"Busy Wi-Fi", 25}, {"high", L"High", L"Most homes", 40}, {"best", L"Best", L"Strong links", 80},
+	{"balanced", L"Balanced", L"Busy Wi-Fi", 25}, {"high", L"High", L"Most homes", 40}, {"best", L"Best", L"Strong connection", 80},
 };
 
 typedef struct
@@ -218,12 +218,12 @@ typedef struct
 // controls.
 #define CC_DESIGN_W 1920.0f
 #define CC_DESIGN_H 1080.0f
-static const float cc_col_x[4] = {96, 533, 970, 1406};
-#define CC_COL_W 418.0f
-#define CC_SAY_Y 376.0f
-#define CC_LIVE_Y 481.0f
-#define CC_LIVE_H 184.0f
-#define CC_ADJ_Y 685.0f
+static const float cc_col_x[4] = {96, 533, 970, 1407};
+#define CC_COL_W 417.0f
+#define CC_SAY_Y 420.0f
+#define CC_LIVE_Y 525.0f
+#define CC_LIVE_H 120.0f
+#define CC_ADJ_Y 665.0f
 #define CC_ADJ_H 112.0f
 static const float cc_ctrl_cx[CC_CONTROLS] = {175, 399, 623, 847, 1072, 1296, 1520, 1745};
 #define CC_CTRL_Y 822.0f
@@ -584,8 +584,6 @@ static float cc_max(const float *v, int n, float least)
 	return least;
 }
 
-static const wchar_t *const cc_live_icons[4] = {L"frames", L"clock", L"rate", L"lost"};
-
 static void cc_live_tiles(CcList *l, const CcState *s)
 {
 	wchar_t b[CC_TEXT_MAX];
@@ -609,24 +607,26 @@ static void cc_live_tiles(CcList *l, const CcState *s)
 		cc_text(l, 96 + cc_text_w(word, 66, true) + 24, CC_SAY_Y + 37, 28, false, CC_LEFT, CC_TEXT3, b);
 
 	double tgt = cc_fps_target(s);
-	const struct { const wchar_t *cap, *fmt, *unit; double v; bool warn; const float *h; float lo, hi; } t[4] = {
-		{L"Frame rate", L"%.1f", L"fps", s->fps, s->fps < tgt * 0.9, s->h_fps, (float)(tgt * 0.5), (float)(tgt * 1.05)},
-		{L"Delay", L"%.0f", L"ms", s->rtt, s->rtt >= 80, s->h_rtt, 0, cc_max(s->h_rtt, s->hist_n, 30) * 1.25f},
+	const struct { const wchar_t *cap, *fmt, *unit; double v; bool warn; } t[4] = {
+		{L"Frame rate", L"%.1f", L"fps", s->fps, s->fps < tgt * 0.9},
+		{L"Delay", L"%.0f", L"ms", s->rtt, s->rtt >= 80},
 		// Orange when the PS5 aims for much less than this stream asked for.
-		{L"Bitrate", L"%.1f", L"Mbps", s->mbps, s->ps_target > 0 && s->ps_target < s->asked * 0.55, s->h_mbps, 0, cc_max(s->h_mbps, s->hist_n, 5) * 1.25f},
-		{L"Frames lost", L"%.0f", L"in a minute", lost, lost > 0, s->h_lost, 0, cc_max(s->h_lost, s->hist_n, 4)},
+		{L"Bitrate", L"%.1f", L"Mbps", s->mbps, s->ps_target > 0 && s->ps_target < s->asked * 0.55},
+		{L"Frames lost", L"%.0f", L"in a minute", lost, lost > 0},
 	};
 	for(int i = 0; i < 4; i++)
 	{
 		float x = cc_col_x[i], y = CC_LIVE_Y;
+		// Orange only while the line above says so too: "Smooth" never sits over a warning.
+		bool warn = t[i].warn && bad;
 		cc_fill(l, x, y, CC_COL_W, CC_LIVE_H, 24, CC_TILE);
 		cc_ring(l, x, y, CC_COL_W, CC_LIVE_H, 24, 1, CC_EDGE);
 		cc_text(l, x + 30, y + 20, CC_CAPTION, false, CC_LEFT, CC_TEXT2, t[i].cap);
-		cc_icon(l, x + CC_COL_W - 46, y + 38, 26, t[i].warn ? CC_WARN : CC_LIT, cc_live_icons[i]);
 		swprintf(b, CC_TEXT_MAX, t[i].fmt, t[i].v);
-		cc_text(l, x + 30, y + 48, 44, true, CC_LEFT, t[i].warn ? CC_WARN : CC_WHITE, b);
+		cc_text(l, x + 30, y + 48, 44, true, CC_LEFT, warn ? CC_WARN : CC_WHITE, b);
 		cc_text(l, x + 30 + cc_text_w(b, 44, true) + 8, y + 69, CC_STATE, false, CC_LEFT, CC_TEXT2, t[i].unit);
-		cc_line(l, t[i].h, s->hist_n, x + 30, y + 122, CC_COL_W - 60, 40, t[i].lo, t[i].hi, t[i].warn ? CC_WARN : CC_ACCENT);
+		if(!i) // the last minute, for the one number that tells how it felt
+			cc_line(l, s->h_fps, s->hist_n, x + 200, y + 56, CC_COL_W - 230, 40, (float)(tgt * 0.5), (float)(tgt * 1.05), warn ? CC_WARN : CC_ACCENT);
 	}
 }
 
@@ -723,8 +723,7 @@ static void cc_end_dialog(CcList *l, const CcState *s)
 	const float x = 520, y = 300, w = 880, h = 420, in = x + 56;
 	wchar_t b[CC_TEXT_MAX];
 	cc_fill(l, x, y, w, h, 32, 0x12151EF5u);
-	cc_glow(l, x, y, w, h, 32, 28);
-	cc_ring(l, x, y, w, h, 32, 2, CC_LIT);
+	cc_ring(l, x, y, w, h, 32, 1, CC_EDGE);
 	cc_text(l, in, y + 40, 44, true, CC_LEFT, CC_WHITE, s->asking ? L"Still playing?" : L"End the stream?");
 	int m = s->minutes, hours = m / 60;
 	const wchar_t *after = cc_tr(s->end_pick == 2 ? L"Your PS5 goes into rest mode." : L"Your PS5 stays on.");
@@ -769,8 +768,7 @@ static void cc_quality_cards(CcList *l, const CcState *s)
 	wchar_t b[CC_TEXT_MAX];
 	int now = cc_quality(s);
 	cc_fill(l, x, y, w, h, 32, 0x12151EF5u);
-	cc_glow(l, x, y, w, h, 32, 28);
-	cc_ring(l, x, y, w, h, 32, 2, CC_LIT);
+	cc_ring(l, x, y, w, h, 32, 1, CC_EDGE);
 	cc_text(l, in, y + 36, 44, true, CC_LEFT, CC_WHITE, L"Quality");
 	cc_text(l, in, y + 100, 26, false, CC_LEFT, CC_TEXT3, L"Reconnects to change it. That takes a few seconds.");
 	for(int k = 0; k < 3; k++)

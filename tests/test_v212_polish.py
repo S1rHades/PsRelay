@@ -25,5 +25,5 @@ def test_control_center_words():
 
 
 def test_polish():
-    assert "GUIDE.bringsHtml(u.release.notes)" in APP  # release notes rendered, not raw Markdown
+    assert "GUIDE.bringsHtml(u.release.notes, u.release.version)" in APP  # release notes rendered, not raw Markdown
     assert "Not measured" in APP and 'class="mp-count"' in APP

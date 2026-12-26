@@ -27,9 +27,9 @@ def _js(expr):
 
 def test_update_notes_become_short_lines():
     notes = "**The menus**\\n\\n- **Wi-Fi strength** beside the clock.\\n- **Fixed:** the steps showed each number twice.\\n- Checked in the built-in demo."
-    html = _js(f'G.bringsHtml("{notes}")')
-    assert '<span class="">New</span>Wi-Fi strength' in html
-    assert '<span class="fixed">Fixed</span>The steps showed each number twice' in html
+    html = _js(f'G.bringsHtml("{notes}", "2.49")')
+    assert "<h3>New in v2.49</h3><ul><li>Wi-Fi strength" in html
+    assert "<h3>Fixed</h3><ul><li>The steps showed each number twice" in html
     assert "demo" not in html
 
 

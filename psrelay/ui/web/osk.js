@@ -16,14 +16,17 @@
   const el = document.getElementById("osk");
   const scrim = document.getElementById("osk-scrim");
   let state = null;
+  // Drawn, so an icon sits on the line of its word.
+  const icon = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
+  const DEL = icon("M9 5.5h10a1.5 1.5 0 0 1 1.5 1.5v10a1.5 1.5 0 0 1-1.5 1.5H9L3 12zM11.5 9.5l5 5M16.5 9.5l-5 5"), SHIFT = icon("M12 4l8 8.5h-4V19H8v-6.5H4z"), CAPS = icon("M12 3l8 8.5h-4V16H8v-4.500H4zM8 20h8");
 
   function render() {
     const rows = LAYOUTS[state.layout].map((r) => `<div class="krow">${r.map((k) => `<span class="key" data-focus data-k="${k}">${k}</span>`).join("")}</div>`).join("");
     const extra = state.layout === "text"
-      ? `<span class="key wide" data-focus data-k="SHIFT">⇧ Shift</span><span class="key wide" data-focus data-k=" " style="min-width:240px">Space</span>`
+      ? `<span class="key wide" data-focus data-k="SHIFT">${SHIFT}<span>Shift</span></span><span class="key wide space" data-focus data-k=" ">Space</span>`
       : "";
     el.innerHTML = `<label class="m-only m-field"><span>${escapeHtml(state.label)}</span><input class="m-text" type="${state.mask ? "password" : "text"}" spellcheck="false" autocomplete="off" maxlength="${state.max}" placeholder="${escapeHtml(state.placeholder || "")}"${state.layout === "text" ? "" : ' dir="ltr"'}></label>
-      <div class="m-only m-field-btns"><span class="btn small" role="button" data-ok="0">Cancel</span><span class="btn small main" role="button" data-ok="1">Save</span></div><div class="preview" id="osk-preview"></div>${rows}<div class="krow">${extra}<span class="key wide" data-focus data-k="BS">⌫ <span>Delete</span></span><span class="key wide done" data-focus data-k="DONE">Done</span></div>`;
+      <div class="m-only m-field-btns"><span class="btn small" role="button" data-ok="0">Cancel</span><span class="btn small main" role="button" data-ok="1">Save</span></div><div class="preview" id="osk-preview"></div>${rows}<div class="krow">${extra}<span class="key wide" data-focus data-k="BS">${DEL}<span>Delete</span></span><span class="key wide done" data-focus data-k="DONE">Done</span></div>`;
     paint();
   }
   function paint() {
@@ -42,9 +45,9 @@
   // 0 off, 1 for the next letter, 2 (Shift again) until it's pressed once more.
   function setShift(n) {
     state.shift = n;
-    el.querySelectorAll(".key[data-k]").forEach((x) => { if (x.dataset.k.length === 1) x.textContent = n ? x.dataset.k.toUpperCase() : x.dataset.k; });
+    el.querySelectorAll(".key[data-k]").forEach((x) => { if (/\S/.test(x.dataset.k) && x.dataset.k.length === 1) x.textContent = n ? x.dataset.k.toUpperCase() : x.dataset.k; });
     const s = el.querySelector('[data-k="SHIFT"]');
-    if (s) { s.textContent = n === 2 ? "⇪ Capitals" : "⇧ Shift"; s.classList.toggle("on", n > 0); }
+    if (s) { s.innerHTML = n === 2 ? `${CAPS}<span>Capitals</span>` : `${SHIFT}<span>Shift</span>`; s.classList.toggle("on", n > 0); }
   }
   function press(k) {
     if (k === "BS") state.value = state.value.slice(0, -1);
