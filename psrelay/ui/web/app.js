@@ -2290,7 +2290,7 @@
     const m = $("#modal-options");
     const cur = THEME.backgroundOf(S.cfg);
     m.innerHTML = `<h2>Background</h2><p>${S.cfg.reduce_motion ? "Reduce motion is on, so they all stand still. Turn it off in Settings, PSRelay to see them move." : "Drawn in your colour, and stopped while you stream. Black never moves."}</p>
-      <div class="bg-grid">${Object.entries(THEME.BACKGROUNDS).map(([k, b]) => `<div class="bg-tile ${k === cur ? "on" : ""}" data-focus data-bg="${k}"><canvas class="bg-prev bgart-${k}" width="400" height="225" aria-hidden="true"></canvas><div class="bg-name">${b.name}</div></div>`).join("")}</div>`;
+      <div class="bg-grid" data-scroll-col>${Object.entries(THEME.BACKGROUNDS).map(([k, b]) => `<div class="bg-tile ${k === cur ? "on" : ""}" data-focus data-bg="${k}"><canvas class="bg-prev bgart-${k}" width="400" height="225" aria-hidden="true"></canvas><div class="bg-name">${b.name}</div></div>`).join("")}</div>`;
     m.querySelectorAll(".bg-tile").forEach((t) => {
       AMBIENT.preview($("canvas", t), t.dataset.bg);
       t.addEventListener("confirm", () => { MOTION.opens($("canvas", t)); S.cfg.background = t.dataset.bg; THEME.apply(S.cfg); save({ background: t.dataset.bg }); closeModal(m); rerender("look"); });
