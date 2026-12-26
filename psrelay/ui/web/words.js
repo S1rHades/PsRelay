@@ -655,7 +655,7 @@ Frame rate: {}|Fréquence d'images : {}|Bildrate: {}|معدل الإطارات: 
 Feel: {}|Sensation : {}|Spielgefühl: {}|الإحساس: {}
 Lower bitrate by itself: {}|Baisser le débit tout seul : {}|Bitrate von selbst senken: {}|خفض معدل البت تلقائيًا: {}
 Balanced, High or Best, in one press|Équilibré, Élevée ou Optimale, en un appui|Ausgewogen, Hoch oder Beste, mit einem Druck|متوازن أو عالية أو الأفضل بضغطة واحدة
-Balanced, High or Best, in one press.|équilibré, élevée ou optimale, en un appui.|ausgewogen, hoch oder beste, mit einem Druck.|متوازن أو عالية أو الأفضل بضغطة واحدة.
+balanced, High or Best, in one press.|équilibré, élevée ou optimale, en un appui.|ausgewogen, hoch oder beste, mit einem Druck.|متوازن أو عالية أو الأفضل بضغطة واحدة.
 live numbers over the game.|des chiffres en direct sur le jeu.|Live-Werte über dem Spiel.|أرقام مباشرة فوق اللعبة.
 Marks this moment on the stream's graph|Marque ce moment sur le graphique du stream|Markiert diesen Moment im Diagramm des Streams|يعلّم هذه اللحظة على رسم البث
 marks this moment on the stream's graph.|marque ce moment sur le graphique du stream.|markiert diesen Moment im Diagramm des Streams.|يعلّم هذه اللحظة على رسم البث.

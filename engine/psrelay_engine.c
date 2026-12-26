@@ -79,6 +79,7 @@
 #include "cc_redraw.h"
 #include "cc_blur.h"
 #include "start_gate.h"
+#include "pad_gone.h"
 #include "crash.h"
 
 // Set in PSRelay's libchiaki patches (scripts/patch_libchiaki.py).
@@ -4788,13 +4789,20 @@ static SDL_AudioDeviceID audio_open(const char *name, uint32_t rate, uint32_t ch
 static bool sound_lost;
 static void sound_rescue(void)
 {
-	if(!sound_lost || atomic_load(&audio_dev_new))
+	static double next;
+	static bool failed;
+	if(!sound_lost || atomic_load(&audio_dev_new) || now_ms() < next)
 		return;
-	sound_lost = false;
 	SDL_AudioDeviceID dev = audio_open(NULL, audio_rate, audio_channels);
-	fprintf(stderr, "[psrelay] sound: %s is gone, %s\n", audio_on, dev ? "now on Windows' default output" : SDL_GetError());
+	if(dev || !failed)
+		fprintf(stderr, "[psrelay] sound: %s is gone, %s\n", audio_on, dev ? "now on Windows' default output" : SDL_GetError());
+	failed = !dev;
 	if(!dev)
+	{
+		next = now_ms() + 1000; // no output at all right now: again until there is one
 		return;
+	}
+	sound_lost = false;
 	audio_on[0] = 0;
 	atomic_store(&audio_dev_new, dev);
 	AcquireSRWLockExclusive(&cc_lock);
@@ -4839,6 +4847,7 @@ static void sound_poll(void)
 		fprintf(stderr, "[psrelay] sound: no other output opened: %s\n", SDL_GetError());
 		return;
 	}
+	sound_lost = false;
 	snprintf(audio_on, sizeof(audio_on), "%s", name);
 	atomic_store(&audio_dev_new, dev);
 	fprintf(stderr, "[psrelay] sound: now on %s\n", audio_on[0] ? audio_on : "Windows' default output");
@@ -5749,35 +5758,20 @@ static void pad_battery_poll(void)
 	}
 }
 
-// The last controller is gone in the middle of a stream (switched off, empty,
-// out of range): the PS5 can't tell, so nothing pauses. Said after 1.5 s, not
-// when it only moves from Bluetooth to a cable.
+// The last controller is gone in the middle of a stream, or back (pad_gone.h).
 static void pad_gone_poll(void)
 {
-	static bool had, told;
-	static double gone_at;
+	static PadGone gone;
 	bool any = false;
 	for(int i = 0; i < MAX_PADS; i++)
 		any |= pads[i] != NULL;
-	if(any)
+	int say_it = pad_gone(&gone, any, frames_rendered > 0, input_now_ms());
+	if(say_it < 0)
+		note_say(L"Controller connected", 3000);
+	else if(say_it > 0)
 	{
-		if(told)
-			note_say(L"Controller connected", 3000);
-		had = true;
-		told = false;
-		gone_at = 0;
-	}
-	else if(had && !told)
-	{
-		double now = input_now_ms();
-		if(!gone_at)
-			gone_at = now;
-		else if(now - gone_at > 1500 && frames_rendered > 0)
-		{
-			told = true;
-			note_say(L"Controller disconnected. The game is still running.", 12000);
-			fprintf(stderr, "[psrelay] the last controller is gone\n");
-		}
+		note_say(L"Controller disconnected. The game is still running.", 12000);
+		fprintf(stderr, "[psrelay] the last controller is gone\n");
 	}
 }
 
@@ -7058,15 +7052,10 @@ static DWORD WINAPI command_thread(LPVOID arg)
 			fprintf(stderr, "[psrelay] note not shown (the PS5 is blocking the picture): %s\n", line + 5);
 		else if(!strncmp(line, "NOTE ", 5))
 		{
-			AcquireSRWLockExclusive(&note_lock);
-			if(!MultiByteToWideChar(CP_UTF8, 0, line + 5, -1, note_text, (int)(sizeof(note_text) / sizeof(note_text[0]))))
-				note_text[0] = 0;
-			const wchar_t *mine = cc_tr(note_text);
-			if(mine != note_text)
-				wcscpy(note_text, mine);
-			ReleaseSRWLockExclusive(&note_lock);
-			note_ms = 12000;
-			note_new = true;
+			wchar_t note[sizeof(note_text) / sizeof(note_text[0])];
+			if(!MultiByteToWideChar(CP_UTF8, 0, line + 5, -1, note, (int)(sizeof(note) / sizeof(note[0]))))
+				note[0] = 0;
+			note_say(note, 12000);
 			fprintf(stderr, "[psrelay] note shown: %s\n", line + 5);
 		}
 		else if(!strcmp(line, "CC TOGGLE"))
