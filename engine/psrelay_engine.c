@@ -88,6 +88,7 @@ extern int psrelay_start_bitrate;
 extern uint32_t psrelay_known_mtu_in, psrelay_known_mtu_out; // v2.41: all three set = skip the connection test
 extern uint64_t psrelay_known_rtt_us;
 extern volatile bool psrelay_link_measured;
+extern volatile int psrelay_state_every_ms; // v2.54: how often an unchanged controller state is repeated
 extern volatile uint64_t psrelay_frame_first_us; // when the frame being built got its first packet (videoreceiver.c)
 
 // ---------------------------------------------------------------------------
@@ -105,7 +106,7 @@ typedef struct {
 	int upscale; // 0 bilinear (fastest), 1 sharp (EWA Lanczos sharp), 2 enhanced (high-quality + debanding), 3 FSR 1.0 (sharp + RCAS)
 	float fsr_sharpness; // FSR RCAS, AMD's units: stops of reduction from the strongest (0 = strongest, 2 = light)
 	bool fsr_denoise;    // FSR RCAS noise filter (AMD's FSR_RCAS_DENOISE): off sharpens more, compression noise too
-	float detail;        // detail boost (v2.55): 0 off, 0.6 light, 1.2 strong; part of the RCAS pass
+	bool clarity;        // Clarity (v2.55): cleans up compression specks, then lifts soft texture and contrast
 	bool stretch;        // picture fit: fill the window (stretch) instead of keeping the 16:9 shape
 	int upscale_to;      // build the picture this tall (1440 = 2K, 2160 = 4K) with FSR, then fit it to the window; 0: the window's size
 	bool vivid;          // colour: a little more saturation and contrast (else accurate)
@@ -230,11 +231,6 @@ static size_t hex_to_bytes(const char *hex, uint8_t *out, size_t max)
 	return n;
 }
 
-static float detail_level(const char *v)
-{
-	return !strcmp(v, "strong") ? 1.2f : !strcmp(v, "light") ? 0.6f : 0;
-}
-
 static void read_stdin_config(void)
 {
 	char line[1024];
@@ -276,7 +272,7 @@ static void read_stdin_config(void)
 		else if(!strcmp(k, "upscale")) cfg.upscale = !strcmp(v, "off") ? 0 : !strcmp(v, "enhanced") ? 2 : !strcmp(v, "fsr") ? 3 : 1;
 		else if(!strcmp(k, "fsr_sharpness")) { cfg.fsr_sharpness = (float)atof(v); if(cfg.fsr_sharpness < 0) cfg.fsr_sharpness = 0; if(cfg.fsr_sharpness > 2) cfg.fsr_sharpness = 2; }
 		else if(!strcmp(k, "fsr_denoise")) cfg.fsr_denoise = atoi(v) != 0;
-		else if(!strcmp(k, "detail")) cfg.detail = detail_level(v);
+		else if(!strcmp(k, "clarity")) cfg.clarity = atoi(v) != 0;
 		else if(!strcmp(k, "fit")) cfg.stretch = !strcmp(v, "stretch");
 		else if(!strcmp(k, "upscale_to")) cfg.upscale_to = atoi(v) >= 1440 ? 1440 : 0; // v1.91: 4K removed, 2K at most
 		else if(!strcmp(k, "color")) cfg.vivid = !strcmp(v, "vivid");
@@ -560,6 +556,25 @@ static int lower_upscale(int level)
 	return level == 3 ? 0 : level > 0 ? level - 1 : 0;
 }
 // STEP_DOWN_END
+// STEP_UP_BEGIN (compiled on its own by tests/test_v254.py)
+// v2.54: back up after a step down. A chip slowed by the battery or by heat
+// (26 Dec: 8 -> 20 ms a frame within 5 s) can get its speed back. The cost of
+// the lighter picture just after the step is the measure: once it has stayed
+// under 60% of that for a minute, the chip is fast again. A chip that is
+// simply too weak never gets there.
+typedef struct { int frames, fast; double slow_ms; } StepUp;
+static bool step_up(StepUp *s, double draw_ms, int fps)
+{
+	if(s->frames < fps) // the average settles within a second
+	{
+		s->frames++;
+		s->slow_ms = draw_ms;
+		return false;
+	}
+	s->fast = draw_ms < s->slow_ms * 0.6 ? s->fast + 1 : 0;
+	return s->fast > fps * 60;
+}
+// STEP_UP_END
 typedef struct { uint8_t *data; size_t size; int32_t lost; bool recovered; double arrived_ms, first_ms; } QueuedFrame;
 static QueuedFrame dq[DECODE_QUEUE];
 static int dq_head, dq_len;
@@ -1719,7 +1734,7 @@ static void hdr_update(bool stream_hdr, const struct pl_color_space *pic)
 	}
 	pl_swapchain_colorspace_hint(swapchain, &hint);
 	if(p.hdr != hdr_plan.hdr)
-		fsr_rebuild = true; // the detail boost is for SDR output only
+		fsr_rebuild = true; // Clarity is for SDR output only
 	hdr_plan = p;
 	hdr_hinted = true;
 	hdr_out_logged = false;
@@ -2026,15 +2041,88 @@ static const char rcas_body[] =
 	"  return vec4(c, ee.a);\n"
 	"}\n";
 static const char rcas_end[] = "  return vec4(c, ee.a);\n}\n"; // how rcas_body ends
-// PSRelay's detail boost (v2.55). Not part of FSR, so AMD's text above stays as
-// it is and this goes in just before its return. It lifts soft texture (far
-// trees, ground, rock) that RCAS's one-pixel reach can't: brightness only,
-// against a ring of 8 pixels about 3 away. It fades out where the ring already
-// holds a strong edge, so strong outlines get no halo, and skips the faintest
-// steps (noise, sky). SDR output only: HDR10 packs the same edge into a much
+// PSRelay's Clarity (v2.55). Not part of FSR, so AMD's text above stays as it is.
+// First passes: measure the picture in 8x8 blocks at a quarter of its size, fit a
+// smooth, edge-keeping base to it (a guided filter), and note where there is
+// next to no texture (z = 1). There, compression specks are smoothed out at
+// full size, before RCAS can sharpen them.
+static const char clarity_passes[] =
+	"//!HOOK OUTPUT\n"
+	"//!BIND HOOKED\n"
+	"//!SAVE CSTAT\n"
+	"//!WIDTH HOOKED.w 4 /\n"
+	"//!HEIGHT HOOKED.h 4 /\n"
+	"//!COMPONENTS 2\n"
+	"//!DESC Clarity measure\n"
+	"vec4 hook() {\n"
+	"  float s = 0.0, q = 0.0;\n"
+	"  for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) {\n"
+	"    float v = dot(HOOKED_texOff(vec2(float(i), float(j)) * 2.0 - 3.0).rgb, vec3(0.2126, 0.7152, 0.0722));\n"
+	"    s += v; q += v * v;\n"
+	"  }\n"
+	"  s /= 16.0;\n"
+	"  return vec4(s, sqrt(max(q / 16.0 - s * s, 0.0)), 0.0, 0.0);\n"
+	"}\n"
+	"//!HOOK OUTPUT\n"
+	"//!BIND CSTAT\n"
+	"//!SAVE CFIT\n"
+	"//!WIDTH CSTAT.w\n"
+	"//!HEIGHT CSTAT.h\n"
+	"//!COMPONENTS 3\n"
+	"//!DESC Clarity fit\n"
+	"vec4 hook() {\n"
+	"  float s = 0.0, q = 0.0, act = 1.0;\n"
+	"  for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) {\n"
+	"    vec2 t = CSTAT_texOff(vec2(float(i), float(j)) * 2.0).xy;\n"
+	"    s += t.x; q += t.x * t.x + t.y * t.y;\n"
+	"  }\n"
+	"  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++)\n"
+	"    act = min(act, CSTAT_texOff(vec2(float(i), float(j))).y);\n"
+	"  s /= 25.0;\n"
+	"  float v = max(q / 25.0 - s * s, 0.0), a = v / (v + 0.01);\n"
+	"  return vec4(a, s - a * s, 1.0 - clamp((act - 0.010) / 0.018, 0.0, 1.0), 0.0);\n"
+	"}\n"
+	"//!HOOK OUTPUT\n"
+	"//!BIND CFIT\n"
+	"//!SAVE CBASE\n"
+	"//!WIDTH CFIT.w\n"
+	"//!HEIGHT CFIT.h\n"
+	"//!COMPONENTS 3\n"
+	"//!DESC Clarity smooth\n"
+	"vec4 hook() {\n"
+	"  vec3 s = vec3(0.0);\n"
+	"  for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++)\n"
+	"    s += CFIT_texOff(vec2(float(i), float(j)) * 2.0).xyz;\n"
+	"  float m = 0.0;\n"
+	"  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++)\n"
+	"    m += CFIT_texOff(vec2(float(i), float(j))).z;\n"
+	"  return vec4(s.xy / 25.0, m / 9.0, 0.0);\n"
+	"}\n"
+	"//!HOOK OUTPUT\n"
+	"//!BIND HOOKED\n"
+	"//!BIND CBASE\n"
+	"//!DESC Clarity clean\n"
+	"vec4 hook() {\n"
+	"  vec4 e = HOOKED_texOff(vec2(0.0));\n"
+	"  float m = CBASE_tex(CBASE_pos).z;\n"
+	"  if (m < 0.01) return e;\n"
+	"  vec3 s = e.rgb; float w = 1.0;\n"
+	"  for (int i = 0; i < 16; i++) {\n"
+	"    float a = float(i) * 2.39996, r = 0.9 * sqrt(float(i) + 1.0);\n"
+	"    vec3 c = HOOKED_texOff(vec2(cos(a), sin(a)) * r).rgb, d = c - e.rgb;\n"
+	"    float k = exp(-r * r / 13.5 - dot(d, d) / 0.0046);\n"
+	"    s += c * k; w += k;\n"
+	"  }\n"
+	"  return vec4(mix(e.rgb, s / w, m), e.a);\n"
+	"}\n";
+// Then, just before RCAS's return: soft texture (far trees, ground, rock) is
+// lifted against a ring of 8 pixels about 3 away, not where it's flat or at
+// strong outlines, and the step from the base is doubled (local contrast).
+// Brightness only. SDR output only: HDR10 packs the same edge into a much
 // smaller step, so bright rims would show.
-static const char detail_glsl[] =
-	"  const vec3 lum = vec3(0.25, 0.5, 0.25);\n"
+static const char clarity_glsl[] =
+	"  const vec3 lum = vec3(0.2126, 0.7152, 0.0722);\n"
+	"  vec3 base = CBASE_tex(CBASE_pos).xyz;\n"
 	"  vec4 r1 = vec4(dot(HOOKED_texOff(vec2(3.0, 0.0)).rgb, lum), dot(HOOKED_texOff(vec2(-3.0, 0.0)).rgb, lum),\n"
 	"                 dot(HOOKED_texOff(vec2(0.0, 3.0)).rgb, lum), dot(HOOKED_texOff(vec2(0.0, -3.0)).rgb, lum));\n"
 	"  vec4 r2 = vec4(dot(HOOKED_texOff(vec2(2.0, 2.0)).rgb, lum), dot(HOOKED_texOff(vec2(-2.0, 2.0)).rgb, lum),\n"
@@ -2044,7 +2132,9 @@ static const char detail_glsl[] =
 	"  float lo = min(y, min(min(lo4.x, lo4.y), min(lo4.z, lo4.w)));\n"
 	"  float hi = max(y, max(max(hi4.x, hi4.y), max(hi4.z, hi4.w)));\n"
 	"  float diff = y - dot(r1 + r2, vec4(0.125));\n"
-	"  c += DETAIL * sign(diff) * max(abs(diff) - 0.004, 0.0) * clamp(1.0 - (hi - lo) / 0.35, 0.0, 1.0);\n"
+	"  c += (1.0 - base.z) * 1.2 * sign(diff) * max(abs(diff) - 0.004, 0.0) * clamp(1.0 - (hi - lo) / 0.35, 0.0, 1.0);\n"
+	"  float cy = dot(c, lum);\n"
+	"  c *= clamp((2.0 * cy - base.x * cy - base.y) / max(cy, 0.001), 0.3, 2.5);\n"
 	"  c = clamp(c, 0.0, 1.0);\n";
 static const struct pl_hook *rcas_hook;
 
@@ -2185,17 +2275,18 @@ static void set_upscale(int level)
 		if(!rcas_hook)
 		{
 			// AMD's sharpness in stops -> the linear factor (FsrRcasCon).
-			static char src[sizeof(rcas_head) + sizeof(rcas_body) + sizeof(detail_glsl) + 96];
+			static char src[sizeof(rcas_head) + sizeof(rcas_body) + sizeof(clarity_passes) + sizeof(clarity_glsl) + 96];
 			int body = (int)(sizeof(rcas_body) - sizeof(rcas_end));
-			float detail = hdr_plan.hdr ? 0 : cfg.detail;
-			int n = snprintf(src, sizeof(src), "%s#define SHARPNESS %.6f\n#define DENOISE %d\n#define DETAIL %.2f\n%.*s%s%s", rcas_head,
-					exp2(-(double)cfg.fsr_sharpness), cfg.fsr_denoise ? 1 : 0, detail,
-					body, rcas_body, detail > 0 ? detail_glsl : "", rcas_end);
+			bool clarity = cfg.clarity && !hdr_plan.hdr;
+			int n = snprintf(src, sizeof(src), "%s%s%s#define SHARPNESS %.6f\n#define DENOISE %d\n%.*s%s%s",
+					clarity ? clarity_passes : "", rcas_head, clarity ? "//!BIND CBASE\n" : "",
+					exp2(-(double)cfg.fsr_sharpness), cfg.fsr_denoise ? 1 : 0,
+					body, rcas_body, clarity ? clarity_glsl : "", rcas_end);
 			if(n > 0 && (size_t)n < sizeof(src))
 				rcas_hook = pl_mpv_user_shader_parse(vk->gpu, src, (size_t)n);
 			if(rcas_hook)
-				fprintf(stderr, "[psrelay] FSR sharpening: %.2f stops (SHARPNESS %.3f), noise filter %s, detail boost %.1f\n", cfg.fsr_sharpness,
-						exp2(-(double)cfg.fsr_sharpness), cfg.fsr_denoise ? "on" : "off", detail);
+				fprintf(stderr, "[psrelay] FSR sharpening: %.2f stops (SHARPNESS %.3f), noise filter %s, Clarity %s\n", cfg.fsr_sharpness,
+						exp2(-(double)cfg.fsr_sharpness), cfg.fsr_denoise ? "on" : "off", clarity ? "on" : "off");
 			if(!rcas_hook)
 				fprintf(stderr, "[psrelay] FSR sharpening couldn't be set up: using Sharp\n");
 		}
@@ -3632,8 +3723,8 @@ static bool present_ex(AVFrame *prev, uint64_t prev_sig, AVFrame *f, uint64_t si
 	// Map the decoded picture first: if that fails, skip this frame and keep
 	// the last one on screen. (Before, a swapchain image was taken first and
 	// submitted undrawn, which showed as a black flash across the screen.)
-	// FSR sharpness changed in the Control Center, or HDR output went on or off: build its shader again.
-	if(atomic_exchange(&fsr_rebuild, false) && upscale_level == 3)
+	// FSR sharpness changed in the Control Center, HDR output went on or off, or Clarity was dropped: build its shader again.
+	if(upscale_level == 3 && atomic_exchange(&fsr_rebuild, false)) // stepped down: kept until FSR is back
 	{
 		pl_mpv_user_shader_destroy(&rcas_hook);
 		set_upscale(3);
@@ -4423,6 +4514,8 @@ static DWORD WINAPI render_thread(LPVOID arg)
 		// frame starts the count again, below). It used to add up every slow
 		// frame of the whole stream, so a stream drawing near the limit lost
 		// FSR after a few minutes without a word (2 Dec, v1.50).
+		static StepUp step_back;
+		static int step_ups;
 		int step = step_down(!cfg.test_file && !nav_mode && last_gpu_ms >= 0, upscale_level, fg_state == FG_ON, draw_ms, frame_ms, cfg.fps, &slow_draws);
 		if(step != STEP_NONE)
 		{
@@ -4436,16 +4529,36 @@ static DWORD WINAPI render_thread(LPVOID arg)
 						draw_ms, frame_ms);
 				say("NOTICE Your graphics chip couldn't keep up with frame generation, so PSRelay turned it off for this stream.");
 			}
+			else if(upscale_level == 3 && cfg.clarity && !hdr_plan.hdr)
+			{
+				// Clarity goes before FSR itself, and stays off for this stream.
+				cfg.clarity = false;
+				fsr_rebuild = true;
+				fprintf(stderr, "[psrelay] drawing took %.1f ms of a %.1f ms frame with Clarity: Clarity off for this stream\n",
+						draw_ms, frame_ms);
+				say("NOTICE Your graphics chip couldn't keep up with Clarity, so PSRelay turned it off for this stream.");
+			}
 			else
 			{
 				const char *was_name = upscale_name(upscale_level);
 				set_upscale(lower_upscale(upscale_level));
 				fprintf(stderr, "[psrelay] drawing took %.1f ms of a %.1f ms frame: upscaling lowered to %s\n",
 						draw_ms, frame_ms, upscale_name(upscale_level));
-				say("NOTICE Your graphics chip couldn't keep up with %s, so PSRelay uses %s for this stream.",
+				say("NOTICE Your graphics chip couldn't keep up with %s, so PSRelay uses %s for now.",
 						was_name, upscale_name(upscale_level));
 			}
 			draw_ms = 0;
+			step_back = (StepUp){0};
+		}
+		else if(upscale_level < cfg.upscale && step_ups < 2 && !cfg.test_file && !nav_mode && last_gpu_ms >= 0 && step_up(&step_back, draw_ms, cfg.fps))
+		{
+			step_ups++; // twice at most, so it can't go back and forth all evening
+			fprintf(stderr, "[psrelay] drawing is fast again (%.1f ms, %.1f after the step down): upscaling back to %s\n",
+					draw_ms, step_back.slow_ms, upscale_name(cfg.upscale));
+			set_upscale(cfg.upscale);
+			say("NOTICE Your graphics chip is fast again, so PSRelay is back to %s.", upscale_name(upscale_level));
+			draw_ms = 0;
+			step_back = (StepUp){0};
 		}
 		// Only frames that reached the screen count (fps, first frame, tests).
 		int n = frames_rendered;
@@ -5038,6 +5151,23 @@ static void audio_fade_in(int16_t *buf, size_t frames, uint32_t channels, size_t
 }
 // AUDIO_SHRINK_END
 
+// DOZE_BEGIN (compiled on its own by tests/test_v254.py)
+// v2.54: Wi-Fi that dozes off between packets to save power holds everything
+// back for about 120 ms, mostly in quiet scenes, when little arrives (26 Dec:
+// all 53 lost frames sat next to such a pause). Sound comes every 10 ms
+// whatever the picture does, so its gaps show it. Three in a minute count.
+typedef struct { double at[2]; } Doze;
+static bool wifi_dozes(Doze *d, double gap_ms, double now)
+{
+	if(gap_ms < 80.0 || gap_ms >= 1000.0) // longer: a blackout, or no sound sent
+		return false;
+	bool often = d->at[0] > 0.0 && now - d->at[0] < 60000.0;
+	d->at[0] = d->at[1];
+	d->at[1] = now;
+	return often;
+}
+// DOZE_END
+
 // The queue only grows on its own: packets that arrive in a burst after a
 // late spell add to it, and from then on it plays exactly as fast as packets
 // arrive, so it stayed wherever the burst left it (v1.33: ~110 ms for a whole
@@ -5081,6 +5211,15 @@ static void audio_frame_cb(int16_t *buf, size_t samples, void *user)
 	double t_now = now_ms();
 	double gap = audio_last_packet_ms ? t_now - audio_last_packet_ms : 0;
 	audio_last_packet_ms = t_now;
+	static Doze doze;
+	if(psrelay_state_every_ms > 25 && wifi_dozes(&doze, gap, t_now))
+	{
+		// The controller's state goes out every 25 ms from here on, instead of
+		// only every 200 ms while nothing is pressed: about 40 small packets a
+		// second, as moving a stick does, so the Wi-Fi has no time to doze.
+		psrelay_state_every_ms = 25;
+		fprintf(stderr, "[psrelay] deliveries keep pausing (%.0f ms just now): sending the controller's state every 25 ms (keeps a Wi-Fi awake that dozes off)\n", gap);
+	}
 	if(!audio_filling)
 		audio_cushion_gap(&audio_cushion, gap, t_now);
 	double target_ms = audio_cushion_ms(&audio_cushion, t_now);
@@ -5817,7 +5956,15 @@ static void pc_battery_poll(void)
 		return;
 	next = input_now_ms() + 30000.0;
 	SYSTEM_POWER_STATUS p;
-	if(!GetSystemPowerStatus(&p) || p.ACLineStatus != 0 || p.BatteryLifePercent > 100)
+	bool known = GetSystemPowerStatus(&p);
+	// v2.54: for the log. Unplugging can slow the graphics chip and the Wi-Fi.
+	static int power_was = -1;
+	int power = known ? p.ACLineStatus << 1 | (p.SystemStatusFlag & 1) : -1;
+	if(power != power_was)
+		fprintf(stderr, "[psrelay] power: %s, battery saver %s\n", !known || p.ACLineStatus > 1 ? "unknown" : p.ACLineStatus ? "plugged in" : "on battery",
+				known && p.SystemStatusFlag & 1 ? "on" : "off");
+	power_was = power;
+	if(!known || p.ACLineStatus != 0 || p.BatteryLifePercent > 100)
 	{
 		told = 100;
 		return;
@@ -7209,7 +7356,7 @@ int main(int argc, char **argv)
 		else if(!strcmp(a, "--test-dump-size") && v) { sscanf(v, "%dx%d", &cfg.test_dump_w, &cfg.test_dump_h); i++; }
 		else if(!strcmp(a, "--test-lang") && v) { cc_set_lang(v); i++; }
 		else if(!strcmp(a, "--test-cc") && v) { cfg.test_cc = v; i++; }
-		else if(!strcmp(a, "--detail") && v) { cfg.detail = detail_level(v); i++; }
+		else if(!strcmp(a, "--clarity")) cfg.clarity = true;
 		else if(!strcmp(a, "--color") && v) { cfg.vivid = !strcmp(v, "vivid"); i++; }
 		else if(!strcmp(a, "--hdr") && v) { cfg.hdr_output = strcmp(v, "off") != 0; i++; }
 		else if(!strcmp(a, "--test-display-hdr") && v) { test_display_hdr_nits = atoi(v); i++; }

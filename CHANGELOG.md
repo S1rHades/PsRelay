@@ -2,13 +2,26 @@
 
 ## v2.55
 
-**Detail boost, for soft parts of the picture** (Windows)
+**Clarity, for soft parts of the picture** (Windows)
 
-- **Settings, Picture has a new row: Detail boost,** Off, Weak or Strong. It brings out soft texture that Sharpness can't reach, like far trees, ground and rock. Strong outlines are left alone.
-- **It's off until you choose it,** and off draws the picture exactly as before. It needs FSR 1.0, starts with the next stream, and isn't used while the screen shows HDR.
-- It can't bring back detail the PS5 didn't send, and compression marks show a little more.
+- **Settings, Picture has a new switch: Clarity.** It smooths out compression specks in snow, sky and mist, then makes trees, ground and rock stand out more.
+- **It's off until you turn it on,** and off draws the picture exactly as before. It needs FSR 1.0, starts with the next stream, and isn't used while the screen shows HDR.
+- **If your graphics chip can't keep up,** Clarity goes off for that stream and FSR stays.
+- It can't bring back detail the PS5 didn't send, and the faintest marks on flat areas get smoother.
 
-Checked on two stream screenshots, game pictures and the engine's own test clips; not tried on a real stream or timed on a laptop's graphics chip yet.
+Checked on two stream screenshots and on moving, compressed game pictures; not tried on a real stream yet.
+
+## v2.54
+
+**Steadier streams, from what the logs of the last three days showed**
+
+- **Quiet scenes stutter less on Wi-Fi** (Windows). A PC's Wi-Fi can doze off between packets when little arrives, and everything then waits about a tenth of a second. When PSRelay sees that happen three times in a minute, it sends the controller's state more often, which should keep the Wi-Fi awake. Nothing changes for streams without such pauses.
+- **A connection through PSN that isn't going to work ends sooner:** 10 seconds instead of 30 to 45. The PS5's answer came within 2 seconds in almost every connection that worked, and never after 14.
+- **FSR comes back** (Windows). When the graphics chip slowed down, PSRelay switched to a lighter picture for the rest of the stream. It now goes back once the chip has been fast again for a minute, twice at most.
+- **After a stream, pauses in quiet scenes are put down to your Wi-Fi,** with advice that fits, instead of a lower bitrate.
+- **The stream's log says when the PC is plugged in, on battery or saving power,** because that can slow both the graphics chip and the Wi-Fi.
+
+Checked in tests; not tried on a PC or a PS5 yet.
 
 ## v2.53
 
