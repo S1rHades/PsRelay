@@ -626,7 +626,8 @@ class PsrApi(private val home: HomeActivity)
 		if(state == "failed" || state == "stopped")
 			home.holdScreenMode(0) // no other try follows
 		home.emit(JSONObject().put("type", "watchdog").put("state", state).put("reason", reason).put("recoveries", recoveries)
-			.put("retry_in", retryIn).put("inbound_kbps", 0).put("manual", manual))
+			.put("retry_in", retryIn).put("inbound_kbps", 0).put("manual", manual)
+			.put("played", sessEverPlayed)) // false: no picture yet, so this isn't a reconnect
 	}
 
 	private fun failed(reason: String)

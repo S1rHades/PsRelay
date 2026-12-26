@@ -1,5 +1,39 @@
 # Changelog
 
+## v2.51
+
+**Fifteen small things, most of them found in stream logs**
+
+**Connecting**
+
+- **A PS5 that's slow to answer gets more time** (through PSN). While it still talks to PSRelay, PSRelay waits up to 45 seconds for the last details instead of hanging up at 30 and starting over.
+- **The first connection isn't a "reconnect".** When a try fails before any picture came, the screen says "Trying again".
+- **It says why in plain words,** instead of "stopped unexpectedly (code 2)" (Windows).
+- **"Ready in about" is right for the way you connect.** Home and PSN each have their own time, and one slow connect no longer moves it much.
+- **A PS5 with a login PIN works on Windows.** PSRelay asks for it and you type it with the controller. It's kept until the stream ends, for reconnects, and never saved.
+
+**While you play** (Windows)
+
+- **The Control Center opens without a stutter the first time.** It's made ready before the stream is shown.
+- **Hold the menu button for a shorter time:** 0.45 seconds instead of 0.6.
+- **The picture arrives clean.** PSRelay's own screen stays until the picture runs steadily, up to about a second longer.
+
+**After a stream** (Windows)
+
+- **Streams under 5 minutes get no grade** and no advice about your bitrate.
+- **Only real drops count as reconnects:** not tries before the first picture, and a drop that took three tries is one drop. Your earlier streams are counted again the same way.
+- **The graph fits what came** when the PS5 aimed far higher, and its key says how high.
+- **Three tips after a stream** were still in English in the other languages.
+- **"No drops"** instead of "0.0 drops an hour".
+
+**Menus**
+
+- **A list that's cut off always fades at its foot,** also when only half a row is hidden.
+- **Enter on a keyboard presses the on-screen key again,** instead of closing the on-screen keyboard.
+- **Your streams shows L1 and R1 together** for changing the page.
+
+Checked in the built-in test pages and the engine's own tests; not tried on a PS5 or a TV yet.
+
 ## v2.50
 
 **Your month as stacks of chips** (Windows)

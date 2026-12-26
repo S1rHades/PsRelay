@@ -116,6 +116,7 @@ class Api:
         try:
             for sm in reversed(report.recent(1)):
                 if sm.get("played_s"):
+                    sm = report.as_now(sm)
                     return {k: sm.get(k) for k in ("console", "grade", "played_s", "route", "started")}
         except Exception:
             pass
@@ -136,6 +137,7 @@ class Api:
             for sm in reversed(report.recent(report.KEEP_SESSIONS)):
                 if not sm.get("played_s"):
                     continue
+                sm = report.as_now(sm)
                 d = {k: sm.get(k) for k in cls.SESSION_KEYS}
                 d["cause"] = report.cause(sm)  # also for streams from before v2.40
                 st = sm.get("settings") or {}
@@ -689,6 +691,14 @@ class Api:
             s.watchdog.retry_now()
         return True
 
+    def login_pin(self, pin):
+        """v2.51: the PS5's login PIN, typed while connecting."""
+        s, pin = self._shell.session, str(pin or "")
+        if s and pin.isascii() and pin.isdigit() and len(pin) <= 8:
+            s.enter_login_pin(pin)
+            return True
+        return False
+
     def quit(self):
         self._shell.quit()
 
@@ -749,7 +759,7 @@ def set_window_icon(finish: str) -> bool:
 
 
 UI_ACTIONS = {
-    "connect": ("index",), "disconnect": ("why",), "reconnect": ("why",), "retry_now": (),
+    "connect": ("index",), "disconnect": ("why",), "reconnect": ("why",), "retry_now": (), "login_pin": (),
     "set_fullscreen": ("on",), "set_overlay": ("mode",), "set_console_route": ("index", "route"), "set_console_model": ("index", "model"),
     "remove_console": ("index",), "rename_console": ("index",), "add_console": (), "add_psn_console": (), "pair_console": ("use_window",),
     "discover": ("full",), "set_lan_search": ("allowed",), "set_logs_consent": ("agreed",),
@@ -1192,7 +1202,7 @@ class Shell:
             log.exception("Couldn't build the stream summary")
             return
         if summary["played"]:
-            self._push(self.main, {"type": "debrief", "summary": summary})
+            self._push(self.main, {"type": "debrief", "summary": summary, "connect_times": Api._connect_times()})
         self._upload_logs(s, summary)  # after the push: packing a long stream's logs takes seconds
 
     def _upload_logs(self, s, summary: dict):

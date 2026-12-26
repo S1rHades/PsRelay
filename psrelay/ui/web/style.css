@@ -347,6 +347,7 @@ body:has(.modal.show:not(.launch)) .modal.launch.show { filter: brightness(0.35)
 .osk .preview { font-size: var(--fs-4); padding: 8px 12px 16px; min-height: 46px; font-variant-numeric: tabular-nums; border-bottom: 1px solid var(--glass-border); margin-bottom: 16px; }
 .osk .preview .caret { display: inline-block; width: 2px; height: 26px; background: var(--white); vertical-align: -4px; animation: blink 1s steps(1) infinite; }
 @keyframes blink { 50% { opacity: 0; } }
+.osk .osk-ask { max-width: 264px; margin: 4px 12px 8px; font-size: var(--fs-3); } /* what the keys are for, where the page behind doesn't say */
 .osk .krow { display: flex; gap: 8px; margin-bottom: 8px; }
 .key { flex: 1 1 54px; min-width: 54px; height: 54px; padding: 0 12px; border-radius: 12px; display: flex; align-items: center; justify-content: center; gap: 8px; white-space: nowrap; background: var(--glass-strong); font-size: var(--fs-4); }
 .key.wide { flex: 1.6 1 0; font-size: var(--fs-3); } .key.space { flex-grow: 3; } .key svg { width: 20px; height: 20px; flex: none; }
@@ -1052,7 +1053,7 @@ body.night:not(.streaming) .app, body.night:not(.streaming) .settings-page, body
 .why .w-node { stroke: var(--w7); stroke-width: 3; } .why :is(.w-node.bad, .w-x) { stroke: var(--bad-fill); } .why .w-line { stroke-width: 4; }
 .why .w-sign { fill: var(--ink-1); stroke: var(--bad-fill); stroke-width: 3.5; } .why .w-mark { fill: none; stroke: var(--bad-fill); stroke-width: 5.5; }
 .wait-dial { grid-area: 1 / 1; display: none; justify-items: center; gap: 4px; color: var(--text-2); } .rc .wait-dial:not(:empty) { display: grid; } .wait-dial .dial { color: var(--accent-2); background: var(--ink-1); border-radius: 50%; }
-.wait-dial > span + span { font-size: var(--fs-2); color: var(--text-3); } .wait-dial .dial .v { transition: stroke-dasharray 1s linear; } .rc .launch-pic .way { grid-area: 1 / 1; }
+.wait-dial > span { font-size: var(--fs-2); } .wait-dial > span + span { color: var(--text-3); } .wait-dial .dial .v { transition: stroke-dasharray 1s linear; } .rc .launch-pic .way { grid-area: 1 / 1; }
 .rest-help { display: grid; grid-template-columns: 200px 1fr; gap: 32px; align-items: center; } .rest-help .way { height: 260px; width: auto; }
 .power .w-ring { stroke: var(--warn); stroke-width: 6; } .power .w-glow2 { fill: var(--warn); fill-opacity: .25; stroke: none; }
 @media (max-width: 1180px) { .rest-help { grid-template-columns: 130px 1fr; gap: 20px; } .rest-help .way { height: 180px; } }
@@ -1175,7 +1176,7 @@ body.streaming .ambient-old { display: none; }
 
 /* A code: a box for each digit; an address: each part lights when it is right. */
 .osk .preview .cell { position: relative; display: inline-grid; place-items: center; width: 40px; height: 48px; margin: 0 4px; border-radius: 10px; background: var(--k3); border: 1px solid var(--w4); font-weight: 600; vertical-align: middle; }
-.osk .preview .cell:nth-child(4) { margin-inline-end: 20px; }
+.osk .preview .cell:nth-child(4):not(:last-child) { margin-inline-end: 20px; }
 .osk .preview .now::after { content: ""; position: absolute; inset: -2px; border-radius: 11px; border: 2px solid var(--focus-ring); }
 .osk .preview .part { font-weight: inherit; } .osk .preview .good { color: var(--accent-2); }
 
@@ -1328,7 +1329,7 @@ body.mouse .m-slide { position: relative; display: block; width: 220px; height: 
 body.mouse .row:has(.m-slide) .said { min-width: 80px; text-align: end; order: -1; }
 
 /* Typing: a text field where the big letters are for a controller. */
-body.mouse .osk { width: min(520px, 92vw); bottom: auto; top: 32%; padding: 24px; } body.mouse .osk :is(.krow, .preview) { display: none; }
+body.mouse .osk { width: min(520px, 92vw); bottom: auto; top: 32%; padding: 24px; } body.mouse .osk :is(.krow, .preview, .osk-ask) { display: none; }
 body.mouse .m-field { display: grid; gap: 8px; font-size: var(--fs-2); color: var(--text-2); cursor: default; }
 .m-text { height: 48px; padding: 0 16px; border-radius: 12px; border: 1px solid var(--w7); background: var(--ink-0); color: var(--text); font: 500 18px var(--font); outline: none; user-select: text; } .m-text:focus { border-color: var(--accent-2); box-shadow: 0 0 0 1px var(--accent-2); }
 body.mouse .m-field-btns { display: flex; justify-content: flex-end; gap: 12px; margin-top: 16px; } .m-field-btns .btn { height: 48px; }

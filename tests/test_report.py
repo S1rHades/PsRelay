@@ -42,7 +42,8 @@ def test_network_drop_gives_a_reason_and_a_tip():
     r.on_watchdog("failed", "Stream stalled (no data for 4s). Gave up after 3 reconnects.", 0, 3)
     s = r.summary()
     assert s["ending"]["kind"] == "network" and "5 GHz" in s["ending"]["tip"]
-    assert s["reconnects"] == 3 and any("reconnected" in t for t in s["tips"])
+    assert s["reconnects"] == 1  # one drop, however many tries (v2.51)
+    assert any("reconnected" in t for t in report.grade({**s, "played_s": 600})[1])
 
 
 def test_crash_without_a_reason():
