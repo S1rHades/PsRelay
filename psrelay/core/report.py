@@ -748,6 +748,7 @@ class StreamReport:
             # v2.2: the stream minute by minute (summary chart, home tiles).
             "timeline": self.timeline(),
         }
+        s["wifi_pauses"] = wifi_pauses(self.stats, self.network)
         s["grade"], s["tips"] = grade(s)
         s["fix"] = suggested_fix(s)
         s["cause"] = cause(s)
@@ -763,6 +764,19 @@ def as_now(s: dict) -> dict:
         s = {**s, "reconnects": len(drops)}
         s["grade"] = grade(s)[0]
     return {**s, "grade": TOO_SHORT} if too_short(s) else s
+
+
+def wifi_pauses(stats: list[dict], network: dict | None) -> bool:
+    """v2.54: deliveries that pause in quiet scenes but not in busy ones: this
+    PC's Wi-Fi saving power, most likely, and not the bitrate."""
+    if (network or {}).get("kind") != "wifi":
+        return False
+    seen = [(s["mbps"], s["audio_gap_max_ms"] >= 80) for s in stats if "mbps" in s and "audio_gap_max_ms" in s]
+    quiet, busy = [p for m, p in seen if m < 10], [p for m, p in seen if m >= 20]
+    if min(len(quiet), len(busy)) < 12:  # a minute of each
+        return False
+    share = sum(quiet) / len(quiet)
+    return share >= 0.2 and share >= 4 * sum(busy) / len(busy)
 
 
 def _worst(stats: list[dict]) -> dict | None:
@@ -795,7 +809,7 @@ def suggested_fix(s: dict) -> dict | None:
         return None
     p90, want = s.get("mbps_p90"), st.get("bitrate_mbps")
     loss, upm = s.get("loss_avg_pct") or 0, s.get("unrepaired_per_min") or 0
-    if p90 and want and want >= 20 and p90 < want * 0.6 and (loss > 0.5 or upm > 0.2):
+    if p90 and want and want >= 20 and p90 < want * 0.6 and (loss > 0.5 or upm > 0.2) and not s.get("wifi_pauses"):
         to = snap_bitrate(p90)  # a Bitrate choice, so the button says what it saves
         if to < want:
             return {"label": f"Set bitrate to {to} Mbps", "stream": {"bitrate_mbps": to}}
@@ -805,6 +819,9 @@ def suggested_fix(s: dict) -> dict | None:
     if st.get("codec") == "h264":
         return {"label": "Switch to HEVC", "stream": {"codec": "h265"}}
     return None
+
+
+WIFI_PAUSES_TIP = "Plug this PC in and turn battery saver off, or use a cable."
 
 
 def cause(s: dict) -> dict | None:
@@ -824,6 +841,8 @@ def cause(s: dict) -> dict | None:
         return None
     if s.get("wifi_band") == "2.4 GHz":
         return {"part": "wifi", "why": "This PC was on slow 2.4 GHz Wi-Fi", "tip": "Use your router's 5 GHz Wi-Fi, or a cable."}
+    if s.get("wifi_pauses"):
+        return {"part": "wifi", "why": "Your Wi-Fi kept pausing in quiet scenes", "tip": WIFI_PAUSES_TIP}
     if s.get("route") == "away":
         return {"part": "internet", "why": "Packets went missing between here and your PS5's home", "tip": "Try a lower bitrate, or play at a quieter hour."}
     kind = (s.get("network") or {}).get("kind")
@@ -884,7 +903,7 @@ def grade(s: dict) -> tuple[str, list[str]]:
     if upm is not None and upm > 0.2:
         score -= min(25.0, upm * 20)
         tips.append(f"{upm:g} frames a minute couldn't be repaired and needed a fresh keyframe (a short freeze each). "
-                    "Away from home, a lower bitrate (20-25 Mbps) and HEVC make that rarer.")
+                    + (WIFI_PAUSES_TIP if s.get("wifi_pauses") else "Away from home, a lower bitrate (20-25 Mbps) and HEVC make that rarer."))
     local, net = s.get("local_dropped") or 0, s.get("net_lost") or 0
     if local > 30 and local > net:
         score -= 10

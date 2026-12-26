@@ -88,6 +88,7 @@ extern int psrelay_start_bitrate;
 extern uint32_t psrelay_known_mtu_in, psrelay_known_mtu_out; // v2.41: all three set = skip the connection test
 extern uint64_t psrelay_known_rtt_us;
 extern volatile bool psrelay_link_measured;
+extern volatile int psrelay_state_every_ms; // v2.54: how often an unchanged controller state is repeated
 extern volatile uint64_t psrelay_frame_first_us; // when the frame being built got its first packet (videoreceiver.c)
 
 // ---------------------------------------------------------------------------
@@ -553,6 +554,25 @@ static int lower_upscale(int level)
 	return level == 3 ? 0 : level > 0 ? level - 1 : 0;
 }
 // STEP_DOWN_END
+// STEP_UP_BEGIN (compiled on its own by tests/test_v254.py)
+// v2.54: back up after a step down. A chip slowed by the battery or by heat
+// (26 Dec: 8 -> 20 ms a frame within 5 s) can get its speed back. The cost of
+// the lighter picture just after the step is the measure: once it has stayed
+// under 60% of that for a minute, the chip is fast again. A chip that is
+// simply too weak never gets there.
+typedef struct { int frames, fast; double slow_ms; } StepUp;
+static bool step_up(StepUp *s, double draw_ms, int fps)
+{
+	if(s->frames < fps * 3) // the average settles first
+	{
+		s->frames++;
+		s->slow_ms = draw_ms;
+		return false;
+	}
+	s->fast = draw_ms < s->slow_ms * 0.6 ? s->fast + 1 : 0;
+	return s->fast > fps * 60;
+}
+// STEP_UP_END
 typedef struct { uint8_t *data; size_t size; int32_t lost; bool recovered; double arrived_ms, first_ms; } QueuedFrame;
 static QueuedFrame dq[DECODE_QUEUE];
 static int dq_head, dq_len;
@@ -4390,6 +4410,8 @@ static DWORD WINAPI render_thread(LPVOID arg)
 		// frame starts the count again, below). It used to add up every slow
 		// frame of the whole stream, so a stream drawing near the limit lost
 		// FSR after a few minutes without a word (2 Dec, v1.50).
+		static StepUp step_back;
+		static int step_ups;
 		int step = step_down(!cfg.test_file && !nav_mode && last_gpu_ms >= 0, upscale_level, fg_state == FG_ON, draw_ms, frame_ms, cfg.fps, &slow_draws);
 		if(step != STEP_NONE)
 		{
@@ -4409,10 +4431,21 @@ static DWORD WINAPI render_thread(LPVOID arg)
 				set_upscale(lower_upscale(upscale_level));
 				fprintf(stderr, "[psrelay] drawing took %.1f ms of a %.1f ms frame: upscaling lowered to %s\n",
 						draw_ms, frame_ms, upscale_name(upscale_level));
-				say("NOTICE Your graphics chip couldn't keep up with %s, so PSRelay uses %s for this stream.",
+				say("NOTICE Your graphics chip couldn't keep up with %s, so PSRelay uses %s for now.",
 						was_name, upscale_name(upscale_level));
 			}
 			draw_ms = 0;
+			step_back = (StepUp){0};
+		}
+		else if(upscale_level < cfg.upscale && step_ups < 2 && !cfg.test_file && !nav_mode && last_gpu_ms >= 0 && step_up(&step_back, draw_ms, cfg.fps))
+		{
+			step_ups++; // twice at most, so it can't go back and forth all evening
+			fprintf(stderr, "[psrelay] drawing is fast again (%.1f ms, %.1f after the step down): upscaling back to %s\n",
+					draw_ms, step_back.slow_ms, upscale_name(cfg.upscale));
+			set_upscale(cfg.upscale);
+			say("NOTICE Your graphics chip is fast again, so PSRelay is back to %s.", upscale_name(upscale_level));
+			draw_ms = 0;
+			step_back = (StepUp){0};
 		}
 		// Only frames that reached the screen count (fps, first frame, tests).
 		int n = frames_rendered;
@@ -5005,6 +5038,23 @@ static void audio_fade_in(int16_t *buf, size_t frames, uint32_t channels, size_t
 }
 // AUDIO_SHRINK_END
 
+// DOZE_BEGIN (compiled on its own by tests/test_v254.py)
+// v2.54: Wi-Fi that dozes off between packets to save power holds everything
+// back for about 120 ms, mostly in quiet scenes, when little arrives (26 Dec:
+// all 53 lost frames sat next to such a pause). Sound comes every 10 ms
+// whatever the picture does, so its gaps show it. Three in a minute count.
+typedef struct { double at[2]; } Doze;
+static bool wifi_dozes(Doze *d, double gap_ms, double now)
+{
+	if(gap_ms < 80.0 || gap_ms >= 1000.0) // longer: a blackout, or no sound sent
+		return false;
+	bool often = d->at[0] > 0.0 && now - d->at[0] < 60000.0;
+	d->at[0] = d->at[1];
+	d->at[1] = now;
+	return often;
+}
+// DOZE_END
+
 // The queue only grows on its own: packets that arrive in a burst after a
 // late spell add to it, and from then on it plays exactly as fast as packets
 // arrive, so it stayed wherever the burst left it (v1.33: ~110 ms for a whole
@@ -5048,6 +5098,15 @@ static void audio_frame_cb(int16_t *buf, size_t samples, void *user)
 	double t_now = now_ms();
 	double gap = audio_last_packet_ms ? t_now - audio_last_packet_ms : 0;
 	audio_last_packet_ms = t_now;
+	static Doze doze;
+	if(psrelay_state_every_ms > 25 && wifi_dozes(&doze, gap, t_now))
+	{
+		// The controller's state goes out every 25 ms from here on, instead of
+		// only every 200 ms while nothing is pressed: about 40 small packets a
+		// second, as moving a stick does, so the Wi-Fi has no time to doze.
+		psrelay_state_every_ms = 25;
+		fprintf(stderr, "[psrelay] deliveries keep pausing (%.0f ms just now): sending the controller's state every 25 ms to keep the Wi-Fi awake\n", gap);
+	}
 	if(!audio_filling)
 		audio_cushion_gap(&audio_cushion, gap, t_now);
 	double target_ms = audio_cushion_ms(&audio_cushion, t_now);
@@ -5784,7 +5843,15 @@ static void pc_battery_poll(void)
 		return;
 	next = input_now_ms() + 30000.0;
 	SYSTEM_POWER_STATUS p;
-	if(!GetSystemPowerStatus(&p) || p.ACLineStatus != 0 || p.BatteryLifePercent > 100)
+	bool known = GetSystemPowerStatus(&p);
+	// v2.54: for the log. Unplugging can slow the graphics chip and the Wi-Fi.
+	static int power_was = -1;
+	int power = known ? p.ACLineStatus << 1 | (p.SystemStatusFlag & 1) : -1;
+	if(power != power_was)
+		fprintf(stderr, "[psrelay] power: %s, battery saver %s\n", !known || p.ACLineStatus > 1 ? "unknown" : p.ACLineStatus ? "plugged in" : "on battery",
+				known && p.SystemStatusFlag & 1 ? "on" : "off");
+	power_was = power;
+	if(!known || p.ACLineStatus != 0 || p.BatteryLifePercent > 100)
 	{
 		told = 100;
 		return;

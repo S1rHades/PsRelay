@@ -1,5 +1,17 @@
 # Changelog
 
+## v2.54
+
+**Steadier streams, from what the logs of the last three days showed**
+
+- **Quiet scenes stutter less on Wi-Fi** (Windows). A PC's Wi-Fi can doze off between packets when little arrives, and everything then waits about a tenth of a second. When PSRelay sees that happen three times in a minute, it sends the controller's state more often, which should keep the Wi-Fi awake. Nothing changes for streams without such pauses.
+- **A connection through PSN that isn't going to work ends sooner:** 10 seconds instead of 30 to 45. The PS5's answer came within 2 seconds in almost every connection that worked, and never after 14.
+- **FSR comes back** (Windows). When the graphics chip slowed down, PSRelay switched to a lighter picture for the rest of the stream. It now goes back once the chip has been fast again for a minute, twice at most.
+- **After a stream, pauses in quiet scenes are put down to your Wi-Fi,** with advice that fits, instead of a lower bitrate.
+- **The stream's log says when the PC is plugged in, on battery or saving power,** because that can slow both the graphics chip and the Wi-Fi.
+
+Checked in tests; not tried on a PC or a PS5 yet.
+
 ## v2.53
 
 **Another round of small things**
