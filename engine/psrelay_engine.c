@@ -2044,7 +2044,7 @@ static const char rcas_end[] = "  return vec4(c, ee.a);\n}\n"; // how rcas_body 
 // PSRelay's Clarity (v2.55). Not part of FSR, so AMD's text above stays as it is.
 // First passes: measure the picture in 8x8 blocks at a quarter of its size, fit a
 // smooth, edge-keeping base to it (a guided filter), and note where there is
-// next to no texture (z = 1). There, compression specks are smoothed out at
+// next to no texture for its brightness (z = 1). There, compression specks are smoothed out at
 // full size, before RCAS can sharpen them.
 static const char clarity_passes[] =
 	"//!HOOK OUTPUT\n"
@@ -2080,7 +2080,7 @@ static const char clarity_passes[] =
 	"    act = min(act, CSTAT_texOff(vec2(float(i), float(j))).y);\n"
 	"  s /= 25.0;\n"
 	"  float v = max(q / 25.0 - s * s, 0.0), a = v / (v + 0.01);\n"
-	"  return vec4(a, s - a * s, 1.0 - clamp((act - 0.010) / 0.018, 0.0, 1.0), 0.0);\n"
+	"  return vec4(a, s - a * s, 1.0 - clamp((act / clamp(2.0 * s, 0.25, 1.0) - 0.010) / 0.018, 0.0, 1.0), 0.0);\n"
 	"}\n"
 	"//!HOOK OUTPUT\n"
 	"//!BIND CFIT\n"
@@ -2117,7 +2117,8 @@ static const char clarity_passes[] =
 	"}\n";
 // Then, just before RCAS's return: soft texture (far trees, ground, rock) is
 // lifted against a ring of 8 pixels about 3 away, not where it's flat or at
-// strong outlines, and the step from the base is doubled (local contrast).
+// strong outlines, and the step from the base is doubled (local contrast),
+// less so in the dark, where it would hide what is in the shadows.
 // Brightness only. SDR output only: HDR10 packs the same edge into a much
 // smaller step, so bright rims would show.
 static const char clarity_glsl[] =
@@ -2134,7 +2135,8 @@ static const char clarity_glsl[] =
 	"  float diff = y - dot(r1 + r2, vec4(0.125));\n"
 	"  c += (1.0 - base.z) * 1.2 * sign(diff) * max(abs(diff) - 0.004, 0.0) * clamp(1.0 - (hi - lo) / 0.35, 0.0, 1.0);\n"
 	"  float cy = dot(c, lum);\n"
-	"  c *= clamp((2.0 * cy - base.x * cy - base.y) / max(cy, 0.001), 0.3, 2.5);\n"
+	"  float by = base.x * cy + base.y;\n"
+	"  c *= clamp(1.0 + clamp(4.0 * by, 0.3, 1.0) * (cy - by) / max(cy, 0.001), 0.3, 2.5);\n"
 	"  c = clamp(c, 0.0, 1.0);\n";
 static const struct pl_hook *rcas_hook;
 
