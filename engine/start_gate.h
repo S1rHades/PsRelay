@@ -4,7 +4,7 @@
 // had a gap of 100 ms or more in their first 10 s, most of them right at the
 // start. PSRelay's own screen now stays up until pictures come steadily, and
 // never longer than START_MAX_MS after the first one. Plain C, no Windows
-// calls: tests/test_v251_engine.py compiles it.
+// calls: tests/test_v251.py compiles it.
 #pragma once
 #include <stdbool.h>
 
@@ -23,6 +23,12 @@ typedef struct
 static inline bool start_late(const StartGate *g, double now)
 {
 	return g->since > 0 && now - g->since >= START_MAX_MS;
+}
+
+// This thread was busy for `ms` and pictures went by unseen: that isn't a gap.
+static inline void start_busy(StartGate *g, double ms)
+{
+	g->last += ms;
 }
 
 // A whole picture came. arrived: off the network. True: show the stream.

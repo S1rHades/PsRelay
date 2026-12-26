@@ -83,11 +83,14 @@
         state = { label, layout, value: String(value || ""), placeholder, max, mask, boxes, ask, onInput, resolve, shift: 0 };
         render();
         el.classList.add("show"); scrim.classList.add("show");
-        // Physical keyboard typing goes straight into the field.
+        // Physical keyboard typing goes straight into the field, and Enter after
+        // it is Done; after an arrow key Enter presses the key the ring is on.
+        let typed = false;
         NAV.keyHook = (ev) => {
-          if (ev.key.length === 1 && !ev.ctrlKey && !ev.metaKey) { if (state.value.length < max && !(boxes && /\D/.test(ev.key))) { state.value += ev.key; paint(); } return true; }
-          if (ev.key === "Backspace") { press("BS"); return true; }
-          if (ev.key === "Enter" && ev.ctrlKey) { finish(true); return true; }
+          if (ev.key.length === 1 && !ev.ctrlKey && !ev.metaKey) { typed = true; if (state.value.length < max && !(boxes && /\D/.test(ev.key))) { state.value += ev.key; paint(); } return true; }
+          if (ev.key === "Backspace") { typed = true; press("BS"); return true; }
+          if (ev.key.startsWith("Arrow")) typed = false;
+          if (ev.key === "Enter" && (ev.ctrlKey || typed)) { finish(true); return true; }
           return false;
         };
         NAV.push({

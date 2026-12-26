@@ -1035,6 +1035,8 @@ class StreamSession:
             self._stop_wifi()
             self._auto_after_stream()
         evt = {"type": "watchdog", **st.as_dict(), "played": self.report.played}  # played: a picture came at least once
+        if st.state == State.STARTING and st.recoveries:
+            evt["reason"] = ""  # the try has begun: the screen keeps saying why it was needed
         if st.state == State.RECOVERING:
             evt["reason"] = self._plain_reason(st.reason)
             # v2.2: the reconnecting screen's "last minute before the drop"

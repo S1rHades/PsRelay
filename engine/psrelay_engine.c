@@ -4199,7 +4199,11 @@ static DWORD WINAPI render_thread(LPVOID arg)
 			if(!start_gate(&start, net_arrival, now_ms(), frame_ms))
 			{
 				if(first)
+				{
+					double t0 = now_ms();
 					cc_get_ready(fr.frame);
+					start_busy(&start, now_ms() - t0);
+				}
 				av_frame_free(&start_held.frame);
 				start_held = fr;
 				continue;
@@ -6983,10 +6987,10 @@ static DWORD WINAPI command_thread(LPVOID arg)
 			internal_close = true;
 			PostMessageW(hwnd, WM_CLOSE, 0, 0);
 		}
+		else if(!strncmp(line, "PIN ", 4)) // the PS5's login PIN (never logged)
+			login_pin_entered(line + 4);
 		// The Control Center: PSRelay's own controller reader saw the hold
 		// gesture, or a setting changed outside it.
-		else if(!strncmp(line, "PIN ", 4))
-			login_pin_entered(line + 4);
 		else if(!strncmp(line, "NOTE ", 5) && atomic_load(&ps5_blocked))
 			fprintf(stderr, "[psrelay] note not shown (the PS5 is blocking the picture): %s\n", line + 5);
 		else if(!strncmp(line, "NOTE ", 5))

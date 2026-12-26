@@ -77,6 +77,18 @@ def test_the_reason_is_the_engines_own_in_plain_words():
     assert s._plain_reason(crash) == "The streaming engine stopped unexpectedly (code 2)"
 
 
+def test_the_reason_stays_while_the_next_try_runs(monkeypatch):
+    from psrelay.core.watchdog import State, Status
+
+    events = []
+    s = _session(events)
+    monkeypatch.setattr(s, "_note_network", lambda: None)
+    s._on_watchdog(Status(state=State.STARTING, reason="Reconnecting", recoveries=1))
+    assert events[-1]["reason"] == ""  # the page keeps the one it has
+    s._on_watchdog(Status(state=State.STARTING, reason="Connecting"))
+    assert events[-1]["reason"] == "Connecting"
+
+
 def test_the_login_pin_is_asked_once_and_never_logged(caplog):
     events = []
     s = _session(events)
@@ -136,7 +148,13 @@ int main(void)
 {
 	StartGate g = {0};
 	start_gate(&g, 5000, 5000, 16.7);
-	printf("%.0f %.0f %.0f %d %d\n", shown(1e9, 0, 16.7), shown(200, 150, 16.7), shown(1e9, 0, 80), start_late(&g, 5999), start_late(&g, 6000));
+	/* The menu drawn for 500 ms on the first picture: the next one isn't late. */
+	StartGate b = {0};
+	start_gate(&b, 1000, 1000, 16.7);
+	start_busy(&b, 500);
+	double t = 1510;
+	while(!start_gate(&b, t, t, 16.7)) t += 16.7;
+	printf("%.0f %.0f %.0f %d %d %.0f\n", shown(1e9, 0, 16.7), shown(200, 150, 16.7), shown(1e9, 0, 80), start_late(&g, 5999), start_late(&g, 6000), t - 1000);
 	return 0;
 }
 """
@@ -146,17 +164,18 @@ int main(void)
 def test_the_stream_is_shown_once_pictures_come_steadily(tmp_path):
     (tmp_path / "g.c").write_text(GATE)
     subprocess.run(["gcc", "-Wall", "-Werror", "-I", str(ROOT / "engine"), "-o", str(tmp_path / "g"), str(tmp_path / "g.c")], check=True)
-    steady, after_gap, never_steady, early, late = map(float, subprocess.run([str(tmp_path / "g")], capture_output=True, text=True).stdout.split())
+    steady, after_gap, never_steady, early, late, busy = map(float, subprocess.run([str(tmp_path / "g")], capture_output=True, text=True).stdout.split())
     assert 300 <= steady < 320  # a clean start waits 0.3 s
     assert 640 < after_gap < 700  # 0.3 s after the gap ended
     assert 1000 <= never_steady < 1090  # never more than about a second
     assert (early, late) == (0, 1)
+    assert busy < 520  # not 0.3 s after the drawing
 
 
 def test_the_engine_gets_the_menu_ready_while_hidden():
     src = (ROOT / "engine" / "psrelay_engine.c").read_text(encoding="utf-8")
     loop = src[src.index("StartGate start ="):]
-    assert loop.index("start_gate(&start") < loop.index("cc_get_ready(fr.frame);\n				av_frame_free") < loop.index("SendMessageW(hwnd, WM_APP + 1")
+    assert loop.index("start_gate(&start") < loop.index("start_busy(&start, now_ms() - t0)") < loop.index("SendMessageW(hwnd, WM_APP + 1")
     assert "SecureZeroMemory(pin" in src
 
 
@@ -173,10 +192,10 @@ def test_the_ps5_gets_longer_while_it_still_talks(tmp_path):
     m.patch_offer_wait(tmp_path)
     assert text == {f: (tmp_path / "lib" / f).read_text(encoding="utf-8") for f in files}  # a second run changes nothing
     hp = text["src/remote/holepunch.c"]
-    a = hp.index("uint32_t psrelay_heard")
+    a = hp.index("PSRELAY_PUNCH_TIMEOUT_SEC * 1000", hp.index("PSRELAY_OFFER_MORE_SEC 15"))
     block = hp[a:hp.index("Timed out waiting for OFFER", a)]
-    assert block.index("PSRELAY_PUNCH_TIMEOUT_SEC * 1000") < block.index("psrelay_ctrl_heard != psrelay_heard") < block.index("PSRELAY_OFFER_MORE_SEC * 1000")
-    assert "psrelay_ctrl_heard++" in text["src/ctrl.c"] and "took too long to send its details" in text["src/session.c"]
+    assert block.index("PSRELAY_PUNCH_TIMEOUT_SEC * 1000") < block.index("< PSRELAY_STILL_TALKING_MS") < block.index("PSRELAY_OFFER_MORE_SEC * 1000")
+    assert "psrelay_ctrl_heard = (uint32_t)chiaki_time_now_monotonic_ms()" in text["src/ctrl.c"] and "took too long to send its details" in text["src/session.c"]
     if shutil.which("gcc"):
         inc = [f"-I{tmp_path}/lib/include", f"-I{tmp_path}/lib/src", "-I/usr/include/json-c"]
         for f in ("src/ctrl.c", "src/session.c"):
