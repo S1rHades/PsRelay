@@ -17,7 +17,7 @@
     animated: { name: "Waves" },
     glow:     { name: "Glow" },
     tide:     { name: "Tide" },
-    shapes:   { name: "Big shapes" },
+    shapes:   { name: "Shapes" },
     ripples:  { name: "Ripples" },
     signal:   { name: "Signal" },
     chip:     { name: "Chip", scene: true },

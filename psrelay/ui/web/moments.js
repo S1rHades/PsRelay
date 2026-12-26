@@ -101,7 +101,7 @@
     if (!on() || !pic) return;
     if (dot) play(dot, [{ transform: "scale(2)", opacity: 0.4 }, { transform: "none", opacity: 1 }], 400);
     if (awake) return void play(pic, [{ filter: "brightness(0.5)" }, { filter: "brightness(1.4)", offset: 0.6 }, { filter: "none" }], 480);
-    play(pic, [{ filter: "none" }, { filter: "brightness(0.4) saturate(0.2)", offset: 0.6 }, { filter: "none" }], 500, { easing: "ease-in-out" });
+    play(pic, [{ filter: "none" }, { filter: "brightness(0.4) saturate(0.2)", offset: 0.6 }, { filter: getComputedStyle(pic).filter }], 500, { easing: "ease-in-out" }); // rest mode's orange
   }
   // 82. Add a PS5: style.css turns its plus into a PS5 while you are on it.
 
@@ -169,20 +169,18 @@
     after(play(g, [{ opacity: 1 }, { opacity: 1, offset: 0.7 }, { opacity: 0 }], 500, { fill: "forwards" }), () => g.remove());
   }
 
-  // 58, 109 to 112. The result fills up: its bars, the dial, the three bars,
+  // 58, 109 to 112. The result fills up: the dial, the three bars,
   // the last two weeks, and the drops falling into the graph.
   function result(root) {
     if (!on() || !root) return;
-    all(root, ".s-top .g-bars i.on").forEach((el, i) => play(el, [{ transform: "scaleY(0)" }, { transform: "none" }], 220, { delay: 120 + i * 90, fill: "backwards" }));
     MOTION.settle(all(root, ".s-top .dial .v"));
     all(root, ".feel b").forEach((el, i) => play(el, [{ transform: "scaleX(0)" }, { transform: "none" }], 340, { delay: 100 + i * 80, fill: "backwards" }));
     all(root, ".weeks i").forEach((el, i) => play(el, [{ transform: "scaleY(0)" }, { transform: "none" }], 260, { delay: i * 18, fill: "backwards" }));
     all(root, ".s-chart .drop").forEach((el, i) => play(el, [{ transform: "translateY(-110%)" }, { transform: "none" }], 240, { delay: 360 + i * 70, fill: "backwards", easing: "ease-in" }));
   }
-  // 113. The smaller numbers open out from the four main ones.
+  // 113. The smaller numbers open out under the four main ones.
   function unpack(root) {
-    const t = all(root, ".n-tile"); if (!on() || t.length < 5) return;
-    t.slice(4).forEach((el, i) => { const a = box(t[i % 4]), b = box(el); if (a && b) play(el, [{ opacity: 0, transform: `translateY(${(a.top - b.top) / zoomOf(el)}px)` }, { opacity: 1, transform: "none" }], 320, { fill: "backwards" }); });
+    if (on()) all(root, ".n-list > div").forEach((el, i) => play(el, [{ opacity: 0, transform: "translateY(-24px)" }, { opacity: 1, transform: "none" }], 320, { delay: (i >> 1) * 30, fill: "backwards" }));
   }
   // 115. Streams that don't fit slide out first, then the rest close up. sift(list) before the list is drawn again, and what it gives back after.
   function sift(list) {

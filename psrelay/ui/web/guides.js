@@ -21,9 +21,9 @@ window.GUIDES = function (U) {
   }
   const row = (id, label, help, icon = "") => `<div class="row" data-focus id="${id}" role="button">${icon}<div class="r-say"><div class="label">${label}</div><div class="help">${help}</div></div><div class="value">›</div></div>`;
 
-  // ---- The PS5's own menus, drawn: the line to choose is lit in each.
+  // ---- The PS5's own menus to open, in order.
   // A step is a name, or [name, true] for a switch to turn on.
-  const menus = (steps) => `<div class="ps-menus" aria-hidden="true">${steps.map((s, i) => { const [name, sw] = [].concat(s); return `<div class="ps-menu"><i style="width:${46 + (i * 17) % 30}%"></i><b>${name}${sw ? "<u></u>" : ""}</b><i style="width:${64 - (i * 13) % 28}%"></i></div>`; }).join('<span>›</span>')}</div>`;
+  const menus = (steps) => `<ol class="ps-menus">${steps.map((s) => { const [name, sw] = [].concat(s); return `<li class="ps-menu"><span>${name}</span>${sw ? "<u></u>" : ""}</li>`; }).join("")}</ol>`;
   const NEEDS = [
     ["Remote Play is on", ["Settings", "System", "Remote Play", ["Enable Remote Play", true]], "Without it the PS5 answers nobody."],
     ["It can wake up", ["Settings", "System", "Power Saving", "Features Available in Rest Mode"], "Turn on Stay Connected to the Internet and Enable Turning On PS5 from Network. Then PSRelay can wake it, at home and away."],
@@ -31,7 +31,7 @@ window.GUIDES = function (U) {
     ["The code to add it", ["Settings", "System", "Remote Play", "Link Device"], "Only needed once, and not at all when you add the PS5 from your PlayStation account."],
   ];
   function openNeeds(back) {
-    const show = (i) => { $("#g-one", M()).innerHTML = `${menus(NEEDS[i][1])}<p>${NEEDS[i][2]}</p>`; };
+    const show = (i) => { U.aboutRow(M(), $(`#gn-${i}`, M())); $("#g-one", M()).innerHTML = `${menus(NEEDS[i][1])}<p>${NEEDS[i][2]}</p>`; };
     page("wide", "What your PS5 needs", `<h2>What your PS5 needs</h2><p>Set these once on the PS5 itself.</p>
       <div class="list" data-nav-group>${NEEDS.map(([t, path], i) => `<div class="row" data-focus id="gn-${i}"><div class="r-say"><div class="label">${t}</div><div class="help">${path.map((x) => [].concat(x)[0]).join(", ")}</div></div></div>`).join("")}</div><div class="g-one" id="g-one"></div>`,
     { back, prompts: [["dpad", "Browse"], ["circle", back ? "Back" : "Close"]], onFocus: (el) => show(+el.id.slice(3)) });
@@ -150,7 +150,10 @@ window.GUIDES = function (U) {
     }
     return out;
   }
-  const bringsHtml = (notes, max = 6) => { const a = brings(notes); return a.length ? `<ul class="brings">${a.slice(0, max).map(([k, t]) => `<li><span class="${k === "Fixed" ? "fixed" : ""}">${k}</span>${esc(t)}</li>`).join("")}${a.length > max ? `<li class="more">and ${a.length - max} more</li>` : ""}</ul>` : ""; };
+  const bringsHtml = (notes, version, max = 6) => {
+    const a = brings(notes), top = a.slice(0, max), left = a.length - top.length, part = (k, title) => { const l = top.filter((x) => x[0] === k); return l.length ? `<h3>${title}</h3><ul>${l.map(([, t]) => `<li>${esc(t)}</li>`).join("")}</ul>` : ""; };
+    return a.length ? `<div class="brings">${part("New", `New in v${esc(version)}`)}${part("Fixed", "Fixed")}${left ? `<p class="more">and ${left} more</p>` : ""}</div>` : "";
+  };
 
   // ---- What's new, once after updating and from About. Written per version.
   const NEWS = { version: "2.40", pages: () => [

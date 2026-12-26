@@ -24,5 +24,6 @@ def test_no_tracked_capitals_or_dashed_edges():
 
 def test_remove_is_last_and_icons_are_drawn():
     i = APP.index("function openOptions(")
-    assert APP.index('id="opt-cancel"', i) < APP.index('id="opt-remove"', i)
+    menu = APP[i:APP.index("openModal(", i)]
+    assert menu.rindex('class="btn') < menu.index('id="opt-remove"') and "Cancel" not in menu  # v2.49: Circle leaves
     assert "\\u2699" not in APP

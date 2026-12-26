@@ -29,9 +29,9 @@ def test_nothing_moves_with_reduce_motion_or_while_streaming():
         assert part in guard
     still = MOTION[MOTION.index("const still = "):].split("\n")[0]  # the reconnecting picture: no game on screen then
     assert '"reduce-motion"' in still
-    for name in ("snap", "reach", "spent"):
+    for name in ("snap", "reach"):
         assert "still()" in MOTION[MOTION.index(f"function {name}("):][:200]
-    assert MOTION.count("still()") == 3
+    assert MOTION.count("still()") == 2
 
 
 def test_every_move_is_500_ms_or_less():

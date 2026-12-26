@@ -326,12 +326,6 @@
     way.querySelectorAll(".w-line").forEach((p, i) => play(p, [{ transform: "none" }, { transform: `translateX(${i ? -14 : 14}px)`, offset: 0.5 }, { transform: "none" }], 500));
   }
 
-  // 51. A try that failed: its light flares orange and goes out.
-  function spent(lamp) {
-    if (still() || !lamp) return;
-    play(lamp, [{ background: "var(--accent-2)", transform: "none", opacity: 1 }, { background: "var(--warn)", transform: "scale(1.15)", opacity: 1, offset: 0.4 }, { background: "var(--w3)", transform: "none", opacity: 1 }], 420);
-  }
-
   // 43. Home or PSN: the way to that PS5 draws itself again.
   const route = (svg) => { if (on() && svg) svg.querySelectorAll(".r-lit").forEach((p) => trace(p, 420)); };
 
@@ -541,5 +535,5 @@
     });
   }
 
-  window.MOTION = { kit: { on, still, play, box, zoomOf, trace, travel, digits: roll }, focus, lamps, slide, wake, page, draw, box: (el) => (on() ? box(el) : null), stretch, grow, fold, arrive, press, hint, leave, found, digits, tick, wire, spread, home, awake, snap, reach, act, shut, rest: doze, open, low, roll, show, heights, unfold, back, shape, bend, settle, code, signed, coin, glide, depart, spent, route, opens, write, filed, close };
+  window.MOTION = { kit: { on, still, play, box, zoomOf, trace, travel, digits: roll }, focus, lamps, slide, wake, page, draw, box: (el) => (on() ? box(el) : null), stretch, grow, fold, arrive, press, hint, leave, found, digits, tick, wire, spread, home, awake, snap, reach, act, shut, rest: doze, open, low, roll, show, heights, unfold, back, shape, bend, settle, code, signed, coin, glide, depart, route, opens, write, filed, close };
 })();

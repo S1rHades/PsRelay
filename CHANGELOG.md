@@ -1,5 +1,36 @@
 # Changelog
 
+## v2.49
+
+**Every menu, tidied up** (from a design review; Windows and Android TV)
+
+- **Only two things glow:** the ring you're on, and the lights of the PS5 and the controller. Windows, buttons, bars and graphs are plain now, and the backgrounds behind the pages are flat.
+- **A PS5 in rest mode has orange lights,** as the real one does: on the home screen, in Your PS5s and when you add one.
+- **Your streams:** List, Month and Totals are the pages (L1 and R1), and All, Home and PSN sift the list (L2 and R2). The bars at the top say what they are: the last 14 days.
+- **The graph of a stream names its lines,** and a rough patch is one block instead of stripes. The dial no longer has bars in it. Every number is a short list, and what wasn't measured is one line under it.
+- **Lists that go on say so** with a fade and an arrow at the foot, on every page.
+- **With the mouse, the setting the words are about stays marked,** and so do the stream, the day and the button.
+- **Adding a PS5:** Enter IP address and Search again are buttons under the PS5s found.
+- **What your PS5 needs** lists the PS5's menus to open as numbered steps.
+- **Feel** says what each choice does: quickest, steady or smoothest. The PC test says what it reads and that the results stay on this PC.
+- **Update notes** are in two groups, new and fixed.
+- **Menus with several actions have no Cancel button;** Circle, Esc or the cross closes them. Questions keep theirs.
+- **Button prompts, headings, edges and gaps** line up the same way on every page, in a small window and on the TV too.
+
+**Control Center**
+
+- **Orange only when it matters.** A number turns orange only while the line above says the stream is breaking up, so "Smooth" never sits over a warning.
+- **Simpler numbers:** one small graph, for the frame rate, here and in the TV's stream menu. Columns, gaps and button hints line up.
+
+**Fixed**
+
+- **The bitrate picture's "GB an hour" no longer covers "40 Mbps".**
+- **Button mapping no longer tells controller players to click.**
+- **Shift no longer blanks the Space key** on the on-screen keyboard.
+- **Buttons no longer touch** when you add a PS5.
+
+Checked in the built-in test pages; not tried on a PC or TV yet.
+
 ## v2.48
 
 **The menus work with a mouse** (Windows)

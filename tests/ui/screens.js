@@ -65,7 +65,7 @@ const SCREENS = {
   "what's new": { go: async (k, page) => { await helpPage(k, page, "about", "#gb-news"); } },
   "button mapping": { go: async (k, page) => { await k("t"); await k("Enter"); await k("ArrowDown", 2); await k("Enter"); await toRow(k, page, "mapping"); await k("Enter"); await sleep(300); await page.evaluate(() => PSR.onEvent({ type: "remap_found", button: "l2" })); await sleep(300); } },
   "settings, PSRelay, last row": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown", 4); await k("Enter"); await k("ArrowDown", 22); } },
-  "background picker, last": { go: async (k, page) => { await k("t"); await k("Enter"); await k("ArrowDown", 3); await k("Enter"); await toRow(k, page, "background"); await k("Enter"); await k("ArrowDown"); await k("ArrowRight", 4); if (!(await page.evaluate(() => document.querySelector(".focused").dataset.bg === "black"))) throw new Error("the picker did not open on its last tile"); } },
+  "background picker, last": { go: async (k, page) => { await k("t"); await k("Enter"); await k("ArrowDown", 3); await k("Enter"); await toRow(k, page, "background"); await k("Enter"); await k("ArrowDown", 2); await k("ArrowRight", 3); if (!(await page.evaluate(() => document.querySelector(".focused").dataset.bg === "black"))) throw new Error("the picker did not open on its last tile"); } },
   "settings, look": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown", 3); await k("Enter"); await k("ArrowDown", 6); } },
   "settings, look, last row": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown", 3); await k("Enter"); await k("ArrowDown", 14); } },
   "settings, last page in the list": { go: async (k) => { await k("t"); await k("Enter"); await k("ArrowDown", 4); } },
@@ -76,7 +76,7 @@ const SCREENS = {
   keyboard: { go: async (k, page) => { await k("ArrowUp"); await k("s"); await HIT(page, "#opt-rename"); await k("ArrowDown"); } },
   "stream history, one minute": { go: async (k) => { await k("ArrowDown"); await k("Enter"); await sleep(300); await k("ArrowRight"); await k("ArrowUp"); } },
   "stream history, compared": { go: async (k) => { await k("ArrowDown"); await k("Enter"); await sleep(300); await k("ArrowDown", 2); await k("t"); await k("ArrowUp", 2); } },
-  "stream history, month": { go: async (k) => { await k("ArrowDown"); await k("Enter"); await sleep(300); await k("e", 3); } },
+  "stream history, month": { go: async (k) => { await k("ArrowDown"); await k("Enter"); await sleep(300); await k("e"); } },
   "stream history, totals": { go: async (k) => { await k("ArrowDown"); await k("Enter"); await sleep(300); await k("q"); await k("ArrowDown"); } },
   "stream history, last": { go: async (k) => { await k("ArrowDown"); await k("Enter"); await sleep(300); await k("ArrowDown", 8); } },
   connecting: { go: async (k, page) => { await k("Enter"); await sleep(1200); } },
@@ -275,6 +275,12 @@ async function check(page, tv) {
     await sleep(500); await page.keyboard.press(SWAP.ArrowRight || "ArrowRight"); await sleep(250); await page.keyboard.press("Enter"); await sleep(700);
     return !(await shown(page, "#modal-debrief")) && !(await shown(page, "#modal-connect"));
   });
+  await check1("pc: L1 and R1 turn the pages of your streams, L2 and R2 sift the list", false, async (page) => {
+    const press = async (x) => { await page.keyboard.press(x); await sleep(350); }, on = () => page.evaluate(() => [...document.querySelectorAll(".h-filter .on")].map((x) => x.textContent).join() + document.querySelectorAll("[data-stream]").length);
+    await press("ArrowDown"); await press("Enter"); const all = await on(); await press("PageDown"); const home = await on(); await press("PageDown"); const psn = await on(); await press("e"); const month = await on();
+    console.log(`      ${[all, home, psn, month]}`);
+    return /^List,All/.test(all) && /^List,Home/.test(home) && /^List,PSN/.test(psn) && +home.slice(9) + +psn.slice(8) === +all.slice(8) && month === "Month0";
+  });
   // v2.44: the light on the gear goes on to the page where the update waits.
   await check1("pc: a waiting update lights the gear and PSRelay in the list", false, async (page) => {
     const lit = () => page.evaluate(() => ["#gear-icon", '.set-cat[data-cat="system"]'].map((s) => document.querySelector(s).classList.contains("lit")).join());
@@ -296,7 +302,7 @@ async function check(page, tv) {
     const seen = (e) => { if (!e || !e.getClientRects().length) return false; e.scrollIntoView({ block: "nearest" }); const r = e.getBoundingClientRect(), at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!at && (e.contains(at) || at.contains(e)); };
     for (const [g, label] of p) {
       if (["cross", "dpad"].includes(g) || (g === "circle" && l.root.id === "") || label === "Top / Bottom") continue;
-      const own = { triangle: "#gear-icon", options: "#full-icon", l1: "#hero-next span, .h-filter .seg, #gw-next" }[g];
+      const own = { triangle: "#gear-icon", options: "#full-icon", l1: "#hero-next span, #h-page, #gw-next", l2r2: "#h-way" }[g];
       const words = [...l.root.querySelectorAll(".btn, .m-tool")].find((b) => b.textContent.trim() === label || (g === "circle" && /^(Cancel|Not now|Done|Close|Stay on home)$/.test(b.textContent.trim())));
       if (![...l.root.querySelectorAll(g === "l2r2" ? '[data-act="l2"]' : `[data-act="${g}"]`), ...(own ? l.root.querySelectorAll(own) : []), words].some(seen)) out.push(`${g} ${label}`);
     }
@@ -334,8 +340,13 @@ async function check(page, tv) {
       await wake(page); await mouse(page, "#last-stream"); await mouse(page, '[data-stream="2"]');
       const say = () => page.evaluate(() => document.querySelector("#h-one").textContent), was = await say();
       await page.hover('[data-stream="1"]'); await sleep(200); const same = await say() === was;
-      await mouse(page, ".h-filter .seg > span:nth-child(4)"); await mouse(page, ".day.ok, .day.rough");
-      return same && await page.locator(".h-filter .on").textContent() === "All" && await page.locator("[data-stream]").count() > 0;
+      await mouse(page, "#h-page > span:nth-child(2)"); await mouse(page, ".day.ok, .day.rough");
+      return same && await page.locator("#h-page .on").textContent() === "List" && await page.locator("[data-stream]").count() > 0;
+    });
+    await check1("mouse: the row the words are about is marked, one at a time", false, async (page) => {
+      await wake(page); await mouse(page, "#gear-icon"); const seen = [];
+      for (const key of ["hdr_mode", "fsr_sharpness"]) { await page.hover(await rowOf(page, key)); await sleep(250); seen.push(await page.evaluate(() => [...document.querySelectorAll("#settings .here")].map((r) => r._row.key).join() + "=" + document.querySelector("#set-side h3").textContent)); }
+      return seen.join() === "hdr_mode=HDR,fsr_sharpness=Sharpness";
     });
     await check1("mouse: choices, a list and a slider save what was clicked, and Undo puts it back", false, async (page) => {
       await wake(page); await mouse(page, "#gear-icon"); await cat(page, "picture");

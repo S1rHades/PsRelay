@@ -58,7 +58,7 @@ def test_the_lights_are_on_once_a_ps5_is_set_up():
     assert '<img src="console.svg" alt="" class="hero-pic">' in html
     assert "${wayPic()}${GUIDE.three()}" in js.split("function renderWelcome")[1].split("function ")[0]  # v2.38: the way to it, unlit too
     assert 'ps5 = picOf(c, !cut && !lit)' in js
-    assert "art(paired.has(f.host))" in js
+    assert "art(paired.has(f.host), !f.awake)" in js  # v2.49: orange while it rests, as on the console
 
 
 def test_the_lights_rise_with_each_connecting_step():
