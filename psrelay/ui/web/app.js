@@ -521,7 +521,7 @@
     };
     const body = () => {
       if (page === 2) return every().length ? `<div class="h-sum">${ST.totals(every())}</div>` : "<p>No streams yet.</p>";
-      if (page === 1) { mon = ST.month(every(), back); return `<div class="h-body h-month"><div><h3>${esc(mon.title)}${MOUSE.round("back", "l2", "Month before")}${MOUSE.round("next", "r2", "Month after")}</h3>${mon.html}</div><div class="h-one" id="h-one"></div></div>`; }
+      if (page === 1) { mon = ST.month(every(), back); return `<div class="h-body h-month"><div><h3>${esc(mon.title)}${MOUSE.round("back", "l2", "Month before")}${MOUSE.round("next", "r2", "Month after")}</h3>${mon.html}</div><div class="h-side"><div class="h-one" id="h-one"></div>${mon.chips}</div></div>`; }
       return `<div class="h-body"><div class="h-list" data-scroll-col data-nav-group>${list.map(item).join("") || `<p>No streams ${way === 2 ? "through PSN" : way ? "on the home network" : ""} yet.</p>`}</div><div class="h-one" id="h-one"></div></div>`;
     };
     const tabs = (names, on) => names.map((t, k) => `<span class="${k === on ? "on" : ""}">${t}</span>`).join("");
@@ -545,7 +545,7 @@
         : [["triangle", cmp ? "Stop comparing" : "Compare"], ["square", all ? "Fewer numbers" : "Every number"], ["l2r2", "Home or PSN"], ["l1", "Page"], ["circle", day ? "All days" : "Back"]]),
       onBack: () => { if (day) { day = ""; page = 1; draw(); } else closeModal(m); },
       onFocus: (el) => {
-        if (el.dataset.day) { aboutRow(m, el); $("#h-one", m).innerHTML = ST.dayPage(el.dataset.day, mon.by); return; }
+        if (el.dataset.day) { aboutRow(m, el); $("#h-one", m).innerHTML = ST.dayPage(el.dataset.day, mon.by); ST.light(m, el.dataset.day); return; }
         const i = +el.dataset.stream; if (el.dataset.stream !== undefined && i !== at) { at = i; const was = MOTION.shape($("#h-one", m)); detail(); MOTION.bend($("#h-one", m), was); }
         if (lists() && list[at]) { aboutRow(m, $(`[data-stream="${at}"]`, m)); G.focus(list[at], el); }
       },
