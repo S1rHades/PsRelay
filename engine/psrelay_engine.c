@@ -2073,15 +2073,15 @@ static const char clarity_passes[] =
 	"//!DESC Clarity fit\n"
 	"vec4 hook() {\n"
 	"  float s = 0.0, q = 0.0, act = 1.0, mx = 0.0;\n"
-	"  for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) {\n"
-	"    vec2 t = CSTAT_texOff(vec2(float(i), float(j)) * 2.0).xy;\n"
+	"  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {\n"
+	"    vec2 t = CSTAT_texOff(vec2(float(i), float(j)) * 3.5).xy;\n"
 	"    s += t.x; q += t.x * t.x + t.y * t.y; mx = max(mx, t.y);\n"
 	"  }\n"
 	"  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++)\n"
 	"    act = min(act, CSTAT_texOff(vec2(float(i), float(j))).y);\n"
-	"  s /= 25.0;\n"
+	"  s /= 9.0;\n"
 	"  float lo = 0.09 * mx + 0.004 * clamp(2.0 * s - 0.5, 0.0, 1.0);\n"
-	"  float v = max(q / 25.0 - s * s, 0.0), a = v / (v + 0.01);\n"
+	"  float v = max(q / 9.0 - s * s, 0.0), a = v / (v + 0.01);\n"
 	"  return vec4(a, s - a * s, 1.0 - clamp((act - lo) / (lo + 1e-4), 0.0, 1.0), v / (v + 0.001));\n"
 	"}\n"
 	"//!HOOK OUTPUT\n"
@@ -2093,12 +2093,12 @@ static const char clarity_passes[] =
 	"//!DESC Clarity smooth\n"
 	"vec4 hook() {\n"
 	"  vec4 s = vec4(0.0);\n"
-	"  for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++)\n"
-	"    s += CFIT_texOff(vec2(float(i), float(j)) * 2.0);\n"
+	"  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++)\n"
+	"    s += CFIT_texOff(vec2(float(i), float(j)) * 3.5);\n"
 	"  float m = 0.0;\n"
 	"  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++)\n"
 	"    m += CFIT_texOff(vec2(float(i), float(j))).z;\n"
-	"  return vec4(s.xy / 25.0, m / 9.0, s.w / 25.0);\n"
+	"  return vec4(s.xy / 9.0, m / 9.0, s.w / 9.0);\n"
 	"}\n"
 	"//!HOOK OUTPUT\n"
 	"//!BIND HOOKED\n"
@@ -2118,9 +2118,9 @@ static const char clarity_passes[] =
 	"  return vec4(mix(e.rgb, s / w, m), e.a);\n"
 	"}\n";
 // Then, just before RCAS's return: soft texture (far trees, ground, rock) is
-// lifted against a ring of 8 pixels about 3 away, not at strong outlines, and the
-// step from the base is up to doubled (local contrast). Both fade out near black
-// and near white, so it can't hide what's in the shadows or burn out bright spots.
+// lifted against a ring of pixels about 3 away, not at strong outlines, and the
+// step from the base is up to doubled (local contrast). Steps down fade out
+// near black and steps up near white, so it can't hide what's in the shadows or burn out bright spots.
 // Brightness only. SDR output only: HDR10 packs the same edge into a much smaller
 // step, so bright rims would show.
 static const char clarity_head[] =
@@ -2134,15 +2134,13 @@ static const char clarity_head[] =
 static const char clarity_glsl[] =
 	"  const vec3 lum = vec3(0.2126, 0.7152, 0.0722);\n"
 	"  vec4 base = CBASE_tex(CBASE_pos);\n"
-	"  vec4 r1 = vec4(dot(HOOKED_texOff(vec2(3.0, 0.0)).rgb, lum), dot(HOOKED_texOff(vec2(-3.0, 0.0)).rgb, lum),\n"
-	"                 dot(HOOKED_texOff(vec2(0.0, 3.0)).rgb, lum), dot(HOOKED_texOff(vec2(0.0, -3.0)).rgb, lum));\n"
-	"  vec4 r2 = vec4(dot(HOOKED_texOff(vec2(2.0, 2.0)).rgb, lum), dot(HOOKED_texOff(vec2(-2.0, 2.0)).rgb, lum),\n"
-	"                 dot(HOOKED_texOff(vec2(2.0, -2.0)).rgb, lum), dot(HOOKED_texOff(vec2(-2.0, -2.0)).rgb, lum));\n"
+	"  // four reads between two pixels each: a ring of 8 pixels\n"
+	"  vec4 r = vec4(dot(HOOKED_texOff(vec2(2.5, 1.0)).rgb, lum), dot(HOOKED_texOff(vec2(-1.0, 2.5)).rgb, lum),\n"
+	"                dot(HOOKED_texOff(vec2(-2.5, -1.0)).rgb, lum), dot(HOOKED_texOff(vec2(1.0, -2.5)).rgb, lum));\n"
 	"  float y = dot(e, lum);\n"
-	"  vec4 lo4 = min(r1, r2), hi4 = max(r1, r2);\n"
-	"  float lo = min(y, min(min(lo4.x, lo4.y), min(lo4.z, lo4.w)));\n"
-	"  float hi = max(y, max(max(hi4.x, hi4.y), max(hi4.z, hi4.w)));\n"
-	"  float diff = y - dot(r1 + r2, vec4(0.125));\n"
+	"  float lo = min(y, min(min(r.x, r.y), min(r.z, r.w)));\n"
+	"  float hi = max(y, max(max(r.x, r.y), max(r.z, r.w)));\n"
+	"  float diff = y - dot(r, vec4(0.25));\n"
 	"  diff = (1.0 - base.z) * 1.2 * sign(diff) * max(abs(diff) - 0.004, 0.0) * clamp(1.0 - (hi - lo) / 0.35, 0.0, 1.0);\n"
 	"  c += limited(diff, dot(c, lum), 1.0 - max(max(c.r, c.g), c.b));\n"
 	"  float cy = dot(c, lum);\n"
@@ -3807,7 +3805,7 @@ static bool present_ex(AVFrame *prev, uint64_t prev_sig, AVFrame *f, uint64_t si
 		{
 			pl_fmt fmt = pl_find_named_fmt(gpu, "rgba8");
 			static uint8_t on[4 * 4 * 4], off[4 * 4 * 4];
-			for(int i = 0; i < 8; i++)
+			for(int i = 0; i < 16; i++)
 			{
 				memcpy(on + i * 4, (uint8_t[4]){255, 255, 255, 255}, 4);
 				memcpy(off + i * 4, (uint8_t[4]){12, 12, 16, 255}, 4);
