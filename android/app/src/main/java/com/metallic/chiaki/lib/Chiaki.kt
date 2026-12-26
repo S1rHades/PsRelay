@@ -210,7 +210,7 @@ data class ControllerState constructor(
 		val BUTTON_TOUCHPAD		= (1 shl 14).toUInt()
 		val BUTTON_PS			= (1 shl 15).toUInt()
 		val TOUCHPAD_WIDTH: UShort = 1920U
-		val TOUCHPAD_HEIGHT: UShort = 942U
+		val TOUCHPAD_HEIGHT: UShort = 1080U // the PS5's; a PS4's is 942
 	}
 
 	infix fun or(o: ControllerState) = ControllerState(

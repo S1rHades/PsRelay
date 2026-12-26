@@ -53,12 +53,13 @@ class StreamInput(val context: Context, val preferences: Preferences)
 			controllerState.r2State = motionControllerState.r2State
 
 		// v2.24: the controller's button mapping, after the key table (ButtonMap).
-		return ButtonMap.apply(buttonMap, controllerState) or touchControllerState
+		return ButtonMap.apply(buttonMap, controllerState) or padTouchpad.state or touchControllerState
 	}
 
 	private val sensorControllerState = ControllerState() // from Motion Sensors
 	private val keyControllerState = ControllerState() // from KeyEvents
 	private val motionControllerState = ControllerState() // from MotionEvents
+	private val padTouchpad = PadTouchpad() // v2.52: the controller's own touchpad
 	var touchControllerState = ControllerState()
 		set(value)
 		{
@@ -129,7 +130,7 @@ class StreamInput(val context: Context, val preferences: Preferences)
 			lifecycleOwner.lifecycle.addObserver(motionLifecycleObserver)
 	}
 
-	/** PSRelay v2.28: lets go of everything. Leaving the app with a button held, its release never arrives here. */
+	/** PSRelay v2.28: lets go of everything. Leaving the app, or opening the stream menu (v2.52), with a button held, its release never arrives here. */
 	fun releaseAll()
 	{
 		for(s in listOf(keyControllerState, motionControllerState))
@@ -142,7 +143,17 @@ class StreamInput(val context: Context, val preferences: Preferences)
 			s.rightX = 0
 			s.rightY = 0
 		}
+		padTouchpad.release()
 		touchControllerState = ControllerState() // its setter sends the new state
+	}
+
+	/** v2.52: a finger on the controller's touchpad. */
+	fun onTouchpadEvent(event: MotionEvent): Boolean
+	{
+		if(!padTouchpad.onEvent(event))
+			return false
+		controllerStateUpdated()
+		return true
 	}
 
 	private fun controllerStateUpdated()
