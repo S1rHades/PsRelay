@@ -21,7 +21,38 @@ window.STREAMS = function (U) {
     }
     const names = Array.from({ length: 7 }, (_, i) => new Date(2024, 0, 1 + i).toLocaleDateString(LANG.loc(), { weekday: "short" }));
     return { title: first.toLocaleDateString(LANG.loc(), { month: "long", year: "numeric" }), by,
-      html: `<div class="month">${names.map((n) => `<b>${n}</b>`).join("")}${cells.join("")}</div>` };
+      html: `<div class="month">${names.map((n) => `<b>${n}</b>`).join("")}${cells.join("")}</div>`, chips: chips(by, first, days, lead, now) };
+  }
+
+  // ---- the month as stacks of chips on a tray, a well for each day (v2.50).
+  // Drawn once; CSS alone parts the stack of the day you're on (light). The look
+  // is Hairline's (@lucasmarkes/hairline, MIT licence, Lucas Marques).
+  const P = (x, y) => [(x - y) * 1.2, (x + y) * 0.6]; // the ground, seen from a corner
+  // A rounded slab, w by d and h thick: its outline, and one dim line inside its near edge.
+  function slab(w, d, r, h, edge) {
+    const [n, e, s, l] = [[r, r], [w - r, r], [w - r, d - r], [r, d - r]].map(([x, y]) => P(x, y));
+    const at = ([x, y], dx, dy) => `${(x + dx).toFixed(1)} ${(y + dy).toFixed(1)}`;
+    const near = (q, z) => { const a = q * 1.2, b = q * 0.6 + z, A = `A${q * 1.7} ${q * 0.85} 0 0 1 `; return `${A}${at(e, a, b)}L${at(s, a, b)}${A}${at(s, -a, b)}L${at(l, -a, b)}${A}${at(l, -q * 1.7, z)}`; };
+    const a = r * 1.2, b = -r * 0.6, A = `A${r * 1.7} ${r * 0.85} 0 0 1 `, q = r - edge;
+    return `<path d="M${at(l, -r * 1.7, 0)}${A}${at(l, -a, b)}L${at(n, -a, b)}${A}${at(n, a, b)}L${at(e, a, b)}${A}${at(e, r * 1.7, 0)}v${h}${near(r, h)}Z"/><path class="in" d="M${at(e, q * 1.7, 0)}${near(q, 0)}"/>`;
+  }
+  const CHIP = slab(14, 14, 5, 8, 1.5), WELL = 19, RISE = 8.8, GAP = 8; // RISE and GAP: also in style.css
+  function chips(by, first, days, lead, now) {
+    const all = Array.from({ length: days }, (_, i) => new Date(first.getFullYear(), first.getMonth(), i + 1)).filter((d) => d <= now)
+      .map((d) => ({ key: dayKey(d), i: (lead + d.getDate() - 1) % 7, j: Math.floor((lead + d.getDate() - 1) / 7), min: sum(by[dayKey(d)] || [], (x) => x.played_s) / 60 }));
+    const top = Math.max(...all.map((x) => x.min)); if (!top) return "";
+    const unit = [15, 30, 60, 120].find((u) => top / u <= 8) || 240, rows = Math.ceil((lead + days) / 7);
+    const count = (x) => (x.min ? Math.max(1, Math.round(x.min / unit)) : 0), spot = (x) => P(x.i * WELL + 9.5, x.j * WELL + 9.5); // 7 of tray around the wells, 2.5 of well around a chip
+    const w = 7 * WELL + 14, d = rows * WELL + 14, high = Math.min(-2, ...all.map((x) => spot(x)[1] - count(x) * (RISE + GAP)));
+    return `<figure class="chips"><svg viewBox="${-d * 1.2} ${high} ${(w + d) * 1.2} ${(w + d) * 0.6 + 12 - high}" aria-hidden="true">${slab(w, d, 10, 9, 2.2)}${all.sort((a, b) => a.i + a.j - b.i - b.j).map((x) =>
+      `<g data-stack="${x.key}" data-at="${x.i} ${x.j}" transform="translate(${spot(x).map((v) => v.toFixed(1)).join(" ")})">${count(x) ? Array.from({ length: count(x) }, (_, k) => `<g class="chip" style="--k:${k}"><g transform="translate(0 -8)">${CHIP}</g></g>`).join("") : '<ellipse cy="8.4" rx="2.6" ry="1.3"/>'}</g>`).join("")}</svg>
+      <figcaption>Each chip is ${unit < 60 ? `${unit} minutes` : unit === 60 ? "1 hour" : `${unit / 60} hours`}.</figcaption></figure>`;
+  }
+  // The day you're on is lit and its chips part; the stacks around it loosen, less the further they are.
+  function light(root, key) {
+    const on = root.querySelector(`[data-stack="${key}"]`); if (!on) return;
+    const spot = (g) => g.dataset.at.split(" ").map(Number), [i, j] = spot(on);
+    root.querySelectorAll("[data-stack]").forEach((g) => { const [x, y] = spot(g); g.classList.toggle("on", g === on); g.style.setProperty("--p", Math.max(0, 1 - Math.hypot(x - i, y - j) / 2.2).toFixed(2)); });
   }
   function dayPage(key, by) {
     const s = by[key] || [], [y, m, d] = key.split("-").map(Number);
@@ -116,5 +147,5 @@ window.STREAMS = function (U) {
     m.firstChild.style.left = `${x}%`; m.lastChild.style.left = `${Math.min(82, Math.max(18, x))}%`;
     m.lastChild.innerHTML = `<b>${k > 1 ? `Minute ${a} to ${a + k - 1}` : `Minute ${a}`}${at === worst ? ", the worst" : at === best ? ", the best" : ""}</b>${num(tl.fps[at], "fps")}${num(tl.mbps[at], "Mbps")}${num(tl.rtt[at], "ms")}${num(tl.lost[at], "lost")}`;
   }
-  return { month, dayPage, totals, week, weekBars, why, helped, pair, minutes, showMinute };
+  return { month, light, dayPage, totals, week, weekBars, why, helped, pair, minutes, showMinute };
 };

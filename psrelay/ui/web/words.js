@@ -453,6 +453,7 @@ less than a minute|moins d'une minute|unter einer Minute|أقل من دقيقة
 48 min in 1 stream|48 min en 1 stream|48 Min. in 1 Stream|48 د في بث 1
 48 min in 3 streams|48 min en 3 streams|48 Min. in 3 Streams|48 د في 3 بثوث
 1 h 20 min in 3 streams|1 h 20 min en 3 streams|1 Std. 20 Min. in 3 Streams|1 س 20 د في 3 بثوث
+1 h 20 min in 1 stream|1 h 20 min en 1 stream|1 Std. 20 Min. in 1 Stream|1 س 20 د في بث 1
 Today|Aujourd'hui|Heute|اليوم
 Today, {}|Aujourd'hui, {}|Heute, {}|اليوم، {}
 Excellent|Excellent|Sehr gut|ممتاز
@@ -471,6 +472,9 @@ Fewer numbers|Moins de chiffres|Weniger Werte|أرقام أقل
 This day's streams|Streams de ce jour|Streams dieses Tages|بثوث هذا اليوم
 Other month|Autre mois|Anderer Monat|شهر آخر
 All days|Tous les jours|Alle Tage|كل الأيام
+Each chip is 15 minutes.|Chaque jeton vaut 15 minutes.|Jeder Chip steht für 15 Minuten.|كل قطعة تمثل 15 دقيقة.
+Each chip is 1 hour.|Chaque jeton vaut 1 heure.|Jeder Chip steht für 1 Stunde.|كل قطعة تمثل 1 ساعة.
+Each chip is 2 hours.|Chaque jeton vaut 2 heures.|Jeder Chip steht für 2 Stunden.|كل قطعة تمثل 2 ساعة.
 No streams this day.|Aucun stream ce jour-là.|Keine Streams an diesem Tag.|لا بث في هذا اليوم.
 No streams that day.|Aucun stream ce jour-là.|Keine Streams an diesem Tag.|لا بث في ذلك اليوم.
 Pick another stream to put over this one.|Choisissez un autre stream à comparer à celui-ci.|Wähle einen anderen Stream zum Vergleichen.|اختر بثًا آخر لمقارنته بهذا.

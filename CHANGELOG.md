@@ -1,5 +1,14 @@
 # Changelog
 
+## v2.50
+
+**Your month as stacks of chips** (Windows)
+
+- **"Your streams", Month, now shows how much you played each day.** Every day has a stack, one chip for every 15 minutes. The day you're on turns blue and its chips come apart so you can count them.
+- **In a month with long days a chip stands for more**, 30 minutes up to 2 hours. The line under the picture says how much.
+
+Checked in the built-in test pages; not tried on a PC yet.
+
 ## v2.48
 
 **The menus work with a mouse** (Windows)
