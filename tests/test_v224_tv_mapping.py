@@ -33,7 +33,7 @@ def test_listening_only_on_the_home_screen_and_a_remote_still_moves_the_page():
 
 def test_the_map_applies_after_the_key_table_in_the_stream():
     si = read(KT / "session" / "StreamInput.kt")
-    assert "ButtonMap.apply(buttonMap, controllerState) or touchControllerState" in si
+    assert "ButtonMap.apply(buttonMap, controllerState) or padTouchpad.state or touchControllerState" in si
     # One key table, shared with the mapping page, so the Cross/Circle swap setting applies first.
     assert "ButtonMap.buttonFor(keyCode, swapCrossMoon)" in si
     assert "preferences.buttonMap(key)" in si  # per controller (vendor:product)
