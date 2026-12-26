@@ -230,6 +230,11 @@ static size_t hex_to_bytes(const char *hex, uint8_t *out, size_t max)
 	return n;
 }
 
+static float detail_level(const char *v)
+{
+	return !strcmp(v, "strong") ? 1.2f : !strcmp(v, "light") ? 0.6f : 0;
+}
+
 static void read_stdin_config(void)
 {
 	char line[1024];
@@ -271,7 +276,7 @@ static void read_stdin_config(void)
 		else if(!strcmp(k, "upscale")) cfg.upscale = !strcmp(v, "off") ? 0 : !strcmp(v, "enhanced") ? 2 : !strcmp(v, "fsr") ? 3 : 1;
 		else if(!strcmp(k, "fsr_sharpness")) { cfg.fsr_sharpness = (float)atof(v); if(cfg.fsr_sharpness < 0) cfg.fsr_sharpness = 0; if(cfg.fsr_sharpness > 2) cfg.fsr_sharpness = 2; }
 		else if(!strcmp(k, "fsr_denoise")) cfg.fsr_denoise = atoi(v) != 0;
-		else if(!strcmp(k, "detail")) cfg.detail = !strcmp(v, "strong") ? 1.2f : !strcmp(v, "light") ? 0.6f : 0;
+		else if(!strcmp(k, "detail")) cfg.detail = detail_level(v);
 		else if(!strcmp(k, "fit")) cfg.stretch = !strcmp(v, "stretch");
 		else if(!strcmp(k, "upscale_to")) cfg.upscale_to = atoi(v) >= 1440 ? 1440 : 0; // v1.91: 4K removed, 2K at most
 		else if(!strcmp(k, "color")) cfg.vivid = !strcmp(v, "vivid");
@@ -1672,6 +1677,7 @@ static bool stream_colour(const AVFrame *f, struct pl_frame *img)
 // Peak detection for HDR pictures, one frame behind (no extra wait).
 static struct pl_peak_detect_params hdr_peak;
 static HdrPlan hdr_plan;            // what the swapchain was last asked for
+static atomic_bool fsr_rebuild;     // FSR sharpness or HDR output changed: rebuild the shader (render thread)
 static bool hdr_stream_was;
 static bool hdr_out_logged;
 
@@ -1712,6 +1718,8 @@ static void hdr_update(bool stream_hdr, const struct pl_color_space *pic)
 		hint.hdr.max_fall = pic->hdr.max_fall > 0 && pic->hdr.max_fall < p.max_nits ? pic->hdr.max_fall : 0;
 	}
 	pl_swapchain_colorspace_hint(swapchain, &hint);
+	if(p.hdr != hdr_plan.hdr)
+		fsr_rebuild = true; // the detail boost is for SDR output only
 	hdr_plan = p;
 	hdr_hinted = true;
 	hdr_out_logged = false;
@@ -2022,8 +2030,9 @@ static const char rcas_end[] = "  return vec4(c, ee.a);\n}\n"; // how rcas_body 
 // it is and this goes in just before its return. It lifts soft texture (far
 // trees, ground, rock) that RCAS's one-pixel reach can't: brightness only,
 // against a ring of 8 pixels about 3 away. It fades out where the ring already
-// holds a strong edge, so outlines get no halo, and skips the faintest steps
-// (noise, sky).
+// holds a strong edge, so strong outlines get no halo, and skips the faintest
+// steps (noise, sky). SDR output only: HDR10 packs the same edge into a much
+// smaller step, so bright rims would show.
 static const char detail_glsl[] =
 	"  const vec3 lum = vec3(0.25, 0.5, 0.25);\n"
 	"  vec4 r1 = vec4(dot(HOOKED_texOff(vec2(3.0, 0.0)).rgb, lum), dot(HOOKED_texOff(vec2(-3.0, 0.0)).rgb, lum),\n"
@@ -2178,14 +2187,15 @@ static void set_upscale(int level)
 			// AMD's sharpness in stops -> the linear factor (FsrRcasCon).
 			static char src[sizeof(rcas_head) + sizeof(rcas_body) + sizeof(detail_glsl) + 96];
 			int body = (int)(sizeof(rcas_body) - sizeof(rcas_end));
+			float detail = hdr_plan.hdr ? 0 : cfg.detail;
 			int n = snprintf(src, sizeof(src), "%s#define SHARPNESS %.6f\n#define DENOISE %d\n#define DETAIL %.2f\n%.*s%s%s", rcas_head,
-					exp2(-(double)cfg.fsr_sharpness), cfg.fsr_denoise ? 1 : 0, cfg.detail,
-					body, rcas_body, cfg.detail > 0 ? detail_glsl : "", rcas_end);
+					exp2(-(double)cfg.fsr_sharpness), cfg.fsr_denoise ? 1 : 0, detail,
+					body, rcas_body, detail > 0 ? detail_glsl : "", rcas_end);
 			if(n > 0 && (size_t)n < sizeof(src))
 				rcas_hook = pl_mpv_user_shader_parse(vk->gpu, src, (size_t)n);
 			if(rcas_hook)
 				fprintf(stderr, "[psrelay] FSR sharpening: %.2f stops (SHARPNESS %.3f), noise filter %s, detail boost %.1f\n", cfg.fsr_sharpness,
-						exp2(-(double)cfg.fsr_sharpness), cfg.fsr_denoise ? "on" : "off", cfg.detail);
+						exp2(-(double)cfg.fsr_sharpness), cfg.fsr_denoise ? "on" : "off", detail);
 			if(!rcas_hook)
 				fprintf(stderr, "[psrelay] FSR sharpening couldn't be set up: using Sharp\n");
 		}
@@ -2339,7 +2349,6 @@ static SRWLOCK cc_lock = SRWLOCK_INIT;
 static atomic_bool cc_visible;   // on screen (open, or sliding away)
 static atomic_bool cc_closing;
 static atomic_bool cc_dirty;
-static atomic_bool fsr_rebuild;  // FSR sharpness changed: rebuild the shader (render thread)
 static atomic_int audio_gain_pct = 100;
 static double cc_anim_t0;
 static bool cc_end_was_armed;  // for the engine log: asked / cancelled, once each
@@ -3623,7 +3632,7 @@ static bool present_ex(AVFrame *prev, uint64_t prev_sig, AVFrame *f, uint64_t si
 	// Map the decoded picture first: if that fails, skip this frame and keep
 	// the last one on screen. (Before, a swapchain image was taken first and
 	// submitted undrawn, which showed as a black flash across the screen.)
-	// FSR sharpness changed in the Control Center: build its shader again.
+	// FSR sharpness changed in the Control Center, or HDR output went on or off: build its shader again.
 	if(atomic_exchange(&fsr_rebuild, false) && upscale_level == 3)
 	{
 		pl_mpv_user_shader_destroy(&rcas_hook);
@@ -7200,7 +7209,7 @@ int main(int argc, char **argv)
 		else if(!strcmp(a, "--test-dump-size") && v) { sscanf(v, "%dx%d", &cfg.test_dump_w, &cfg.test_dump_h); i++; }
 		else if(!strcmp(a, "--test-lang") && v) { cc_set_lang(v); i++; }
 		else if(!strcmp(a, "--test-cc") && v) { cfg.test_cc = v; i++; }
-		else if(!strcmp(a, "--detail") && v) { cfg.detail = !strcmp(v, "strong") ? 1.2f : !strcmp(v, "light") ? 0.6f : 0; i++; }
+		else if(!strcmp(a, "--detail") && v) { cfg.detail = detail_level(v); i++; }
 		else if(!strcmp(a, "--color") && v) { cfg.vivid = !strcmp(v, "vivid"); i++; }
 		else if(!strcmp(a, "--hdr") && v) { cfg.hdr_output = strcmp(v, "off") != 0; i++; }
 		else if(!strcmp(a, "--test-display-hdr") && v) { test_display_hdr_nits = atoi(v); i++; }

@@ -27,4 +27,6 @@ def test_off_leaves_amds_sharpening_exactly_as_it_was():
     # The engine cuts rcas_body before rcas_end and puts the boost between them:
     # only right while AMD's text really ends that way.
     assert c_string("rcas_body").endswith(c_string("rcas_end"))
-    assert 'cfg.detail > 0 ? detail_glsl : ""' in ENGINE
+    assert 'detail > 0 ? detail_glsl : ""' in ENGINE
+    # HDR10 output packs edges into smaller steps: outlines would glow.
+    assert "float detail = hdr_plan.hdr ? 0 : cfg.detail;" in ENGINE
