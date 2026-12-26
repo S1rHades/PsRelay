@@ -1,5 +1,15 @@
 # Changelog
 
+## v2.52
+
+**Swipes on the controller's touchpad** (Android TV)
+
+- **Dragging a finger across the touchpad now goes to the PS5,** with one finger or two. Until now only pressing it did, so a game that asks for a swipe never got it.
+- Pressing the touchpad works as before.
+- **Opening the stream menu lets go of everything you hold.** A stick or button still held when the menu opened could stay held on the PS5 until you closed it.
+
+Checked in unit tests; not tried on a TV yet. It needs Android 8 or newer, and a TV that lets apps see the controller's touchpad. The stream's log now says whether yours does.
+
 ## v2.51
 
 **Fifteen small things, most of them found in stream logs**

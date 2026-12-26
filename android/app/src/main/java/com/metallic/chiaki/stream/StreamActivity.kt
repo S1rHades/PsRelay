@@ -88,6 +88,8 @@ class StreamActivity : AppCompatActivity()
 			sleepAt = android.os.SystemClock.elapsedRealtime() + minutes * 60_000L
 		}
 		private const val SLEEP_ASKS_MS = 60_000L
+		private const val CAPTURE_TRIES = 5
+		private const val CAPTURE_RETRY_MS = 500L
 		private const val REST_WAIT_MS = 1500L // "End and rest": time for the PS5 to hear it before the stream closes
 	}
 
@@ -601,6 +603,57 @@ class StreamActivity : AppCompatActivity()
 		super.onWindowFocusChanged(hasFocus)
 		if(hasFocus)
 			hideSystemUI()
+		if(!noTouch || !::viewModel.isInitialized)
+			return
+		uiVisibilityHandler.removeCallbacks(captureTouchpad)
+		captureTries = 0
+		if(hasFocus)
+			captureTouchpad.run()
+		else
+			viewModel.input.releaseAll()
+	}
+
+	// PSRelay v2.52: Android makes a controller's touchpad a mouse and keeps the
+	// fingers to itself, unless the window in front captures the pointer. It lets
+	// go by itself when a menu or another app comes up. Android can refuse a
+	// window that has only just come to the front, so ask again a little later.
+	private var captureTries = 0
+	private val captureTouchpad: Runnable = object: Runnable {
+		override fun run()
+		{
+			val view = window.decorView
+			if(Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !view.hasWindowFocus() || view.hasPointerCapture())
+				return
+			if(captureTries++ >= CAPTURE_TRIES)
+			{
+				android.util.Log.w("PSRelay", "touchpad: Android didn't give the stream the touchpad, swipes won't reach the PS5")
+				return
+			}
+			view.requestPointerCapture()
+			uiVisibilityHandler.postDelayed(this, CAPTURE_RETRY_MS)
+		}
+	}
+
+	override fun onPointerCaptureChanged(hasCapture: Boolean)
+	{
+		super.onPointerCaptureChanged(hasCapture)
+		if(!hasCapture)
+			return
+		// Whether this TV shows apps the controller's touchpad at all.
+		val pads = InputDevice.getDeviceIds().toList().mapNotNull { InputDevice.getDevice(it) }
+			.filter { !it.isVirtual && (it.supportsSource(InputDevice.SOURCE_TOUCHPAD) || it.supportsSource(InputDevice.SOURCE_MOUSE)) }
+		android.util.Log.i("PSRelay", "touchpad: captured, pointer devices: " +
+			pads.joinToString { "\"${it.name}\" vendor=0x%04x sources=0x%x".format(it.vendorId, it.sources) }.ifEmpty { "none" })
+	}
+
+	// Captured events come here first, whatever has the focus.
+	override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean
+	{
+		if(!::viewModel.isInitialized || !viewModel.input.onTouchpadEvent(event))
+			return super.dispatchGenericMotionEvent(event)
+		if(keyLog.first(event.deviceId, -1, 0))
+			android.util.Log.i("PSRelay", "touchpad: finger at %.0f, %.0f from \"%s\" -> the PS5's touchpad".format(event.x, event.y, event.device?.name ?: "unknown"))
+		return true
 	}
 
 	private fun hideSystemUI()
@@ -960,8 +1013,8 @@ class StreamActivity : AppCompatActivity()
 
 	override fun onGenericMotionEvent(event: MotionEvent): Boolean
 	{
-		// v2.19: a click from a pointer-like device (the DualSense touchpad on some
-		// TVs), logged once per device and button like the keys above.
+		// v2.19: a click from a pointer-like device the stream didn't
+		// capture, logged once per device and button like the keys above.
 		if(event.actionMasked == MotionEvent.ACTION_BUTTON_PRESS && keyLog.first(event.deviceId, -1, event.actionButton))
 			android.util.Log.i("PSRelay", "button: pointer click (button %d) from \"%s\" source=0x%x -> nothing".format(
 				event.actionButton, event.device?.name ?: "unknown", event.source))
