@@ -1,5 +1,24 @@
 # Changelog
 
+## v2.53
+
+**Another round of small things**
+
+**While you play** (Windows)
+
+- **PSRelay tells you when the controller drops out,** and when it's back. The PS5 can't tell, so the game keeps running.
+- **The sound carries on when headphones you picked are unplugged:** it moves to Windows' own output. Your choice is kept for the next stream.
+- **"Marked" leaves the picture after 5 seconds** instead of 12.
+
+**Menus**
+
+- **Look: the names beside Colour and App icon fit their rows** at the size of a laptop screen.
+- **Custom says "Your own mix"** under Quality and Feel, instead of an empty tile.
+- **L1 and R1 are shown together** wherever both work: other PS5s on the home screen, and What's new. The one you press lights up again, and so do L2 and R2.
+- **Messages that were still in English** in the other languages: about 25, such as why a stream ended, a graphics chip that can't keep up, and a damaged settings file.
+
+Checked in the built-in test pages; not tried on a PC or a PS5 yet.
+
 ## v2.52
 
 **Swipes on the controller's touchpad** (Android TV)

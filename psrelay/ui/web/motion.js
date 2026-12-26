@@ -217,9 +217,9 @@
   // 9. The hint of the button you press dips and lights up in its own colour.
   // hint(name) before the press acts, and what it gives back after: when the
   // press changed the hints, the new hint of that button does it, if any.
-  const HINT = { up: "dpad", down: "dpad", left: "dpad", right: "dpad", r1: "l1" };
+  const HINT = { up: "dpad", down: "dpad", left: "dpad", right: "dpad", l1: "l1r1", r1: "l1r1", l2: "l2r2", r2: "l2r2" };
   function hint(name) {
-    const find = () => document.querySelector(`#prompts .prompt[data-act="${HINT[name] || name}"] :is(.glyph, .glyph-pill)`);
+    const find = () => { const all = document.querySelectorAll(`#prompts .prompt[data-act="${HINT[name] || name}"] :is(.glyph, .glyph-pill)`); return all[/^r\d/.test(name) ? all.length - 1 : 0]; }; // of a pair, the one pressed
     if (!on() || !box(find())) return () => {};
     return () => {
       const g = on() && find(); if (!box(g)) return;
