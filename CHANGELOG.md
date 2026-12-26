@@ -1,5 +1,15 @@
 # Changelog
 
+## v2.55
+
+**Detail boost, for soft parts of the picture** (Windows)
+
+- **Settings, Picture has a new row: Detail boost,** Off, Light or Strong. It brings out soft texture that Sharpness can't reach, like far trees, ground and rock. Outlines are left alone, so they get no glow.
+- **It's off until you choose it,** and off draws the picture exactly as before. It needs FSR 1.0, and starts with the next stream.
+- It can't bring back detail the PS5 didn't send, and compression marks show a little more.
+
+Checked on two stream screenshots, game pictures and the engine's own test clips; not tried on a real stream or timed on a laptop's graphics chip yet.
+
 ## v2.53
 
 **Another round of small things**

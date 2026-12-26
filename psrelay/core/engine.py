@@ -78,6 +78,7 @@ def _stream_lines(s: StreamSettings) -> dict:
         "upscale": s.upscale,
         "fsr_sharpness": f"{s.fsr_sharpness:g}",
         "fsr_denoise": int(s.fsr_denoise),
+        "detail": s.detail,
         "fit": s.fit,
         "upscale_to": {"screen": 0, "1440": 1440}[s.upscale_to],
         "color": s.color,

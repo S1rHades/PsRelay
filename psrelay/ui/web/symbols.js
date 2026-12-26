@@ -26,6 +26,7 @@
     resolution: [frame, '<path d="M8.5 5v14M15.5 5v14M2.5 12h19" opacity=".8"/>'],
     upscale: ['<rect x="3" y="11" width="10" height="10" rx="1.5"/>', '<path d="M14 3h7v7M21 3l-7.5 7.5"/>'],
     upscale_to: ['<rect x="3" y="13" width="8" height="8" rx="1.5"/>', '<path d="M3 9V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/>'],
+    detail: ['<path d="M2.5 20h19" opacity=".5"/>', '<path d="M7 17l3.5-8L14 17zM13 17l2.5-5 3 5z"/><path d="M18.5 3v4M16.5 5h4"/>'],
     fsr_denoise: ['<circle cx="12" cy="12" r="9"/>', '<path d="M8 9h.01M12.5 7.5h.01M16 11h.01M9.5 13.5h.01M13.5 14.5h.01M11 17h.01" stroke-width="2.4"/>'],
     hw_decoder: ['<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9.5 3v3M14.5 3v3M9.5 18v3M14.5 18v3M3 9.5h3M3 14.5h3M18 9.5h3M18 14.5h3"/>', '<rect x="10" y="10" width="4" height="4" rx=".6"/>'],
     // Smoothness

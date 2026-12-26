@@ -114,6 +114,7 @@ class StreamSettings:
     upscale: str = "fsr"  # v1.69 default: RCAS sharpens even at 1:1 (the crisper look). "off" (bilinear), "sharp" (EWA Lanczos sharp), "enhanced" (+ debanding), "fsr" (sharp + FSR 1.0 RCAS)
     fsr_sharpness: float = 0.2  # FSR 1.0 RCAS in AMD's stops: 0 strongest ... 2 light (AMD's default 0.2)
     fsr_denoise: bool = True  # FSR's noise filter (off: sharper, compression noise sharpened too)
+    detail: str = "off"  # Detail boost (v2.55, Windows): "off", "light" or "strong", lifts soft texture in the FSR pass
     upscale_to: str = "screen"  # "screen" or "1440": build the picture at 2K (FSR)
     fit: str = "fit"  # picture fit: "fit" (keep 16:9, bars if needed) or "stretch" (fill the screen)
     color: str = "accurate"  # "accurate" (as the PS5 sends it) or "vivid" (a bit more saturation and contrast)
@@ -174,6 +175,7 @@ class StreamSettings:
             v = 0.2
         s.fsr_sharpness = min(FSR_SHARPNESS, key=lambda x: abs(x - v))
         s.fsr_denoise = bool(self.fsr_denoise)
+        s.detail = self.detail if self.detail in ("off", "light", "strong") else "off"
         s.fit = self.fit if self.fit in ("fit", "stretch") else "fit"
         up = "1440" if str(self.upscale_to) == "2160" else str(self.upscale_to)  # v1.91: 4K became 2K
         s.upscale_to = up if up in UPSCALE_TO else "screen"

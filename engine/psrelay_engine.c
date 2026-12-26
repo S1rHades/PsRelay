@@ -105,6 +105,7 @@ typedef struct {
 	int upscale; // 0 bilinear (fastest), 1 sharp (EWA Lanczos sharp), 2 enhanced (high-quality + debanding), 3 FSR 1.0 (sharp + RCAS)
 	float fsr_sharpness; // FSR RCAS, AMD's units: stops of reduction from the strongest (0 = strongest, 2 = light)
 	bool fsr_denoise;    // FSR RCAS noise filter (AMD's FSR_RCAS_DENOISE): off sharpens more, compression noise too
+	float detail;        // detail boost (v2.55): 0 off, 0.6 light, 1.2 strong; part of the RCAS pass
 	bool stretch;        // picture fit: fill the window (stretch) instead of keeping the 16:9 shape
 	int upscale_to;      // build the picture this tall (1440 = 2K, 2160 = 4K) with FSR, then fit it to the window; 0: the window's size
 	bool vivid;          // colour: a little more saturation and contrast (else accurate)
@@ -270,6 +271,7 @@ static void read_stdin_config(void)
 		else if(!strcmp(k, "upscale")) cfg.upscale = !strcmp(v, "off") ? 0 : !strcmp(v, "enhanced") ? 2 : !strcmp(v, "fsr") ? 3 : 1;
 		else if(!strcmp(k, "fsr_sharpness")) { cfg.fsr_sharpness = (float)atof(v); if(cfg.fsr_sharpness < 0) cfg.fsr_sharpness = 0; if(cfg.fsr_sharpness > 2) cfg.fsr_sharpness = 2; }
 		else if(!strcmp(k, "fsr_denoise")) cfg.fsr_denoise = atoi(v) != 0;
+		else if(!strcmp(k, "detail")) cfg.detail = !strcmp(v, "strong") ? 1.2f : !strcmp(v, "light") ? 0.6f : 0;
 		else if(!strcmp(k, "fit")) cfg.stretch = !strcmp(v, "stretch");
 		else if(!strcmp(k, "upscale_to")) cfg.upscale_to = atoi(v) >= 1440 ? 1440 : 0; // v1.91: 4K removed, 2K at most
 		else if(!strcmp(k, "color")) cfg.vivid = !strcmp(v, "vivid");
@@ -2015,6 +2017,26 @@ static const char rcas_body[] =
 	"  vec3 c = (lobe * b + lobe * d + lobe * h + lobe * f + e) * rcpL;\n"
 	"  return vec4(c, ee.a);\n"
 	"}\n";
+static const char rcas_end[] = "  return vec4(c, ee.a);\n}\n"; // how rcas_body ends
+// PSRelay's detail boost (v2.55). Not part of FSR, so AMD's text above stays as
+// it is and this goes in just before its return. It lifts soft texture (far
+// trees, ground, rock) that RCAS's one-pixel reach can't: brightness only,
+// against a ring of 8 pixels about 3 away. It fades out where the ring already
+// holds a strong edge, so outlines get no halo, and skips the faintest steps
+// (noise, sky).
+static const char detail_glsl[] =
+	"  const vec3 lum = vec3(0.25, 0.5, 0.25);\n"
+	"  vec4 r1 = vec4(dot(HOOKED_texOff(vec2(3.0, 0.0)).rgb, lum), dot(HOOKED_texOff(vec2(-3.0, 0.0)).rgb, lum),\n"
+	"                 dot(HOOKED_texOff(vec2(0.0, 3.0)).rgb, lum), dot(HOOKED_texOff(vec2(0.0, -3.0)).rgb, lum));\n"
+	"  vec4 r2 = vec4(dot(HOOKED_texOff(vec2(2.0, 2.0)).rgb, lum), dot(HOOKED_texOff(vec2(-2.0, 2.0)).rgb, lum),\n"
+	"                 dot(HOOKED_texOff(vec2(2.0, -2.0)).rgb, lum), dot(HOOKED_texOff(vec2(-2.0, -2.0)).rgb, lum));\n"
+	"  float y = dot(e, lum);\n"
+	"  vec4 lo4 = min(r1, r2), hi4 = max(r1, r2);\n"
+	"  float lo = min(y, min(min(lo4.x, lo4.y), min(lo4.z, lo4.w)));\n"
+	"  float hi = max(y, max(max(hi4.x, hi4.y), max(hi4.z, hi4.w)));\n"
+	"  float diff = y - dot(r1 + r2, vec4(0.125));\n"
+	"  c += DETAIL * sign(diff) * max(abs(diff) - 0.004, 0.0) * clamp(1.0 - (hi - lo) / 0.35, 0.0, 1.0);\n"
+	"  c = clamp(c, 0.0, 1.0);\n";
 static const struct pl_hook *rcas_hook;
 
 // FSR 1.0's upscaling pass (EASU), ported line for line from AMD FidelityFX
@@ -2154,14 +2176,16 @@ static void set_upscale(int level)
 		if(!rcas_hook)
 		{
 			// AMD's sharpness in stops -> the linear factor (FsrRcasCon).
-			static char src[sizeof(rcas_head) + sizeof(rcas_body) + 64];
-			int n = snprintf(src, sizeof(src), "%s#define SHARPNESS %.6f\n#define DENOISE %d\n%s", rcas_head,
-					exp2(-(double)cfg.fsr_sharpness), cfg.fsr_denoise ? 1 : 0, rcas_body);
+			static char src[sizeof(rcas_head) + sizeof(rcas_body) + sizeof(detail_glsl) + 96];
+			int body = (int)(sizeof(rcas_body) - sizeof(rcas_end));
+			int n = snprintf(src, sizeof(src), "%s#define SHARPNESS %.6f\n#define DENOISE %d\n#define DETAIL %.2f\n%.*s%s%s", rcas_head,
+					exp2(-(double)cfg.fsr_sharpness), cfg.fsr_denoise ? 1 : 0, cfg.detail,
+					body, rcas_body, cfg.detail > 0 ? detail_glsl : "", rcas_end);
 			if(n > 0 && (size_t)n < sizeof(src))
 				rcas_hook = pl_mpv_user_shader_parse(vk->gpu, src, (size_t)n);
 			if(rcas_hook)
-				fprintf(stderr, "[psrelay] FSR sharpening: %.2f stops (SHARPNESS %.3f), noise filter %s\n", cfg.fsr_sharpness,
-						exp2(-(double)cfg.fsr_sharpness), cfg.fsr_denoise ? "on" : "off");
+				fprintf(stderr, "[psrelay] FSR sharpening: %.2f stops (SHARPNESS %.3f), noise filter %s, detail boost %.1f\n", cfg.fsr_sharpness,
+						exp2(-(double)cfg.fsr_sharpness), cfg.fsr_denoise ? "on" : "off", cfg.detail);
 			if(!rcas_hook)
 				fprintf(stderr, "[psrelay] FSR sharpening couldn't be set up: using Sharp\n");
 		}
@@ -7176,6 +7200,7 @@ int main(int argc, char **argv)
 		else if(!strcmp(a, "--test-dump-size") && v) { sscanf(v, "%dx%d", &cfg.test_dump_w, &cfg.test_dump_h); i++; }
 		else if(!strcmp(a, "--test-lang") && v) { cc_set_lang(v); i++; }
 		else if(!strcmp(a, "--test-cc") && v) { cfg.test_cc = v; i++; }
+		else if(!strcmp(a, "--detail") && v) { cfg.detail = !strcmp(v, "strong") ? 1.2f : !strcmp(v, "light") ? 0.6f : 0; i++; }
 		else if(!strcmp(a, "--color") && v) { cfg.vivid = !strcmp(v, "vivid"); i++; }
 		else if(!strcmp(a, "--hdr") && v) { cfg.hdr_output = strcmp(v, "off") != 0; i++; }
 		else if(!strcmp(a, "--test-display-hdr") && v) { test_display_hdr_nits = atoi(v); i++; }
