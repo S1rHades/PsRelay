@@ -26,5 +26,5 @@ find_package(Vulkan REQUIRED)
 
 add_executable(psrelay-engine WIN32 psrelay_engine.c psrelay_engine.rc)
 target_include_directories(psrelay-engine PRIVATE ${Vulkan_INCLUDE_DIRS})
-target_link_libraries(psrelay-engine PRIVATE chiaki-lib PkgConfig::PLACEBO PkgConfig::LIBAV PkgConfig::SDL2 PkgConfig::OPUS)
+target_link_libraries(psrelay-engine PRIVATE chiaki-lib PkgConfig::PLACEBO PkgConfig::LIBAV PkgConfig::SDL2 PkgConfig::OPUS dwmapi)
 set_property(TARGET psrelay-engine PROPERTY C_STANDARD 11)

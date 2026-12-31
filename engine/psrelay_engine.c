@@ -28,6 +28,7 @@
 #define VK_USE_PLATFORM_WIN32_KHR
 #define COBJMACROS
 #include <windows.h>
+#include <dwmapi.h>
 #include <initguid.h> // the DXGI interface ids below, without linking dxguid
 #include <dxgi1_6.h>  // HDR output: is Windows HDR on for the stream's screen
 
@@ -76,6 +77,7 @@
 #include "mic.h"
 #include "soundshape.h"
 #include "framegen.h"
+#include "newest.h"
 #include "cc_redraw.h"
 #include "cc_blur.h"
 #include "start_gate.h"
@@ -127,6 +129,7 @@ typedef struct {
 	// lights while a button is held, button-to-picture timing (latency.h) and
 	// a per-frame CSV in PSRelay's logs folder (latency_csv, set by PSRelay).
 	bool latency_test;
+	bool newest;          // v2.56: the newest picture at each refresh on a driver without mailbox (newest.h), off by default
 	bool frame_gen;       // v1.94: an in-between picture between the PS5's frames (framegen.h), off by default
 	char latency_csv[520];
 	// DualSense features: with a DualSense connected when the stream
@@ -302,6 +305,7 @@ static void read_stdin_config(void)
 		else if(!strcmp(k, "cc_timer_left_s")) cfg.cc_timer_left_s = atoi(v);
 		else if(!strcmp(k, "sound_output")) snprintf(cfg.sound_output, sizeof(cfg.sound_output), "%s", v);
 		else if(!strcmp(k, "latency_test")) cfg.latency_test = atoi(v) != 0;
+		else if(!strcmp(k, "newest")) cfg.newest = atoi(v) != 0;
 		else if(!strcmp(k, "frame_gen")) cfg.frame_gen = !strcmp(v, "linear");
 		else if(!strcmp(k, "latency_csv")) snprintf(cfg.latency_csv, sizeof(cfg.latency_csv), "%s", v);
 		else if(!strcmp(k, "cc_console")) snprintf(cfg.cc_console, sizeof(cfg.cc_console), "%s", v);
@@ -1225,6 +1229,37 @@ static double present_submitted_ms; // present_ex(): when drawing was handed to 
 // shows a late frame at once instead of holding it a whole refresh.
 static VkPresentModeKHR present_mode_used;
 
+// Newest picture first (v2.56, newest.h). AMD's drivers have it since
+// Adrenalin 25.10.2. The driver is only asked for it when the setting is on.
+static bool newest_off; // turned off for this stream: motion was too uneven
+static bool newest_wanted(void)
+{
+	return cfg.newest && !newest_off;
+}
+static VkPhysicalDevicePresentModeFifoLatestReadyFeaturesKHR latest_ready = {
+	.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_MODE_FIFO_LATEST_READY_FEATURES_KHR,
+	.presentModeFifoLatestReady = VK_TRUE,
+};
+static const VkPhysicalDeviceFeatures2 latest_features = {
+	.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
+	.pNext = &latest_ready,
+};
+
+// Whether the driver really turned it on (libplacebo leaves out what it can't do).
+static bool latest_ready_on(void)
+{
+	for(const VkBaseInStructure *f = (const VkBaseInStructure *)vk->features; f; f = f->pNext)
+		if(f->sType == latest_ready.sType)
+			return ((const VkPhysicalDevicePresentModeFifoLatestReadyFeaturesKHR *)f)->presentModeFifoLatestReady;
+	return false;
+}
+
+// A new picture replaces the one still waiting, so pacing can space them out.
+static bool newest_wins(void)
+{
+	return present_mode_used == VK_PRESENT_MODE_MAILBOX_KHR || present_mode_used == VK_PRESENT_MODE_FIFO_LATEST_READY_KHR;
+}
+
 static VkPresentModeKHR pick_present_mode(void)
 {
 	VkPresentModeKHR want = cfg.present_immediate ? VK_PRESENT_MODE_IMMEDIATE_KHR : VK_PRESENT_MODE_MAILBOX_KHR;
@@ -1235,12 +1270,16 @@ static VkPresentModeKHR pick_present_mode(void)
 	uint32_t n = 8;
 	if(!get_modes || !vk || get_modes(vk->phys_device, surface, &n, modes) < 0)
 		return want;
-	bool has[4] = {false};
+	bool has[4] = {false}, latest = false;
 	for(uint32_t i = 0; i < n; i++)
 		if((int)modes[i] >= 0 && (int)modes[i] < 4)
 			has[modes[i]] = true;
+		else if(modes[i] == VK_PRESENT_MODE_FIFO_LATEST_READY_KHR)
+			latest = latest_ready_on();
 	if(has[want])
 		return want;
+	if(latest && newest_wanted())
+		return VK_PRESENT_MODE_FIFO_LATEST_READY_KHR;
 	if(has[VK_PRESENT_MODE_FIFO_RELAXED_KHR])
 		return VK_PRESENT_MODE_FIFO_RELAXED_KHR;
 	return VK_PRESENT_MODE_FIFO_KHR;
@@ -1249,7 +1288,8 @@ static VkPresentModeKHR pick_present_mode(void)
 static const char *present_mode_name(VkPresentModeKHR m)
 {
 	return m == VK_PRESENT_MODE_IMMEDIATE_KHR ? "immediate" : m == VK_PRESENT_MODE_MAILBOX_KHR ? "mailbox"
-			: m == VK_PRESENT_MODE_FIFO_RELAXED_KHR ? "fifo-relaxed" : "fifo";
+			: m == VK_PRESENT_MODE_FIFO_RELAXED_KHR ? "fifo-relaxed" : m == VK_PRESENT_MODE_FIFO_KHR ? "fifo"
+			: m == VK_PRESENT_MODE_FIFO_LATEST_READY_KHR ? "fifo-latest" : "other";
 }
 
 static bool create_swapchain(void)
@@ -1258,7 +1298,9 @@ static bool create_swapchain(void)
 	swapchain = pl_vulkan_create_swapchain(vk, pl_vulkan_swapchain_params(
 		.surface = surface,
 		.present_mode = present_mode_used,
-		.swapchain_depth = 1,
+		// fifo-latest needs a third image to draw into while one is on screen
+		// and one waits; present_ex() still lets the GPU hold only one.
+		.swapchain_depth = present_mode_used == VK_PRESENT_MODE_FIFO_LATEST_READY_KHR ? 2 : 1,
 	));
 	if(!swapchain)
 		return false;
@@ -1346,10 +1388,8 @@ static const char *pick_device(VkInstance inst, PFN_vkGetInstanceProcAddr gpa)
 			if(get_modes(devs[i], surface, &np, pm) >= 0)
 				for(uint32_t k = 0; k < np; k++)
 				{
-					const char *m = pm[k] == VK_PRESENT_MODE_IMMEDIATE_KHR ? "immediate" : pm[k] == VK_PRESENT_MODE_MAILBOX_KHR ? "mailbox"
-							: pm[k] == VK_PRESENT_MODE_FIFO_KHR ? "fifo" : pm[k] == VK_PRESENT_MODE_FIFO_RELAXED_KHR ? "fifo-relaxed" : "other";
 					strncat(modes, k ? "," : "", sizeof(modes) - strlen(modes) - 1);
-					strncat(modes, m, sizeof(modes) - strlen(modes) - 1);
+					strncat(modes, present_mode_name(pm[k]), sizeof(modes) - strlen(modes) - 1);
 				}
 		}
 		fprintf(stderr, "[psrelay] Vulkan device %u: %s (vendor 0x%04x, %s), video decode %s, present modes %s\n", i, pr.deviceName,
@@ -1392,6 +1432,9 @@ static bool init_vulkan(void)
 		VK_KHR_VIDEO_DECODE_QUEUE_EXTENSION_NAME,
 		VK_KHR_VIDEO_DECODE_H264_EXTENSION_NAME,
 		VK_KHR_VIDEO_DECODE_H265_EXTENSION_NAME,
+		// Only with Newest picture first (the last two: left out of the count below).
+		VK_KHR_PRESENT_MODE_FIFO_LATEST_READY_EXTENSION_NAME,
+		VK_EXT_PRESENT_MODE_FIFO_LATEST_READY_EXTENSION_NAME,
 	};
 	const char *device = pick_device(vk_inst->instance, vk_inst->get_proc_addr);
 	vk = pl_vulkan_create(plog, pl_vulkan_params(
@@ -1402,7 +1445,8 @@ static bool init_vulkan(void)
 		.allow_software = true, // CI runs on a software Vulkan driver
 		.extra_queues = VK_QUEUE_VIDEO_DECODE_BIT_KHR,
 		.opt_extensions = opt_dev_exts,
-		.num_opt_extensions = 4,
+		.num_opt_extensions = cfg.newest ? 6 : 4,
+		.features = cfg.newest ? &latest_features : NULL,
 	));
 	if(!vk)
 		return false;
@@ -3840,6 +3884,8 @@ static bool present_ex(AVFrame *prev, uint64_t prev_sig, AVFrame *f, uint64_t si
 	present_submitted_ms = now_ms();
 	pl_swapchain_submit_frame(swapchain);
 	pl_swapchain_swap_buffers(swapchain);
+	if(present_mode_used == VK_PRESENT_MODE_FIFO_LATEST_READY_KHR)
+		pl_gpu_finish(gpu); // one picture at a time on the GPU, as with depth 1
 	pl_unmap_avframe(gpu, &img);
 	if(have_prev)
 		pl_unmap_avframe(gpu, &pimg);
@@ -3874,6 +3920,19 @@ static void cc_get_ready(AVFrame *f)
 		ok = present_ex(NULL, 0, f, 0, 1.0f);
 	cc_warm = 0;
 	fprintf(stderr, "[psrelay] Control Center %s before the stream is shown (%.0f ms)\n", ok && !busy ? "ready" : "not made ready", now_ms() - t0);
+}
+
+// The last refresh of the screen, and the time between two (ms, on now_ms()'s
+// clock), from Windows' compositor. False: not known.
+static bool screen_clock(double *vblank, double *refresh_ms)
+{
+	DWM_TIMING_INFO ti = { .cbSize = sizeof(ti) };
+	LARGE_INTEGER f;
+	if(FAILED(DwmGetCompositionTimingInfo(NULL, &ti)) || !ti.qpcRefreshPeriod || !QueryPerformanceFrequency(&f))
+		return false;
+	*vblank = (double)ti.qpcVBlank * 1000.0 / (double)f.QuadPart;
+	*refresh_ms = (double)ti.qpcRefreshPeriod * 1000.0 / (double)f.QuadPart;
+	return true;
 }
 
 // Sub-millisecond waits for frame pacing (Sleep() alone rounds up to ~1-15 ms).
@@ -4010,6 +4069,8 @@ static DWORD WINAPI render_thread(LPVOID arg)
 	double draw_max_ms = 0, shown_gap_max_ms = 0, prev_shown_at = 0; // v1.93, per STATS interval
 	int count = 0, waits = 0, slow_draws = 0, count1 = 0, unshown = 0;
 	double no_image_since = 0;
+	NewestWatch newest = {0};
+	int uneven = 0; // pictures it found uneven (this STATS interval)
 	bool rebuilt = false, freeze_noted = false;
 	// The first frames after a start or a swapchain rebuild wait for the
 	// console's keyframe and the swapchain: hundreds of ms that say nothing
@@ -4242,7 +4303,7 @@ static DWORD WINAPI render_thread(LPVOID arg)
 		// Adaptive pacing: show frames on a steady rhythm. The buffer is
 		// twice the measured jitter, capped at 3/4 of a frame, so on a steady
 		// network it's zero and nothing is added.
-		// Pacing only helps with mailbox: FIFO modes already wait for the
+		// Pacing only helps with mailbox and fifo-latest: FIFO modes already wait for the
 		// refresh (pacing on top waited twice), and immediate shows frames the
 		// moment they're drawn (spacing them out only adds delay).
 		// The rhythm is the previous frame's due time + one frame (v1.57). It
@@ -4250,7 +4311,7 @@ static DWORD WINAPI render_thread(LPVOID arg)
 		// and the swap: each wait then grew by that much and settled at the
 		// cap, adding 2x jitter to every frame on a steady network.
 		double due = arrival;
-		if(cfg.pacing_adaptive && present_mode_used == VK_PRESENT_MODE_MAILBOX_KHR && last_due > 0)
+		if(cfg.pacing_adaptive && newest_wins() && last_due > 0)
 		{
 			double cap = fmin(jitter * 2.0, frame_ms * 0.75);
 			double target = last_due + frame_ms;
@@ -4383,6 +4444,29 @@ static DWORD WINAPI render_thread(LPVOID arg)
 		}
 		else
 			unshown++;
+		// Newest picture first: back to every picture in turn once motion is uneven.
+		if(shown && present_mode_used == VK_PRESENT_MODE_FIFO_LATEST_READY_KHR && !cfg.test_file)
+		{
+			double vblank = 0, refresh_ms = 0;
+			if(nav_mode || settle > 0 || !screen_clock(&vblank, &refresh_ms))
+				newest_pause(&newest);
+			else if(newest_uneven_too_often(&newest, last_present, net_arrival, vblank, refresh_ms))
+			{
+				newest_off = true;
+				fprintf(stderr, "[psrelay] newest picture first: more than %d of %d pictures came out uneven: off for this stream\n",
+						NEWEST_UNEVEN_MAX, NEWEST_WINDOW);
+				say("NOTICE Motion was uneven with Newest picture first, so PSRelay turned it off for this stream.");
+				pl_swapchain_destroy(&swapchain);
+				if(!create_swapchain())
+				{
+					engine_quit(3, "The stream window stopped accepting pictures (graphics driver)");
+					av_frame_free(&fr.frame);
+					break;
+				}
+				settle = 30;
+			}
+			uneven += newest.last_uneven;
+		}
 		// GPU too slow for the chosen upscaler (e.g. "enhanced" at 60 fps on
 		// a laptop's integrated graphics)? Drawing would fall behind: step
 		// down one level, once per level. Only on real GPU timings: the time
@@ -4459,7 +4543,9 @@ static DWORD WINAPI render_thread(LPVOID arg)
 					say("LINK %u %u %llu", (unsigned)session.mtu_in, (unsigned)session.mtu_out, (unsigned long long)session.rtt_us);
 				log_sizes("first frame", win_w, win_h);
 				fprintf(stderr, "[psrelay] present mode: %s (asked for %s)\n", present_mode_name(present_mode_used),
-						cfg.present_immediate ? "immediate" : "mailbox");
+						cfg.present_immediate ? "immediate" : cfg.newest ? "mailbox or fifo-latest" : "mailbox");
+				if(cfg.newest && !cfg.present_immediate && !newest_wins())
+					say("NOTICE Your graphics driver doesn't have what Newest picture first needs. A newer driver may.");
 				fg_display_hz = disp_refresh_hz;
 				fg_state = fg_mode(cfg.frame_gen, fg_display_hz, cfg.fps);
 				fg_check_at = last_present + 5000.0;
@@ -4542,14 +4628,15 @@ static DWORD WINAPI render_thread(LPVOID arg)
 						fr.frame->width, fr.frame->height, win_w, win_h);
 			if(draw_ms > 0)
 				prev_draw = draw_ms;
-			say("STATS fps=%.1f mbps=%.1f loss=%.4f lost=%d net_lost=%d local_drop=%d rtt_ms=%.1f decode=%s res=%dx%d jitter_ms=%.1f pacing_ms=%.1f fec_fail=%d hidden=%d draw_ms=%.1f upscale=%d skipped=%d superseded=%d unshown=%d decode_ms=%.1f pc_ms=%.1f audio_underrun=%ld audio_drop=%ld audio_q_ms=%.0f overlay=%d nav=%d out_h=%d ps_target=%d audio_target_ms=%ld audio_gap_max_ms=%ld audio_q_min_ms=%ld audio_concealed=%ld audio_late=%ld video_late=%llu rtt_start_ms=%.1f loss_held=%ld loss_sent=%ld idr_asked=%d frames_seen=%ld asked_kbps=%d decode_max_ms=%ld draw_max_ms=%.1f shown_gap_max_ms=%.0f rx_gap_max_ms=%ld uplink_quiet_max_ms=%ld uplink_resends_max=%ld generated=%ld",
+			say("STATS fps=%.1f mbps=%.1f loss=%.4f lost=%d net_lost=%d local_drop=%d rtt_ms=%.1f decode=%s res=%dx%d jitter_ms=%.1f pacing_ms=%.1f fec_fail=%d hidden=%d draw_ms=%.1f upscale=%d skipped=%d superseded=%d unshown=%d decode_ms=%.1f pc_ms=%.1f audio_underrun=%ld audio_drop=%ld audio_q_ms=%.0f overlay=%d nav=%d out_h=%d ps_target=%d audio_target_ms=%ld audio_gap_max_ms=%ld audio_q_min_ms=%ld audio_concealed=%ld audio_late=%ld video_late=%llu rtt_start_ms=%.1f loss_held=%ld loss_sent=%ld idr_asked=%d frames_seen=%ld asked_kbps=%d decode_max_ms=%ld draw_max_ms=%.1f shown_gap_max_ms=%.0f rx_gap_max_ms=%ld uplink_quiet_max_ms=%ld uplink_resends_max=%ld generated=%ld uneven=%d",
 					count / secs, mbps, loss, (int)net_lost + (int)local_dropped, (int)net_lost, (int)local_dropped, rtt, hw_decode ? "hw" : "sw", fr.frame->width, fr.frame->height,
 					jitter, waits ? wait_sum / waits : 0.0, (int)fec_failures, (int)frames_hidden, draw_ms, upscale_level, map_failures + render_failures, (int)superseded, unshown, decode_ms_avg, pc_ms_avg, (long)audio_underruns, (long)audio_dropped, audio_queue_ms_avg, (int)strip_mode, nav_mode ? 1 : 0, 0 /* out_h: kept for old log readers (no separate 2K/4K picture since v1.51) */, ps_target_kbps(), (long)audio_target_now,
 					(long)InterlockedExchange(&audio_gap_max_ms, 0), (long)InterlockedExchange(&audio_q_min_ms, -1), (long)psrelay_audio_concealed, (long)psrelay_audio_late,
 					(unsigned long long)(session_running ? session.stream_connection.takion.psrelay_video_late : 0), session_running ? session.rtt_us / 1000.0 : 0.0, (long)psrelay_loss_held, (long)psrelay_loss_reported, (int)idr_requests, (long)psrelay_frames_seen,
 					cfg.bitrate_kbps, (long)InterlockedExchange(&stat_decode_max_ms, 0), draw_max_ms, shown_gap_max_ms,
-					(long)InterlockedExchange(&stat_rx_gap_ms, 0), (long)InterlockedExchange(&stat_uplink_quiet_ms, 0), (long)InterlockedExchange(&stat_uplink_resends, 0), fg_generated);
+					(long)InterlockedExchange(&stat_rx_gap_ms, 0), (long)InterlockedExchange(&stat_uplink_quiet_ms, 0), (long)InterlockedExchange(&stat_uplink_resends, 0), fg_generated, uneven);
 			fg_generated = 0;
+			uneven = 0;
 			draw_max_ms = 0;
 			shown_gap_max_ms = 0;
 			lat_say(&latw);
@@ -7250,6 +7337,7 @@ int main(int argc, char **argv)
 		else if(!strcmp(a, "--test-display-hz") && v) { cfg.test_display_hz = atoi(v); i++; }
 		else if(!strcmp(a, "--test-freeze-cc") && v) { cfg.test_freeze_cc = v; i++; }
 		else if(!strcmp(a, "--fps") && v) { cfg.fps = atoi(v); i++; }
+		else if(!strcmp(a, "--newest")) cfg.newest = true;
 		else if(!strcmp(a, "--frame-gen") && v) { cfg.frame_gen = !strcmp(v, "linear"); i++; }
 		else if(!strcmp(a, "--test-asked-hdr")) cfg.codec = CHIAKI_CODEC_H265_HDR;
 		else if(!strcmp(a, "--fit") && v) { cfg.stretch = !strcmp(v, "stretch"); i++; }

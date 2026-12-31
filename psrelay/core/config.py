@@ -130,6 +130,7 @@ class StreamSettings:
     cc_buttons: str = ""  # v2.40: the Control Center's five free round controls, CC_BUTTONS names ("": the first five)
     recovery: str = "smart"  # smart frame recovery: "off", "smart" or "strong" (see engine)
     present: str = "smooth"  # latency: "smooth" (no tearing) or "immediate" (may tear, a little sooner)
+    newest: bool = False  # v2.56 (Windows): the newest picture at each refresh on a driver without mailbox (engine/newest.h)
     boost: bool = True  # latency: Windows' game scheduling for the engine's threads
     frame_gen: str = "off"  # v1.94: "linear" shows a blend between the PS5's frames (30 fps moves like 60), half a frame later
     wifi_mode: bool = True  # Wi-Fi performance mode while streaming (core/wifi.py)
@@ -191,6 +192,7 @@ class StreamSettings:
         s.recovery = self.recovery if self.recovery in RECOVERY_MODES else "smart"
         s.hide_broken = s.recovery != "off"  # older name for the same thing
         s.present = self.present if self.present in ("smooth", "immediate") else "smooth"
+        s.newest = self.newest is True
         s.boost = bool(self.boost)
         s.frame_gen = self.frame_gen if self.frame_gen in FRAME_GEN_MODES else "off"
         s.wifi_mode = bool(self.wifi_mode)

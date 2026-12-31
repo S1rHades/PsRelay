@@ -140,6 +140,14 @@
       dot(80 + 90 * clamp(u / (low ? 0.55 : 1)), 62, 5, L, 10);
       say(low ? "About 20 ms sooner, can tear" : "No tearing", 160, 146, 14);
     },
+    // The new picture goes straight to the screen, or waits behind the one before.
+    newest(v) {
+      const u = (t * 2) % 1, move = (a, b) => { const k = clamp((u - a) / (b - a)); return k * k * (3 - 2 * k); };
+      if (!v) box(112, 40, 60, 42, 6, "#0f1728", MUTE, 1.4);
+      const x = v ? mix(20, 236, move(0, 0.7)) : mix(20, 112, move(0, 0.35)) + 124 * move(0.6, 0.95);
+      box(224, 30, 84, 62, 8, null, W, 1.6); box(x, 40, 60, 42, 6, "#0f1728", L, 2, 9);
+      say(v ? "Straight to the screen" : "Each waits its turn", 160, 136, 14);
+    },
     pacing(v) {
       const k = v === "adaptive" ? ease(0.15, 0.45) : 0;
       for (let i = 0; i < 9; i++) { const x = 48 + i * 28; dot(mix(x + (hash(i + 4) - 0.5) * 36, x, k), 76, 7, k === 1 ? L : B, 8); line(`M${x} 98V106`, DIM, 2); }
