@@ -1,5 +1,15 @@
 # Changelog
 
+## v2.56
+
+**A setting that shows each picture sooner at 60 fps** (Windows)
+
+- **Newest picture first,** under Settings > Smoothness > More connection settings. Most graphics drivers for AMD laptops make each picture wait for the one before it to be shown. Turned on, the screen takes the PS5's newest picture at every refresh instead. By our estimate that is a few milliseconds sooner at 60 fps, without tearing.
+- **It starts off,** because motion can skip a little: a picture that just misses its refresh leaves the old one up for one more. When more than one picture in ten comes out uneven over 10 seconds, PSRelay turns it off for that stream and says so.
+- **It needs a recent graphics driver** (AMD Adrenalin 25.10.2 or later). On an older one nothing changes, and PSRelay tells you.
+
+Checked in tests; not tried on a PC or a PS5 yet.
+
 ## v2.54
 
 **Steadier streams, from what the logs of the last three days showed**

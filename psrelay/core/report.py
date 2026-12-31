@@ -295,7 +295,8 @@ def parse_stats(line: str) -> dict | None:
                    # v1.93: what PSRelay asked for, and each interval's worst moments
                    "asked_kbps", "decode_max_ms", "shown_gap_max_ms", "rx_gap_max_ms", "uplink_quiet_max_ms",
                    "uplink_resends_max", "overlay", "nav",
-                   "generated"):  # v1.94: frame generation's in-between pictures
+                   "generated",  # v1.94: frame generation's in-between pictures
+                   "uneven"):  # v2.56: pictures Newest picture first showed a refresh late or not at all
             out[k] = int(v) if v.lstrip("-").isdigit() else 0
         elif k in ("decode", "res"):
             out[k] = v
@@ -854,7 +855,7 @@ def cause(s: dict) -> dict | None:
 
 
 # Settings whose change the summary follows up on, one stream later.
-FOLLOWED = ("bitrate_mbps", "resolution", "fps", "codec", "upscale", "fsr_sharpness", "recovery", "present", "pacing", "frame_gen", "wifi_mode", "hw_decoder")
+FOLLOWED = ("bitrate_mbps", "resolution", "fps", "codec", "upscale", "fsr_sharpness", "recovery", "present", "newest", "pacing", "frame_gen", "wifi_mode", "hw_decoder")
 
 
 def compared(s: dict, earlier: list[dict]) -> dict | None:

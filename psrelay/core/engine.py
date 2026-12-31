@@ -86,6 +86,7 @@ def _stream_lines(s: StreamSettings) -> dict:
         "hide_broken": int(s.hide_broken),
         "recovery": {"off": 0, "smart": 1, "strong": 2}[s.recovery],
         "present": s.present,
+        "newest": int(s.newest),
         "boost": int(s.boost),
         "frame_gen": s.frame_gen,
         "overlay_show": s.overlay_show,

@@ -38,6 +38,7 @@
     recovery: ['<path d="M12 3l7.5 3v5.5c0 4.5-3 7.7-7.5 9.5-4.5-1.8-7.5-5-7.5-9.5V6z"/>', '<path d="M8.7 12l2.4 2.4 4.3-4.6"/>'],
     netadv: ['<path d="M4 6.5h16M4 12h16M4 17.5h16" opacity=".5"/>', '<path d="M8 4.5v4M15.5 10v4M10 15.5v4"/>'],
     present: [clock, '<path d="M13 6.5L9.5 12.5h5L11 18"/>'],
+    newest: ['<path d="M3.5 8.5v10h13" opacity=".5"/>', '<path d="M7.5 5h13v10h-13z"/>'],
     pacing: ['<path d="M3 19h18" opacity=".5"/>', '<path d="M5 8v8M9.7 8v8M14.3 8v8M19 8v8"/>'],
     frame_gen: ['<path d="M4 6v12M20 6v12"/>', '<path d="M9.3 6v12M14.7 6v12" stroke-dasharray="2 2.5"/>'],
     stall_timeout_s: [clock, '<path d="M10 9v6M14 9v6"/>'],
