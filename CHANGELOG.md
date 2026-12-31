@@ -1,5 +1,17 @@
 # Changelog
 
+## v2.55
+
+**A graphics chip that slows down delays the picture less** (Windows)
+
+- **PSRelay now reacts when drawing gets much slower than it was,** not only when it no longer fits in a frame. On 26 December drawing went from 8 to 20 ms in the middle of a stream at 30 fps, and nothing was done about it.
+- **Only the colour gets lighter,** after about 2 seconds: its enlarging from half size, part of the costliest step, is done a simpler way. Very fine colour detail is a little softer meanwhile. FSR stays on.
+- **The full picture returns** once the chip has been fast again for a minute.
+- **When the chip really can't keep up, the colour goes first,** before frame generation and FSR, which then may not have to go at all.
+- **A reconnect remembers how fast the chip normally is.**
+
+At normal speed the picture is the same as before. A stream that starts on an already slow chip isn't helped until it can't keep up, because PSRelay hasn't seen that chip's normal speed yet. Checked in tests; how much time it saves isn't measured on a PC yet.
+
 ## v2.54
 
 **Steadier streams, from what the logs of the last three days showed**
