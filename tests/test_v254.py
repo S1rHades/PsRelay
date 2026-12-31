@@ -45,17 +45,17 @@ def test_the_upscaling_comes_back_only_when_the_chip_is_fast_again(tmp_path):
     _run(tmp_path, "STEP_UP", """
     StepUp s = {0};
     for(int i = 0; i < 60 * 600; i++)
-        assert(!step_up(&s, 6.0, 60));  /* still slow: never, however long */
+        assert(!step_up(&s, 6.0, 0, 60));  /* still slow: never, however long */
     int n = 0;
-    while(!step_up(&s, 2.5, 60))
+    while(!step_up(&s, 2.5, 0, 60))
         n++;
     assert(n == 60 * 60);               /* a minute of fast drawing */
     s = (StepUp){0};
-    for(n = 0; n < 60 * 600 && !step_up(&s, n < 90 ? 6.0 : 2.5, 60); n++) ;
+    for(n = 0; n < 60 * 600 && !step_up(&s, n < 90 ? 6.0 : 2.5, 0, 60); n++) ;
     assert(n < 60 * 63);                /* slow for only a second and a half: it still comes back */
     s = (StepUp){0};
     for(int i = 0; i < 60 * 600; i++)   /* fast for 50 s at a time isn't enough */
-        assert(!step_up(&s, i % 3000 ? 2.5 : 6.0, 60) || !"came back too soon");
+        assert(!step_up(&s, i % 3000 ? 2.5 : 6.0, 0, 60) || !"came back too soon");
     """)
 
 

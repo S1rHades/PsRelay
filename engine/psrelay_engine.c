@@ -112,6 +112,7 @@ typedef struct {
 	bool hdr_output;     // HDR stream on an HDR screen: HDR10 out (Auto, default), else tone mapped to SDR (Off)
 	bool hdr_keep_10bit; // HEVC HDR on a screen without Windows HDR: still ask for HDR (10-bit) and tone map here (v2.20)
 	int stretch_scaler;  // how Stretch enlarges with FSR (--stretch-scaler to compare): 0 EASU, 1 Lanczos (separable, default), 2 EWA Lanczos sharp, 3 Spline36
+	char draw_normal[80]; // v2.55, on a reconnect: "ms size:window:upscale:transfer:framegen", what the full picture normally costs to draw
 	int chroma_scaler;   // test only (--chroma-scaler): -1 as the upscale level sets it, 0 bilinear, 1 EWA Lanczos sharp, 2 Spline36
 	bool cc_hint;        // show the "hold Options for the Control Center" hint (first streams)
 	bool hide_broken; // keep the last good picture after an unrecoverable frame
@@ -263,6 +264,7 @@ static void read_stdin_config(void)
 				psrelay_known_rtt_us = rtt;
 			}
 		}
+		else if(!strcmp(k, "draw_normal")) snprintf(cfg.draw_normal, sizeof(cfg.draw_normal), "%s", v); // on a reconnect: the DRAWNORMAL line
 		else if(!strcmp(k, "exp_start_bitrate")) cfg.exp_start_bitrate = atoi(v) != 0;
 		else if(!strcmp(k, "exp_bitrate_nudge")) cfg.exp_bitrate_nudge = atoi(v) != 0;
 		else if(!strcmp(k, "codec")) cfg.codec = !strcmp(v, "h264") ? CHIAKI_CODEC_H264 : !strcmp(v, "h265_hdr") ? CHIAKI_CODEC_H265_HDR : CHIAKI_CODEC_H265;
@@ -532,18 +534,41 @@ static bool decode_fell_behind(int queued, double oldest_arrived_ms, double now)
 // STEP_DOWN_BEGIN (compiled on its own by tests/test_step_down.py)
 // GPU too slow for what the player chose: about 3 s of slow frames in a row
 // (one fast frame starts the count again) takes one step down. Frame
-// generation goes first; then the upscaling. FSR (level 3: EASU, one pass,
+// generation goes before the upscaling. FSR (level 3: EASU, one pass,
 // plus RCAS) steps straight to off (v2.17): the next level, "sharp", runs
 // EWA Lanczos on the whole picture, which on integrated graphics costs more
 // than FSR, so it only added 3 s more stutter and a second notice.
-enum { STEP_NONE = 0, STEP_FRAME_GEN_OFF = 1, STEP_UPSCALE_DOWN = 2 };
-static int step_down(bool measured, int upscale_level, bool frame_gen_on, double draw_ms, double frame_ms, int fps, int *slow_draws)
+// v2.55: before both, and after 2 s, the colour planes are enlarged the light
+// way: the costliest pass, and the change that shows least. Also when the chip
+// is merely much slower than it was (26 Dec: 8 -> 20 ms, which at 30 fps still
+// fits in a frame): there the picture just arrives later, so nothing else goes.
+typedef struct { int frames; double sum, ms; } DrawNormal; // ms: what the full picture costs, 0 until known
+// The lowest 5 s average so far. True when it went down.
+static bool draw_normal(DrawNormal *n, double gpu_ms, int fps)
 {
-	bool slow = draw_ms > frame_ms * 0.8;
-	if(measured && (upscale_level > 0 || frame_gen_on) && slow && ++*slow_draws > fps * 3)
+	n->sum += gpu_ms;
+	if(++n->frames < fps * 5)
+		return false;
+	double avg = n->sum / n->frames;
+	n->sum = n->frames = 0;
+	if(n->ms > 0 && avg >= n->ms)
+		return false;
+	n->ms = avg;
+	return true;
+}
+static bool chip_slowed(double normal_ms, double draw_ms, double frame_ms)
+{
+	// Under a third of a frame there's time to spare (a fast chip saving power).
+	return normal_ms > 0 && draw_ms > normal_ms * 1.6 && draw_ms > frame_ms / 3;
+}
+enum { STEP_NONE = 0, STEP_FRAME_GEN_OFF = 1, STEP_UPSCALE_DOWN = 2, STEP_COLOUR_LIGHT = 3 };
+static int step_down(bool measured, int upscale_level, bool colour_full, bool frame_gen_on, bool slowed, double draw_ms, double frame_ms, int fps, int *slow_draws)
+{
+	bool slow = draw_ms > frame_ms * 0.8 || (slowed && colour_full);
+	if(measured && (upscale_level > 0 || frame_gen_on) && slow && ++*slow_draws > fps * (colour_full ? 2 : 3))
 	{
 		*slow_draws = 0;
-		return frame_gen_on ? STEP_FRAME_GEN_OFF : STEP_UPSCALE_DOWN;
+		return colour_full ? STEP_COLOUR_LIGHT : frame_gen_on ? STEP_FRAME_GEN_OFF : STEP_UPSCALE_DOWN;
 	}
 	if(!slow)
 		*slow_draws = 0;
@@ -559,9 +584,12 @@ static int lower_upscale(int level)
 // (26 Dec: 8 -> 20 ms a frame within 5 s) can get its speed back. The cost of
 // the lighter picture just after the step is the measure: once it has stayed
 // under 60% of that for a minute, the chip is fast again. A chip that is
-// simply too weak never gets there.
+// simply too weak never gets there. v2.55: with only the colour lightened,
+// under 75% of the full picture's normal cost counts as fast too: a chip that
+// recovers within that first second leaves no slow cost to compare with.
+// Otherwise normal_ms is 0: without FSR even a slow chip is under it.
 typedef struct { int frames, fast; double slow_ms; } StepUp;
-static bool step_up(StepUp *s, double draw_ms, int fps)
+static bool step_up(StepUp *s, double draw_ms, double normal_ms, int fps)
 {
 	if(s->frames < fps) // the average settles within a second
 	{
@@ -569,7 +597,7 @@ static bool step_up(StepUp *s, double draw_ms, int fps)
 		s->slow_ms = draw_ms;
 		return false;
 	}
-	s->fast = draw_ms < s->slow_ms * 0.6 ? s->fast + 1 : 0;
+	s->fast = draw_ms < s->slow_ms * 0.6 || draw_ms < normal_ms * 0.75 ? s->fast + 1 : 0;
 	return s->fast > fps * 60;
 }
 // STEP_UP_END
@@ -1916,6 +1944,7 @@ static bool dump_frame_mix(AVFrame *prev, AVFrame *f, const char *path)
 }
 
 static int upscale_level;
+static bool colour_light; // the chip slowed down: the colour planes are enlarged the light way (render thread)
 // GPU time of the last frame's drawing (libplacebo's per-pass GPU timers).
 // Measured on the GPU, so waiting for vsync isn't counted as drawing.
 static uint64_t gpu_draw_ns;
@@ -2206,8 +2235,9 @@ static void set_upscale(int level)
 	// 5.2 ms of 8.4 ms a frame on a Radeon 820M (3 Dec), the most of any pass.
 	// Spline36 (separable) looked the same in the preview (v1.54, the user's
 	// choice over bilinear, which softened fine colour detail).
+	// v2.55: bilinear for as long as the graphics chip is slowed down.
 	if(cfg.chroma_scaler == -1 && level != 0)
-		render_params.plane_upscaler = &pl_filter_spline36;
+		render_params.plane_upscaler = colour_light ? &pl_filter_bilinear : &pl_filter_spline36;
 	else if(cfg.chroma_scaler == 0)
 		render_params.plane_upscaler = &pl_filter_bilinear;
 	else if(cfg.chroma_scaler == 1)
@@ -4412,12 +4442,51 @@ static DWORD WINAPI render_thread(LPVOID arg)
 		// FSR after a few minutes without a word (2 Dec, v1.50).
 		static StepUp step_back;
 		static int step_ups;
-		int step = step_down(!cfg.test_file && !nav_mode && last_gpu_ms >= 0, upscale_level, fg_state == FG_ON, draw_ms, frame_ms, cfg.fps, &slow_draws);
+		// v2.55: what the full picture costs on this chip, for this picture and
+		// window. Another size, HDR or frame generation costs something else:
+		// it's measured again, from the full picture.
+		static DrawNormal normal;
+		static char normal_for[64], normal_kept[80];
+		char now_for[64];
+		snprintf(now_for, sizeof(now_for), "%dx%d:%dx%d:%d:%d:%d", fr.frame->width, fr.frame->height, (int)win_w, (int)win_h,
+				cfg.upscale, (int)fr.frame->color_trc, fg_state == FG_ON || fg_state == FG_GPU_TOO_SLOW);
+		if(strcmp(now_for, normal_for))
+		{
+			if(!normal_for[0]) // the stream's first picture: a reconnect knows it already
+				snprintf(normal_kept, sizeof(normal_kept), "%s", cfg.draw_normal);
+			snprintf(normal_for, sizeof(normal_for), "%s", now_for);
+			const char *kept_for = strchr(normal_kept, ' ');
+			normal = (DrawNormal){ .ms = kept_for && !strcmp(kept_for + 1, now_for) ? atof(normal_kept) : 0 };
+			slow_draws = 0;
+			if(colour_light)
+			{
+				colour_light = false;
+				set_upscale(upscale_level);
+			}
+		}
+		bool measured = !cfg.test_file && !nav_mode && last_gpu_ms >= 0;
+		if(colour_light || upscale_level != cfg.upscale)
+			normal.sum = normal.frames = 0; // lighter than what was chosen: says nothing about it
+		else if(measured && draw_normal(&normal, last_gpu_ms + (fg_gpu_ms > 0 ? fg_gpu_ms : 0), cfg.fps))
+		{
+			snprintf(normal_kept, sizeof(normal_kept), "%.2f %s", normal.ms, normal_for);
+			say("DRAWNORMAL %s", normal_kept);
+		}
+		int step = step_down(measured, upscale_level, !colour_light && upscale_level > 0 && cfg.chroma_scaler == -1,
+				fg_state == FG_ON, chip_slowed(normal.ms, draw_ms, frame_ms), draw_ms, frame_ms, cfg.fps, &slow_draws);
 		if(step != STEP_NONE)
 		{
-			if(step == STEP_FRAME_GEN_OFF)
+			if(step == STEP_COLOUR_LIGHT)
 			{
-				// Frame generation goes first: it's the extra the player added,
+				// No notice: it hardly shows, and nothing the player chose went off.
+				colour_light = true;
+				set_upscale(upscale_level);
+				fprintf(stderr, "[psrelay] drawing took %.1f ms of a %.1f ms frame (normally %.1f): colour enlarged the light way (bilinear)\n",
+						draw_ms, frame_ms, normal.ms);
+			}
+			else if(step == STEP_FRAME_GEN_OFF)
+			{
+				// Frame generation goes before the upscaling: it's the extra the player added,
 				// and a picture that can't keep up stutters worse than 30 fps.
 				fg_state = FG_GPU_TOO_SLOW;
 				av_frame_free(&fg_prev);
@@ -4437,13 +4506,19 @@ static DWORD WINAPI render_thread(LPVOID arg)
 			draw_ms = 0;
 			step_back = (StepUp){0};
 		}
-		else if(upscale_level < cfg.upscale && step_ups < 2 && !cfg.test_file && !nav_mode && last_gpu_ms >= 0 && step_up(&step_back, draw_ms, cfg.fps))
+		else if((upscale_level < cfg.upscale ? step_ups < 2 : colour_light) && measured
+				&& step_up(&step_back, draw_ms, upscale_level < cfg.upscale ? 0 : normal.ms, cfg.fps))
 		{
-			step_ups++; // twice at most, so it can't go back and forth all evening
-			fprintf(stderr, "[psrelay] drawing is fast again (%.1f ms, %.1f after the step down): upscaling back to %s\n",
-					draw_ms, step_back.slow_ms, upscale_name(cfg.upscale));
+			bool lowered = upscale_level < cfg.upscale;
+			fprintf(stderr, "[psrelay] drawing is fast again (%.1f ms, %.1f after the step down): %s%s\n",
+					draw_ms, step_back.slow_ms, lowered ? "upscaling back to " : "full colour again", lowered ? upscale_name(cfg.upscale) : "");
+			colour_light = false;
 			set_upscale(cfg.upscale);
-			say("NOTICE Your graphics chip is fast again, so PSRelay is back to %s.", upscale_name(upscale_level));
+			if(lowered)
+			{
+				step_ups++; // twice at most, so it can't go back and forth all evening
+				say("NOTICE Your graphics chip is fast again, so PSRelay is back to %s.", upscale_name(upscale_level));
+			}
 			draw_ms = 0;
 			step_back = (StepUp){0};
 		}

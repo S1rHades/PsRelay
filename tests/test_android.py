@@ -616,10 +616,11 @@ def test_fsr_copy_pass_takes_whole_source_rows():
 
 
 def test_fsr_steps_down_by_the_windows_rule():
-    """v2.32: same limits as step_down in the engine (its behaviour is tested in SlowDrawsTest.kt)."""
+    """v2.32: same limits as step_down in the engine (its behaviour is tested in SlowDrawsTest.kt).
+    v2.55: the engine lightens the colour first, after 2 s; the TV draws its own way and has no such step."""
     rule = read(KT / "stream" / "SlowDraws.kt")
     assert "draw_ms > frame_ms * 0.8" in read(ENGINE) and "1000.0 / fps * 0.8" in rule
-    assert "++*slow_draws > fps * 3" in read(ENGINE) and "slow > fps * 3" in rule
+    assert "++*slow_draws > fps * (colour_full ? 2 : 3)" in read(ENGINE) and "slow > fps * 3" in rule
     assert "draw_ms * 0.9 + frame_gpu_ms * 0.1" in read(ENGINE) and "avgMs * 0.9 + drawMs * 0.1" in rule
 
 
